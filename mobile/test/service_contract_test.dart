@@ -2,10 +2,12 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 
 import 'package:zolofund/data/services/auth_service.dart';
 import 'package:zolofund/data/services/borrower_service.dart';
@@ -377,6 +379,16 @@ class _ContractAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  late Directory cacheDirectory;
+  setUpAll(() async {
+    cacheDirectory = await Directory.systemTemp.createTemp('chit-contract-');
+    Hive.init(cacheDirectory.path);
+  });
+  tearDownAll(() async {
+    await Hive.close();
+    await cacheDirectory.delete(recursive: true);
+  });
+
   group('MOB-SERVICE contract tests', () {
     test('MOB-SVC-001 auth login unwraps v1 envelope and user modules',
         () async {
