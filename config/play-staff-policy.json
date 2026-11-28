@@ -1,0 +1,12 @@
+{
+  "version": "play-staff-v1",
+  "approvalEvidence": null,
+  "capabilities": {
+    "microlending": [],
+    "autofinance": [],
+    "chitfunds": [],
+    "goldloan": [],
+    "property": [],
+    "productfinance": []
+  }
+}

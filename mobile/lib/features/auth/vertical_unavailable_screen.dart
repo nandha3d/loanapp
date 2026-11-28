@@ -7,7 +7,7 @@ import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 
 /// Play build only: shown to a staff user whose lending module is not yet
-/// available in the Play Store app (see `kPlayVerticals`). They keep using
+/// available in the Play Store app. They keep using
 /// the web portal; nothing about their account changes.
 class VerticalUnavailableScreen extends ConsumerWidget {
   const VerticalUnavailableScreen({super.key});

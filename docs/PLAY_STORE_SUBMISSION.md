@@ -1,5 +1,13 @@
 # Google Play submission pack — ZoloFund (v1, micro-lending)
 
+This pack records the earlier micro-lending candidate. For the unified staff
+profile, use the [release evidence](Google%20implementation/PLAY_STAFF_Release_Evidence.md)
+and [release runbook](PLAY_STAFF_RUNBOOK.md). The unified profile currently has
+no approved module capabilities and has no publication approval. Its final
+listing, Data safety answers, reviewer accounts and permission declarations
+depend on the approved signed bundle. Historical permission and classification
+statements below do not describe the unified profile.
+
 Fill the Play Console from this file. Every answer matches what the **Play build**
 (`PLAY_RELEASE=true`, see ENGINEERING_REFERENCE §15.1) actually does and what
 zolofunds.com/privacy says. If the app changes, update the privacy page first,

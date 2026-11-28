@@ -8,9 +8,24 @@ on:
         required: true
         default: "https://app.zolofunds.com/api/v1"
       play_bundle:
-        description: "Also build the Google Play bundle (.aab, PLAY_RELEASE=true)"
+        description: "Request the protected, signed Google Play bundle"
         type: boolean
         default: false
+      play_version_code:
+        description: "New Play version code"
+        type: number
+        required: false
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "config/play-staff-policy.json"
+      - "lib/playStaff/**"
+      - "app/api/**/play*/**"
+      - "prisma/**"
+      - "scripts/*play*"
+      - "tests/*play*"
+      - "package*.json"
+      - ".github/workflows/build-apk.yml"
   push:
     branches: [merged-all-branches]
     paths:
@@ -19,6 +34,7 @@ on:
 
 jobs:
   build-apk:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -61,9 +77,11 @@ jobs:
           fi
 
       - name: Build release APK
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url || 'https://app.zolofunds.com/api/v1' }}
         run: |
           flutter build apk --release \
-            --dart-define=API_BASE_URL=${{ github.event.inputs.api_base_url || 'https://app.zolofunds.com/api/v1' }}
+            "--dart-define=API_BASE_URL=$API_BASE_URL"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -73,45 +91,150 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # ── Google Play bundle (manual runs with play_bundle=true) ──────────────
-      # PLAY_RELEASE=true: staff-only, micro-lending only, no in-app purchase
-      # surfaces, foreground location only, no cleartext (lib/core/config/
-      # release_flags.dart + android/app/src/play/AndroidManifest.xml).
-      - name: Build Play App Bundle
-        if: ${{ github.event.inputs.play_bundle == 'true' }}
+  play-checks:
+    if: github.event_name == 'pull_request' || inputs.play_bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.4.4
+        env:
+          MYSQL_ROOT_PASSWORD: zolofund-ci-local
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: zolofund_play_staff_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping --silent"
+          --health-interval 10s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
+        with:
+          flutter-version: "3.44.0"
+          cache: true
+      - name: Backend and policy checks
         run: |
-          flutter build appbundle --release \
-            --dart-define=PLAY_RELEASE=true \
-            --dart-define=API_BASE_URL=https://app.zolofunds.com/api/v1
-
-      - name: Verify Play bundle (permissions, cleartext, 16 KB pages)
-        if: ${{ github.event.inputs.play_bundle == 'true' }}
+          npm ci
+          npx prisma generate
+          npm run typecheck
+          npm run i18n:check
+          npm run play:policy:check
+          npm run test:ci
+          python3 tests/play_bundle_verifier_test.py
+      - name: Test scoped staff operations on synthetic MySQL
+        env:
+          DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
         run: |
-          set -euo pipefail
-          MANIFEST=$(find build/app/intermediates -path '*release*' -name AndroidManifest.xml -path '*merged*' | head -1)
-          echo "Merged manifest: $MANIFEST"
-          grep -o 'android.permission.[A-Z_]*' "$MANIFEST" | sort -u
-          if grep -q 'ACCESS_BACKGROUND_LOCATION' "$MANIFEST"; then
-            echo "::error::Play bundle must not request ACCESS_BACKGROUND_LOCATION"; exit 1
-          fi
-          if ! grep -q 'usesCleartextTraffic="false"' "$MANIFEST"; then
-            echo "::error::Play bundle must disable cleartext traffic"; exit 1
-          fi
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          rm -rf /tmp/aab && mkdir -p /tmp/aab && unzip -q "$AAB" -d /tmp/aab
-          bad=0
-          for so in $(find /tmp/aab -path '*arm64-v8a*' -name '*.so'); do
-            align=$(readelf -lW "$so" | awk '/LOAD/{print $NF; exit}')
-            echo "$(basename "$so"): $align"
-            if [ $((align)) -lt 16384 ]; then echo "::error::$(basename "$so") is not 16 KB aligned ($align)"; bad=1; fi
-          done
-          exit $bad
+          npx prisma db push --skip-generate
+          npm run test:play-staff:db
+      - name: Flutter checks
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart
 
-      - name: Upload Play bundle artifact
-        if: ${{ github.event.inputs.play_bundle == 'true' }}
-        uses: actions/upload-artifact@v4
+  play-bundle:
+    if: github.event_name == 'workflow_dispatch' && inputs.play_bundle
+    needs: play-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    environment: google-play
+    env:
+      PLAY_UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+      PLAY_SIGNOFF_EVIDENCE: ${{ vars.PLAY_SIGNOFF_EVIDENCE }}
+      LAST_PLAY_VERSION_CODE: ${{ vars.LAST_PLAY_VERSION_CODE }}
+      PLAY_VERSION_CODE: ${{ inputs.play_version_code }}
+      BUNDLETOOL_SHA256: ${{ vars.BUNDLETOOL_SHA256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Verify trusted release ref, policy and version code
+        run: |
+          test "$GITHUB_REF" = refs/heads/merged-all-branches
+          npm ci
+          npm run play:policy:release
+          node - <<'NODE'
+          const policy = require('./config/play-staff-policy.json');
+          const env = process.env;
+          const version = /^(0|[1-9][0-9]{0,9})$/;
+          if (!env.PLAY_SIGNOFF_EVIDENCE || env.PLAY_SIGNOFF_EVIDENCE !== policy.approvalEvidence) {
+            throw Error('Protected release signoff does not match the reviewed policy');
+          }
+          if (!version.test(env.PLAY_VERSION_CODE) || !version.test(env.LAST_PLAY_VERSION_CODE) ||
+              Number(env.PLAY_VERSION_CODE) <= Number(env.LAST_PLAY_VERSION_CODE) ||
+              Number(env.PLAY_VERSION_CODE) > 2_100_000_000) throw Error('Invalid Play version code');
+          if (!/^[0-9a-f]{64}$/i.test(env.BUNDLETOOL_SHA256)) throw Error('Missing bundletool checksum');
+          NODE
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
+        with:
+          flutter-version: "3.44.0"
+          cache: true
+      - name: Prepare Android tooling
+        run: |
+          sdkmanager "build-tools;36.0.0" "platforms;android-36"
+          curl --fail --location --silent --show-error \
+            https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar \
+            --output "$RUNNER_TEMP/bundletool.jar"
+          printf '%s  %s\n' "$BUNDLETOOL_SHA256" "$RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+      - name: Build signed Play app bundle
+        working-directory: mobile
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          umask 077
+          trap 'rm -f android/key.properties "$RUNNER_TEMP/play-upload.jks"' EXIT
+          test -n "$KEYSTORE_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/play-upload.jks"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          def escape(value):
+              return value.encode("unicode_escape").decode("ascii").replace(" ", "\\ ")
+          settings = {
+              "storePassword": os.environ["STORE_PASSWORD"],
+              "keyPassword": os.environ["KEY_PASSWORD"],
+              "keyAlias": os.environ["KEY_ALIAS"],
+              "storeFile": os.path.join(os.environ["RUNNER_TEMP"], "play-upload.jks"),
+          }
+          Path("android/key.properties").write_text(
+              "".join(f"{key}={escape(value)}\n" for key, value in settings.items()), encoding="ascii"
+          )
+          PY
+          flutter pub get
+          flutter build appbundle --release --dart-define=PLAY_RELEASE=true --build-number="$PLAY_VERSION_CODE"
+      - name: Verify final Play bundle
+        run: |
+          python3 scripts/verify-play-bundle.py mobile/build/app/outputs/bundle/release/app-release.aab \
+            --bundletool "$RUNNER_TEMP/bundletool.jar" \
+            --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" \
+            --version-code "$PLAY_VERSION_CODE" --evidence-dir play-evidence
+      - name: Retain signed bundle and evidence for manual submission
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: zolofund-play-aab
-          path: mobile/build/app/outputs/bundle/release/app-release.aab
+          path: |
+            mobile/build/app/outputs/bundle/release/app-release.aab
+            mobile/build/app/outputs/mapping/release/mapping.txt
+            play-evidence/
           if-no-files-found: error
           retention-days: 30

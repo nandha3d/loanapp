@@ -815,13 +815,14 @@ Key commands:
 
 ### 15.1 Google Play build (`PLAY_RELEASE`)
 
-The Play Store build is `flutter build appbundle --dart-define=PLAY_RELEASE=true` (CI: *Build Android APK* → `play_bundle`). Without the define every build behaves as before. Switches live in `mobile/lib/core/config/release_flags.dart` and `mobile/android/app/src/play/AndroidManifest.xml`.
+The unified Play profile uses `PLAY_RELEASE=true` and the protected `play_bundle` job in *Build Android APK*. The existing web, mobile JWT API and non-Play Flutter entry point continue to operate through their original routes. See [Play staff runbook](docs/PLAY_STAFF_RUNBOOK.md).
 
-- **PLAY-1** — The Play build is **staff-only**: no borrower login/portal routes. A borrower-facing loan screen makes Google classify the app as a personal-loan app (RBI licence + DLA listing, and no location/photos access for the whole app).
-- **PLAY-2** — The Play build is **consumption-only**: no plan prices, sign-up, upgrade/subscription screens, or links to web checkout (`_playBuildBlocks` in `app_router.dart`, `plan_upgrade_sheet.dart`). SaaS subscriptions sold in-app need Play Billing. Borrower EMI / NACH payments are financial payments and are allowed.
-- **PLAY-3** — The Play build ships only `kPlayVerticals` (v1: micro-lending). Gate verticals through `AppType.isSupported`, never with ad-hoc checks.
-- **PLAY-4** — Location is **foreground-only** in the Play build (`ACCESS_BACKGROUND_LOCATION` removed by the Play manifest). Adding background tracking requires a foreground service, persistent notification, `isMonitoringTool`, and the Play background-location declaration — and updating the privacy policy first.
-- **PLAY-5** — Public legal pages (`app/(marketing)/privacy|security|terms|refund|delete-account`) must describe the running system exactly; the Play Data safety form is filled from them. Legal entity facts live only in `lib/legalEntity.ts`.
+- **PLAY-1** — The Play profile uses the dedicated staff entry point and the `/api/v1/play/*` audience. Play staff sessions are short-lived opaque tokens stored by hash. Only active `agent`, `admin` and `superadmin` accounts can sign in. Borrower, affiliate and developer accounts have no access. Staff-only distribution still requires financial-policy classification.
+- **PLAY-2** — The Play app is **consumption-only**. Its router exposes sign-in, workspaces, approved staff operations, profile and privacy. Purchase, signup, borrower flows and their aliases are outside that router and the Play API. The current Play API has no money writes.
+- **PLAY-3** — `config/play-staff-policy.json` defines the immutable, versioned maximum. Generate and verify Dart values with `npm run play:policy` and `npm run play:policy:check`. New workspaces default to no access. Each read requires active staff and tenant, explicit branch/module, existing assignments and subscription, Play opt-in and unexpired verification. Operational switches can only remove access. Active agents remain pinned to their own module and linked customers (SCOPE-5, SCOPE-17.5).
+- **PLAY-4** — The conservative overlay disables cleartext and removes sensitive permissions including all location, camera, microphone, contacts and broad media or storage access. The staff entry point skips legacy caches, replay and Firebase initialization. Verify final merged bundle permissions, exported components, dependencies and network traffic before distribution. A reviewed change to the ceiling requires matching capability and disclosure evidence.
+- **PLAY-5** — Public legal pages (`app/(marketing)/privacy|security|terms|refund|delete-account`) describe the running system. Play Data safety uses verified binary, SDK and data-flow evidence. Legal entity facts live only in `lib/legalEntity.ts`.
+- **PLAY-6** — A Play bundle requires approval evidence, nonempty approved operations and the expected upload certificate. Review released capabilities, package identity, version, SDK 36, 16 KB alignment, merged manifests and checksum. Keep distribution gated on legal, security, QA, Android artifact, declaration and launch evidence.
 
 ---
 

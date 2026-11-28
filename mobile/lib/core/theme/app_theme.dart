@@ -11,7 +11,7 @@ import 'package:zolofund/core/theme/app_typography.dart';
 class AppTheme {
   AppTheme._();
 
-  static ThemeData light() {
+  static ThemeData light({bool useSystemFonts = false}) {
     final base = ThemeData.light(useMaterial3: true);
     return base.copyWith(
       scaffoldBackgroundColor: AppColors.lightBackground,
@@ -81,7 +81,8 @@ class AppTheme {
           }),
         ),
       ),
-      textTheme: (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST'))
+      textTheme: (useSystemFonts ||
+              (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')))
           ? base.textTheme.apply(
               bodyColor: AppColors.lightTextPrimary,
               displayColor: AppColors.lightTextPrimary,
@@ -96,7 +97,9 @@ class AppTheme {
         elevation: 0,
         toolbarHeight: AppTokens.topbarHeight,
         scrolledUnderElevation: 0,
-        titleTextStyle: AppTypography.sectionTitle
+        titleTextStyle: (useSystemFonts
+                ? base.textTheme.titleLarge!
+                : AppTypography.sectionTitle)
             .copyWith(color: AppColors.lightTextPrimary),
         iconTheme: const IconThemeData(color: AppColors.lightTextPrimary),
         shape: const Border(
@@ -129,7 +132,8 @@ class AppTheme {
           borderSide: BorderSide(color: AppColors.primary, width: 1.5),
         ),
         labelStyle:
-            AppTypography.label.copyWith(color: AppColors.lightTextPrimary),
+            (useSystemFonts ? base.textTheme.labelLarge! : AppTypography.label)
+                .copyWith(color: AppColors.lightTextPrimary),
       ),
       dividerTheme: const DividerThemeData(
         color: AppColors.lightBorder,
@@ -141,7 +145,7 @@ class AppTheme {
     );
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({bool useSystemFonts = false}) {
     final base = ThemeData.dark(useMaterial3: true);
     final accent = AppColors.readableOnDark(AppColors.primary);
     return base.copyWith(
@@ -224,7 +228,8 @@ class AppTheme {
           }),
         ),
       ),
-      textTheme: (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST'))
+      textTheme: (useSystemFonts ||
+              (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')))
           ? base.textTheme.apply(
               bodyColor: AppColors.onInk,
               displayColor: AppColors.onInk,
@@ -239,7 +244,10 @@ class AppTheme {
         elevation: 0,
         toolbarHeight: AppTokens.topbarHeight,
         scrolledUnderElevation: 0,
-        titleTextStyle: AppTypography.sectionTitle.copyWith(
+        titleTextStyle: (useSystemFonts
+                ? base.textTheme.titleLarge!
+                : AppTypography.sectionTitle)
+            .copyWith(
           color: AppColors.onInk,
         ),
         iconTheme: const IconThemeData(color: AppColors.onInk),
@@ -272,7 +280,9 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppTokens.radiusSm),
           borderSide: BorderSide(color: accent, width: 1.5),
         ),
-        labelStyle: AppTypography.label.copyWith(color: AppColors.onInkMuted),
+        labelStyle:
+            (useSystemFonts ? base.textTheme.labelLarge! : AppTypography.label)
+                .copyWith(color: AppColors.onInkMuted),
         hintStyle: const TextStyle(color: AppColors.darkTextLight),
         helperStyle: const TextStyle(color: AppColors.onInkMuted),
         prefixIconColor: AppColors.onInkMuted,

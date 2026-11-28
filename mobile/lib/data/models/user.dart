@@ -2,6 +2,7 @@
 library;
 
 import 'package:zolofund/core/config/release_flags.dart';
+import 'package:zolofund/core/config/play_staff_policy.generated.dart';
 
 enum UserRole {
   developer,
@@ -50,11 +51,11 @@ class AppType {
   static String normalize(String module) =>
       module == legacyChit ? chitfunds : module;
 
-  /// Known vertical AND shipped in this build (the Play build carries only
-  /// [kPlayVerticals]; every other build carries all of them).
+  /// Known vertical allowed by this distribution's build policy.
   static bool isSupported(String module) {
     final m = normalize(module);
-    return all.contains(m) && (!kPlayRelease || kPlayVerticals.contains(m));
+    return all.contains(m) &&
+        (!kPlayRelease || playStaffCapabilityCeiling.containsKey(m));
   }
 
   static String label(String module) {

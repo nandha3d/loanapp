@@ -147,11 +147,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Authenticated redirect.
       final user = auth.user;
       if (user != null) {
-        // Play build carries only kPlayVerticals. Agents are pinned to one
+        // Agents are pinned to one
         // vertical (AUTH-3) → explain and offer logout. Admins pick a shipped
         // vertical from /portal.
         if (kPlayRelease &&
-            user.role != UserRole.developer &&
             !AppType.isSupported(user.appType)) {
           if (user.role == UserRole.agent) {
             return loc == '/unavailable' ? null : '/unavailable';
@@ -535,7 +534,7 @@ bool _playBuildBlocks(String location) {
 }
 
 bool _moduleBlocked(String location, User user) {
-  if (kPlayRelease && user.role != UserRole.developer && _playBuildBlocks(location)) {
+  if (kPlayRelease && _playBuildBlocks(location)) {
     return true;
   }
   if (AppType.userIsChit(user)) {

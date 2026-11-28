@@ -6,7 +6,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'package:zolofund/app.dart';
+import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/notifications/notification_action_service.dart';
+import 'package:zolofund/features/play_staff/play_staff_app.dart';
 
 // Handles pushes when the app is backgrounded/terminated. Must be top-level.
 @pragma('vm:entry-point')
@@ -40,6 +42,10 @@ class _AppMemoryManager with WidgetsBindingObserver {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kPlayRelease || kPlayStaffInternal) {
+    runApp(const PlayStaffApp());
+    return;
+  }
   // Bound the in-memory decoded-image cache to keep RAM footprint lean (40MB / 80 items)
   // and register memory observer so switching apps never terminates this application.
   PaintingBinding.instance.imageCache.maximumSizeBytes = 40 << 20;
