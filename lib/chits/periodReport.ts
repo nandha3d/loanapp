@@ -3,7 +3,11 @@
 // net member instalment, winner's current-period instalment deduction -> Net Cash in Hand,
 // mode-wise receipts, payout transfers, cash denominations, bids, security, and member ledger.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import prisma from '../db';
+import { getAppConfig } from '../appConfig';
+import { getThemePreset, THEME_SETTING_KEY } from '../themes';
 import { scopedChitGroupWhere } from './access';
 import { roundMoney } from './calculations';
 import {
@@ -61,10 +65,111 @@ export interface ChitPeriodMemberRow {
   status: string;
 }
 
+export interface ChitPdfTheme {
+  primary: string;
+  primaryDark: string;
+  primaryLight: string;
+  accent: string;
+}
+
+export const DEFAULT_CHIT_PDF_THEME: ChitPdfTheme = {
+  primary: '#27AE60',
+  primaryDark: '#1E8449',
+  primaryLight: '#EAFAF1',
+  accent: '#2ECC71',
+};
+
+function loadLocalAssetDataUri(relOrUrl?: string | null): string | null {
+  const candidates: string[] = [];
+  const clean = (relOrUrl || '').trim();
+  if (clean && /\.(png|jpe?g|webp)$/i.test(clean)) {
+    const trimmed = clean.replace(/^\/+/, '');
+    candidates.push(path.join(process.cwd(), 'public', trimmed));
+  }
+  candidates.push(
+    path.join(process.cwd(), 'public', 'assets', 'logo-square-light.png'),
+    path.join(process.cwd(), 'public', 'assets', 'logo-192.png'),
+  );
+  for (const abs of candidates) {
+    try {
+      if (fs.existsSync(abs)) {
+        const ext = path.extname(abs).toLowerCase();
+        const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+        const b64 = fs.readFileSync(abs).toString('base64');
+        return `data:${mime};base64,${b64}`;
+      }
+    } catch {
+      // Ignore unreadable filesystem asset candidates
+    }
+  }
+  return null;
+}
+
+export function resolvePeriodMemberDisplayStatus(input: {
+  rawStatus: string;
+  paidAmount: number;
+  outstanding: number;
+  isFinalized: boolean;
+  dueDate?: Date | string | null;
+  now?: Date;
+}): string {
+  const raw = String(input.rawStatus || 'upcoming').toLowerCase();
+  if (raw !== 'upcoming') return raw;
+  if (input.outstanding <= 0 && input.paidAmount > 0) return 'paid';
+  const dueMs = input.dueDate ? new Date(input.dueDate).getTime() : NaN;
+  const nowMs = (input.now ?? new Date()).getTime();
+  if (input.isFinalized || (Number.isFinite(dueMs) && dueMs <= nowMs)) {
+    return 'pending';
+  }
+  return 'upcoming';
+}
+
+export async function resolveChitPdfBranding(tenantId: string): Promise<{
+  tenantName: string;
+  currencySymbol: string;
+  theme: ChitPdfTheme;
+  logoDataUri: string | null;
+  companyAddress: string | null;
+  companyPhone: string | null;
+  companyEmail: string | null;
+  defaultLang: string | null;
+}> {
+  const { getBranding, getTenantSettings } = await import('../tenant');
+  const { getCurrentLanguage } = await import('../i18n');
+  const [branding, settings, tenantLang] = await Promise.all([
+    getBranding(tenantId),
+    getTenantSettings(tenantId),
+    getCurrentLanguage(tenantId),
+  ]);
+  const preset = getThemePreset(settings[THEME_SETTING_KEY]);
+  const chitCfg = getAppConfig('chitfunds');
+  const theme: ChitPdfTheme = {
+    primary: preset?.primary ?? chitCfg.primaryColor,
+    primaryDark: preset?.primaryDark ?? chitCfg.primaryDark,
+    primaryLight: preset?.primaryLight ?? chitCfg.primaryLight,
+    accent: preset?.accent ?? chitCfg.accentColor,
+  };
+  return {
+    tenantName: branding.appName || 'ZoloFund',
+    currencySymbol: branding.currencySymbol || '₹',
+    theme,
+    logoDataUri: loadLocalAssetDataUri(branding.logoUrl),
+    companyAddress: (settings['company_address'] || settings['office_address'] || '').trim() || null,
+    companyPhone: (settings['company_phone'] || settings['support_phone'] || '').trim() || null,
+    companyEmail: (settings['company_email'] || settings['support_email'] || '').trim() || null,
+    defaultLang: tenantLang,
+  };
+}
+
 export interface ChitPeriodReportData {
   lang?: PdfLang;
   tenantName: string;
   branchName: string;
+  companyAddress?: string | null;
+  companyPhone?: string | null;
+  companyEmail?: string | null;
+  logoDataUri?: string | null;
+  theme?: ChitPdfTheme;
   currencySymbol: string;
   generatedAt: string;
   templateSectionTitle: string;
@@ -73,6 +178,7 @@ export interface ChitPeriodReportData {
     id: string;
     groupCode: string | null;
     name: string;
+    startDate?: string | null;
     chitValue: number;
     monthlyContrib: number;
     totalMembers: number;
@@ -483,8 +589,26 @@ export async function buildChitPeriodReportData(params: {
   currencySymbol: string;
   cashDenominations?: Record<number, number>;
   lang?: string | null;
+  theme?: ChitPdfTheme;
+  logoDataUri?: string | null;
+  companyAddress?: string | null;
+  companyPhone?: string | null;
+  companyEmail?: string | null;
 }): Promise<ChitPeriodReportData | null> {
-  const { chitGroupId, auctionId, scope, tenantName, currencySymbol, cashDenominations, lang } = params;
+  const {
+    chitGroupId,
+    auctionId,
+    scope,
+    tenantName,
+    currencySymbol,
+    cashDenominations,
+    lang,
+    theme,
+    logoDataUri,
+    companyAddress,
+    companyPhone,
+    companyEmail,
+  } = params;
   const resolvedLang = resolvePdfLang(lang);
   const copy = getPeriodReportCopy(resolvedLang);
   const effectiveSym =
@@ -501,7 +625,7 @@ export async function buildChitPeriodReportData(params: {
     include: {
       chitGroup: {
         include: {
-          branch: { select: { name: true, code: true } },
+          branch: { select: { name: true, code: true, address: true, phone: true } },
           members: {
             include: {
               customer: { select: { name: true, phone: true } },
@@ -528,6 +652,7 @@ export async function buildChitPeriodReportData(params: {
 
   if (!auction) return null;
 
+  const isFinalized = ['confirmed', 'paid', 'completed'].includes(auction.status);
   const group = auction.chitGroup;
   const engineType = resolveEngineTypeFromGroup(group);
   const config = parseChitEngineConfig(group.engineConfig, engineType);
@@ -740,7 +865,13 @@ export async function buildChitPeriodReportData(params: {
         goldGramsCredited: bd?.goldGramsCredited ?? 0,
         receiptNo: sub.lastReceiptNo ?? recInfo?.receiptNo ?? '—',
         paymentMode: recInfo ? labelMode(recInfo.mode, copy) : sub.paidAmount && Number(sub.paidAmount) > 0 ? (copy.modeLabels.recorded || 'Recorded') : '—',
-        status: sub.status,
+        status: resolvePeriodMemberDisplayStatus({
+          rawStatus: sub.status,
+          paidAmount: bal.paidAmount,
+          outstanding: bal.outstanding,
+          isFinalized,
+          dueDate: sub.dueDate,
+        }),
       };
     }
 
@@ -764,7 +895,7 @@ export async function buildChitPeriodReportData(params: {
       goldGramsCredited: bd?.goldGramsCredited ?? 0,
       receiptNo: '—',
       paymentMode: '—',
-      status: 'upcoming',
+      status: isFinalized ? 'pending' : 'upcoming',
     };
   });
 
@@ -1002,7 +1133,6 @@ export async function buildChitPeriodReportData(params: {
   const proxyCount = auction.attendance.filter((a) => a.status === 'proxy').length;
   const absentCount = auction.attendance.filter((a) => a.status === 'absent').length;
 
-  const isFinalized = ['confirmed', 'paid', 'completed'].includes(auction.status);
   const formattedMinutesDate = new Date(auction.auctionDate).toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -1044,6 +1174,11 @@ export async function buildChitPeriodReportData(params: {
     lang: resolvedLang,
     tenantName,
     branchName: group.branch?.name ?? 'Main Branch',
+    companyAddress: group.branch?.address?.trim() || companyAddress || null,
+    companyPhone: group.branch?.phone?.trim() || companyPhone || null,
+    companyEmail: companyEmail || null,
+    logoDataUri: logoDataUri ?? loadLocalAssetDataUri(null),
+    theme: theme ?? DEFAULT_CHIT_PDF_THEME,
     currencySymbol: effectiveSym,
     generatedAt: new Date().toISOString(),
     templateSectionTitle: statementCopy.sectionTitle,
@@ -1051,6 +1186,7 @@ export async function buildChitPeriodReportData(params: {
       id: group.id,
       groupCode: group.groupCode,
       name: group.name,
+      startDate: group.startDate ? group.startDate.toISOString() : null,
       chitValue,
       monthlyContrib: baseInstallment,
       totalMembers: group.totalMembers,
@@ -1154,24 +1290,24 @@ export async function buildChitPeriodReportData(params: {
     denominationCashTotal,
     security: security && secSpec
       ? {
-          typeCode: secSpec.type,
-          typeLabel: secSpec.label,
-          status: security.status,
-          value: security.securityValue != null ? Number(security.securityValue) : null,
-          guarantorLabel: security.guarantorMember
-            ? `#${security.guarantorMember.ticketNo ?? security.guarantorMember.memberNumber} ${security.guarantorMember.customer.name}`
-            : security.guarantorName ?? null,
-          guarantorPhone: security.guarantorMember?.customer?.phone ?? security.guarantorPhone ?? null,
-          details: security.details ?? null,
-          documents: Array.from(
-            new Map(securityDocs.map((doc) => [doc.documentType, doc])).values(),
-          ).map((doc) => ({
-            type: doc.documentType,
-            label: SECURITY_DOCUMENT_LABELS[doc.documentType] ?? doc.documentType,
-            fileName: doc.fileName,
-            status: doc.status,
-          })),
-        }
+        typeCode: secSpec.type,
+        typeLabel: secSpec.label,
+        status: security.status,
+        value: security.securityValue != null ? Number(security.securityValue) : null,
+        guarantorLabel: security.guarantorMember
+          ? `#${security.guarantorMember.ticketNo ?? security.guarantorMember.memberNumber} ${security.guarantorMember.customer.name}`
+          : security.guarantorName ?? null,
+        guarantorPhone: security.guarantorMember?.customer?.phone ?? security.guarantorPhone ?? null,
+        details: security.details ?? null,
+        documents: Array.from(
+          new Map(securityDocs.map((doc) => [doc.documentType, doc])).values(),
+        ).map((doc) => ({
+          type: doc.documentType,
+          label: SECURITY_DOCUMENT_LABELS[doc.documentType] ?? doc.documentType,
+          fileName: doc.fileName,
+          status: doc.status,
+        })),
+      }
       : null,
     multiDivisionWinners: multiWinnersFallback,
     bids: auction.bids.map((b) => ({

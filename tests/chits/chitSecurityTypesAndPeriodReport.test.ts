@@ -3,7 +3,12 @@ import { createElement } from 'react';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { calculateChitPeriodEngine } from '../../lib/chits/engineCalculator';
 import { parseChitEngineConfig } from '../../lib/chits/engineTypes';
-import { buildTemplateStatementCopy, type ChitPeriodReportData } from '../../lib/chits/periodReport';
+import {
+  buildTemplateStatementCopy,
+  DEFAULT_CHIT_PDF_THEME,
+  resolvePeriodMemberDisplayStatus,
+  type ChitPeriodReportData,
+} from '../../lib/chits/periodReport';
 import { ChitPeriodReportPDF } from '../../lib/chits/periodReportPdf';
 import {
   ALLOWED_SECURITY_DOCUMENT_TYPES,
@@ -179,6 +184,7 @@ async function main() {
       id: 'g-1',
       groupCode: 'CHIT-3L',
       name: '3.00 Lakh Chit Group',
+      startDate: '2026-04-01T00:00:00.000Z',
       chitValue: 300_000,
       monthlyContrib: 6_000,
       totalMembers: 50,
@@ -483,6 +489,9 @@ async function main() {
   // and all 6 language dictionaries provide full everyday translations for statuses, roles, and security types.
   const tenMemberReport: ChitPeriodReportData = {
     ...sampleReport,
+    companyAddress: '42 Anna Salai, Teynampet, Chennai 600018',
+    companyPhone: '+91 98400 12345',
+    theme: DEFAULT_CHIT_PDF_THEME,
     memberRows: Array.from({ length: 10 }, (_, idx) => ({
       ticketNo: String(idx + 1),
       memberName: idx === 2 ? 'Vijay Anand' : `Subscriber ${idx + 1}`,
@@ -558,7 +567,34 @@ async function main() {
     assert.ok(copy.commissionBasisLabels.CHIT_VALUE && copy.commissionBasisLabels.BID_DISCOUNT, `Missing commissionBasisLabels for ${l}`);
     assert.ok(copy.securityTypeLabels.INTERNAL_GUARANTOR_JAMEEN && copy.securityDocLabels.guarantor_kyc, `Missing security labels for ${l}`);
     assert.ok(copy.chitTypeLabels.unregistered && copy.frequencyLabels.monthly, `Missing chitType/frequency labels for ${l}`);
+    assert.ok(copy.commencedWord, `Missing commencedWord for ${l}`);
   }
+
+  assert.equal(DEFAULT_CHIT_PDF_THEME.primary, '#27AE60');
+  assert.equal(DEFAULT_CHIT_PDF_THEME.primaryDark, '#1E8449');
+  assert.equal(DEFAULT_CHIT_PDF_THEME.primaryLight, '#EAFAF1');
+
+  assert.equal(
+    resolvePeriodMemberDisplayStatus({
+      rawStatus: 'upcoming',
+      paidAmount: 0,
+      outstanding: 249_750,
+      isFinalized: true,
+      dueDate: '2027-05-27T00:00:00.000Z',
+    }),
+    'pending',
+  );
+  assert.equal(
+    resolvePeriodMemberDisplayStatus({
+      rawStatus: 'upcoming',
+      paidAmount: 0,
+      outstanding: 249_750,
+      isFinalized: false,
+      dueDate: '2028-05-27T00:00:00.000Z',
+      now: new Date('2026-11-28T00:00:00.000Z'),
+    }),
+    'upcoming',
+  );
 
   console.log('chit security types and period PDF report tests passed');
 }
