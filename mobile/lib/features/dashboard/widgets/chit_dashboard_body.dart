@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,9 +14,12 @@ import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/models/chit_dashboard_summary.dart';
 import 'package:zolofund/features/dashboard/widgets/kpi_card.dart';
 
-/// Chit-funds home dashboard body. Chit tenants see this on the Home tab
-/// instead of the lending dashboard (which talks about loans, routes and
-/// instalments that don't exist for them).
+/// Chit-funds executive home dashboard body. Renders server-computed KPIs,
+/// featured live/paused auction hero card, group overview, period settlement
+/// breakdown, collection trend curve (`fl_chart`), payout & cash denomination
+/// breakdown, payout donut progress, upcoming auctions, overdue members, and
+/// recent activity — derived exclusively from server metrics (`STABLE-8`) and
+/// active module theme (`Theme.of(context).colorScheme`).
 class ChitDashboardBody extends ConsumerWidget {
   const ChitDashboardBody({
     super.key,
@@ -30,12 +36,17 @@ class ChitDashboardBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final exec = summary.executive;
+    final upcomingCount =
+        exec?.upcomingAuctionsCount ?? summary.upcomingAuctions.length;
+    final liveCount = exec?.liveAuctionsCount ?? summary.liveAuctions.length;
+
     return ListView(
-      cacheExtent: 1500,
+      cacheExtent: 1800,
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
         _ChitGreeting(name: userName, t: t),
         const SizedBox(height: 14),
@@ -43,44 +54,46 @@ class ChitDashboardBody extends ConsumerWidget {
           _LiveAuctionBanner(auction: live, t: t),
           const SizedBox(height: 10),
         ],
-        if (summary.liveAuctions.isNotEmpty) const SizedBox(height: 4),
-        _ChitHeroCard(summary: summary, fmt: fmt, t: t),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: KpiCard(
+        if (exec?.heroAuction != null) ...[
+          _FeaturedAuctionHeroCard(
+            hero: exec!.heroAuction!,
+            fmt: fmt,
+            t: t,
+          ),
+          const SizedBox(height: 14),
+        ] else ...[
+          _ChitHeroCard(summary: summary, fmt: fmt, t: t),
+          const SizedBox(height: 14),
+        ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final twoCol = constraints.maxWidth >= 560;
+            final cards = <Widget>[
+              KpiCard(
                 icon: Icons.savings_outlined,
                 value: '${summary.activeGroups}',
                 label: t.x('chit.dash.active_groups'),
                 tone: KpiTone.orange,
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: KpiCard(
+              KpiCard(
                 icon: Icons.people_alt_outlined,
                 value: '${summary.totalMembers}',
                 label: t.x('chit.dash.members'),
                 tone: KpiTone.blue,
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: KpiCard(
+              KpiCard(
                 icon: Icons.gavel_outlined,
-                value: '${summary.auctionsThisMonth}',
-                label: t.x('chit.dash.auctions_month'),
+                value: '$liveCount',
+                label: t.x('chit.dash.live_auctions'),
+                tone: KpiTone.green,
+              ),
+              KpiCard(
+                icon: Icons.event_available_outlined,
+                value: '$upcomingCount',
+                label: t.x('chit.dash.upcoming_auctions'),
                 tone: KpiTone.purple,
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: KpiCard(
+              KpiCard(
                 icon: Icons.pending_actions_outlined,
                 value: '${summary.pendingApprovals}',
                 label: t.x('chit.dash.approvals'),
@@ -88,17 +101,63 @@ class ChitDashboardBody extends ConsumerWidget {
                     ? KpiTone.red
                     : KpiTone.green,
               ),
-            ),
-          ],
+            ];
+            final colCount = twoCol ? 3 : 2;
+            final cardW =
+                (constraints.maxWidth - 10 * (colCount - 1)) / colCount;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: cards
+                  .map((c) => SizedBox(width: cardW, child: c))
+                  .toList(growable: false),
+            );
+          },
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         _ChitQuickActions(t: t),
-        const SizedBox(height: 18),
+        if (exec?.settlementSummary != null) ...[
+          const SizedBox(height: 16),
+          _SettlementSummaryCard(
+            settlement: exec!.settlementSummary!,
+            fmt: fmt,
+            t: t,
+          ),
+        ],
+        if (exec?.collectionPerformance != null) ...[
+          const SizedBox(height: 16),
+          _CollectionPerformanceCard(
+            perf: exec!.collectionPerformance!,
+            fmt: fmt,
+            t: t,
+          ),
+        ],
+        if (exec?.payoutSummary != null &&
+            (exec!.payoutSummary!.grossPrize > 0 ||
+                exec.payoutSummary!.denominations.isNotEmpty)) ...[
+          const SizedBox(height: 16),
+          _PayoutAndCashCard(
+            payout: exec.payoutSummary!,
+            fmt: fmt,
+            t: t,
+          ),
+          const SizedBox(height: 16),
+          _PayoutProgressDonutCard(
+            payout: exec.payoutSummary!,
+            fmt: fmt,
+            t: t,
+          ),
+        ],
+        const SizedBox(height: 16),
         _UpcomingAuctionsCard(summary: summary, fmt: fmt, t: t),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         _OverdueMembersCard(summary: summary, fmt: fmt, t: t),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         _GroupsTableCard(summary: summary, fmt: fmt, t: t),
+        if (exec != null && exec.recentActivity.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _RecentActivityCard(items: exec.recentActivity, t: t),
+        ],
       ],
     );
   }
@@ -844,6 +903,670 @@ class _GroupsTableCard extends StatelessWidget {
                   ),
               ],
             ),
+    );
+  }
+}
+
+class _FeaturedAuctionHeroCard extends StatelessWidget {
+  const _FeaturedAuctionHeroCard({
+    required this.hero,
+    required this.fmt,
+    required this.t,
+  });
+
+  final ChitFeaturedAuction hero;
+  final NumberFormat fmt;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final darkFrom = Color.lerp(scheme.primary, Colors.black, 0.25)!;
+    final darkTo = Color.lerp(scheme.secondary, Colors.black, 0.55)!;
+    final statusBadgeText = hero.isLive
+        ? t.x('dash.live')
+        : hero.isPaused
+            ? 'PAUSED'
+            : hero.status.toUpperCase();
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => context.push('/chits/${hero.chitGroupId}'),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [darkFrom, darkTo],
+            ),
+            boxShadow: AppTokens.shadowLg,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(36),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          hero.isPaused
+                              ? Icons.pause_circle_filled_rounded
+                              : Icons.gavel_rounded,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          statusBadgeText,
+                          style: AppTypography.tiny.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${t.x('chit.live.period')} ${hero.periodNumber}/${hero.totalMembers}',
+                    style: AppTypography.caption.copyWith(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                hero.groupName,
+                style: AppTypography.sectionTitle.copyWith(
+                  color: Colors.white,
+                  fontSize: 20,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${fmt.format(hero.chitValue)} · '
+                '${hero.enrolledMembers}/${hero.totalMembers} ${t.x('chit.dash.members')}',
+                style: AppTypography.caption.copyWith(color: Colors.white70),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(18),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.x('chit.dash.current_highest_bid'),
+                            style: AppTypography.tiny
+                                .copyWith(color: Colors.white70),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            fmt.format(hero.currentHighestPrize),
+                            style: AppTypography.sectionTitle
+                                .copyWith(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.x('chit.dash.bid_discount'),
+                            style: AppTypography.tiny
+                                .copyWith(color: Colors.white70),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${fmt.format(hero.bidDiscount)} '
+                            '(${hero.discountPct.toStringAsFixed(1)}%)',
+                            style: AppTypography.bodyLarge.copyWith(
+                              color: AppColors.brandYellow,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hero.leadingMemberName != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.emoji_events_rounded,
+                      color: AppColors.brandYellow,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${hero.leadingMemberName}'
+                        '${hero.leadingTicketNo != null ? ' (#${hero.leadingTicketNo})' : ''}',
+                        style: AppTypography.caption.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Colors.white70,
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettlementSummaryCard extends StatelessWidget {
+  const _SettlementSummaryCard({
+    required this.settlement,
+    required this.fmt,
+    required this.t,
+  });
+
+  final ChitSettlementSummary settlement;
+  final NumberFormat fmt;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rows = <(String, String)>[
+      (t.x('chit.dash.total_pool'), fmt.format(settlement.chitValue)),
+      (
+        '${t.x('chit.dash.bid_discount')} (${settlement.discountPct.toStringAsFixed(2)}%)',
+        fmt.format(settlement.bidDiscount),
+      ),
+      (
+        '${t.x('chit.dash.foreman_comm')} (${settlement.commissionPct.toStringAsFixed(1)}%)',
+        fmt.format(settlement.commission),
+      ),
+      (
+        '${t.x('chit.dash.dividend_ticket')} (${settlement.eligibleTickets})',
+        fmt.format(settlement.dividendPerTicket),
+      ),
+      (
+        t.x('chit.dash.net_installment'),
+        fmt.format(settlement.netInstallmentPerMember),
+      ),
+    ];
+
+    return _SectionCard(
+      title:
+          '${t.x('chit.dash.settlement_summary')} · ${t.x('chit.live.period')} ${settlement.periodNumber}',
+      child: Column(
+        children: [
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(row.$1, style: AppTypography.caption),
+                  ),
+                  Text(
+                    row.$2,
+                    style: AppTypography.body
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: scheme.primary.withAlpha(20),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: scheme.primary.withAlpha(60)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.payments_outlined, color: scheme.primary, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    t.x('chit.dash.net_payable_winner'),
+                    style: AppTypography.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ),
+                Text(
+                  fmt.format(settlement.netPayableToWinner),
+                  style: AppTypography.sectionTitle.copyWith(
+                    color: scheme.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CollectionPerformanceCard extends StatelessWidget {
+  const _CollectionPerformanceCard({
+    required this.perf,
+    required this.fmt,
+    required this.t,
+  });
+
+  final ChitCollectionPerformance perf;
+  final NumberFormat fmt;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final pct = (perf.collectionPct / 100).clamp(0.0, 1.0);
+    final spots = perf.points
+        .asMap()
+        .entries
+        .map((e) => FlSpot(e.key.toDouble(), e.value.collected))
+        .toList(growable: false);
+    final maxY = perf.points.fold<double>(
+      1,
+      (prev, p) => math.max(prev, math.max(p.collected, p.expected)),
+    );
+
+    return _SectionCard(
+      title: t.x('chit.dash.collection_performance'),
+      trailing: Text(
+        '${perf.collectionPct.toStringAsFixed(1)}%',
+        style: AppTypography.bodyLarge.copyWith(
+          color: scheme.primary,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${fmt.format(perf.collectedTotal)} / ${fmt.format(perf.expectedTotal)}',
+            style: AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: pct,
+              minHeight: 8,
+              backgroundColor: AppColors.border,
+              valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
+            ),
+          ),
+          if (spots.length >= 2) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 150,
+              child: LineChart(
+                LineChartData(
+                  minY: 0,
+                  maxY: maxY * 1.15,
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    getDrawingHorizontalLine: (_) => FlLine(
+                      color: AppColors.chartGrid,
+                      strokeWidth: 0.8,
+                    ),
+                  ),
+                  borderData: FlBorderData(show: false),
+                  titlesData: FlTitlesData(
+                    leftTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        interval: 1,
+                        getTitlesWidget: (val, _) {
+                          final idx = val.toInt();
+                          if (idx < 0 || idx >= perf.points.length) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              perf.points[idx].label,
+                              style: AppTypography.tiny,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: spots,
+                      isCurved: true,
+                      color: scheme.primary,
+                      barWidth: 3,
+                      dotData: const FlDotData(show: true),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        color: scheme.primary.withAlpha(40),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PayoutAndCashCard extends StatelessWidget {
+  const _PayoutAndCashCard({
+    required this.payout,
+    required this.fmt,
+    required this.t,
+  });
+
+  final ChitPayoutSummary payout;
+  final NumberFormat fmt;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return _SectionCard(
+      title: t.x('chit.dash.payout_cash'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _kv(t.x('chit.dash.disbursed'), fmt.format(payout.disbursedAmount)),
+          _kv(
+            t.x('chit.dash.arrears_offset'),
+            '- ${fmt.format(payout.arrearsAndPenaltyOffset)}',
+          ),
+          _kv(
+            t.x('chit.dash.net_target'),
+            fmt.format(payout.netTargetAfterArrears),
+            bold: true,
+          ),
+          if (payout.denominations.isNotEmpty) ...[
+            const Divider(height: 18),
+            Text(
+              t.x('chit.dash.cash_denom'),
+              style: AppTypography.caption.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            for (final d in payout.denominations)
+              _kv('₹${d.denomination} × ${d.count}', fmt.format(d.amount)),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    t.x('chit.dash.total_cash_payout'),
+                    style: AppTypography.body.copyWith(
+                      color: scheme.onPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    fmt.format(payout.totalCashPayout),
+                    style: AppTypography.bodyLarge.copyWith(
+                      color: scheme.onPrimary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _kv(String label, String val, {bool bold = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(label, style: AppTypography.caption)),
+            Text(
+              val,
+              style: AppTypography.body.copyWith(
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _PayoutProgressDonutCard extends StatelessWidget {
+  const _PayoutProgressDonutCard({
+    required this.payout,
+    required this.fmt,
+    required this.t,
+  });
+
+  final ChitPayoutSummary payout;
+  final NumberFormat fmt;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final disbursed = math.max(0.0, payout.disbursedAmount);
+    final arrears = math.max(0.0, payout.arrearsAndPenaltyOffset);
+    final balance = math.max(0.0, payout.balancePending);
+    final hasAny = (disbursed + arrears + balance) > 0;
+
+    return _SectionCard(
+      title: t.x('chit.dash.payout_progress'),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 112,
+            height: 112,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    centerSpaceRadius: 34,
+                    sectionsSpace: 2,
+                    sections: hasAny
+                        ? [
+                            PieChartSectionData(
+                              value: disbursed > 0 ? disbursed : 0.01,
+                              color: scheme.primary,
+                              radius: 16,
+                              showTitle: false,
+                            ),
+                            PieChartSectionData(
+                              value: arrears,
+                              color: AppColors.warning,
+                              radius: 16,
+                              showTitle: false,
+                            ),
+                            PieChartSectionData(
+                              value: balance,
+                              color: AppColors.danger,
+                              radius: 16,
+                              showTitle: false,
+                            ),
+                          ]
+                        : [
+                            PieChartSectionData(
+                              value: 1,
+                              color: AppColors.border,
+                              radius: 16,
+                              showTitle: false,
+                            ),
+                          ],
+                  ),
+                ),
+                Text(
+                  '${payout.payoutProgressPct}%',
+                  style: AppTypography.sectionTitle
+                      .copyWith(color: scheme.primary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _legendRow(
+                  scheme.primary,
+                  t.x('chit.dash.disbursed'),
+                  fmt.format(payout.disbursedAmount),
+                ),
+                const SizedBox(height: 6),
+                _legendRow(
+                  AppColors.warning,
+                  t.x('chit.dash.arrears_offset'),
+                  fmt.format(payout.arrearsAndPenaltyOffset),
+                ),
+                const SizedBox(height: 6),
+                _legendRow(
+                  AppColors.danger,
+                  t.x('chit.dash.balance_pending'),
+                  fmt.format(payout.balancePending),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _legendRow(Color dot, String label, String value) => Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              label,
+              style: AppTypography.caption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Text(
+            value,
+            style: AppTypography.body.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ],
+      );
+}
+
+class _RecentActivityCard extends StatelessWidget {
+  const _RecentActivityCard({required this.items, required this.t});
+
+  final List<ChitRecentActivityItem> items;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return _SectionCard(
+      title: t.x('chit.dash.recent_activity'),
+      child: Column(
+        children: items
+            .map(
+              (item) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${item.action.replaceAll('_', ' ')} · ${item.actorName}',
+                        style: AppTypography.body,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      item.minutesAgo < 60
+                          ? '${item.minutesAgo}m'
+                          : '${item.minutesAgo ~/ 60}h',
+                      style: AppTypography.caption,
+                    ),
+                  ],
+                ),
+              ),
+            )
+            .toList(growable: false),
+      ),
     );
   }
 }

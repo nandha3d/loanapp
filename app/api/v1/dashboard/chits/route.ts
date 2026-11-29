@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { requireMobileContext, scopedBranchWhere } from '@/lib/api/v1-auth';
+import { getChitFundsDashboardData } from '@/lib/chits/dashboard';
 
 // Chit-funds home dashboard for the mobile app — the chit counterpart of
 // GET /api/v1/dashboard (which is lending-only). Mirrors the web module
@@ -43,6 +44,7 @@ export async function GET(req: NextRequest) {
       upcomingAuctions,
       liveAuctions,
       groupsList,
+      executive,
     ] = await Promise.all([
       prisma.chitGroup.count({ where: { ...baseGroup, status: 'active' } }),
       prisma.chitMember.count({ where: memberScope }),
@@ -116,9 +118,12 @@ export async function GET(req: NextRequest) {
         orderBy: { auctionDate: 'asc' },
         take: 5,
       }),
-      // Rooms live right now (auctionDate may be today or slipped past).
+      // Rooms live right now (open, extended, paused, or legacy 'live').
       prisma.chitAuction.findMany({
-        where: { chitGroup: { ...baseGroup, status: 'active' }, roomStatus: 'live' },
+        where: {
+          chitGroup: { ...baseGroup, status: 'active' },
+          roomStatus: { in: ['live', 'open', 'extended', 'paused'] },
+        },
         select: {
           id: true,
           periodNumber: true,
@@ -149,6 +154,7 @@ export async function GET(req: NextRequest) {
         orderBy: { createdAt: 'desc' },
         take: 10,
       }),
+      getChitFundsDashboardData(prisma, ctx.tenantId, ctx.branchId ?? null),
     ]);
 
     const todayExpected = todaySubscriptions.reduce(
@@ -225,6 +231,7 @@ export async function GET(req: NextRequest) {
         currentPeriod: g.auctions[0]?.periodNumber ?? 0,
         startDate: g.startDate,
       })),
+      executive,
     });
   } catch (e: any) {
     return fail(e?.message ?? 'Chit dashboard failed', 500);

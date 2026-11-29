@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:printing/printing.dart';
 
 import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:zolofund/core/network/api_exception.dart';
@@ -24,6 +23,7 @@ import 'package:zolofund/features/chits/chit_group_room_screen.dart';
 import 'package:zolofund/features/chits/chit_live_auction_screen.dart';
 import 'package:zolofund/features/chits/chit_payment_intents_screen.dart';
 import 'package:zolofund/features/chits/widgets/cash_denomination_sheet.dart';
+import 'package:zolofund/features/chits/widgets/chit_period_report_preview_sheet.dart';
 import 'package:zolofund/features/chits/widgets/contact_quick_add_sheet.dart';
 import 'package:zolofund/shared/widgets/skeleton.dart';
 
@@ -64,6 +64,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
   final _picker = ImagePicker();
   bool _busy = false;
   String? _error;
+  int _activeTab = 0;
 
   void _refresh() {
     ref.invalidate(_detailProvider(widget.id));
@@ -947,20 +948,15 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
               ),
             ListTile(
               leading: const Icon(Icons.picture_as_pdf_outlined),
-              title: const Text('Download Period Settlement PDF'),
-              onTap: () async {
+              title: const Text('Period Settlement PDF'),
+              subtitle: const Text('Preview in 6 languages, print or share'),
+              onTap: () {
                 Navigator.pop(ctx);
-                final lang = ref.read(languageProvider).name;
-                final bytes = await ref
-                    .read(chitServiceProvider)
-                    .downloadPeriodReportPdf(
-                      widget.id,
-                      auction.id,
-                      lang: lang,
-                    );
-                await Printing.sharePdf(
-                  bytes: bytes,
-                  filename: 'period-${auction.periodNumber}-$lang-report.pdf',
+                showChitPeriodReportPreviewSheet(
+                  context,
+                  groupId: widget.id,
+                  auctionId: auction.id,
+                  periodNumber: auction.periodNumber,
                 );
               },
             ),
@@ -1329,156 +1325,253 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
                       // KPI Row
                       _KpiRow(group: group, fmt: fmt),
                       const SizedBox(height: 16),
-                      // Auctions
-                      _SectionCard(
-                        title: '🔨 Auction History',
-                        child: auctions.when(
-                          loading: () => const Skeleton(
-                              height: 100, borderRadius: AppTokens.radius,),
-                          error: (e, _) => Text(e.toString()),
-                          data: (list) {
-                            if (list.isEmpty) {
-                              return Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Text('No auctions yet',
-                                    style: AppTypography.caption,),
+                      _ChitDetailTabDock(
+                        activeTab: _activeTab,
+                        auctionsCount: auctions.valueOrNull?.length ?? 0,
+                        membersCount: members.valueOrNull?.length ?? 0,
+                        totalMembers:
+                            (group['totalMembers'] as num?)?.toInt() ?? 0,
+                        t: t,
+                        onSelect: (idx) => setState(() => _activeTab = idx),
+                      ),
+                      const SizedBox(height: 16),
+                      if (_activeTab == 0)
+                        _OverviewTabSection(
+                          group: group,
+                          auctions: auctions.valueOrNull ?? const [],
+                          fmt: fmt,
+                          t: t,
+                        )
+                      else if (_activeTab == 1)
+                        _SectionCard(
+                          title: t.x('chit.tab.auctions'),
+                          child: auctions.when(
+                            loading: () => const Skeleton(
+                              height: 100,
+                              borderRadius: AppTokens.radius,
+                            ),
+                            error: (e, _) => Text(e.toString()),
+                            data: (list) {
+                              if (list.isEmpty) {
+                                return Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Text(
+                                    'No auctions yet',
+                                    style: AppTypography.caption,
+                                  ),
+                                );
+                              }
+                              return Column(
+                                children: list.map((a) {
+                                  return _AuctionTile(
+                                    auction: a,
+                                    fmt: fmt,
+                                    onPdf: () =>
+                                        showChitPeriodReportPreviewSheet(
+                                      context,
+                                      groupId: widget.id,
+                                      auctionId: a.id,
+                                      periodNumber: a.periodNumber,
+                                    ),
+                                    onManage: () {
+                                      final m = members.valueOrNull ?? [];
+                                      _showAuctionManageSheet(a, group, m);
+                                    },
+                                    onLive: () {
+                                      final m = members.valueOrNull ?? [];
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              ChitLiveAuctionScreen(
+                                            groupId: widget.id,
+                                            auctionId: a.id,
+                                            periodNumber: a.periodNumber,
+                                            members: m,
+                                            isAdmin: true,
+                                            chitValue: _asDouble(
+                                              group['chitValue'],
+                                            ),
+                                          ),
+                                        ),
+                                      ).then((_) => _refresh());
+                                    },
+                                  );
+                                }).toList(),
                               );
-                            }
-                            return Column(
-                              children: list.map((a) {
-                                return _AuctionTile(
-                                  auction: a,
-                                  fmt: fmt,
-                                  onManage: () {
-                                    final m = members.valueOrNull ?? [];
-                                    _showAuctionManageSheet(a, group, m);
-                                  },
-                                  onLive: () {
-                                    final m = members.valueOrNull ?? [];
+                            },
+                          ),
+                        )
+                      else if (_activeTab == 2)
+                        _DividendLedgerTabSection(
+                          subscriptions:
+                              subscriptions.valueOrNull ?? const [],
+                          auctions: auctions.valueOrNull ?? const [],
+                          fmt: fmt,
+                          t: t,
+                        )
+                      else if (_activeTab == 3)
+                        _SectionCard(
+                          title: t.x('chit.tab.members'),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (status != 'completed' &&
+                                  status != 'cancelled')
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(
+                                      Icons.contacts_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Quick-Add / Pick Contacts',
+                                    ),
+                                    onPressed: () {
+                                      showModalBottomSheet<void>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: AppColors.surface,
+                                        shape: const RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.vertical(
+                                            top: Radius.circular(20),
+                                          ),
+                                        ),
+                                        builder: (_) => ContactQuickAddSheet(
+                                          groupId: widget.id,
+                                          onAdded: _refresh,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              members.when(
+                                loading: () => const Skeleton(
+                                  height: 80,
+                                  borderRadius: AppTokens.radius,
+                                ),
+                                error: (e, _) => Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(e.toString()),
+                                ),
+                                data: (list) {
+                                  if (list.isEmpty) {
+                                    return Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Text(
+                                        'No members',
+                                        style: AppTypography.caption,
+                                      ),
+                                    );
+                                  }
+                                  return Column(
+                                    children: list
+                                        .map(
+                                          (m) => _MemberTile(
+                                            member: m,
+                                            groupStatus: status,
+                                            isAdmin: isAdmin,
+                                            busy: _busy,
+                                            onSign: () =>
+                                                _setAgreement(m.id, 'signed'),
+                                            onVerify: () => _setAgreement(
+                                              m.id,
+                                              'verified',
+                                            ),
+                                            onReject: () => _setAgreement(
+                                              m.id,
+                                              'rejected',
+                                            ),
+                                            onEdit: () =>
+                                                _showEditMemberSheet(m),
+                                          ),
+                                        )
+                                        .toList(),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (_activeTab == 4)
+                        _SectionCard(
+                          title: t.x('chit.tab.payments'),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(
+                                    Icons.receipt_long_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Review Payment Proofs'),
+                                  onPressed: () {
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute<void>(
-                                        builder: (_) => ChitLiveAuctionScreen(
+                                        builder: (_) =>
+                                            ChitPaymentIntentsScreen(
                                           groupId: widget.id,
-                                          auctionId: a.id,
-                                          periodNumber: a.periodNumber,
-                                          members: m,
-                                          isAdmin: true,
-                                          chitValue:
-                                              _asDouble(group['chitValue']),
                                         ),
-                                      ),
-                                    ).then((_) => _refresh());
-                                  },
-                                );
-                              }).toList(),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Members
-                      _SectionCard(
-                        title: '👥 Members',
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (status != 'completed' && status != 'cancelled')
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                                child: OutlinedButton.icon(
-                                  icon: const Icon(Icons.contacts_outlined, size: 18),
-                                  label: const Text('Quick-Add / Pick Contacts'),
-                                  onPressed: () {
-                                    showModalBottomSheet<void>(
-                                      context: context,
-                                      isScrollControlled: true,
-                                      backgroundColor: AppColors.surface,
-                                      shape: const RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.vertical(
-                                          top: Radius.circular(20),
-                                        ),
-                                      ),
-                                      builder: (_) => ContactQuickAddSheet(
-                                        groupId: widget.id,
-                                        onAdded: _refresh,
                                       ),
                                     );
                                   },
                                 ),
                               ),
-                            members.when(
-                              loading: () => const Skeleton(
-                                height: 80,
-                                borderRadius: AppTokens.radius,
-                              ),
-                              error: (e, _) => Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Text(e.toString()),
-                              ),
-                              data: (list) {
-                                if (list.isEmpty) {
-                                  return Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Text(
-                                      'No members',
-                                      style: AppTypography.caption,
-                                    ),
+                              subscriptions.when(
+                                loading: () => const Skeleton(
+                                  height: 120,
+                                  borderRadius: AppTokens.radius,
+                                ),
+                                error: (e, _) => Text(e.toString()),
+                                data: (list) {
+                                  if (list.isEmpty) {
+                                    return Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Text(
+                                        'No payments yet',
+                                        style: AppTypography.caption,
+                                      ),
+                                    );
+                                  }
+                                  final settledPeriods =
+                                      (auctions.valueOrNull ?? const [])
+                                          .where(
+                                            (a) =>
+                                                a.winnerMemberId != null ||
+                                                const [
+                                                  'confirmed',
+                                                  'completed',
+                                                  'paid',
+                                                ].contains(a.status),
+                                          )
+                                          .map((a) => a.periodNumber)
+                                          .toSet();
+                                  return Column(
+                                    children: list.map((s) {
+                                      return _SubscriptionTile(
+                                        sub: s,
+                                        periodSettled: settledPeriods
+                                            .contains(s.periodNumber),
+                                        fmt: fmt,
+                                        onPay: () =>
+                                            _showRecordPaymentSheet(s, fmt),
+                                        onMiss: () => _markMissed(s.id),
+                                      );
+                                    }).toList(),
                                   );
-                                }
-                                return Column(
-                                  children: list
-                                      .map(
-                                        (m) => _MemberTile(
-                                          member: m,
-                                          groupStatus: status,
-                                          isAdmin: isAdmin,
-                                          busy: _busy,
-                                          onSign: () =>
-                                              _setAgreement(m.id, 'signed'),
-                                          onVerify: () =>
-                                              _setAgreement(m.id, 'verified'),
-                                          onReject: () =>
-                                              _setAgreement(m.id, 'rejected'),
-                                          onEdit: () => _showEditMemberSheet(m),
-                                        ),
-                                      )
-                                      .toList(),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Subscription Payments
-                      _SectionCard(
-                        title: '💳 Member Payments',
-                        child: subscriptions.when(
-                          loading: () => const Skeleton(
-                              height: 120, borderRadius: AppTokens.radius,),
-                          error: (e, _) => Text(e.toString()),
-                          data: (list) {
-                            if (list.isEmpty) {
-                              return Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Text('No payments yet',
-                                    style: AppTypography.caption,),
-                              );
-                            }
-                            return Column(
-                              children: list.map((s) {
-                                return _SubscriptionTile(
-                                  sub: s,
-                                  fmt: fmt,
-                                  onPay: () => _showRecordPaymentSheet(s, fmt),
-                                  onMiss: () => _markMissed(s.id),
-                                );
-                              }).toList(),
-                            );
-                          },
-                        ),
-                      ),
+                                },
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        _StatutoryRegistersTabSection(group: group, t: t),
                       const SizedBox(height: 32),
                     ],
                   ),
@@ -1511,45 +1604,62 @@ class _KpiRow extends StatelessWidget {
         0;
     final duration = (group['durationMonths'] as num?)?.toInt() ?? 0;
 
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        _KpiChip(
-          label: 'Chit Value',
-          value: fmt.format(n(group['chitValue'])),
-          color: AppColors.success,
-        ),
-        _KpiChip(
-          label: 'Monthly',
-          value: fmt.format(n(group['monthlyContrib'])),
-          color: AppColors.info,
-        ),
-        _KpiChip(
-          label: 'Members',
-          value: '$members/$totalMembers',
-          color: AppColors.warning,
-        ),
-        _KpiChip(
-          label: 'Auctions',
-          value: '$auctionsDone/$duration',
-          color: AppColors.purple,
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final chipWidth =
+            constraints.maxWidth >= 600
+                ? (constraints.maxWidth - 30) / 4
+                : (constraints.maxWidth - 10) / 2;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _KpiChip(
+              width: chipWidth,
+              label: 'Chit Value',
+              value: fmt.format(n(group['chitValue'])),
+              color: AppColors.success,
+            ),
+            _KpiChip(
+              width: chipWidth,
+              label: 'Monthly',
+              value: fmt.format(n(group['monthlyContrib'])),
+              color: AppColors.info,
+            ),
+            _KpiChip(
+              width: chipWidth,
+              label: 'Members',
+              value: '$members/$totalMembers',
+              color: AppColors.warning,
+            ),
+            _KpiChip(
+              width: chipWidth,
+              label: 'Auctions',
+              value: '$auctionsDone/$duration',
+              color: AppColors.purple,
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
 class _KpiChip extends StatelessWidget {
-  const _KpiChip(
-      {required this.label, required this.value, required this.color,});
+  const _KpiChip({
+    required this.width,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+  final double width;
   final String label, value;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: (MediaQuery.of(context).size.width - 42) / 2,
+      width: width,
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -1601,11 +1711,13 @@ class _AuctionTile extends StatelessWidget {
     required this.fmt,
     required this.onManage,
     required this.onLive,
+    this.onPdf,
   });
   final ChitAuction auction;
   final NumberFormat fmt;
   final VoidCallback onManage;
   final VoidCallback onLive;
+  final VoidCallback? onPdf;
 
   @override
   Widget build(BuildContext context) {
@@ -1636,7 +1748,7 @@ class _AuctionTile extends StatelessWidget {
                   icon: const Icon(Icons.gavel_rounded, size: 16),
                   label: const Text('Live'),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
                 IconButton(
                   onPressed: onManage,
                   icon: const Icon(Icons.more_horiz),
@@ -1645,23 +1757,36 @@ class _AuctionTile extends StatelessWidget {
                 ),
               ],
             )
-          : Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: auction.status == 'completed'
-                    ? AppColors.successBg
-                    : AppColors.warningBg,
-                borderRadius: BorderRadius.circular(AppTokens.radiusBadge),
-              ),
-              child: Text(
-                auction.status,
-                style: AppTypography.caption.copyWith(
-                  color: auction.status == 'completed'
-                      ? AppColors.success
-                      : AppColors.warning,
-                  fontWeight: FontWeight.w700,
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onPdf != null)
+                  IconButton(
+                    onPressed: onPdf,
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 19),
+                    color: AppColors.primary,
+                    tooltip: 'Period Settlement PDF',
+                    visualDensity: VisualDensity.compact,
+                  ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: auction.status == 'completed'
+                        ? AppColors.successBg
+                        : AppColors.warningBg,
+                    borderRadius: BorderRadius.circular(AppTokens.radiusBadge),
+                  ),
+                  child: Text(
+                    auction.status,
+                    style: AppTypography.caption.copyWith(
+                      color: auction.status == 'completed'
+                          ? AppColors.success
+                          : AppColors.warning,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
     );
   }
@@ -1841,33 +1966,59 @@ class _SubscriptionTile extends StatelessWidget {
     required this.fmt,
     required this.onPay,
     required this.onMiss,
+    this.periodSettled = false,
   });
   final ChitSubscription sub;
   final NumberFormat fmt;
   final VoidCallback onPay;
   final VoidCallback onMiss;
+  final bool periodSettled;
 
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final isDueOrPast =
+        periodSettled || !sub.dueDate.isAfter(DateTime(now.year, now.month, now.day, 23, 59, 59));
+    final statusBadge = sub.status == 'paid'
+        ? ('Paid', AppColors.success, AppColors.successBg)
+        : sub.status == 'missed'
+            ? ('Missed', AppColors.danger, AppColors.dangerBg)
+            : isDueOrPast
+                ? ('Pending', AppColors.warningText, AppColors.warningBg)
+                : ('Upcoming', AppColors.infoText, AppColors.infoBg);
+
     return ListTile(
       dense: true,
-      title: Text('${sub.memberName} · Period ${sub.periodNumber}',
-          style: AppTypography.body.copyWith(fontWeight: FontWeight.w500),),
+      title: Text(
+        '${sub.memberName} · Period ${sub.periodNumber}',
+        style: AppTypography.body.copyWith(fontWeight: FontWeight.w500),
+      ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: _ContributionBreakdown(sub: sub, fmt: fmt),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _ContributionBreakdown(sub: sub, fmt: fmt),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: statusBadge.$3,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                statusBadge.$1,
+                style: AppTypography.tiny.copyWith(
+                  color: statusBadge.$2,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
       trailing: sub.status == 'paid'
-          ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.successBg,
-                borderRadius: BorderRadius.circular(AppTokens.radiusBadge),
-              ),
-              child: Text('Paid',
-                  style: AppTypography.caption.copyWith(
-                      color: AppColors.success, fontWeight: FontWeight.w700,),),
-            )
+          ? const SizedBox.shrink()
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1888,7 +2039,9 @@ class _SubscriptionTile extends StatelessWidget {
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.danger,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4,),
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -1896,6 +2049,393 @@ class _SubscriptionTile extends StatelessWidget {
                   ),
               ],
             ),
+    );
+  }
+}
+
+class _ChitDetailTabDock extends StatelessWidget {
+  const _ChitDetailTabDock({
+    required this.activeTab,
+    required this.auctionsCount,
+    required this.membersCount,
+    required this.totalMembers,
+    required this.t,
+    required this.onSelect,
+  });
+
+  final int activeTab;
+  final int auctionsCount;
+  final int membersCount;
+  final int totalMembers;
+  final T t;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tabs = <({IconData icon, String label, String? badge})>[
+      (icon: Icons.tune_rounded, label: t.x('chit.tab.overview'), badge: null),
+      (
+        icon: Icons.gavel_rounded,
+        label: t.x('chit.tab.auctions'),
+        badge: '$auctionsCount',
+      ),
+      (
+        icon: Icons.account_balance_wallet_outlined,
+        label: t.x('chit.tab.ledger'),
+        badge: null,
+      ),
+      (
+        icon: Icons.people_outline_rounded,
+        label: t.x('chit.tab.members'),
+        badge: '$membersCount/$totalMembers',
+      ),
+      (
+        icon: Icons.payments_outlined,
+        label: t.x('chit.tab.payments'),
+        badge: null,
+      ),
+      (
+        icon: Icons.fact_check_outlined,
+        label: t.x('chit.tab.registers'),
+        badge: null,
+      ),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          scheme.primary.withAlpha(20),
+          scheme.surface,
+        ),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: scheme.outlineVariant),
+        boxShadow: AppTokens.shadow,
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: List.generate(tabs.length, (i) {
+            final item = tabs[i];
+            final active = i == activeTab;
+            return Padding(
+              padding: EdgeInsets.only(right: i == tabs.length - 1 ? 0 : 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => onSelect(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: active ? scheme.primary : scheme.surface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: active ? scheme.primary : scheme.outlineVariant,
+                      width: 1.2,
+                    ),
+                    boxShadow: active ? AppTokens.shadow : null,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        item.icon,
+                        size: 16,
+                        color: active ? scheme.onPrimary : scheme.onSurface,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        item.label,
+                        style: AppTypography.caption.copyWith(
+                          color: active ? scheme.onPrimary : scheme.onSurface,
+                          fontWeight:
+                              active ? FontWeight.w700 : FontWeight.w600,
+                        ),
+                      ),
+                      if (item.badge != null) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? scheme.onPrimary.withAlpha(46)
+                                : scheme.primary.withAlpha(20),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            item.badge!,
+                            style: AppTypography.tiny.copyWith(
+                              color:
+                                  active ? scheme.onPrimary : scheme.primary,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+class _OverviewTabSection extends StatelessWidget {
+  const _OverviewTabSection({
+    required this.group,
+    required this.auctions,
+    required this.fmt,
+    required this.t,
+  });
+
+  final Map<String, dynamic> group;
+  final List<ChitAuction> auctions;
+  final NumberFormat fmt;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final winners =
+        auctions.where((a) => a.winnerName != null).toList(growable: false);
+    final rules = <(String, String)>[
+      ('Chit Style', '${group['chitType'] ?? 'unregistered'} · ${group['auctionType'] ?? 'open_manual'}'),
+      ('Commission', '${group['commissionPct'] ?? 5}% · ${group['commissionBasis'] ?? 'BID_DISCOUNT'}'),
+      ('Dividend Policy', '${group['dividendPolicy'] ?? 'ALL_MEMBERS'} · ${group['dividendDistribution'] ?? 'ADJUST_NEXT_DUE'}'),
+      ('Tie Break', '${group['tieBreakRule'] ?? 'EARLIEST_BID'}'),
+      if ((group['foremanName'] as String?)?.isNotEmpty == true)
+        ('Foreman / Organizer', '${group['foremanName']}'),
+    ];
+    return Column(
+      children: [
+        _SectionCard(
+          title: t.x('chit.tab.overview'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: rules
+                  .map(
+                    (row) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Text(row.$1, style: AppTypography.caption),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              row.$2,
+                              textAlign: TextAlign.end,
+                              style: AppTypography.body.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _SectionCard(
+          title: 'Winner History (${winners.length})',
+          child: winners.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text('No settled periods yet', style: AppTypography.caption),
+                )
+              : Column(
+                  children: winners
+                      .map(
+                        (a) => ListTile(
+                          dense: true,
+                          leading: CircleAvatar(
+                            radius: 14,
+                            backgroundColor:
+                                Theme.of(context).colorScheme.primary.withAlpha(24),
+                            child: Text(
+                              'P${a.periodNumber}',
+                              style: AppTypography.tiny.copyWith(
+                                color: Theme.of(context).colorScheme.primary,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          title: Text(a.winnerName ?? '—', style: AppTypography.body),
+                          subtitle: Text(
+                            a.dividend != null
+                                ? 'Dividend ${fmt.format(a.dividend)}'
+                                : a.payoutStatus,
+                            style: AppTypography.caption,
+                          ),
+                          trailing: Text(
+                            a.prizeAmount != null
+                                ? fmt.format(a.prizeAmount)
+                                : '—',
+                            style: AppTypography.body.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.success,
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DividendLedgerTabSection extends StatelessWidget {
+  const _DividendLedgerTabSection({
+    required this.subscriptions,
+    required this.auctions,
+    required this.fmt,
+    required this.t,
+  });
+
+  final List<ChitSubscription> subscriptions;
+  final List<ChitAuction> auctions;
+  final NumberFormat fmt;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final settledPeriods = auctions
+        .where(
+          (a) =>
+              a.winnerMemberId != null ||
+              const ['confirmed', 'completed', 'paid'].contains(a.status),
+        )
+        .map((a) => a.periodNumber)
+        .toSet();
+    final now = DateTime.now();
+
+    return _SectionCard(
+      title: t.x('chit.tab.ledger'),
+      child: subscriptions.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'No subscription ledger entries yet',
+                style: AppTypography.caption,
+              ),
+            )
+          : Column(
+              children: subscriptions.map((s) {
+                final dueOrPast = settledPeriods.contains(s.periodNumber) ||
+                    !s.dueDate.isAfter(
+                      DateTime(now.year, now.month, now.day, 23, 59, 59),
+                    );
+                final statusLabel = s.status == 'paid'
+                    ? 'Paid'
+                    : s.status == 'missed'
+                        ? 'Missed'
+                        : dueOrPast
+                            ? 'Pending'
+                            : 'Upcoming';
+                return ListTile(
+                  dense: true,
+                  title: Text(
+                    '${s.memberName} · P${s.periodNumber}',
+                    style: AppTypography.body
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    'Due ${fmt.format(s.dueAmount)} · '
+                    'Div ${fmt.format(s.dividendAmount)} · '
+                    'Paid ${fmt.format(s.paidAmount)}',
+                    style: AppTypography.caption,
+                  ),
+                  trailing: Text(
+                    statusLabel,
+                    style: AppTypography.caption.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: s.status == 'paid'
+                          ? AppColors.success
+                          : dueOrPast
+                              ? AppColors.warningText
+                              : AppColors.infoText,
+                    ),
+                  ),
+                );
+              }).toList(growable: false),
+            ),
+    );
+  }
+}
+
+class _StatutoryRegistersTabSection extends StatelessWidget {
+  const _StatutoryRegistersTabSection({
+    required this.group,
+    required this.t,
+  });
+
+  final Map<String, dynamic> group;
+  final T t;
+
+  @override
+  Widget build(BuildContext context) {
+    final chitType = (group['chitType'] as String?) ?? 'unregistered';
+    final items = <(String, String)>[
+      ('Chit Classification', chitType),
+      ('Compliance Status', '${group['complianceStatus'] ?? 'draft'}'),
+      if ((group['registrationNo'] as String?)?.isNotEmpty == true)
+        ('Registration No', '${group['registrationNo']}'),
+      if ((group['registrarOffice'] as String?)?.isNotEmpty == true)
+        ('Registrar Office', '${group['registrarOffice']}'),
+      if ((group['bylawNo'] as String?)?.isNotEmpty == true)
+        ('Bylaw / PSO Ref', '${group['bylawNo']}'),
+      if ((group['approvedBankName'] as String?)?.isNotEmpty == true)
+        ('Approved Bank', '${group['approvedBankName']}'),
+    ];
+    return _SectionCard(
+      title: t.x('chit.tab.registers'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Text(item.$1, style: AppTypography.caption),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        item.$2,
+                        textAlign: TextAlign.end,
+                        style: AppTypography.body
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

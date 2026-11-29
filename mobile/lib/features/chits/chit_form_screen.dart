@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
@@ -157,6 +158,8 @@ class _ChitGroupFormScreenState extends ConsumerState<ChitGroupFormScreen> {
   @override
   Widget build(BuildContext context) {
     final t = T.of(ref);
+    final currentUser = ref.watch(authControllerProvider).user;
+    final scheme = Theme.of(context).colorScheme;
     final maxMembers = int.tryParse(_totalMembersCtrl.text) ?? 100;
 
     return Scaffold(
@@ -184,6 +187,39 @@ class _ChitGroupFormScreenState extends ConsumerState<ChitGroupFormScreen> {
                       style: AppTypography.caption
                           .copyWith(color: AppColors.danger),),
                 ),
+              if (!_isEdit && currentUser != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withAlpha(18),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        color: scheme.primary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${t.x('chit.form.auto_foreman')}: '
+                          '${currentUser.name}',
+                          style: AppTypography.body.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               // Group Name
               TextFormField(
                 controller: _nameCtrl,

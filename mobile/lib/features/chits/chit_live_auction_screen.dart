@@ -156,10 +156,119 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
   }
 
   Future<void> _ringBell() async {
+    if (_roomPaused) return;
     HapticFeedback.mediumImpact();
     await _run(() => _svc
         .roomAction(widget.groupId, widget.auctionId, action: 'ring')
         .then((_) {}),);
+  }
+
+  Future<void> _pauseRoom() async {
+    HapticFeedback.mediumImpact();
+    await _run(() => _svc.pauseRoom(widget.groupId, widget.auctionId).then((_) {}));
+  }
+
+  Future<void> _resumeRoom() async {
+    HapticFeedback.mediumImpact();
+    await _run(() => _svc.resumeRoom(widget.groupId, widget.auctionId).then((_) {}));
+  }
+
+  Future<void> _showBellIntervalSheet() async {
+    final bell = _live?['bell'] as Map<String, dynamic>?;
+    final current = (bell?['intervalSeconds'] as num?)?.toInt() ?? 60;
+    var selected = current.clamp(5, 300);
+    final customCtrl = TextEditingController(text: '$selected');
+    final chosen = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final scheme = Theme.of(ctx).colorScheme;
+          const presets = <int>[10, 15, 30, 45, 60, 90, 120];
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                18,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 18,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Bell Timing Interval', style: AppTypography.sectionTitle),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Choose seconds between automatic organizer bells (5–300s).',
+                    style: AppTypography.caption,
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: presets.map((sec) {
+                      final active = selected == sec;
+                      return ChoiceChip(
+                        label: Text('${sec}s'),
+                        selected: active,
+                        onSelected: (_) {
+                          setLocal(() {
+                            selected = sec;
+                            customCtrl.text = '$sec';
+                          });
+                        },
+                      );
+                    }).toList(growable: false),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: customCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Custom seconds (5–300)',
+                      suffixText: 's',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (val) {
+                      final parsed = int.tryParse(val.trim());
+                      if (parsed != null) {
+                        setLocal(() => selected = parsed.clamp(5, 300));
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: scheme.primary,
+                        foregroundColor: scheme.onPrimary,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      onPressed: () => Navigator.pop(ctx, selected),
+                      child: Text('Apply ${selected}s Bell Timing'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    customCtrl.dispose();
+    if (chosen == null || chosen < 5 || chosen > 300) return;
+    await _run(
+      () => _svc
+          .updateBellInterval(widget.groupId, widget.auctionId, chosen)
+          .then((_) {}),
+    );
   }
 
   void _showTimelineSheet() {
@@ -173,6 +282,7 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
   }
 
   int get _displaySeconds {
+    if (_roomPaused || _roomClosed) return _secondsAtPoll;
     final elapsed = DateTime.now().difference(_polledAt).inSeconds;
     final left = _secondsAtPoll - elapsed;
     return left > 0 ? left : 0;
@@ -187,7 +297,8 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
     final name = (highest['memberName'] as String?) ?? '';
     final chitValue = _numOrNull(state['chitValue']) ?? 0;
     final discount = _numOrNull(highest['bidDiscount']) ?? 0;
-    ref.speak('$name ${_speakAmount(chitValue - discount)}');
+    final langCode = ref.read(languageProvider).code;
+    ref.speak('$name ${_speakAmount(chitValue - discount, langCode)}');
   }
 
   void _announceWinnerIfAny(Map<String, dynamic> state) {
@@ -559,6 +670,7 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
 
   String get _roomStatus => (_live?['roomStatus'] as String?) ?? 'scheduled';
   bool get _roomOpen => _roomStatus == 'open' || _roomStatus == 'extended';
+  bool get _roomPaused => _roomStatus == 'paused';
   bool get _roomClosed => _roomStatus == 'closed';
   bool get _sealed =>
       (_live?['auctionType'] as String?) == 'sealed' && !_roomClosed;
@@ -635,7 +747,10 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
           source: source ?? 'tap',
           transcript: transcript,
         ),);
-    ref.speak('${m.customerName.split(' ').first} ${_speakAmount(prize)}');
+    ref.speak(
+      '${m.customerName.split(' ').first} '
+      '${_speakAmount(prize, ref.read(languageProvider).code)}',
+    );
   }
 
   /// Long-press a seat: one-confirm minimum bid ("tap to bid").
@@ -1022,6 +1137,39 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
                         style: AppTypography.body.copyWith(
                             color: Colors.white, fontWeight: FontWeight.w800,),),
                   ),
+                if (_roomPaused)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.warning),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.pause_circle_filled_rounded,
+                          color: AppColors.warningText,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            T.of(ref).x('chit.live.paused_banner'),
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.warningText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 _InfoStrip(
                   presentCount: _presentCount,
                   totalMembers: _totalMembers,
@@ -1032,7 +1180,12 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
                   onBids: () => setState(() => _showMinutes = true),
                   onChat: _openChat,
                   bell: _live?['bell'] as Map<String, dynamic>?,
-                  onRingBell: widget.isAdmin && !_busy ? _ringBell : null,
+                  onRingBell: widget.isAdmin && !_busy && !_roomPaused
+                      ? _ringBell
+                      : null,
+                  onEditBellInterval: widget.isAdmin && !_busy
+                      ? _showBellIntervalSheet
+                      : null,
                 ),
                 Expanded(
                   child: _PokerTable(
@@ -1057,10 +1210,13 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
                   busy: _busy,
                   isAdmin: widget.isAdmin,
                   roomOpen: _roomOpen,
+                  roomPaused: _roomPaused,
                   roomClosed: _roomClosed,
                   hasWinner: _winner != null,
                   listening: ref.watch(voiceEntryProvider).listening,
                   onOpen: _openRoom,
+                  onPause: _pauseRoom,
+                  onResume: _resumeRoom,
                   onClose: _closeRoom,
                   onVoice: _voiceRaise,
                   onConfirm: _confirmWinner,
@@ -1079,12 +1235,16 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
 double? _numOrNull(dynamic v) =>
     v is num ? v.toDouble() : (v is String ? double.tryParse(v) : null);
 
-String _speakAmount(double amount) {
-  if (amount <= 0) return 'zero rupees';
-  final r = amount.round();
-  if (r >= 100000) return '${(amount / 100000).toStringAsFixed(2)} lakh rupees';
-  if (r >= 1000) return '${(amount / 1000).toStringAsFixed(1)} thousand rupees';
-  return '$r rupees';
+String _speakAmount(double amount, String langCode) {
+  final words = formatIndianAmountForSpeech(amount, langCode);
+  return switch (langCode) {
+    'ta' => '$words ரூபாய்',
+    'ml' => '$words രൂപ',
+    'hi' => '$words रुपये',
+    'te' => '$words రూపాయలు',
+    'kn' => '$words ರೂಪಾಯಿ',
+    _ => '$words rupees',
+  };
 }
 
 String _short(double v) {
@@ -1149,6 +1309,7 @@ class _InfoStrip extends StatelessWidget {
     required this.onChat,
     this.bell,
     this.onRingBell,
+    this.onEditBellInterval,
   });
   final int presentCount;
   final int totalMembers;
@@ -1159,42 +1320,55 @@ class _InfoStrip extends StatelessWidget {
   final VoidCallback onChat;
   final Map<String, dynamic>? bell;
   final VoidCallback? onRingBell;
+  final VoidCallback? onEditBellInterval;
 
   @override
   Widget build(BuildContext context) {
     final bellEnabled = bell?['enabled'] as bool? ?? false;
     final bellsRung = (bell?['bellsRung'] as num?)?.toInt() ?? 0;
     final bellCount = (bell?['bellCount'] as num?)?.toInt() ?? 0;
+    final intervalSeconds = (bell?['intervalSeconds'] as num?)?.toInt() ?? 60;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Row(
-        children: [
-          _chip(
-            icon: Icons.how_to_reg_rounded,
-            label: '$presentCount/$totalMembers',
-            onTap: onAttendance,
-          ),
-          const SizedBox(width: 8),
-          _chip(
-            icon: Icons.gavel_rounded,
-            label: sealed ? '$bidCount sealed' : '$bidCount bids',
-            onTap: onBids,
-          ),
-          if (bellEnabled) ...[
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            _chip(
+              icon: Icons.how_to_reg_rounded,
+              label: '$presentCount/$totalMembers',
+              onTap: onAttendance,
+            ),
             const SizedBox(width: 8),
             _chip(
-              icon: Icons.notifications_active_rounded,
-              label: '🔔 $bellsRung/$bellCount',
-              onTap: bellsRung < bellCount ? onRingBell : null,
+              icon: Icons.gavel_rounded,
+              label: sealed ? '$bidCount sealed' : '$bidCount bids',
+              onTap: onBids,
+            ),
+            if (bellEnabled) ...[
+              const SizedBox(width: 8),
+              _chip(
+                icon: Icons.notifications_active_rounded,
+                label: '🔔 $bellsRung/$bellCount',
+                onTap: bellsRung < bellCount ? onRingBell : null,
+              ),
+              if (onEditBellInterval != null) ...[
+                const SizedBox(width: 8),
+                _chip(
+                  icon: Icons.timer_outlined,
+                  label: '${intervalSeconds}s',
+                  onTap: onEditBellInterval,
+                ),
+              ],
+            ],
+            const SizedBox(width: 8),
+            _chip(
+              icon: Icons.forum_rounded,
+              label: 'Chat',
+              onTap: onChat,
             ),
           ],
-          const Spacer(),
-          _chip(
-            icon: Icons.forum_rounded,
-            label: 'Chat',
-            onTap: onChat,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1701,6 +1875,30 @@ class _CenterHub extends StatelessWidget {
                     style:
                         AppTypography.tiny.copyWith(color: AppColors.success),),
             ],
+          ] else if (roomStatus == 'paused') ...[
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'PAUSED · $timeText',
+                style: AppTypography.sectionTitle.copyWith(
+                  color: AppColors.warning,
+                  fontSize: 22,
+                  letterSpacing: 2,
+                ),
+              ),
+            ),
+            Text(
+              'Timer & bells held until resumed',
+              textAlign: TextAlign.center,
+              style: AppTypography.tiny.copyWith(color: AppColors.onInkMuted),
+            ),
+            if (!sealed && discount > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Best ₹${_short(prize)} · Discount ₹${_short(discount)}',
+                style: AppTypography.tiny.copyWith(color: AppColors.primary),
+              ),
+            ],
           ] else ...[
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -1741,10 +1939,13 @@ class _BottomBar extends StatelessWidget {
     required this.busy,
     required this.isAdmin,
     required this.roomOpen,
+    required this.roomPaused,
     required this.roomClosed,
     required this.hasWinner,
     required this.listening,
     required this.onOpen,
+    required this.onPause,
+    required this.onResume,
     required this.onClose,
     required this.onVoice,
     required this.onConfirm,
@@ -1754,10 +1955,13 @@ class _BottomBar extends StatelessWidget {
   final bool busy;
   final bool isAdmin;
   final bool roomOpen;
+  final bool roomPaused;
   final bool roomClosed;
   final bool hasWinner;
   final bool listening;
   final VoidCallback onOpen;
+  final VoidCallback onPause;
+  final VoidCallback onResume;
   final VoidCallback onClose;
   final VoidCallback onVoice;
   final VoidCallback onConfirm;
@@ -1815,7 +2019,11 @@ class _BottomBar extends StatelessWidget {
             ],
             Row(
               children: [
-                if (isAdmin && !roomOpen && !roomClosed && !hasWinner)
+                if (isAdmin &&
+                    !roomOpen &&
+                    !roomPaused &&
+                    !roomClosed &&
+                    !hasWinner)
                   Expanded(
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
@@ -1828,7 +2036,20 @@ class _BottomBar extends StatelessWidget {
                       label: const Text('Open room'),
                     ),
                   ),
-                if (isAdmin && roomOpen)
+                if (isAdmin && roomOpen) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.warning,
+                        side: const BorderSide(color: AppColors.warning),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: busy ? null : onPause,
+                      icon: const Icon(Icons.pause_rounded, size: 18),
+                      label: const Text('Pause'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
@@ -1838,9 +2059,37 @@ class _BottomBar extends StatelessWidget {
                       ),
                       onPressed: busy ? null : onClose,
                       icon: const Icon(Icons.stop_rounded, size: 18),
-                      label: const Text('Close bidding'),
+                      label: const Text('Close'),
                     ),
                   ),
+                ],
+                if (isAdmin && roomPaused) ...[
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.success,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: busy ? null : onResume,
+                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                      label: const Text('Resume'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.onInk,
+                        side: const BorderSide(color: AppColors.inkBorder),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: busy ? null : onClose,
+                      icon: const Icon(Icons.stop_rounded, size: 18),
+                      label: const Text('Close'),
+                    ),
+                  ),
+                ],
                 if (isAdmin && roomClosed && !hasWinner)
                   Expanded(
                     child: FilledButton.icon(
@@ -1854,7 +2103,8 @@ class _BottomBar extends StatelessWidget {
                       label: const Text('Confirm winner'),
                     ),
                   ),
-                if (isAdmin && (roomOpen || (roomClosed && !hasWinner)))
+                if (isAdmin &&
+                    (roomOpen || roomPaused || (roomClosed && !hasWinner)))
                   const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(

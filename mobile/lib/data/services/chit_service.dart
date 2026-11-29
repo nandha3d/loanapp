@@ -301,13 +301,15 @@ class ChitService {
     return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
   }
 
-  /// Open or close the live bidding room (action: 'open' | 'close').
+  /// Manage the live bidding room: 'open' | 'close' | 'ring' | 'pause' |
+  /// 'resume' | 'bell_interval'.
   Future<Map<String, dynamic>> roomAction(
     String groupId,
     String auctionId, {
     required String action,
     int? durationMinutes,
     int? autoExtendSeconds,
+    int? bellIntervalSeconds,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       Endpoints.chitAuctionRoom(groupId, auctionId),
@@ -315,10 +317,30 @@ class ChitService {
         'action': action,
         if (durationMinutes != null) 'durationMinutes': durationMinutes,
         if (autoExtendSeconds != null) 'autoExtendSeconds': autoExtendSeconds,
+        if (bellIntervalSeconds != null)
+          'bellIntervalSeconds': bellIntervalSeconds,
       },
     );
     return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
   }
+
+  Future<Map<String, dynamic>> pauseRoom(String groupId, String auctionId) =>
+      roomAction(groupId, auctionId, action: 'pause');
+
+  Future<Map<String, dynamic>> resumeRoom(String groupId, String auctionId) =>
+      roomAction(groupId, auctionId, action: 'resume');
+
+  Future<Map<String, dynamic>> updateBellInterval(
+    String groupId,
+    String auctionId,
+    int seconds,
+  ) =>
+      roomAction(
+        groupId,
+        auctionId,
+        action: 'bell_interval',
+        bellIntervalSeconds: seconds,
+      );
 
   /// Organizer admit/deny for a customer waiting in the room lobby.
   Future<void> decideAdmission(

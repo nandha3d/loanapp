@@ -858,7 +858,7 @@ class _NewCustomerScreenState extends ConsumerState<NewCustomerScreen> {
                             controller: _emailCtrl,
                             keyboardType: TextInputType.emailAddress,
                             style: AppTypography.body,
-                            decoration: _inputDec('name@example.com'),
+                            decoration: _inputDec('name@zolofunds.com'),
                           ),
                         ),
                       ),

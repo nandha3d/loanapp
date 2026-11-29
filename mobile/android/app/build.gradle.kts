@@ -132,6 +132,13 @@ android {
 
     buildTypes {
         release {
+            // Enable R8 code & resource shrinking for Play Store optimization.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Sign with the stable release keystore when present (CI + releases);
             // otherwise fall back to debug so local dev builds still work.
             signingConfig = if (hasReleaseKeystore)

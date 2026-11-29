@@ -1,0 +1,18 @@
+{
+  "build": "0.1.14 (36)",
+  "checked_on": "2026-11-29",
+  "enforce": false,
+  "checks": {
+    "demo_account": "todo",
+    "live_backend": "pass",
+    "review_notes": "todo",
+    "screenshots_match_build": "todo",
+    "account_deletion_device_test": "todo",
+    "privacy_labels_match_runtime": "todo",
+    "iap_reachable_by_reviewer": "na"
+  },
+  "notes": {
+    "live_backend": "Verified production origin https://app.zolofunds.com/api/v1 configured for Play and release builds.",
+    "iap_reachable_by_reviewer": "N/A. Enterprise B2B SaaS tenant companion app; no in-app digital goods or subscriptions are sold inside the Android client."
+  }
+}

@@ -19,6 +19,8 @@ class ChitBellState {
     required this.bellCount,
     required this.intervalSeconds,
     required this.autoClose,
+    this.paused = false,
+    this.nextBellAt,
   });
 
   final bool enabled;
@@ -26,12 +28,20 @@ class ChitBellState {
   final int bellCount;
   final int intervalSeconds;
   final bool autoClose;
+  final bool paused;
+  final DateTime? nextBellAt;
 
   bool get finalBellRung => bellsRung >= bellCount && bellCount > 0;
 
   factory ChitBellState.fromJson(Map<String, dynamic>? j) {
     if (j == null) {
-      return const ChitBellState(enabled: false, bellsRung: 0, bellCount: 0, intervalSeconds: 60, autoClose: true);
+      return const ChitBellState(
+        enabled: false,
+        bellsRung: 0,
+        bellCount: 0,
+        intervalSeconds: 60,
+        autoClose: true,
+      );
     }
     return ChitBellState(
       enabled: (j['enabled'] as bool?) ?? false,
@@ -39,6 +49,10 @@ class ChitBellState {
       bellCount: _i(j['bellCount']),
       intervalSeconds: _i(j['intervalSeconds']),
       autoClose: (j['autoClose'] as bool?) ?? true,
+      paused: (j['paused'] as bool?) ?? false,
+      nextBellAt: j['nextBellAt'] is String
+          ? DateTime.tryParse(j['nextBellAt'] as String)?.toLocal()
+          : null,
     );
   }
 
