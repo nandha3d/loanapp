@@ -59,7 +59,7 @@ export default function DeleteAccountPage() {
                 <tr>
                   <td><strong>Login &amp; sessions</strong></td>
                   <td><strong>Revoked and deleted</strong></td>
-                  <td>Password hash, active sessions and app login tokens are removed so the account can no longer be used.</td>
+                  <td>Password hash, active web sessions, Play staff sessions, and mobile login tokens are revoked and removed so the account can no longer be used.</td>
                 </tr>
                 <tr>
                   <td><strong>Personal details</strong></td>
@@ -98,7 +98,7 @@ export default function DeleteAccountPage() {
             <h2>3. Ways to request deletion</h2>
             <ul>
               <li><strong>Online form:</strong> fill in the form below (recommended).</li>
-              <li><strong>From the app:</strong> open the ZoloFund Android app → <strong>Settings → Request Account Deletion</strong>. This opens this page.</li>
+              <li><strong>From the Google Play staff app:</strong> open ZoloFund → <strong>Profile → Privacy → Request account deletion</strong> (or <strong>Settings → Request Account Deletion</strong> in web/legacy tools). This opens this page.</li>
               <li>
                 <strong>Email:</strong> write from your registered email to{' '}
                 <a href="mailto:support@zolofunds.com?subject=Account%20Deletion%20Request" style={{ color: 'var(--mk-primary)', fontWeight: 600 }}>support@zolofunds.com</a>{' '}

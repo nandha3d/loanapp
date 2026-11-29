@@ -22,6 +22,15 @@ export const playVerificationInput = z.discriminatedUnion('action', [
 
 export class PlayVerificationConflict extends Error {}
 
+export const PLAY_EVIDENCE_REF_RE = /^psv_[a-f0-9]{24}$/;
+
+export function playEvidenceSettingKey(ref: string): string {
+  if (!PLAY_EVIDENCE_REF_RE.test(ref)) {
+    throw new PlayVerificationConflict('Invalid evidence reference');
+  }
+  return `play_evidence:${ref}`;
+}
+
 export async function changePlayVerification(
   actor: { tenantId: string; userId: string; canReview: boolean },
   appType: ModuleKey,
@@ -79,6 +88,11 @@ export async function changePlayVerification(
         }),
       },
     });
-    return { status: changes.status, revision: input.revision + 1 };
+    return {
+      status: changes.status,
+      revision: input.revision + 1,
+      previousStatus: previous?.status ?? 'unsubmitted',
+      submittedBy: 'submittedBy' in changes ? changes.submittedBy : previous?.submittedBy ?? actor.userId,
+    };
   });
 }

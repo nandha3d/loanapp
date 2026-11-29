@@ -19,7 +19,7 @@ export const metadata = buildMetadata({
 });
 
 export default function TermsOfServicePage() {
-  const lastUpdated = 'October 10, 2026';
+  const lastUpdated = 'November 28, 2026';
 
   return (
     <>
@@ -93,7 +93,10 @@ export default function TermsOfServicePage() {
             <h2>Article 3: Scope of SaaS License Grant & Software Modules</h2>
             <p>
               Subject to timely payment of subscription fees and compliance with this Agreement, Zolo Funds grants you a non-exclusive, non-transferable,
-              non-sublicensable, revocable cloud license to access and operate the hosted multi-tenant software modules designated in your active subscription tier:
+              non-sublicensable, revocable cloud license to access and operate the hosted multi-tenant software modules designated in your active subscription tier.
+              <strong> Google Play Store Staff Edition:</strong> The unified Google Play app (<em>ZoloFund – Finance ERP</em>) provides strictly read-only
+              operational access for pre-authorized staff of already-subscribed organisations, with no consumer loans, borrower authentication,
+              file downloads, or in-app billing/checkout:
             </p>
             <ul>
               <li><strong>Micro Lending &amp; Daily Collection Module:</strong> Daily, weekly, bi-weekly, and monthly loan origination; flat and reducing balance EMI schedule computation; door-to-door field collection agent route management; GPS geo-stamped digital receipting; automated grace period tracking; and overdue penalty computation engines.</li>

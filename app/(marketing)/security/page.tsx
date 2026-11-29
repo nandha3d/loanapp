@@ -20,7 +20,7 @@ export const metadata = buildMetadata({
 // (Google Play User Data policy + DPDP Act). Do not add aspirational claims;
 // change the system first, then the page.
 export default function SecurityOverviewPage() {
-  const lastUpdated = 'October 11, 2026';
+  const lastUpdated = 'November 28, 2026';
 
   return (
     <>
@@ -90,12 +90,12 @@ export default function SecurityOverviewPage() {
               <li><strong>Login protection:</strong> sign-in and verification endpoints are rate-limited to slow down password guessing.</li>
             </ul>
 
-            <h2>4. The ZoloFund Android app</h2>
+            <h2>4. The ZoloFund Android app (Google Play unified staff edition)</h2>
             <ul>
-              <li><strong>App lock:</strong> optional fingerprint / face unlock using Android&apos;s biometric system. Biometric data stays on the phone.</li>
-              <li><strong>Login tokens:</strong> kept in Android Keystore-backed secure storage.</li>
-              <li><strong>Location:</strong> used only while the app is open, to stamp collections and visits. See the <Link href="/privacy" style={{ color: 'var(--mk-primary)', fontWeight: 600 }}>Privacy Policy</Link> for every permission.</li>
-              <li><strong>Camera &amp; photos:</strong> KYC and collateral photos are uploaded to your business&apos;s account; they are not saved to the phone gallery by the app.</li>
+              <li><strong>Memory-only short-lived sessions:</strong> Play staff sessions live solely in memory with a 15-minute expiry and are stored server-side only as SHA-256 hashes. Backgrounding suspends active views until re-verified.</li>
+              <li><strong>Hardened manifest &amp; zero sensitive permissions:</strong> Location, camera, microphone, contacts, SMS, call logs, media/storage, and biometric permissions are stripped from the Play manifest, cleartext HTTP is disabled (<code>usesCleartextTraffic=&quot;false&quot;</code>), and Android Auto Backup is disabled (<code>allowBackup=&quot;false&quot;</code>).</li>
+              <li><strong>No unreviewed third-party SDK traffic:</strong> Firebase Messaging, Analytics, and ML Kit auto-initialization are deactivated in the Play staff release.</li>
+              <li><strong>Server-enforced capability ceiling:</strong> The Play app is strictly read-only, gated by a versioned server policy and per-tenant maker-checker module verification with expiration and instant suspension controls.</li>
             </ul>
 
             <h2>5. Backups</h2>

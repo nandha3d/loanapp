@@ -4,15 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:zolofund/core/l10n/app_strings.dart';
+import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_theme.dart';
 import 'package:zolofund/features/play_staff/play_staff_controller.dart';
+import 'package:zolofund/features/play_staff/play_staff_prefs.dart';
 
 typedef _Translate = String Function(String);
 
 class PlayStaffApp extends StatefulWidget {
-  const PlayStaffApp({super.key, this.controller});
+  const PlayStaffApp({super.key, this.controller, this.prefsStore});
 
   final PlayStaffController? controller;
+  final PlayStaffPrefsStore? prefsStore;
 
   @override
   State<PlayStaffApp> createState() => _PlayStaffAppState();
@@ -21,9 +24,14 @@ class PlayStaffApp extends StatefulWidget {
 class _PlayStaffAppState extends State<PlayStaffApp>
     with WidgetsBindingObserver {
   late final controller = widget.controller ?? PlayStaffController();
+  late final PlayStaffPrefsStore _prefsStore =
+      widget.prefsStore ?? const FilePlayStaffPrefsStore();
   late AppLang language = AppLangX.fromCode(
     WidgetsBinding.instance.platformDispatcher.locale.languageCode,
   );
+  ThemeMode themeMode = ThemeMode.system;
+  bool _hasExplicitLanguage = false;
+  bool _hasExplicitTheme = false;
 
   String translate(String key) =>
       kStrings[key]?[language.code] ?? kStrings[key]?['en'] ?? key;
@@ -107,7 +115,42 @@ class _PlayStaffAppState extends State<PlayStaffApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_hydratePrefs());
   }
+
+  Future<void> _hydratePrefs() async {
+    final loaded = await _prefsStore.load();
+    if (!mounted) return;
+    setState(() {
+      if (!_hasExplicitLanguage && loaded.languageCode != null) {
+        language = AppLangX.fromCode(loaded.languageCode);
+      }
+      if (!_hasExplicitTheme && loaded.themeMode != null) {
+        themeMode = loaded.themeMode!;
+      }
+    });
+  }
+
+  void _setLanguage(AppLang value) {
+    _hasExplicitLanguage = true;
+    setState(() => language = value);
+    router.refresh();
+    unawaited(_prefsStore.save(language: language, themeMode: themeMode));
+  }
+
+  void _setThemeMode(ThemeMode value) {
+    _hasExplicitTheme = true;
+    setState(() => themeMode = value);
+    unawaited(_prefsStore.save(language: language, themeMode: themeMode));
+  }
+
+  bool _isEffectiveDark(BuildContext context) => switch (themeMode) {
+        ThemeMode.dark => true,
+        ThemeMode.light => false,
+        ThemeMode.system =>
+          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+              Brightness.dark,
+      };
 
   @override
   void dispose() {
@@ -128,13 +171,17 @@ class _PlayStaffAppState extends State<PlayStaffApp>
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp.router(
-        title: 'ZoloFund',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(useSystemFonts: true),
-        darkTheme: AppTheme.dark(useSystemFonts: true),
-        routerConfig: router,
-      );
+  Widget build(BuildContext context) {
+    AppColors.isDark = _isEffectiveDark(context);
+    return MaterialApp.router(
+      title: 'ZoloFund',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(useSystemFonts: true),
+      darkTheme: AppTheme.dark(useSystemFonts: true),
+      themeMode: themeMode,
+      routerConfig: router,
+    );
+  }
 
   Widget _shell(
     Widget child, {
@@ -145,7 +192,7 @@ class _PlayStaffAppState extends State<PlayStaffApp>
         animation: controller,
         builder: (context, _) => Scaffold(
           appBar: AppBar(
-            title: Text(title),
+            title: Text(title, overflow: TextOverflow.ellipsis),
             actions: [
               if (controller.signedIn)
                 IconButton(
@@ -153,13 +200,21 @@ class _PlayStaffAppState extends State<PlayStaffApp>
                   icon: const Icon(Icons.person_outline),
                   onPressed: () => context.push('/profile'),
                 ),
+              IconButton(
+                tooltip: translate('staff.dark_mode'),
+                icon: Icon(
+                  _isEffectiveDark(context)
+                      ? Icons.light_mode_outlined
+                      : Icons.dark_mode_outlined,
+                ),
+                onPressed: () => _setThemeMode(
+                  _isEffectiveDark(context) ? ThemeMode.light : ThemeMode.dark,
+                ),
+              ),
               PopupMenuButton<AppLang>(
                 tooltip: translate('set.language'),
                 icon: const Icon(Icons.language),
-                onSelected: (value) {
-                  setState(() => language = value);
-                  router.refresh();
-                },
+                onSelected: _setLanguage,
                 itemBuilder: (_) => [
                   for (final item in AppLang.values)
                     PopupMenuItem(value: item, child: Text(item.nativeName)),
@@ -228,6 +283,12 @@ class _PlayStaffAppState extends State<PlayStaffApp>
             ListTile(
               title: Text(controller.name),
               subtitle: Text(controller.organisation),
+            ),
+            SwitchListTile(
+              title: Text(translate('staff.dark_mode')),
+              value: _isEffectiveDark(context),
+              onChanged: (enabled) =>
+                  _setThemeMode(enabled ? ThemeMode.dark : ThemeMode.light),
             ),
             ListTile(
               title: Text(translate('portal.modules')),

@@ -109,6 +109,14 @@ const Map<String, Map<String, String>> kStrings = {
     'kn': 'ಖಾತೆ ಅಳಿಸಲು ವಿನಂತಿಸಿ',
     'ml': 'അക്കൗണ്ട് ഇല്ലാതാക്കാൻ അഭ്യർത്ഥിക്കുക',
   },
+  'staff.dark_mode': {
+    'en': 'Dark mode',
+    'ta': 'இருண்ட பயன்முறை',
+    'hi': 'डार्क मोड',
+    'te': 'డార్క్ మోడ్',
+    'kn': 'ಡಾರ್ಕ್ ಮೋಡ್',
+    'ml': 'ഡാർക്ക് മോഡ്',
+  },
   'staff.principal': {
     'en': 'Principal',
     'ta': 'அசல் தொகை',

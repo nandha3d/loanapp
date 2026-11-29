@@ -10,6 +10,7 @@ import { GET as workspaces } from '@/app/api/v1/play/workspaces/route';
 import { GET as portfolio } from '@/app/api/v1/play/portfolio/route';
 import { verifyMobileToken } from '@/lib/api/v1-auth';
 import { getPlayPortfolio } from '@/lib/playStaff/portfolio';
+import { purgeExpiredPlayStaffSessions, revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 import { getPlayStaffAccount } from '@/lib/playStaff/session';
 import { changePlayVerification, PlayVerificationConflict } from '@/lib/playStaff/verification';
 import { ALL_MODULES } from '@/types/modules';
@@ -104,13 +105,18 @@ test('verification requires an independent reviewer and records scope-aware revi
   const submitter = { tenantId: tenant.id, userId: actor.id, canReview: true };
   const input = { action: 'submit', revision: 0, jurisdiction: 'Test jurisdiction',
     legalEntityRef: 'test-org', classification: 'Synthetic decision', evidenceRef: 'test-proof' } as const;
-  assert.deepEqual(await changePlayVerification(submitter, 'property', input), { status: 'pending', revision: 1 });
+  assert.deepEqual(await changePlayVerification(submitter, 'property', input), {
+    status: 'pending',
+    revision: 1,
+    previousStatus: 'unsubmitted',
+    submittedBy: actor.id,
+  });
   const reject = { action: 'reject', revision: 1, decisionRef: 'test-rejection' } as const;
   await assert.rejects(changePlayVerification(submitter, 'property', reject), PlayVerificationConflict);
   await assert.rejects(changePlayVerification(submitter, 'property', input), PlayVerificationConflict);
-  assert.deepEqual(
+    assert.deepEqual(
     await changePlayVerification({ ...submitter, userId: reviewer.id }, 'property', reject),
-    { status: 'rejected', revision: 2 },
+    { status: 'rejected', revision: 2, previousStatus: 'pending', submittedBy: actor.id },
   );
   assert.equal(await prisma.auditLog.count({
     where: { tenantId: tenant.id, entityType: 'play_staff_verification', entityId: 'property' },
@@ -220,4 +226,53 @@ test('six data projections use tenant, module and branch scope with synthetic le
       assert.ok(await getPlayPortfolio(agentAccount, active, { record: loan.id }));
     }
   }
+});
+
+test('account deletion revokes Play and mobile tokens and maintenance purges expired sessions', async () => {
+  const { tenant, actor } = await fixture();
+  const now = new Date();
+  const expiredAt = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
+  const futureAt = new Date(now.getTime() + 15 * 60 * 1000);
+
+  const activeHash = randomBytes(32).toString('hex');
+  const staleHash = randomBytes(32).toString('hex');
+  await prisma.playStaffSession.createMany({
+    data: [
+      {
+        tokenHash: activeHash,
+        tenantId: tenant.id,
+        userId: actor.id,
+        accountVersion: actor.updatedAt,
+        policyVersion: 'play-staff-v1',
+        expiresAt: futureAt,
+      },
+      {
+        tokenHash: staleHash,
+        tenantId: tenant.id,
+        userId: actor.id,
+        accountVersion: actor.updatedAt,
+        policyVersion: 'play-staff-v1',
+        expiresAt: expiredAt,
+      },
+    ],
+  });
+  await prisma.mobileRefreshToken.create({
+    data: {
+      token: `refresh-${randomBytes(8).toString('hex')}`,
+      userId: actor.id,
+      tenantId: tenant.id,
+      expiresAt: futureAt,
+    },
+  });
+
+  const revoked = await prisma.$transaction((tx) =>
+    revokeAllSessionsForUser(tx, { tenantId: tenant.id, userId: actor.id, now }),
+  );
+  assert.equal(revoked.playSessionsRevoked, 2);
+  assert.equal(revoked.mobileTokensRevoked, 1);
+
+  const purgeResult = await purgeExpiredPlayStaffSessions({ now, retentionDays: 7 });
+  assert.ok(purgeResult.deleted >= 1);
+  assert.equal(await prisma.playStaffSession.findUnique({ where: { tokenHash: staleHash } }), null);
+  assert.ok(await prisma.playStaffSession.findUnique({ where: { tokenHash: activeHash } }));
 });

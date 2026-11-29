@@ -19,7 +19,7 @@ export const metadata = buildMetadata({
 });
 
 export default function RefundPolicyPage() {
-  const lastUpdated = 'October 10, 2026';
+  const lastUpdated = 'November 28, 2026';
 
   return (
     <>
@@ -53,8 +53,9 @@ export default function RefundPolicyPage() {
             <div className="mk-legal-callout mk-legal-callout--alert">
               <strong>COMMERCIAL POLICY HIGHLIGHT:</strong>
               <p style={{ marginTop: 8, marginBottom: 0 }}>
-                Zolo Funds provides a <strong>15-Day Full-Feature Free Trial</strong> on paid plans with zero payment card commitment so organizations
-                can thoroughly evaluate all lending modules, field collection apps, and accounting ledgers before paying any fees.
+                Zolo Funds provides a <strong>15-Day Full-Feature Free Trial</strong> on paid web plans with zero payment card commitment so organizations
+                can thoroughly evaluate modules and accounting ledgers before paying any fees. The Google Play Android app (<strong>ZoloFund – Finance ERP</strong>)
+                is a free companion staff viewer with <strong>no in-app purchases, SaaS signups, or billing checkout</strong>; all subscriptions are managed exclusively on the web portal.
                 Consequently, recurring subscription fees are generally non-refundable once a billing cycle commences, except in cases of
                 verified billing discrepancies, duplicate charges, or statutory cancellation requests detailed in this Policy.
               </p>

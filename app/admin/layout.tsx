@@ -78,6 +78,12 @@ export default async function AdminLayout({
                 Master Users
               </Link>
             )}
+            {userRole === 'superadmin' && (
+              <Link href="/admin/play-verification">
+                <span className="material-icons-outlined">verified_user</span>
+                Play Store Verification
+              </Link>
+            )}
             {userRole === 'admin' && (
               <Link href="/admin/team" className="active">
                 <span className="material-icons-outlined">people</span>

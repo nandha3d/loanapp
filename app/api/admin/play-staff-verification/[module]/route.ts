@@ -2,9 +2,18 @@ import { auth } from '@/lib/auth';
 import prisma from '@/lib/db';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { isModuleKey } from '@/types/modules';
+import { playPolicy } from '@/lib/playStaff/policy';
 import { changePlayVerification, PlayVerificationConflict, playVerificationInput } from '@/lib/playStaff/verification';
+import { notifyPlayVerificationChange } from '@/lib/playStaff/verificationNotify';
 
 type RouteParams = { params: Promise<{ module: string }> };
+
+function configuredReviewerIds(): string[] {
+  return (process.env.PLAY_STAFF_REVIEWER_IDS ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
 
 async function getVerificationActor() {
   const session = await auth();
@@ -28,13 +37,21 @@ export async function GET(_request: Request, { params }: RouteParams) {
     where: { tenantId_appType: { tenantId: actor.tenantId, appType: module } },
     select: {
       status: true, revision: true, reviewedAt: true, validUntil: true, decisionRef: true,
-      evidenceRef: true, classification: true, jurisdiction: true, capabilities: true,
+      evidenceRef: true, classification: true, jurisdiction: true, legalEntityRef: true,
+      capabilities: true, submittedBy: true,
     },
   });
   const effectiveStatus = record?.status === 'verified' && (!record.validUntil || record.validUntil <= new Date())
     ? 'expired'
     : record?.status ?? 'unsubmitted';
-  const response = ok({ ...record, effectiveStatus, revision: record?.revision ?? 0 });
+  const reviewers = configuredReviewerIds();
+  const response = ok({
+    ...record,
+    effectiveStatus,
+    revision: record?.revision ?? 0,
+    canReview: reviewers.includes(actor.id),
+    policyCeiling: playPolicy.capabilities.get(module) ?? [],
+  });
   response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
@@ -52,11 +69,26 @@ export async function POST(request: Request, { params }: RouteParams) {
   if (!isModuleKey(module)) return fail('Module not found', 404);
   const input = playVerificationInput.safeParse(await request.json().catch(() => null));
   if (!input.success) return fail('Invalid verification request', 400);
-  const reviewers = (process.env.PLAY_STAFF_REVIEWER_IDS ?? '').split(',').map((id) => id.trim());
+  const reviewers = configuredReviewerIds();
   const canReview = reviewers.includes(actor.id);
   if (input.data.action !== 'submit' && !canReview) return fail('Forbidden', 403);
   try {
-    return ok(await changePlayVerification({ tenantId: actor.tenantId, userId: actor.id, canReview }, module, input.data));
+    const result = await changePlayVerification(
+      { tenantId: actor.tenantId, userId: actor.id, canReview },
+      module,
+      input.data,
+    );
+    await notifyPlayVerificationChange({
+      tenantId: actor.tenantId,
+      appType: module,
+      action: input.data.action,
+      actorUserId: actor.id,
+      submittedBy: result.submittedBy,
+      revision: result.revision,
+      reviewerIds: reviewers,
+      decisionRef: 'decisionRef' in input.data ? input.data.decisionRef : null,
+    });
+    return ok({ status: result.status, revision: result.revision });
   } catch (error) {
     if (error instanceof PlayVerificationConflict ||
         (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002')) {
