@@ -26,6 +26,7 @@ class _PlayStaffAppState extends State<PlayStaffApp>
   late final controller = widget.controller ?? PlayStaffController();
   late final PlayStaffPrefsStore _prefsStore =
       widget.prefsStore ?? const FilePlayStaffPrefsStore();
+  final _uiVersion = ValueNotifier<int>(0);
   late AppLang language = AppLangX.fromCode(
     WidgetsBinding.instance.platformDispatcher.locale.languageCode,
   );
@@ -129,11 +130,14 @@ class _PlayStaffAppState extends State<PlayStaffApp>
         themeMode = loaded.themeMode!;
       }
     });
+    _uiVersion.value++;
+    router.refresh();
   }
 
   void _setLanguage(AppLang value) {
     _hasExplicitLanguage = true;
     setState(() => language = value);
+    _uiVersion.value++;
     router.refresh();
     unawaited(_prefsStore.save(language: language, themeMode: themeMode));
   }
@@ -141,6 +145,8 @@ class _PlayStaffAppState extends State<PlayStaffApp>
   void _setThemeMode(ThemeMode value) {
     _hasExplicitTheme = true;
     setState(() => themeMode = value);
+    _uiVersion.value++;
+    router.refresh();
     unawaited(_prefsStore.save(language: language, themeMode: themeMode));
   }
 
@@ -155,6 +161,7 @@ class _PlayStaffAppState extends State<PlayStaffApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _uiVersion.dispose();
     router.dispose();
     if (widget.controller == null) controller.dispose();
     super.dispose();
@@ -189,7 +196,7 @@ class _PlayStaffAppState extends State<PlayStaffApp>
     bool hideOnRefresh = false,
   }) =>
       AnimatedBuilder(
-        animation: controller,
+        animation: Listenable.merge([controller, _uiVersion]),
         builder: (context, _) => Scaffold(
           appBar: AppBar(
             title: Text(title, overflow: TextOverflow.ellipsis),

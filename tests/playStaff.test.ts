@@ -34,7 +34,9 @@ test('reviewed policies reject unsupported, duplicate and cross-module operation
     }), /Invalid Play capability/);
   }
   assert.throws(() => compilePlayPolicy({
-    ...reviewed, capabilities: { ...reviewed.capabilities, microlending: ['portfolio.read'] },
+    ...reviewed,
+    approvalEvidence: null,
+    capabilities: { ...reviewed.capabilities, microlending: ['portfolio.read'] },
   }), /require approval evidence/);
 });
 
