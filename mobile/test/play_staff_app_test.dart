@@ -6,6 +6,7 @@ import 'package:zolofund/core/config/play_staff_policy.generated.dart';
 import 'package:zolofund/core/l10n/app_strings.dart';
 import 'package:zolofund/features/play_staff/play_staff_app.dart';
 import 'package:zolofund/features/play_staff/play_staff_controller.dart';
+import 'package:zolofund/features/play_staff/play_staff_prefs.dart';
 
 void main() {
   test('server cannot add a module capability to the reviewed ceiling', () {
@@ -130,6 +131,54 @@ void main() {
     expect(find.text('Contract property'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('language and theme preferences persist across app restarts',
+      (tester) async {
+    final store = _InMemoryPrefsStore();
+    final first = _ApprovedWorkspaceFixture();
+    addTearDown(first.dispose);
+    await tester.pumpWidget(PlayStaffApp(controller: first, prefsStore: store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.language));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(AppLang.ta.nativeName));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['staff.module.property']!['ta']!), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+    await tester.pumpAndSettle();
+    expect(store.savedThemeMode, ThemeMode.dark);
+    expect(store.savedLanguage, AppLang.ta);
+
+    // Simulate process restart with a fresh PlayStaffApp reading the same store.
+    final second = _ApprovedWorkspaceFixture();
+    addTearDown(second.dispose);
+    await tester.pumpWidget(PlayStaffApp(controller: second, prefsStore: store));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['staff.module.property']!['ta']!), findsOneWidget);
+    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+  });
+}
+
+class _InMemoryPrefsStore implements PlayStaffPrefsStore {
+  AppLang? savedLanguage;
+  ThemeMode? savedThemeMode;
+
+  @override
+  Future<PlayStaffUiPrefs> load() async => PlayStaffUiPrefs(
+        languageCode: savedLanguage?.code,
+        themeMode: savedThemeMode,
+      );
+
+  @override
+  Future<void> save({
+    required AppLang language,
+    required ThemeMode themeMode,
+  }) async {
+    savedLanguage = language;
+    savedThemeMode = themeMode;
+  }
 }
 
 class _ApprovedWorkspaceFixture extends PlayStaffController {

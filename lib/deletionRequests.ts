@@ -124,6 +124,15 @@ export async function countOpenDeletionRequests(): Promise<number> {
   }
 }
 
+export async function getDeletionRequestById(id: string): Promise<DeletionRequestRecord | null> {
+  await ensureDeletionRequestsTable();
+  const rows = await prisma.$queryRawUnsafe<DeletionRequestRecord[]>(
+    `SELECT * FROM account_deletion_requests WHERE id = ? LIMIT 1`,
+    id,
+  );
+  return rows[0] ?? null;
+}
+
 export async function updateDeletionRequestStatus(id: string, status: DeletionStatus, adminNote?: string | null) {
   await ensureDeletionRequestsTable();
   await prisma.$queryRawUnsafe(

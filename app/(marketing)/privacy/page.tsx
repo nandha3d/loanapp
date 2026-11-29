@@ -20,7 +20,7 @@ export const metadata = buildMetadata({
 });
 
 export default function PrivacyPolicyPage() {
-  const lastUpdated = 'October 11, 2026';
+  const lastUpdated = 'November 28, 2026';
 
   return (
     <>
@@ -122,81 +122,62 @@ export default function PrivacyPolicyPage() {
 
             <h2>4. Android Mobile Application Permissions (Google Play Store Disclosure)</h2>
             <p>
-              The ZoloFund Android app is used by the staff of lending businesses (owners, branch managers and field collection agents). It does not
-              offer loans to consumers. Every permission the app requests is listed below with its purpose:
+              The Google Play Store edition of ZoloFund (<strong>ZoloFund – Finance ERP</strong>, package <code>com.zolofund.app</code>) is a
+              read-only staff companion application for authorised personnel of verified businesses. It does not offer loans to consumers,
+              does not support borrower login or SaaS checkout, and does not perform offline financial writes.
             </p>
 
             <table className="mk-legal-table">
               <thead>
                 <tr>
                   <th>Android System Permission</th>
-                  <th>Core Feature / Use Case</th>
+                  <th>Google Play Unified Staff App Status</th>
                   <th>Data Access &amp; Storage Policy</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>ACCESS_FINE_LOCATION &amp; ACCESS_COARSE_LOCATION</strong></td>
-                  <td>GPS Collection Verification &amp; Fraud Prevention</td>
+                  <td><strong>INTERNET &amp; ACCESS_NETWORK_STATE</strong></td>
+                  <td><strong>Active (Normal permissions)</strong></td>
                   <td>
-                    Used while the app is open. When a field officer records a collection or a customer visit, the latitude, longitude, accuracy and
-                    time are saved with the record so the business can confirm the visit really happened. While the collection route screen is open,
-                    the app also sends the officer&apos;s location about every 30 seconds so the office can follow route progress; this stops when the
-                    screen is closed. Readings from fake-GPS apps are flagged. The ZoloFund app does <strong>not</strong> collect location in the background.
+                    Used strictly to authenticate staff credentials (and optional TOTP) and fetch read-only workspace and portfolio views
+                    over HTTPS (TLS 1.2 or higher) from <code>https://app.zolofunds.com/api/v1/play</code>. Staff session tokens are
+                    held only in device memory (15-minute lifetime) and stored server-side solely as SHA-256 hashes.
                   </td>
                 </tr>
                 <tr>
-                  <td><strong>CAMERA</strong></td>
-                  <td>KYC Document Digitization &amp; Borrower Verification</td>
+                  <td><strong>ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION &amp; ACCESS_BACKGROUND_LOCATION</strong></td>
+                  <td><strong>Removed / Not Requested</strong></td>
                   <td>
-                    Used to photograph customers, KYC documents and collateral, and to scan payment QR codes. Images are compressed on the device and uploaded
-                    over HTTPS (TLS 1.2 or higher). Face detection (to frame customer photos) and QR scanning run on the device using Google ML Kit; no face
-                    data is sent to our servers beyond the photo itself.
+                    Explicitly stripped from the Google Play unified staff manifest. The Play Store app never requests or collects device location.
                   </td>
                 </tr>
                 <tr>
-                  <td><strong>RECORD_AUDIO</strong></td>
-                  <td>Voice-Assisted Collection Entry (Speech-to-Text)</td>
+                  <td><strong>CAMERA, RECORD_AUDIO, READ_MEDIA_IMAGES &amp; Storage</strong></td>
+                  <td><strong>Removed / Not Requested</strong></td>
                   <td>
-                    Enables collection officers to speak customer names or installment amounts into the field run sheet (hands-free entry).
-                    Audio goes only to the phone&apos;s speech-recognition service (on the device or Google&apos;s, depending on the phone) while voice entry is active;
-                    the app receives text only. <strong>ZoloFund never records, stores or uploads audio.</strong>
+                    Explicitly stripped from the Google Play unified staff manifest. The Play Store app does not access the camera, microphone,
+                    photos, videos, or external storage, and performs no file exports or downloads.
                   </td>
                 </tr>
                 <tr>
-                  <td><strong>READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE</strong></td>
-                  <td>Receipt PDF Sharing &amp; Document Upload</td>
+                  <td><strong>READ_CONTACTS, READ_CALL_LOG, READ_SMS, USE_BIOMETRIC &amp; POST_NOTIFICATIONS</strong></td>
+                  <td><strong>Removed / Not Requested</strong></td>
                   <td>
-                    Enables field officers to save digital PDF repayment receipts to the device storage and select customer collateral photos from the gallery.
-                    The app does not access, scan, or index unrelated private media.
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>USE_BIOMETRIC</strong></td>
-                  <td>Biometric Application Lock</td>
-                  <td>
-                    Allows loan officers to unlock the app using fingerprint or Face ID. <strong>Biometric authentication is handled entirely by Android Keystore on the physical hardware enclave.</strong>
-                    Raw biometric templates are never transmitted to Zolo Funds servers.
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>POST_NOTIFICATIONS</strong></td>
-                  <td>Transactional &amp; Operational Alerts</td>
-                  <td>
-                    Delivers real-time notifications for pending loan approvals, overdue bucket transitions, cash float remittances, and collection receipts.
+                    Explicitly stripped from the Google Play unified staff manifest. Push notification services, analytics collection,
+                    and ML Kit dependencies are deactivated in the Play Store build.
                   </td>
                 </tr>
               </tbody>
             </table>
 
             <div className="mk-legal-callout">
-              <strong>EXPLICIT NEGATIVE DISCLOSURE — RESTRICTED PERMISSIONS NOT ACCESSED:</strong>
+              <strong>EXPLICIT NEGATIVE DISCLOSURE — RESTRICTED DATA &amp; PERMISSIONS NOT ACCESSED:</strong>
               <p style={{ marginTop: 6, marginBottom: 0 }}>
-                In compliance with Google Play Store Financial Services Policy, the ZoloFund Android app <strong>DOES NOT</strong> request, access, or collect:
-                <br />• <strong>READ_CONTACTS:</strong> We never access or exfiltrate your address book or borrower contact lists.
-                <br />• <strong>READ_CALL_LOG:</strong> We never inspect your incoming or outgoing call logs.
-                <br />• <strong>READ_SMS:</strong> We never read personal text messages or banking SMS notifications.
-                <br />• <strong>ACCESS_MEDIA_LOCATION:</strong> We do not scan EXIF metadata from unrelated personal photos.
+                In compliance with Google Play Store Financial Services Policy, the Google Play ZoloFund staff app <strong>DOES NOT</strong> request, access, or collect:
+                <br />• <strong>Location, Camera, Microphone, Contacts, SMS, Call Logs, Media/Storage, or Advertising ID:</strong> Stripped at manifest merge and verified prior to release.
+                <br />• <strong>Aadhaar, PAN, KYC Documents &amp; Customer Phone Numbers:</strong> Omitted from Google Play staff API portfolio projections.
+                <br />• <strong>Web Portal / Private Enterprise Tools:</strong> Features such as field GPS stamps, KYC camera uploads, voice entry, or Razorpay subscription billing apply only on the web portal or private non-Play enterprise distributions, never in the Google Play staff app.
               </p>
             </div>
 
@@ -220,17 +201,18 @@ export default function PrivacyPolicyPage() {
             </div>
 
             <h2>7. Third-Party Sub-Processors &amp; Infrastructure Partners</h2>
-            <p>We use the following service providers. Some are used only when a lender turns the feature on:</p>
+            <p>
+              The Google Play unified staff app communicates solely with our Mumbai-hosted application servers (<code>https://app.zolofunds.com</code>)
+              and keeps Firebase/push and ML Kit auto-initialization disabled. The following service providers apply only to our web portal or private
+              enterprise configurations when enabled by a licensed organisation:
+            </p>
             <ul>
-              <li><strong>Firebase Cloud Messaging (Google LLC):</strong> Real-time push notification delivery to Android smartphones.</li>
-              <li><strong>Razorpay Software Private Limited:</strong> PCI-DSS Level 1 certified payment gateway facilitating subscription billing for software plans.</li>
-              <li><strong>Hostinger International Ltd:</strong> virtual private server hosting our application and database in Mumbai, India.</li>
-              <li><strong>Digio Internet Pvt Ltd:</strong> Aadhaar OTP e-KYC and video KYC, when the lender enables KYC.</li>
-              <li><strong>CRIF High Mark and TransUnion CIBIL:</strong> credit reports, when the lender runs a bureau check.</li>
-              <li><strong>Google LLC:</strong> Google Sign-In (optional login), Firebase Cloud Messaging (push notifications) and on-device ML Kit (photo framing, QR scanning).</li>
-              <li><strong>Map tile provider:</strong> map images in the app and portal; the provider sees the device IP address and the map area being viewed.</li>
-              <li><strong>Meta WhatsApp Business Cloud API:</strong> Optional transactional messaging service used to send digital repayment receipts and overdue alerts directly to borrowers upon Lender configuration.</li>
-              <li><strong>MSG91 / Telemark Telecom Services:</strong> Optional DLT-registered SMS gateway for dispatching OTPs and payment acknowledgments.</li>
+              <li><strong>Hostinger International Ltd:</strong> Virtual private server hosting our application and database in Mumbai, India (active for both web and Play staff APIs).</li>
+              <li><strong>Razorpay Software Private Limited (Web portal only):</strong> PCI-DSS Level 1 certified payment gateway facilitating web subscription billing; absent from the Google Play unified staff app.</li>
+              <li><strong>Digio Internet Pvt Ltd (Web / Private Enterprise only):</strong> Aadhaar OTP e-KYC and video KYC when enabled by the lender on web/enterprise tools; not used in the Google Play staff app.</li>
+              <li><strong>CRIF High Mark and TransUnion CIBIL (Web / Private Enterprise only):</strong> Credit bureau reports when enabled by the lender on web/enterprise tools; not used in the Google Play staff app.</li>
+              <li><strong>Firebase Cloud Messaging &amp; Google Sign-In (Web / Private Enterprise only):</strong> Disabled in the Google Play unified staff build (auto-init and analytics deactivated).</li>
+              <li><strong>Meta WhatsApp Business Cloud API &amp; MSG91 (Web / Server-side only):</strong> Optional transactional messaging dispatched server-side when configured by a lender.</li>
             </ul>
 
             <h2>8. Data Security &amp; Cryptographic Standards</h2>
@@ -267,13 +249,13 @@ export default function PrivacyPolicyPage() {
             </p>
             <ol>
               <li><strong>Dedicated Deletion Portal:</strong> Visit our public <Link href="/delete-account" style={{ color: 'var(--mk-primary)', fontWeight: 700 }}>Data &amp; Account Deletion Request Portal (/delete-account)</Link>.</li>
-              <li><strong>In-App Settings:</strong> Navigate to <strong>Settings → Request Account Deletion</strong> in the ZoloFund Android application.</li>
+              <li><strong>In-App (Google Play Unified Staff App):</strong> Navigate to <strong>Profile → Privacy → Request account deletion</strong> (or <strong>Settings → Request Account Deletion</strong> in web/legacy tools).</li>
               <li><strong>Email Verification:</strong> Send an email from your registered email address to <a href="mailto:support@zolofunds.com" style={{ color: 'var(--mk-primary)', fontWeight: 600 }}>support@zolofunds.com</a> with the subject line <em>&quot;Account Deletion Request&quot;</em>.</li>
             </ol>
             <p>
-              <strong>Processing Window:</strong> User authentication credentials, login sessions, mobile device tokens, and personal contact identifiers
-              are permanently wiped within <strong>seven (7) business days</strong> of identity confirmation. Non-personal historical financial ledgers
-              are archived in anonymized form to comply with statutory audit mandates.
+              <strong>Processing Window:</strong> User authentication credentials, all active Play staff sessions, web sessions, mobile refresh tokens,
+              and personal contact identifiers are permanently revoked and wiped within <strong>seven (7) business days</strong> of identity confirmation.
+              Non-personal historical financial ledgers are retained in anonymized/statutory form only where Indian law mandates.
             </p>
 
             <h2>11. Cross-Border Data Transfer &amp; Indian Data Residency</h2>

@@ -4,7 +4,9 @@ import { randomBytes } from 'node:crypto';
 import reviewed from '@/config/play-staff-policy.json';
 import { ALL_MODULES } from '@/types/modules';
 import { compilePlayPolicy, effectivePlayCapabilities, isPlayStaffRole, playPolicy } from '@/lib/playStaff/policy';
+import { resolvePlaySessionRetentionDays } from '@/lib/playStaff/maintenance';
 import { getPlayStaffAccount, playTokenHash } from '@/lib/playStaff/session';
+import { playEvidenceSettingKey, PlayVerificationConflict } from '@/lib/playStaff/verification';
 import { findPlayWorkspace, type PlayWorkspace } from '@/lib/playStaff/workspaces';
 
 test('the policy covers every known vertical and a policy without evidence grants no operations', () => {
@@ -86,4 +88,17 @@ test('Play sessions have an independent bearer format and global switch defaults
   } finally {
     if (previous !== undefined) process.env.PLAY_STAFF_ENABLED = previous;
   }
+});
+
+test('Play session retention defaults safely and opaque evidence keys reject invalid refs', () => {
+  assert.equal(resolvePlaySessionRetentionDays(undefined), 7);
+  assert.equal(resolvePlaySessionRetentionDays('30'), 30);
+  assert.equal(resolvePlaySessionRetentionDays('0'), 0);
+  assert.equal(resolvePlaySessionRetentionDays('-5'), 7);
+  assert.equal(resolvePlaySessionRetentionDays('999'), 7);
+
+  const validRef = `psv_${'a1b2c3d4e5f6'.repeat(2)}`;
+  assert.equal(playEvidenceSettingKey(validRef), `play_evidence:${validRef}`);
+  assert.throws(() => playEvidenceSettingKey('../secret'), PlayVerificationConflict);
+  assert.throws(() => playEvidenceSettingKey('psv_short'), PlayVerificationConflict);
 });

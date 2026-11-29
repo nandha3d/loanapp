@@ -29,15 +29,18 @@ normal deployment and authentication paths.
    `flutter run --dart-define=PLAY_STAFF_INTERNAL=true --dart-define=PLAY_STAFF_STAGING_API=https://your-staging-host/api/v1/play`.
    The internal profile cannot generate a release variant. Use the approved
    policy on staging to validate positive access.
-5. Tenant superadmins use the web session-protected
-   `/api/admin/play-staff-verification/{module}` API to read the current
-   revision and submit evidence metadata. Use opaque references to evidence in
-   controlled storage. An independently authorised reviewer approves or
-   rejects the pending revision and can suspend a verified revision.
-   Approval requires a future expiry and a subset of the release grants.
-   Review expiration and suspension with the tenant administrator. Schedule
-   deletion of expired Play session rows in the controlled DB maintenance
-   process, subject to the approved retention schedule.
+5. Tenant superadmins use `/admin/play-verification` (backed by
+   `/api/admin/play-staff-verification/{module}` and opaque controlled evidence
+   uploads at `/api/admin/play-staff-verification/evidence`) to read the current
+   revision and submit evidence metadata. An independently authorised reviewer
+   approves or rejects the pending revision and can suspend a verified
+   revision. Approval requires a future expiry and a subset of the release
+   grants. Review expiration and suspension with the tenant administrator.
+   Schedule `GET /api/cron/play-session-purge` (with `CRON_SECRET`) to delete
+   expired/revoked Play session rows past `PLAY_SESSION_RETENTION_DAYS` (default
+   7 days). Completing a staff deletion request in `/admin/deletion-requests`
+   automatically revokes active `play_staff_sessions`, `mobile_refresh_tokens`,
+   and device tokens.
 
 ## Validate and sign
 
