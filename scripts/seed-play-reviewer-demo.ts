@@ -48,6 +48,7 @@ async function main() {
     update: {
       plan: 'enterprise',
       status: 'active',
+      currentPeriodEnd: oneYearLater,
       maxActiveLoans: 500,
       maxAgents: 50,
       maxBranches: 10,
@@ -58,6 +59,7 @@ async function main() {
       tenantId: tenant.id,
       plan: 'enterprise',
       status: 'active',
+      currentPeriodEnd: oneYearLater,
       maxActiveLoans: 500,
       maxAgents: 50,
       maxBranches: 10,
@@ -87,6 +89,11 @@ async function main() {
     role: 'superadmin',
     appType: 'chitfunds',
     passwordHash,
+  });
+
+  await prisma.branch.update({
+    where: { id: branch.id },
+    data: { superadminId: adminUser.id },
   });
 
   const opsChecker = await upsertDemoUser({
@@ -227,11 +234,32 @@ async function main() {
     });
   }
 
+  const demoLoanCustomer = await prisma.customer.upsert({
+    where: { tenantId_customerCode: { tenantId: tenant.id, customerCode: 'DEMO-ML-CUST-001' } },
+    update: { name: 'Demo Micro Borrower', appType: 'microlending', branchId: branch.id, status: 'active' },
+    create: {
+      tenantId: tenant.id,
+      branchId: branch.id,
+      customerCode: 'DEMO-ML-CUST-001',
+      name: 'Demo Micro Borrower',
+      phone: '9000088802',
+      address: 'Synthetic Demo Address 2, Erode',
+      appType: 'microlending',
+      status: 'active',
+      kycStatus: 'verified',
+    },
+  });
+
   const existingLoan = await prisma.loan.findFirst({
     where: { tenantId: tenant.id, loanCode: 'LN-DEMO-001', deletedAt: null },
     select: { id: true },
   });
-  if (!existingLoan) {
+  if (existingLoan) {
+    await prisma.loan.update({
+      where: { id: existingLoan.id },
+      data: { customerId: demoLoanCustomer.id, branchId: branch.id, appType: 'microlending' },
+    });
+  } else {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     const loan = await prisma.loan.create({
@@ -239,7 +267,7 @@ async function main() {
         tenantId: tenant.id,
         branchId: branch.id,
         loanCode: 'LN-DEMO-001',
-        customerId: demoCustomer.id,
+        customerId: demoLoanCustomer.id,
         loanType: 'emi_flat',
         appType: 'microlending',
         principal: 10000,
