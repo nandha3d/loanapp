@@ -188,7 +188,11 @@ jobs:
           cache: true
       - name: Prepare Android tooling
         run: |
-          sdkmanager "build-tools;36.0.0" "platforms;android-36"
+          SDKMANAGER_BIN=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
+          if [ -x "$SDKMANAGER_BIN" ]; then
+            yes | "$SDKMANAGER_BIN" --licenses > /dev/null 2>&1 || true
+            yes | "$SDKMANAGER_BIN" "build-tools;36.0.0" "platforms;android-36" || true
+          fi
           curl --fail --location --silent --show-error \
             https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar \
             --output "$RUNNER_TEMP/bundletool.jar"
@@ -224,9 +228,11 @@ jobs:
           flutter build appbundle --release --dart-define=PLAY_RELEASE=true --build-number="$PLAY_VERSION_CODE"
       - name: Verify final Play bundle
         run: |
+          ZIPALIGN_BIN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          test -n "$ZIPALIGN_BIN" && test -x "$ZIPALIGN_BIN"
           python3 scripts/verify-play-bundle.py mobile/build/app/outputs/bundle/release/app-release.aab \
             --bundletool "$RUNNER_TEMP/bundletool.jar" \
-            --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" \
+            --zipalign "$ZIPALIGN_BIN" \
             --version-code "$PLAY_VERSION_CODE" --evidence-dir play-evidence
       - name: Retain signed bundle and evidence for manual submission
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
