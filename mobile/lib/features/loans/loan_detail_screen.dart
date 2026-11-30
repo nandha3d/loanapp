@@ -925,73 +925,6 @@ class _LoanBodyState extends ConsumerState<_LoanBody> {
       paid: paid,
     );
   }
-
-  Widget _buildDueNowBanner(BuildContext context, Loan loan, NumberFormat fmt) {
-    final dueNow = _dueNowForLoan(loan);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.primaryLight,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.alarm_rounded, color: Colors.white, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Payment Due Today',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                    color: AppColors.primaryDark,
-                  ),
-                ),
-                Text(
-                  'Total due amount: ${fmt.format(dueNow)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          FilledButton(
-            onPressed: () {
-              try {
-                final firstUnpaid = loan.instalments.firstWhere(
-                  (i) => i.status != 'paid',
-                );
-                _jumpTo(firstUnpaid.instalmentNo);
-              } catch (_) {}
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            child: const Text('View Due', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Missed instalments + overdue amount (strictly before today — does not
@@ -1469,20 +1402,6 @@ class _MasterLoanSummaryCard extends ConsumerWidget {
         'pending_review' || 'pending' => BadgeKind.pending,
         _ => BadgeKind.info,
       };
-
-  Color _scoreColor(int score) {
-    if (score >= 750) return AppColors.success;
-    if (score >= 650) return AppColors.primary;
-    if (score >= 550) return AppColors.warning;
-    return AppColors.danger;
-  }
-
-  Color _scoreBg(int score) {
-    if (score >= 750) return AppColors.successBg;
-    if (score >= 650) return AppColors.primaryLight;
-    if (score >= 550) return AppColors.warningBg;
-    return AppColors.dangerBg;
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
