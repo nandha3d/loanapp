@@ -24,6 +24,7 @@ PERMISSIONS = {
 EXPORTED = {
     f"{PACKAGE_ID}.MainActivity",
     "com.google.android.gms.auth.api.signin.RevocationBoundService",
+    "androidx.profileinstaller.ProfileInstallReceiver",
 }
 
 
