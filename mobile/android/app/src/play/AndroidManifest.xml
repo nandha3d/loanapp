@@ -44,6 +44,7 @@
         <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" tools:node="remove" />
         <activity android:name="com.yalantis.ucrop.UCropActivity" tools:node="remove" />
+        <activity android:name="com.razorpay.DeeplinkActivity" tools:node="remove" />
         <service android:name="com.baseflow.geolocator.GeolocatorLocationService" tools:node="remove" />
         <service android:name="com.google.firebase.messaging.FirebaseMessagingService" tools:node="remove" />
         <service android:name="io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService" tools:node="remove" />
