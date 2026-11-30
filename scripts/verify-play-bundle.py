@@ -21,7 +21,10 @@ PERMISSIONS = {
     "android.permission.VIBRATE",
     f"{PACKAGE_ID}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
-EXPORTED = {f"{PACKAGE_ID}.MainActivity"}
+EXPORTED = {
+    f"{PACKAGE_ID}.MainActivity",
+    "com.google.android.gms.auth.api.signin.RevocationBoundService",
+}
 
 
 def require(condition, reason):
