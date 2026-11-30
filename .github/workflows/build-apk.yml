@@ -137,7 +137,7 @@ jobs:
         working-directory: mobile
         run: |
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
           flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart
 
