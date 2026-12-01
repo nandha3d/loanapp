@@ -97,6 +97,7 @@ mobile/.vscode/
 # Devcontainer compose file must be committed — exclude it from the *.yml ignore above.
 !.devcontainer/*.yml
 *.apk
+*.aab
 *.html
 zolofund_marketing_page_en.html
 
@@ -145,3 +146,6 @@ test-report/*
 # Archived unneeded files
 /archive/
 !archive/.gitignore
+
+# Google OAuth client secret (never commit)
+scripts/oauth-client-secret.json
