@@ -1,5 +1,7 @@
 export const NIDHI_APP_TYPE = 'microlending';
 export const NIDHI_PRODUCT_NAME = 'NidhiCore Finance';
+export const NIDHI_WORKSPACE_PATH = '/nidhi';
+export const NIDHI_LOGIN_PATH = '/nidhi/login';
 
 type NidhiEdition = Readonly<{
   id: 'NIDHI_CORE';
@@ -61,13 +63,24 @@ const mobileReads = new Set([
   '/api/v1/auth/me', '/api/v1/auth/me/branches', '/api/v1/customers', '/api/v1/loans',
 ]);
 const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
+const webAuthReads = new Set(['/api/auth/csrf', '/api/auth/providers', '/api/auth/session']);
+const webAuthWrites = new Set(['/api/auth/callback/credentials', '/api/auth/signout']);
+
+export function isNidhiWebAuthRoute(path: string, method: string): boolean {
+  return (method === 'GET' && webAuthReads.has(path)) || (method === 'POST' && webAuthWrites.has(path));
+}
+
+export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
+  return (method === 'GET' || method === 'HEAD') && (path === NIDHI_WORKSPACE_PATH || path === NIDHI_LOGIN_PATH);
+}
 
 /** Default-deny HTTP surface. Authentication and scope are checked at each entry point. */
 export function isNidhiSandboxRoute(path: string, method: string): boolean {
   const detail = mobileDetail.test(path) && !['/api/v1/loans/calculate', '/api/v1/loans/funding'].includes(path);
   return ((method === 'GET' || method === 'HEAD') &&
     (mobileReads.has(path) || detail)) ||
-    (method === 'POST' && mobileSessionWrites.has(path));
+    (method === 'POST' && mobileSessionWrites.has(path)) ||
+    isNidhiWebAuthRoute(path, method) || isNidhiWorkspaceRoute(path, method);
 }
 
 const capabilities = {

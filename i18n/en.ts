@@ -1,4 +1,11 @@
 export const en = {
+  nidhi: {
+    workspace: 'Staff workspace', readOnlySandbox: 'Read-only sandbox',
+    username: 'Username', password: 'Password', code: 'Authenticator code (if enabled)',
+    signIn: 'Sign in', signOut: 'Sign out', branch: 'Branch', search: 'Search', next: 'Next page',
+    loginError: 'Sign-in failed. Check your credentials and try again.',
+    readError: 'The request failed. Try again.',
+  },
   playStaff: {
     "organisation": "Organisation ID",
     "code": "Authenticator code",

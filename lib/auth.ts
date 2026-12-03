@@ -5,7 +5,7 @@ import { compare } from 'bcryptjs';
 // Prisma is imported dynamically inside functions to prevent Edge Runtime errors in middleware
 import { verifySync } from 'otplib';
 import { checkRateLimit, getClientIp, loginIpKey, loginUserKey } from './rateLimit';
-import { getNidhiEdition } from './nidhi/edition';
+import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_LOGIN_PATH, NIDHI_WORKSPACE_PATH } from './nidhi/edition';
 
 const LOGIN_MAX_ATTEMPTS = Number(process.env.LOGIN_MAX_ATTEMPTS || 10);
 const LOGIN_WINDOW_MS = Number(process.env.LOGIN_WINDOW_MS || 15 * 60 * 1000);
@@ -104,7 +104,9 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       },
       async authorize(credentials, request) {
         try {
+          const edition = getNidhiEdition();
           const isWhatsappAuth = Boolean(credentials?.whatsappOtp && credentials?.challengeToken);
+          if (edition && (isWhatsappAuth || typeof credentials?.password !== 'string')) return null;
           if (!credentials?.username) return null;
           if (!isWhatsappAuth && !credentials?.password) return null;
           const username = String(credentials.username).trim().toLowerCase();
@@ -112,7 +114,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
           // ── Distributed rate limiting (MySQL-backed) ─────────────────────────
           const ip = getClientIp(request as unknown as Request);
 
-          console.log(`[AUTH_DEBUG] Attempting login for user: ${username} from IP: ${ip}`);
+          if (!edition) console.log(`[AUTH_DEBUG] Attempting login for user: ${username} from IP: ${ip}`);
 
           // Use a shorter timeout for rate limiting to fail fast
           const rateLimitTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('RATE_LIMIT_TIMEOUT')), 5000));
@@ -132,6 +134,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             }
           } catch (rlError: any) {
             console.error('[AUTH_ERROR] Rate limit check failed:', rlError.message);
+            if (edition) return null;
             // If rate limit table is missing or DB is down, we might want to allow 
             // the attempt anyway to avoid locking out everyone, or fail closed.
             // Failing closed for security, but logging clearly.
@@ -139,7 +142,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
 
           // ── Tenant-scoped user lookup ─────────────────────────────────────────
           const host = (request as any)?.headers?.get?.('host') ?? null;
-          const tenantIdFromHost = await resolveLoginTenantId(host);
+          const tenantIdFromHost = edition?.tenantId ?? await resolveLoginTenantId(host);
 
           console.log(`[AUTH_DEBUG] Resolved tenantId from host (${host}): ${tenantIdFromHost}`);
 
@@ -158,11 +161,13 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
                 // Status checked after password verification (below) so we can
                 // distinguish "wrong credentials" from "email not verified".
                 ...(tenantIdFromHost ? { tenantId: tenantIdFromHost } : {}),
+                ...(edition ? { appType: NIDHI_APP_TYPE, deletedAt: null, tenant: { status: 'active', deletedAt: null } } : {}),
               },
               include: { tenant: true, branch: true },
             }),
             dbTimeout
           ]) as any;
+          if (edition && (!user || !isNidhiStaffScope(edition, user))) return null;
 
           if (!user) {
             console.warn(`[AUTH_WARN] User not found: ${username} (Tenant: ${tenantIdFromHost})`);
@@ -483,6 +488,19 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
     // subdomains, and any tenant-claimed custom domain; everything else falls
     // back to baseUrl.
     async redirect({ url, baseUrl }: any) {
+      const edition = getNidhiEdition();
+      if (edition) {
+        try {
+          const target = new URL(url, edition.origin);
+          if (target.origin === edition.origin &&
+              [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH].includes(target.pathname)) {
+            return new URL(target.pathname, edition.origin).href;
+          }
+        } catch {
+          // Malformed targets use the dedicated workspace.
+        }
+        return new URL(NIDHI_WORKSPACE_PATH, edition.origin).href;
+      }
       if (url.startsWith('/')) return `${baseUrl}${url}`;
       try {
         const target = new URL(url);
@@ -520,7 +538,8 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       return baseUrl;
     },
     async signIn({ user, account }: any) {
-      if (getNidhiEdition()) return false;
+      const edition = getNidhiEdition();
+      if (edition) return account?.provider === 'credentials' && isNidhiStaffScope(edition, user);
       if (account?.provider === 'google') {
         try {
           const prisma = (await import('./db')).default;
@@ -552,7 +571,14 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       return true;
     },
     async jwt({ token, user }: any) {
-      if (getNidhiEdition()) return null;
+      const edition = getNidhiEdition();
+      if (edition) {
+        if (user?.id && isNidhiStaffScope(edition, user)) {
+          return { userId: user.id, nidhiEdition: edition.id, tenantId: edition.tenantId };
+        }
+        return token.nidhiEdition === edition.id && token.tenantId === edition.tenantId ? token : null;
+      }
+      if (token.nidhiEdition) return null;
       // Always read user's current role/permissions/customRole from DB on JWT issue or 15-min refresh
       if (user) {
         // Only store minimal essential data in JWT for authorization
@@ -709,7 +735,19 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       return token;
     },
     async session({ session, token }: any) {
-      if (getNidhiEdition()) return null;
+      const edition = getNidhiEdition();
+      if (edition) {
+        if (token.nidhiEdition !== edition.id || token.tenantId !== edition.tenantId || typeof token.userId !== 'string') {
+          return null;
+        }
+        const prisma = (await import('./db')).default;
+        const user = await prisma.user.findFirst({
+          where: { id: token.userId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE,
+            status: 'active', deletedAt: null, tenant: { status: 'active', deletedAt: null } },
+          select: { id: true, tenantId: true, appType: true, branchId: true, role: true, name: true },
+        });
+        return user && isNidhiStaffScope(edition, user) ? { expires: session.expires, user } : null;
+      }
       if (session.user) {
         (session.user as any).id = token.userId;
 

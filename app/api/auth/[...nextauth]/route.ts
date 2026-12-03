@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { handlers } from '@/lib/auth';
-import { getNidhiEdition } from '@/lib/nidhi/edition';
+import { getNidhiEdition, isNidhiWebAuthRoute } from '@/lib/nidhi/edition';
 
 function stripProdAuthUrlOnLocalDev(request: NextRequest) {
   if (process.env.NODE_ENV === 'production') return;
@@ -18,15 +18,19 @@ function stripProdAuthUrlOnLocalDev(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest, context: any) {
-  if (getNidhiEdition()) {
+  const edition = getNidhiEdition();
+  if (edition && !isNidhiWebAuthRoute(request.nextUrl.pathname, request.method)) {
     return new Response(null, { status: 404 });
   }
   stripProdAuthUrlOnLocalDev(request);
-  return handlers.GET(request, context);
+  const response = await handlers.GET(request, context);
+  if (!edition || request.nextUrl.pathname !== '/api/auth/providers' || !response.ok) return response;
+  const { credentials } = await response.json();
+  return Response.json({ credentials }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export async function POST(request: NextRequest, context: any) {
-  if (getNidhiEdition()) {
+  if (getNidhiEdition() && !isNidhiWebAuthRoute(request.nextUrl.pathname, request.method)) {
     return new Response(null, { status: 404 });
   }
   stripProdAuthUrlOnLocalDev(request);

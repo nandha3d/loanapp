@@ -50,6 +50,8 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     const token = await issueMobileToken(claims);
     assert.deepEqual(await verifyMobileToken(token), claims);
     assert.equal(isNidhiSandboxRoute('/api/v1/loans', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/nidhi', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/api/auth/callback/credentials', 'POST'), true);
     assert.equal(hasNidhiSandboxCapability('loansRead'), true);
     for (const key of ['loanOrigination', 'settlement', 'payouts', 'toString', 'unknown']) {
       assert.equal(hasNidhiSandboxCapability(key), false);
@@ -65,6 +67,10 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
       ['GET', '/goldloan/dashboard'],
       ['GET', '/property/dashboard'],
       ['POST', '/microlending/approvals'],
+      ['POST', '/nidhi'],
+      ['POST', '/nidhi/login'],
+      ['GET', '/api/auth/signin/google'],
+      ['POST', '/api/auth/callback/firebase'],
       ['POST', '/api/webhooks/razorpay'],
       ['GET', '/api/cron/npa-classify'],
       ['POST', '/api/v1/auth/google'],

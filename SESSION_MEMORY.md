@@ -153,3 +153,8 @@
 - Added the offline policy store and additive governance migration for immutable versions, independent approvals and branch-scoped idempotent decisions. Validated migration and concurrent workflow tests against a disposable database using EnvKit MySQL 8.4. The policy service is sandbox-only and accepts synthetic evidence.
 - Added direct provider webhook guards and single-use atomic sandbox token rotation. The EnvKit integration test invokes all four provider handlers directly and races two refresh requests against the same token.
 - Gate A remains open for an authorized policy UI, signed statutory evidence, branded web and Flutter parity, and dedicated deployment proof. Financial execution and gates B onward remain pending.
+
+### 2026-12-03 — NidhiCore staff workspace
+
+- Continued Developer 1 work in 00A gate order. Added the dedicated `/nidhi` read-only web workspace using Auth.js credentials and the existing scoped v1 APIs. Browser sessions carry no API bearer. Legacy auth providers and financial writes remain disabled in the sandbox.
+- Verified synthetic login, authorized branch switch, customer and loan lists, branch denial, sign-out, private session data and 320 px rendering against the EnvKit MySQL sandbox. Six-locale labels and browser evidence are in the repository.

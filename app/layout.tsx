@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import MonitorBanner from '@/components/MonitorBanner';
 import AnnouncementProvider from '@/components/announcements/AnnouncementProvider';
 import { withBasePath } from '@/lib/public-path';
+import { getNidhiEdition } from '@/lib/nidhi/edition';
 import './globals.css';
 
 // Self-hosted at build time by next/font — removes the render-blocking
@@ -112,6 +113,8 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const nidhi = getNidhiEdition();
+  const lang = nidhi ? await (await import('@/lib/i18n')).getCurrentLanguage(nidhi.tenantId) : 'en';
   let theme = 'zolofunds';
   try {
     const headerList = await headers();
@@ -179,23 +182,25 @@ export default async function RootLayout({
   ];
 
   return (
-    <html lang="en" className={inter.variable} data-theme={theme} suppressHydrationWarning>
+    <html lang={lang} className={inter.variable} data-theme={theme} suppressHydrationWarning>
       <head>
-        <script
+        {!nidhi && <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify(structuredData),
           }}
-        />
+        />}
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var h=window.location.host.toLowerCase();var isS=h.indexOf('samuraibuiness.in')!==-1||h.indexOf('samurai')!==-1;document.documentElement.setAttribute('data-theme',isS?'samurai':'zolofunds');}catch(e){}})();`,
           }}
         />
-        <link rel="icon" href={withBasePath('/assets/logo-square-dark.png')} media="(prefers-color-scheme: dark)" />
-        <link rel="icon" href={withBasePath('/assets/logo-square-light.png')} media="(prefers-color-scheme: light)" />
-        <link rel="icon" href={withBasePath('/assets/logo.svg')} type="image/svg+xml" />
-        <link rel="apple-touch-icon" href={withBasePath('/apple-touch-icon.png')} />
+        {!nidhi && <>
+          <link rel="icon" href={withBasePath('/assets/logo-square-dark.png')} media="(prefers-color-scheme: dark)" />
+          <link rel="icon" href={withBasePath('/assets/logo-square-light.png')} media="(prefers-color-scheme: light)" />
+          <link rel="icon" href={withBasePath('/assets/logo.svg')} type="image/svg+xml" />
+          <link rel="apple-touch-icon" href={withBasePath('/apple-touch-icon.png')} />
+        </>}
         <link
           rel="preload"
           href={withBasePath('/fonts/MaterialIconsOutlined-Regular.woff2')}
@@ -205,8 +210,7 @@ export default async function RootLayout({
         />
       </head>
       <body suppressHydrationWarning>
-        <MonitorBanner />
-        <AnnouncementProvider />
+        {!nidhi && <><MonitorBanner /><AnnouncementProvider /></>}
         {children}
         <div id="toast-container" className="toast-container"></div>
       </body>
