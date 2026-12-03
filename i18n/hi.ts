@@ -5,6 +5,10 @@ export const hi = {
     signIn: 'साइन इन करें', signOut: 'साइन आउट करें', branch: 'शाखा', search: 'खोजें', next: 'अगला पृष्ठ',
     loginError: 'साइन इन नहीं हो सका। अपना विवरण जाँचकर फिर से कोशिश करें।',
     readError: 'अनुरोध विफल रहा। फिर से कोशिश करें।',
+    policyReview: 'नीति समीक्षा', syntheticPolicy: 'यहाँ नमूना अनुमोदन प्रमाण का उपयोग करें।',
+    noPolicyVersions: 'कोई नीति संस्करण जमा नहीं किया गया।', policyPending: 'अनुमोदन की प्रतीक्षा', policyApproved: 'अनुमोदित',
+    approvalHash: 'हस्ताक्षरित दस्तावेज़ का SHA-256', approvePolicy: 'परीक्षण नीति अनुमोदित करें',
+    approvalError: 'अनुमोदन विफल रहा। हस्ताक्षरित दस्तावेज़ का संदर्भ और नीति की तारीखें जाँचें।',
   },
   playStaff: {
     "organisation": "संगठन आईडी",

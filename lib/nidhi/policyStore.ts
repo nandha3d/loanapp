@@ -6,7 +6,7 @@ import { normalizeModuleList } from '@/types/modules';
 import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE } from './edition';
 import { assessNidhiPolicy, type NidhiCommand, type NidhiPolicyFacts } from './policy';
 
-type Actor = Readonly<{ tenantId: string; appType: string; branchId: string; userId: string; role: string }>;
+export type NidhiPolicyActor = Readonly<{ tenantId: string; appType: string; branchId: string; userId: string; role: string }>;
 type Tx = Prisma.TransactionClient;
 
 const reference = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,127}$/i);
@@ -28,15 +28,20 @@ const proposal = z.object({
   sourceRegister,
 }).strict().refine((input) => input.appliesFrom < input.appliesUntil);
 
-async function assertPolicyAuthority(tx: Tx, actor: Actor, operation: 'make' | 'check' | 'evaluate') {
+export function sandboxPolicyReviewerRole(userId: string | undefined): 'maker' | 'checker' | null {
+  const maker = process.env.NIDHI_POLICY_MAKER_ID;
+  const checker = process.env.NIDHI_POLICY_CHECKER_ID;
+  if (!maker || !checker || maker === checker) return null;
+  if (userId === maker) return 'maker';
+  return userId === checker ? 'checker' : null;
+}
+
+async function assertPolicyAuthority(tx: Tx, actor: NidhiPolicyActor, operation: 'make' | 'check' | 'evaluate') {
   const edition = getNidhiEdition();
-  const makerId = process.env.NIDHI_POLICY_MAKER_ID;
-  const checkerId = process.env.NIDHI_POLICY_CHECKER_ID;
+  const reviewer = sandboxPolicyReviewerRole(actor.userId);
   if (!edition || !isNidhiStaffScope(edition, actor) || !actor.branchId ||
-      !makerId || !checkerId || makerId === checkerId ||
-      (operation === 'make' && actor.userId !== makerId) ||
-      (operation === 'check' && actor.userId !== checkerId) ||
-      (operation === 'evaluate' && actor.userId !== makerId && actor.userId !== checkerId)) {
+      !reviewer || (operation === 'make' && reviewer !== 'maker') ||
+      (operation === 'check' && reviewer !== 'checker')) {
     throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
   }
   const { tenantId, appType, branchId, userId, role } = actor;
@@ -63,8 +68,20 @@ async function assertPolicyAuthority(tx: Tx, actor: Actor, operation: 'make' | '
   }
 }
 
+export function listSandboxPolicyVersions(actor: NidhiPolicyActor) {
+  return prisma.$transaction(async (tx) => {
+    await assertPolicyAuthority(tx, actor, 'evaluate');
+    return tx.nidhiPolicyVersion.findMany({
+      where: { tenantId: actor.tenantId, appType: actor.appType },
+      select: { id: true, versionCode: true, appliesFrom: true, appliesUntil: true,
+        sourceRegister: true, approval: { select: { approvedAt: true } } },
+      orderBy: [{ appliesFrom: 'desc' }, { id: 'desc' }],
+    });
+  });
+}
+
 /** Offline governance service for synthetic evidence. Company policy is tenant/module scoped. */
-export function proposeSandboxPolicyVersion(actor: Actor, input: z.input<typeof proposal>) {
+export function proposeSandboxPolicyVersion(actor: NidhiPolicyActor, input: z.input<typeof proposal>) {
   const proposed = proposal.parse(input);
   return prisma.$transaction(async (tx) => {
     await assertPolicyAuthority(tx, actor, 'make');
@@ -75,7 +92,7 @@ export function proposeSandboxPolicyVersion(actor: Actor, input: z.input<typeof 
   });
 }
 
-export function approveSandboxPolicyVersion(actor: Actor, versionId: string, signedHash: string) {
+export function approveSandboxPolicyVersion(actor: NidhiPolicyActor, versionId: string, signedHash: string) {
   const signedEvidenceHash = evidenceHash.parse(signedHash);
   return prisma.$transaction(async (tx) => {
     await assertPolicyAuthority(tx, actor, 'check');
@@ -117,7 +134,7 @@ type Assessment = Readonly<{
 }>;
 
 /** Persist the initial assessment for an idempotency reference without authorizing execution. */
-export async function recordSandboxPolicyDecision(actor: Actor, input: Assessment) {
+export async function recordSandboxPolicyDecision(actor: NidhiPolicyActor, input: Assessment) {
   const { tenantId, appType, branchId, userId } = actor;
   const { command, facts } = input;
   const decisionRef = reference.parse(input.decisionRef);

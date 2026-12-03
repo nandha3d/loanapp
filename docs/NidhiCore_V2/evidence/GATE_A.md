@@ -1,8 +1,8 @@
 # Gate A evidence and status
 
-**Status:** In progress. The local API sandbox and offline policy governance store have test evidence. The remaining Gate A acceptance criteria below are open, so Gate B has not started.
+**Status:** Synthetic readiness verified for edition isolation, scoped web and Flutter reads, and independent policy review. Dedicated deployment, signed statutory applicability, provider provisioning, and real-device UAT are open release checks. Production activation is disabled.
 
-**Branch:** `nidhi-care`, HEAD `736dcf9b79639f730866c09367fa21a56a7f8c4d`, tree `a3a084af2089a49df32b5e7f0801e842cefc767c`. Evidence applies to the working tree on 3 December 2026. Existing module removals and V2 specifications were present before these changes. The remote branch tip matched HEAD when fetched. All implementation stays on `nidhi-care`; the suggested feature branch names were treated as workstream labels.
+**Branch:** `nidhi-care`. Evidence was collected on 3 December 2026 against the Gate A implementation. Existing module removals and V2 specifications were present before this work. The suggested feature branch names serve as workstream labels on `nidhi-care`.
 
 ## Requirement trace
 
@@ -15,7 +15,7 @@
 | 01.5, historical data | Retains existing Prisma schema and migrations | Prisma schema validation | Classify dormant paths and audit historical rows before migration |
 | 01.6, branch bootstrap | Synthetic three-branch fixture in `tests/e2e-business/nidhiGateA.test.ts` | Owner sees only two assigned branches. Company-wide selection and third branch access fail. | Confirm legal entity, three approved branches, roles, first administrator and client provisioning |
 | 02.1–02.3, versioned review | `lib/nidhi/policy.ts` evaluates signed rule outcomes. `lib/nidhi/policyStore.ts` stores immutable proposals, separate approvals and branch-scoped, idempotent decisions. MySQL triggers guard these records. | Synthetic tests cover current and missing approvals, stale and wrong-scope facts, self-approval, unsigned rules, concurrent overlapping approvals, duplicate decisions, and attempted SQL mutations | Verify real signatures and legal entity documentation, evaluate authoritative rule inputs, and re-evaluate inside future financial transactions with an aggregate capacity lock |
-| 02.4–02.6, live enforcement and approvals | Sandbox execution stays disabled independently of policy review. Existing customer and loan routes do not accept policy management requests. | An approved synthetic fixture can satisfy a review. Its `executionAllowed` field remains false. | Authorized policy management UI, exception and notification flows, production activation controls, and signed client approvals |
+| 02.4–02.6, live enforcement and approvals | Appointed reviewers reach a scoped web register. Only the checker can approve with same-origin JSON and an evidence hash. Draft submission uses the guarded offline service. | Playwright showed maker denial and a separate checker approval backed by EnvKit MySQL. Approved synthetic assessments still return `executionAllowed: false`. See the [policy register](nidhi-policy-review.png). | Live signature and appointment verification, business exception and notification flows, production activation controls, and signed client approvals |
 
 ## Approval register
 
@@ -48,5 +48,6 @@ For the policy integration test, load the pre-policy schema into a separate empt
 | `npm run typecheck`, `npm run i18n:check`, `npm run db:validate`, targeted ESLint and whitespace checks | Exit 0 |
 | Next.js 16.3 loopback HTTP smoke | Seven expected responses. Anonymous loan read returned 401. Loan origination, legacy chits, cron, webhook, web session and web approval requests returned 404. |
 | Next.js web workspace browser smoke | Credentials sign-in, authorized branch switch, scoped loan list, invalid `all` branch denial, private session payload, 320 px fit, sign-out and re-authentication redirect passed. The initial HTTP smoke above predates dedicated web session endpoints. |
-| Flutter workspace widget and router tests | 8 tests passed under Flutter 3.44.0. The widget renders against synthetic Dio responses. API reads and isolation are separately exercised on EnvKit MySQL. |
+| Flutter workspace widget and router tests | 8 tests passed under Flutter 3.44.0. Targeted Flutter analysis found no issues. The widget renders against synthetic Dio responses. API reads and isolation are separately exercised on EnvKit MySQL. |
+| Policy review browser smoke | Maker can read the register, cannot see the approval action, and receives 403 on direct approval. The appointed checker approved an eligible future synthetic version and the refreshed register showed the persisted outcome. A cross-origin approval request received 403. |
 | Full release and device UAT | Pending. The existing full CI script references suites removed in the pre-existing working tree. |

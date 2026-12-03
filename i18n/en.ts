@@ -5,6 +5,10 @@ export const en = {
     signIn: 'Sign in', signOut: 'Sign out', branch: 'Branch', search: 'Search', next: 'Next page',
     loginError: 'Sign-in failed. Check your credentials and try again.',
     readError: 'The request failed. Try again.',
+    policyReview: 'Policy review', syntheticPolicy: 'Use synthetic approval evidence in this workspace.',
+    noPolicyVersions: 'No policy versions submitted.', policyPending: 'Awaiting approval', policyApproved: 'Approved',
+    approvalHash: 'Signed document SHA-256', approvePolicy: 'Approve sandbox policy',
+    approvalError: 'Approval failed. Check the signed document reference and policy dates.',
   },
   playStaff: {
     "organisation": "Organisation ID",

@@ -51,6 +51,8 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.deepEqual(await verifyMobileToken(token), claims);
     assert.equal(isNidhiSandboxRoute('/api/v1/loans', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/nidhi', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/nidhi/policy', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/api/nidhi/policy/approve', 'POST'), true);
     assert.equal(isNidhiSandboxRoute('/api/auth/callback/credentials', 'POST'), true);
     assert.equal(hasNidhiSandboxCapability('loansRead'), true);
     for (const key of ['loanOrigination', 'settlement', 'payouts', 'toString', 'unknown']) {
@@ -69,6 +71,8 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
       ['POST', '/microlending/approvals'],
       ['POST', '/nidhi'],
       ['POST', '/nidhi/login'],
+      ['POST', '/nidhi/policy'],
+      ['GET', '/api/nidhi/policy/approve'],
       ['GET', '/api/auth/signin/google'],
       ['POST', '/api/auth/callback/firebase'],
       ['POST', '/api/webhooks/razorpay'],

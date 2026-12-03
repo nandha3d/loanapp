@@ -2,6 +2,8 @@ export const NIDHI_APP_TYPE = 'microlending';
 export const NIDHI_PRODUCT_NAME = 'NidhiCore Finance';
 export const NIDHI_WORKSPACE_PATH = '/nidhi';
 export const NIDHI_LOGIN_PATH = '/nidhi/login';
+export const NIDHI_POLICY_PATH = '/nidhi/policy';
+export const NIDHI_POLICY_APPROVAL_PATH = '/api/nidhi/policy/approve';
 
 type NidhiEdition = Readonly<{
   id: 'NIDHI_CORE';
@@ -71,7 +73,9 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 }
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
-  return (method === 'GET' || method === 'HEAD') && (path === NIDHI_WORKSPACE_PATH || path === NIDHI_LOGIN_PATH);
+  return ((method === 'GET' || method === 'HEAD') &&
+    [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH].includes(path)) ||
+    (method === 'POST' && path === NIDHI_POLICY_APPROVAL_PATH);
 }
 
 /** Default-deny HTTP surface. Authentication and scope are checked at each entry point. */

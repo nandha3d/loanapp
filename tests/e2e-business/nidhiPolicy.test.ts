@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import prisma from '../../lib/db';
 import { getNidhiEdition } from '../../lib/nidhi/edition';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, listSandboxPolicyVersions, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 
 test('approval and reproducible decisions remain scoped and immutable in MySQL', async () => {
   const edition = getNidhiEdition();
@@ -71,6 +71,11 @@ test('approval and reproducible decisions remain scoped and immutable in MySQL',
     assert.match(String(rejected?.reason), /NIDHI_POLICY_INTERVAL_OVERLAP/);
     const approved = approvals.find((outcome) => outcome.status === 'fulfilled')?.value;
     assert.ok(approved);
+    const register = await listSandboxPolicyVersions(makerContext);
+    assert.equal(register.find((entry) => entry.id === approved.versionId)?.approval?.approvedAt.getTime(),
+      approved.approvedAt.getTime());
+    await assert.rejects(listSandboxPolicyVersions({ ...checkerContext, role: otherAdmin.role, userId: otherAdmin.id }),
+      /NIDHI_POLICY_AUTHORITY_DENIED/);
     assert.deepEqual(await approveSandboxPolicyVersion(checkerContext, approved.versionId, signedHash), approved);
     assert.equal((await recordSandboxPolicyDecision(makerContext, assessment)).id, beforeApproval.id);
 

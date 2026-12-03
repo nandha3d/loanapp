@@ -40,6 +40,19 @@
 .nidhi-page-link, .nidhi-empty, .nidhi-workspace .nidhi-error { padding: 1rem; }
 .nidhi-error { color: var(--danger); margin-bottom: .75rem; }
 .nidhi-table td { overflow-wrap: anywhere; }
+.nidhi-policy-list { margin-top: 1rem; }
+.nidhi-policy-item {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+.nidhi-policy-item + .nidhi-policy-item { border-top: 1px solid var(--border); }
+.nidhi-policy-item h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
+.nidhi-policy-item ul { padding-inline-start: 1.2rem; margin-block: .5rem 0; }
+.nidhi-policy-form { display: grid; gap: .6rem; margin-top: .65rem; }
+.nidhi-policy-form .form-control { margin-top: .3rem; }
 
 @media (max-width: 480px) {
   .nidhi-filter label { width: 100%; min-width: 0; }
