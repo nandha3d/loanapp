@@ -15,6 +15,10 @@ import { GET as me } from '../../app/api/v1/auth/me/route';
 import { GET as branches } from '../../app/api/v1/auth/me/branches/route';
 import { POST as refresh } from '../../app/api/v1/auth/refresh/route';
 import { POST as logout } from '../../app/api/v1/auth/logout/route';
+import { POST as kycWebhook } from '../../app/api/webhooks/kyc/route';
+import { POST as billingWebhook } from '../../app/api/webhooks/razorpay/route';
+import { POST as collectionsWebhook } from '../../app/api/webhooks/razorpay/collections/route';
+import { POST as nachWebhook } from '../../app/api/webhooks/razorpay/nach/route';
 
 test('sandbox staff authentication, branch-scoped reads and zero financial writes on MySQL', async () => {
   const edition = getNidhiEdition();
@@ -91,14 +95,30 @@ test('sandbox staff authentication, branch-scoped reads and zero financial write
     assert.equal(await prisma.accountEntry.count({ where: { tenantId, appType: 'microlending' } }), 0);
     assert.equal(await prisma.journalEntry.count({ where: { tenantId, appType: 'microlending' } }), 0);
 
-    const rotated = await refresh(request('/api/v1/auth/refresh', {
+    for (const [handler, path] of [
+      [kycWebhook, '/api/webhooks/kyc'],
+      [billingWebhook, '/api/webhooks/razorpay'],
+      [collectionsWebhook, '/api/webhooks/razorpay/collections'],
+      [nachWebhook, '/api/webhooks/razorpay/nach'],
+    ] as const) {
+      const response = await handler(request(path, { method: 'POST', body: 'synthetic' }));
+      assert.equal(response.status, 404, path);
+    }
+    const attempts = await Promise.all([1, 2].map(() => refresh(request('/api/v1/auth/refresh', {
       method: 'POST', body: JSON.stringify({ refreshToken: session.refreshToken }),
-    }));
-    assert.equal(rotated.status, 200, await rotated.clone().text());
+    }))));
+    assert.deepEqual(attempts.map((response) => response.status).sort(), [200, 401]);
+    const rotated = attempts.find((response) => response.status === 200);
+    assert.ok(rotated);
+    assert.equal(await prisma.mobileRefreshToken.count({ where: { tenantId, userId: owner.id, revokedAt: null } }), 1);
     const { data: nextSession } = await rotated.json();
     const nextHeaders = { ...headers, authorization: `Bearer ${nextSession.token}` };
     assert.equal((await logout(request('/api/v1/auth/logout', { method: 'POST', headers: nextHeaders }))).status, 200);
     assert.equal((await listCustomers(request('/api/v1/customers', { headers: nextHeaders }))).status, 401);
+    const invalidLogout = await logout(request('/api/v1/auth/logout', {
+      method: 'POST', headers: { authorization: 'Bearer invalid-token' },
+    }));
+    assert.equal(invalidLogout.status, 401);
 
     await prisma.user.update({ where: { id: owner.id }, data: { status: 'inactive' } });
     assert.equal((await listCustomers(request('/api/v1/customers', { headers }))).status, 401);

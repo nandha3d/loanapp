@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import { SignJWT, jwtVerify } from 'jose';
 import { fail } from './v1-envelope';
 import { checkLoginWindow } from '../autofinance/operations';
@@ -68,14 +69,14 @@ export async function issueMobileToken(claims: MobileTokenClaims): Promise<strin
     .sign(getSecret());
 }
 
-export async function issueRefreshToken(userId: string, tenantId: string): Promise<string> {
+export async function issueRefreshToken(userId: string, tenantId: string, tx?: Prisma.TransactionClient): Promise<string> {
   const edition = getNidhiEdition();
   if (edition && edition.tenantId !== tenantId) throw new Error('NIDHI_SCOPE_DENIED');
   const { randomBytes } = await import('crypto');
   const token = (edition ? 'nidhi_sandbox_' : '') + randomBytes(40).toString('hex');
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
-  const prisma = (await import('../db')).default;
-  await prisma.mobileRefreshToken.create({ data: { token, userId, tenantId, expiresAt } });
+  const client = tx ?? (await import('../db')).default;
+  await client.mobileRefreshToken.create({ data: { token, userId, tenantId, expiresAt } });
   return token;
 }
 
@@ -83,7 +84,10 @@ export async function rotateRefreshToken(
   oldToken: string,
 ): Promise<{ claims: MobileTokenClaims; newRefreshToken: string } | null> {
   const edition = getNidhiEdition();
-  if (edition && !/^nidhi_sandbox_[a-f0-9]{80}$/.test(oldToken)) return null;
+  if (edition) {
+    if (!/^nidhi_sandbox_[a-f0-9]{80}$/.test(oldToken)) return null;
+    return rotateSandboxRefreshToken(oldToken, edition);
+  }
   const prisma = (await import('../db')).default;
   let record: any = null;
   try {
@@ -92,7 +96,6 @@ export async function rotateRefreshToken(
     return null; // table doesn't exist yet — migration pending
   }
   if (!record || record.revokedAt || record.expiresAt < new Date()) return null;
-  if (edition && record.tenantId !== edition.tenantId) return null;
 
   // Revoke old token
   await prisma.mobileRefreshToken.update({
@@ -105,7 +108,6 @@ export async function rotateRefreshToken(
     select: { id: true, tenantId: true, branchId: true, role: true, appType: true, status: true },
   });
   if (!user || user.status !== 'active') return null;
-  if (edition && !isNidhiStaffScope(edition, user)) return null;
 
   const claims: MobileTokenClaims = {
     userId: user.id,
@@ -116,6 +118,36 @@ export async function rotateRefreshToken(
   };
   const newRefreshToken = await issueRefreshToken(user.id, user.tenantId);
   return { claims, newRefreshToken };
+}
+
+async function rotateSandboxRefreshToken(oldToken: string, edition: NonNullable<ReturnType<typeof getNidhiEdition>>) {
+  const prisma = (await import('../db')).default;
+  return prisma.$transaction(async (tx) => {
+    const tenantId = edition.tenantId;
+    const activeToken = { token: oldToken, tenantId, revokedAt: null, expiresAt: { gt: new Date() } };
+    const record = await tx.mobileRefreshToken.findFirst({
+      where: activeToken,
+      select: { id: true, userId: true },
+    });
+    if (!record) return null;
+    const user = await tx.user.findFirst({
+      where: { id: record.userId, tenantId, appType: NIDHI_APP_TYPE, status: 'active', deletedAt: null,
+        tenant: { status: 'active', deletedAt: null } },
+      select: { id: true, tenantId: true, branchId: true, role: true, appType: true },
+    });
+    if (!user || !isNidhiStaffScope(edition, user)) return null;
+
+    const consumed = await tx.mobileRefreshToken.updateMany({
+      where: { id: record.id, ...activeToken },
+      data: { revokedAt: new Date() },
+    });
+    if (consumed.count !== 1) return null;
+    const claims: MobileTokenClaims = {
+      userId: user.id, tenantId, branchId: user.branchId, role: user.role, appType: user.appType,
+    };
+    const newRefreshToken = await issueRefreshToken(user.id, tenantId, tx);
+    return { claims, newRefreshToken };
+  }, { isolationLevel: 'ReadCommitted' });
 }
 
 export async function verifyMobileToken(token: string): Promise<MobileTokenClaims> {

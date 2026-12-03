@@ -4,6 +4,7 @@ import prisma from '@/lib/db';
 import { verifyRazorpayWebhookSignature } from '@/lib/razorpay';
 import { getTenantRazorpayConfig } from '@/lib/tenantRazorpay';
 import { checkRateLimit, getClientIp, routeKey } from '@/lib/rateLimit';
+import { getNidhiEdition } from '@/lib/nidhi/edition';
 import {
   confirmMandate,
   rejectMandate,
@@ -42,6 +43,7 @@ type RzpPaymentEntity = {
 };
 
 export async function POST(request: NextRequest) {
+  if (getNidhiEdition()) return new Response(null, { status: 404 });
   const ip = getClientIp(request);
   const rl = await checkRateLimit(routeKey('webhook:rzp-nach', ip), { limit: 300, windowMs: 10 * 60 * 1000 });
   if (!rl.allowed) return NextResponse.json({ error: 'Too many requests' }, { status: 429 });

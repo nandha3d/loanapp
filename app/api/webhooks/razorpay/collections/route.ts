@@ -5,6 +5,7 @@ import { verifyRazorpayWebhookSignature } from '@/lib/razorpay';
 import { checkRateLimit, getClientIp, routeKey } from '@/lib/rateLimit';
 import { getTenantRazorpayConfig, resolveTenantForToken } from '@/lib/tenantRazorpay';
 import { reconcileSelfPayToken } from '@/lib/selfPay';
+import { getNidhiEdition } from '@/lib/nidhi/edition';
 
 /**
  * POST /api/webhooks/razorpay/collections  — mCollect-B per-tenant settlement.
@@ -20,6 +21,7 @@ const PAYMENT_EVENTS = new Set(['payment_link.paid', 'payment.captured', 'order.
 type Entity = { notes?: Record<string, string>; id?: string; amount?: number };
 
 export async function POST(request: NextRequest) {
+  if (getNidhiEdition()) return new Response(null, { status: 404 });
   const ip = getClientIp(request);
   const rl = await checkRateLimit(routeKey('webhook:rzp-collections', ip), { limit: 300, windowMs: 10 * 60 * 1000 });
   if (!rl.allowed) return NextResponse.json({ error: 'Too many requests' }, { status: 429 });

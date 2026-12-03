@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { verifyDigioWebhook } from '@/lib/kyc/digio';
+import { getNidhiEdition } from '@/lib/nidhi/edition';
 
 export async function POST(req: NextRequest) {
+  if (getNidhiEdition()) return new Response(null, { status: 404 });
   const body      = await req.text();
   const signature = req.headers.get('x-digio-signature') || '';
 

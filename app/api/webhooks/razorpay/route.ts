@@ -11,6 +11,7 @@ import {
   normalizeRazorpaySubscriptionStatus,
 } from '@/lib/subscription';
 import { checkRateLimit, getClientIp, routeKey } from '@/lib/rateLimit';
+import { getNidhiEdition } from '@/lib/nidhi/edition';
 
 type RazorpayPaymentEntity = {
   id?: string;
@@ -65,6 +66,7 @@ function stringList(value: unknown): string[] {
 }
 
 export async function POST(request: NextRequest) {
+  if (getNidhiEdition()) return new Response(null, { status: 404 });
   const ip = getClientIp(request);
   const rateLimit = await checkRateLimit(routeKey('webhook:razorpay', ip), {
     limit: 300,

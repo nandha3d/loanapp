@@ -151,4 +151,5 @@
 
 - The user authorized pushing each verified feature to `origin/nidhi-care`. Pushed the sandbox isolation slice as `0c1a8569` after validating an export of the staged tree. Pre-existing legacy module removals remained local.
 - Added the offline policy store and additive governance migration for immutable versions, independent approvals and branch-scoped idempotent decisions. Validated migration and concurrent workflow tests against a disposable database using EnvKit MySQL 8.4. The policy service is sandbox-only and accepts synthetic evidence.
+- Added direct provider webhook guards and single-use atomic sandbox token rotation. The EnvKit integration test invokes all four provider handlers directly and races two refresh requests against the same token.
 - Gate A remains open for an authorized policy UI, signed statutory evidence, branded web and Flutter parity, and dedicated deployment proof. Financial execution and gates B onward remain pending.
