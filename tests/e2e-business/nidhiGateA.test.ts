@@ -54,6 +54,7 @@ test('sandbox staff authentication, branch-scoped reads and zero financial write
     assert.equal(credentials.status, 200, await credentials.clone().text());
     const { data: session } = await credentials.json();
     assert.equal(session.user.edition, 'NIDHI_CORE');
+    assert.equal(session.user.productName, 'NidhiCore Finance');
     assert.deepEqual(session.user.enabledModules, ['customers', 'loans']);
     assert.equal(session.user.capabilities.loanOrigination, false);
 

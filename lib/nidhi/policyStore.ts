@@ -1,0 +1,174 @@
+import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import prisma from '@/lib/db';
+import { normalizeModuleList } from '@/types/modules';
+import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE } from './edition';
+import { assessNidhiPolicy, type NidhiCommand, type NidhiPolicyFacts } from './policy';
+
+type Actor = Readonly<{ tenantId: string; appType: string; branchId: string; userId: string; role: string }>;
+type Tx = Prisma.TransactionClient;
+
+const reference = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,127}$/i);
+const evidenceHash = z.string().regex(/^[a-f0-9]{64}$/i).transform((value) => value.toLowerCase());
+const ruleId = z.string().regex(/^N(?:0[1-9]|1[0-3])$/);
+const ruleOutcomes = z.record(ruleId, z.enum(['PASS', 'FAIL', 'UNRESOLVED']));
+const sourceRegister = z.array(z.object({
+  ruleId,
+  url: z.string().url().refine((value) => value.startsWith('https://')),
+  section: z.string().trim().min(1).max(191),
+}).strict()).min(1).refine((sources) => new Set(sources.map((source) => source.ruleId)).size === sources.length);
+const proposal = z.object({
+  versionCode: reference,
+  legalEntityRef: reference,
+  legalRegime: reference,
+  evidenceHash,
+  appliesFrom: z.date(),
+  appliesUntil: z.date(),
+  sourceRegister,
+}).strict().refine((input) => input.appliesFrom < input.appliesUntil);
+
+async function assertPolicyAuthority(tx: Tx, actor: Actor, operation: 'make' | 'check' | 'evaluate') {
+  const edition = getNidhiEdition();
+  const makerId = process.env.NIDHI_POLICY_MAKER_ID;
+  const checkerId = process.env.NIDHI_POLICY_CHECKER_ID;
+  if (!edition || !isNidhiStaffScope(edition, actor) || !actor.branchId ||
+      !makerId || !checkerId || makerId === checkerId ||
+      (operation === 'make' && actor.userId !== makerId) ||
+      (operation === 'check' && actor.userId !== checkerId) ||
+      (operation === 'evaluate' && actor.userId !== makerId && actor.userId !== checkerId)) {
+    throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+  }
+  const { tenantId, appType, branchId, userId, role } = actor;
+  const user = await tx.user.findFirst({
+    where: { id: userId, tenantId, appType, role, status: 'active', deletedAt: null,
+      tenant: { status: 'active', deletedAt: null } },
+    select: { branchId: true },
+  });
+  if (!user || !['admin', 'superadmin'].includes(role) || (role === 'admin' && user.branchId !== branchId)) {
+    throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+  }
+  const branch = await tx.branch.findFirst({
+    where: { id: branchId, tenantId, status: 'active', deletedAt: null,
+      ...(role === 'superadmin' ? { superadminId: userId } : {}) },
+    select: { enabledModules: true },
+  });
+  const grant = await tx.userBranchModule.findUnique({
+    where: { userId_branchId: { userId, branchId } },
+    select: { enabledModules: true },
+  });
+  if (!branch || !normalizeModuleList(branch.enabledModules).includes(NIDHI_APP_TYPE) ||
+      (grant && !normalizeModuleList(grant.enabledModules).includes(NIDHI_APP_TYPE))) {
+    throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+  }
+}
+
+/** Offline governance service for synthetic evidence. Company policy is tenant/module scoped. */
+export function proposeSandboxPolicyVersion(actor: Actor, input: z.input<typeof proposal>) {
+  const proposed = proposal.parse(input);
+  return prisma.$transaction(async (tx) => {
+    await assertPolicyAuthority(tx, actor, 'make');
+    return tx.nidhiPolicyVersion.create({ data: {
+      ...proposed, tenantId: actor.tenantId, appType: actor.appType,
+      makerId: actor.userId, makerBranchId: actor.branchId,
+    } });
+  });
+}
+
+export function approveSandboxPolicyVersion(actor: Actor, versionId: string, signedHash: string) {
+  const signedEvidenceHash = evidenceHash.parse(signedHash);
+  return prisma.$transaction(async (tx) => {
+    await assertPolicyAuthority(tx, actor, 'check');
+    const { tenantId, appType } = actor;
+    // Legal policy applies to the entity. Serializing on its tenant row prevents overlapping
+    // approvals from different branches from passing the same interval check.
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`;
+    const version = await tx.nidhiPolicyVersion.findUnique({
+      where: { tenantId_appType_id: { tenantId, appType, id: versionId } },
+      include: { approval: true },
+    });
+    if (!version) throw new Error('NIDHI_POLICY_VERSION_NOT_FOUND');
+    if (version.makerId === actor.userId) throw new Error('NIDHI_POLICY_SELF_APPROVAL');
+    if (version.approval) {
+      if (version.approval.checkerId === actor.userId && version.approval.signedEvidenceHash === signedEvidenceHash) {
+        return version.approval;
+      }
+      throw new Error('NIDHI_POLICY_ALREADY_APPROVED');
+    }
+    if (version.appliesUntil <= new Date()) throw new Error('NIDHI_POLICY_EXPIRED');
+    const overlap = await tx.nidhiPolicyVersion.findFirst({
+      where: { tenantId, appType, approval: { isNot: null },
+        appliesFrom: { lt: version.appliesUntil }, appliesUntil: { gt: version.appliesFrom } },
+      select: { id: true },
+    });
+    if (overlap) throw new Error('NIDHI_POLICY_INTERVAL_OVERLAP');
+    return tx.nidhiPolicyApproval.create({ data: {
+      tenantId, appType, versionId, signedEvidenceHash,
+      checkerId: actor.userId, checkerBranchId: actor.branchId,
+    } });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+}
+
+type Assessment = Readonly<{
+  decisionRef: string;
+  subjectRef: string;
+  command: NidhiCommand;
+  facts: NidhiPolicyFacts | null;
+}>;
+
+/** Persist the initial assessment for an idempotency reference without authorizing execution. */
+export async function recordSandboxPolicyDecision(actor: Actor, input: Assessment) {
+  const { tenantId, appType, branchId, userId } = actor;
+  const { command, facts } = input;
+  const decisionRef = reference.parse(input.decisionRef);
+  const subjectRef = reference.parse(input.subjectRef);
+  if (facts && (facts.tenantId !== tenantId || facts.appType !== appType ||
+      facts.branchId !== branchId || facts.subjectId !== subjectRef || facts.command !== command)) {
+    throw new Error('NIDHI_POLICY_FACTS_SCOPE_MISMATCH');
+  }
+  const orderedFacts = facts ? {
+    ref: reference.parse(facts.ref),
+    policyVersionId: reference.parse(facts.policyVersionId),
+    observedAt: facts.observedAt.toISOString(),
+    validUntil: facts.validUntil.toISOString(),
+    existingObligation: facts.existingObligation === true,
+    rules: Object.fromEntries(Object.entries(ruleOutcomes.parse(facts.rules)).sort(([left], [right]) => left.localeCompare(right))),
+  } : null;
+  const inputHash = createHash('sha256').update(JSON.stringify({ userId, subjectRef, command, facts: orderedFacts })).digest('hex');
+  const where = { tenantId_appType_branchId_decisionRef: { tenantId, appType, branchId, decisionRef } };
+
+  return prisma.$transaction(async (tx) => {
+    await assertPolicyAuthority(tx, actor, 'evaluate');
+    const prior = await tx.nidhiPolicyDecision.findUnique({ where });
+    if (prior) {
+      if (prior.inputHash !== inputHash) throw new Error('NIDHI_POLICY_DECISION_REFERENCE_CONFLICT');
+      return prior;
+    }
+    const evaluatedAt = new Date();
+    const policy = await tx.nidhiPolicyVersion.findFirst({
+      where: { tenantId, appType, approval: { is: { approvedAt: { lte: evaluatedAt } } },
+        appliesFrom: { lte: evaluatedAt }, appliesUntil: { gt: evaluatedAt } },
+      include: { approval: true },
+    });
+    const version = policy?.approval ? {
+      ...policy, status: 'APPROVED' as const, checkerId: policy.approval.checkerId,
+    } : null;
+    const reviewedSources = sourceRegister.safeParse(policy?.sourceRegister);
+    const signedRules = new Set(reviewedSources.success ? reviewedSources.data.map((source) => source.ruleId) : []);
+    const verifiedFacts = facts && orderedFacts ? {
+      ...facts, rules: Object.fromEntries(Object.entries(orderedFacts.rules).filter(([rule]) => signedRules.has(rule))),
+    } : null;
+    const result = assessNidhiPolicy(command, { tenantId, appType, branchId, subjectId: subjectRef }, version, verifiedFacts, evaluatedAt);
+    try {
+      return await tx.nidhiPolicyDecision.create({ data: {
+        tenantId, appType, branchId, actorId: userId, subjectRef, decisionRef, command, inputHash, evaluatedAt,
+        evaluation: { ...result, rules: [...result.rules], facts: orderedFacts },
+      } });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+      const existing = await tx.nidhiPolicyDecision.findUnique({ where });
+      if (!existing || existing.inputHash !== inputHash) throw new Error('NIDHI_POLICY_DECISION_REFERENCE_CONFLICT');
+      return existing;
+    }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+}

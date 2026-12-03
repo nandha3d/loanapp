@@ -1,9 +1,7 @@
 // ─── Module (appType) scoping — single source of truth ──────────────────────
 //
-// Many tables carry an `app_type` column so one tenant can run several modules
-// (microlending / autofinance / chitfunds / goldloan) with isolated data. The
-// recurring bug class is a query that filters by `tenantId` but FORGETS
-// `appType`, so one module's list/accounting/wallet bleeds into another's view.
+// Many tables carry an `app_type` column (`microlending`). The recurring bug
+// class is a query that filters by `tenantId` but FORGETS `appType`.
 //
 // Put `appType` in the where-clause for every model below. The dev-only tripwire
 // in `lib/db.ts` warns if a list/aggregate query on a money-bearing scoped model
@@ -34,6 +32,9 @@ export const SCOPED_MODELS = [
   'BranchCashAccount',
   'WalletTransaction',
   'AccountEntry',
+  'NidhiPolicyVersion',
+  'NidhiPolicyApproval',
+  'NidhiPolicyDecision',
 ] as const;
 
 /**

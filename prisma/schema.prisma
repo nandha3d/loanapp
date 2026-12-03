@@ -76,6 +76,8 @@ model Tenant {
   budgets             Budget[]
   exportRuns          AccountingExportRun[]
   customRoles         CustomRole[]
+  nidhiPolicyVersions NidhiPolicyVersion[]
+  nidhiPolicyDecisions NidhiPolicyDecision[]
 
   @@map("tenants")
 }
@@ -3515,5 +3517,65 @@ model ChitGroupForeman {
   @@unique([chitGroupId, userId])
   @@index([userId])
   @@map("chit_group_foremen")
+}
+
+model NidhiPolicyVersion {
+  id             String   @id @default(cuid())
+  tenantId       String   @map("tenant_id")
+  appType        String   @map("app_type")
+  versionCode    String   @map("version_code")
+  legalEntityRef String   @map("legal_entity_ref")
+  legalRegime    String   @map("legal_regime")
+  sourceRegister Json     @map("source_register")
+  evidenceHash   String   @db.Char(64) @map("evidence_hash")
+  appliesFrom    DateTime @map("applies_from")
+  appliesUntil   DateTime @map("applies_until")
+  makerId        String   @map("maker_id")
+  makerBranchId  String   @map("maker_branch_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant   Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approval NidhiPolicyApproval?
+
+  @@unique([tenantId, appType, id])
+  @@unique([tenantId, appType, versionCode])
+  @@index([tenantId, appType, appliesFrom, appliesUntil])
+  @@map("nidhi_policy_versions")
+}
+
+model NidhiPolicyApproval {
+  tenantId           String   @map("tenant_id")
+  appType            String   @map("app_type")
+  versionId          String   @map("version_id")
+  checkerId          String   @map("checker_id")
+  checkerBranchId    String   @map("checker_branch_id")
+  signedEvidenceHash String   @db.Char(64) @map("signed_evidence_hash")
+  approvedAt         DateTime @default(now()) @map("approved_at")
+
+  version NidhiPolicyVersion @relation(fields: [tenantId, appType, versionId], references: [tenantId, appType, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, appType, versionId])
+  @@map("nidhi_policy_approvals")
+}
+
+model NidhiPolicyDecision {
+  id                String   @id @default(cuid())
+  tenantId          String   @map("tenant_id")
+  appType           String   @map("app_type")
+  branchId          String   @map("branch_id")
+  actorId           String   @map("actor_id")
+  subjectRef        String   @map("subject_ref")
+  decisionRef       String   @map("decision_ref")
+  command           String
+  inputHash         String   @db.Char(64) @map("input_hash")
+  evaluation        Json
+  evaluatedAt       DateTime @map("evaluated_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, appType, branchId, decisionRef])
+  @@index([tenantId, appType, branchId, subjectRef])
+  @@map("nidhi_policy_decisions")
 }
 

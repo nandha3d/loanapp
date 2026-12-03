@@ -14,6 +14,7 @@
     "test:security": "tsx tests/security.test.ts && npm run test:play-staff && npm run test:nidhi-gate-a",
     "test:nidhi-gate-a": "tsx --test tests/nidhiGateA.test.ts",
     "test:e2e-nidhi-gate-a": "tsx --test tests/e2e-business/nidhiGateA.test.ts",
+    "test:e2e-nidhi-policy": "tsx --test tests/e2e-business/nidhiPolicy.test.ts",
     "test:play-staff": "tsx --test tests/playStaff.test.ts",
     "test:play-staff:db": "tsx --test tests/playStaff.integration.ts",
     "play:policy": "tsx scripts/generate-play-staff-policy.ts",

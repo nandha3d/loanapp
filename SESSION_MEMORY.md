@@ -146,3 +146,9 @@
 - Added `lib/nidhi/{edition,policy}.ts`, a local single-tenant API sandbox, separate token issuer, active branch and module checks, scoped capability response, and guarded synthetic policy review. Updated startup, proxy, staff authentication, cron, web approvals and wallet funding guards. Business writes remain disabled and policy review cannot authorize transactions.
 - Added `tests/nidhiGateA.test.ts` and `tests/e2e-business/nidhiGateA.test.ts`. Passed calculations before and after (185/185), four sandbox tests, one disposable MySQL integration scenario, seven Next HTTP smoke checks, security/routing/branch tests, typecheck, locale checks, Prisma validation and targeted lint. Trace the status in `docs/NidhiCore_V2/evidence/GATE_A.md` and `route_inventory.csv`.
 - Gate A stays open for durable policy evidence, authorized approval workflows, signed statutory applicability, dedicated deployment proof, and branded web and Flutter parity. Gates B onward have not started. No production activation or migration was performed.
+
+### 2026-12-03 — NidhiCore feature pushes and policy storage
+
+- The user authorized pushing each verified feature to `origin/nidhi-care`. Pushed the sandbox isolation slice as `0c1a8569` after validating an export of the staged tree. Pre-existing legacy module removals remained local.
+- Added the offline policy store and additive governance migration for immutable versions, independent approvals and branch-scoped idempotent decisions. Validated migration and concurrent workflow tests against a disposable database using EnvKit MySQL 8.4. The policy service is sandbox-only and accepts synthetic evidence.
+- Gate A remains open for an authorized policy UI, signed statutory evidence, branded web and Flutter parity, and dedicated deployment proof. Financial execution and gates B onward remain pending.

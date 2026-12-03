@@ -1,6 +1,6 @@
 # Gate A evidence and status
 
-**Status:** In progress. The local API sandbox and synthetic policy review contract have test evidence. The remaining Gate A acceptance criteria below are open, so Gate B has not started.
+**Status:** In progress. The local API sandbox and offline policy governance store have test evidence. The remaining Gate A acceptance criteria below are open, so Gate B has not started.
 
 **Branch:** `nidhi-care`, HEAD `736dcf9b79639f730866c09367fa21a56a7f8c4d`, tree `a3a084af2089a49df32b5e7f0801e842cefc767c`. Evidence applies to the working tree on 3 December 2026. Existing module removals and V2 specifications were present before these changes. The remote branch tip matched HEAD when fetched. All implementation stays on `nidhi-care`; the suggested feature branch names were treated as workstream labels.
 
@@ -14,8 +14,8 @@
 | 01.4, branding and parity | Sandbox capabilities returned by v1 staff endpoints | API assertions confirm permitted read modules and disabled writes | Web and Flutter workspace, six-language UI, branding, provider integration and desktop/320 px device proof |
 | 01.5, historical data | Retains existing Prisma schema and migrations | Prisma schema validation | Classify dormant paths and audit historical rows before migration |
 | 01.6, branch bootstrap | Synthetic three-branch fixture in `tests/e2e-business/nidhiGateA.test.ts` | Owner sees only two assigned branches. Company-wide selection and third branch access fail. | Confirm legal entity, three approved branches, roles, first administrator and client provisioning |
-| 02.1–02.3, versioned review | `lib/nidhi/policy.ts` defines a read-only contract with effective dates, maker/checker identity, evidence hashes, scoped facts and rule IDs | Tests cover missing, expired, revoked and same-actor approval, stale and foreign facts, hard prohibitions, and an existing obligation reviewed independently of an origination bar | Persist immutable versions and decisions, verify reviewer authority and actual signatures, evaluate authoritative rule inputs, and re-evaluate in transaction with an aggregate capacity lock |
-| 02.4–02.6, live enforcement and approvals | Sandbox execution disabled independently of policy review | Synthetic fixture can satisfy a review; `executionAllowed` remains false | Persist and scope approvals, wire the service into future commands, and review exception and notification flows |
+| 02.1–02.3, versioned review | `lib/nidhi/policy.ts` evaluates signed rule outcomes. `lib/nidhi/policyStore.ts` stores immutable proposals, separate approvals and branch-scoped, idempotent decisions. MySQL triggers guard these records. | Synthetic tests cover current and missing approvals, stale and wrong-scope facts, self-approval, unsigned rules, concurrent overlapping approvals, duplicate decisions, and attempted SQL mutations | Verify real signatures and legal entity documentation, evaluate authoritative rule inputs, and re-evaluate inside future financial transactions with an aggregate capacity lock |
+| 02.4–02.6, live enforcement and approvals | Sandbox execution stays disabled independently of policy review. Existing customer and loan routes do not accept policy management requests. | An approved synthetic fixture can satisfy a review. Its `executionAllowed` field remains false. | Authorized policy management UI, exception and notification flows, production activation controls, and signed client approvals |
 
 ## Approval register
 
@@ -34,6 +34,8 @@ All entries are pending. The client company secretary must determine legal appli
 
 Set `DEPLOYMENT_EDITION=NIDHI_CORE`, `NIDHI_ENVIRONMENT=sandbox`, `NIDHI_TENANT_ID=synthetic-company` and `NIDHI_ORIGIN` to the exact loopback server origin. Set `DATABASE_URL` to a new local database named `nidhi_sandbox_*`. Use dedicated disposable signing and encryption keys. Load the schema with `prisma db push --skip-generate` against that empty database. Run `npm run test:e2e-nidhi-gate-a` once per empty database. The test creates its own synthetic records and refuses to seed a database with tenant records. Start Next with an explicit loopback hostname if testing HTTP. Use separate provisioning and least-privilege application credentials for a longer-lived demo.
 
+For the policy integration test, load the pre-policy schema into a separate empty sandbox database and apply `20261203170000_nidhi_policy_governance/migration.sql` using MySQL. The SQL installs immutability triggers that `db push` alone cannot create. Run `prisma generate` from the current schema and `npm run test:e2e-nidhi-policy`. The test creates synthetic maker and checker accounts and supplies their deployment-owned IDs. Offline governance functions stay closed unless both `NIDHI_POLICY_MAKER_ID` and `NIDHI_POLICY_CHECKER_ID` name different authorized identities.
+
 ## Test record
 
 | Check | Result |
@@ -41,6 +43,7 @@ Set `DEPLOYMENT_EDITION=NIDHI_CORE`, `NIDHI_ENVIRONMENT=sandbox`, `NIDHI_TENANT_
 | `npm run test:calc` before and after changes | Exit 0, 185/185 each |
 | `npm run test:nidhi-gate-a` | Exit 0, four tests |
 | `npm run test:e2e-nidhi-gate-a` | Exit 0, one integrated scenario, disposable MySQL 8.4. The test harness uses the repository's server-only shim. |
+| Policy migration and `npm run test:e2e-nidhi-policy` | Exit 0. Applied additive migration to the previous schema on a disposable EnvKit MySQL 8.4 instance. Prisma reported no schema differences. One integration scenario passed, including parallel approvals and decisions and MySQL immutability checks. |
 | `npm run test:security`, `npm run test:branch-scoping`, `npm run test:portal-routing`, `npm run test:proxy-public` | Exit 0 |
 | `npm run typecheck`, `npm run i18n:check`, `npm run db:validate`, targeted ESLint and whitespace checks | Exit 0 |
 | Next.js 16.3 loopback HTTP smoke | Seven expected responses. Anonymous loan read returned 401. Loan origination, legacy chits, cron, webhook, web session and web approval requests returned 404. |
