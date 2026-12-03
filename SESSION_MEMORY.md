@@ -160,3 +160,7 @@
 - Verified synthetic login, authorized branch switch, customer and loan lists, branch denial, sign-out, private session data and 320 px rendering against the EnvKit MySQL sandbox. Six-locale labels and browser evidence are in the repository.
 - Added the Flutter read workspace and Nidhi session routing. A scoped user stays in `/nidhi` when following a legacy deep link. Both clients render the sandbox loan API's `principalDisplay` value. Flutter 3.44.0 widget and router tests passed with 320 px evidence. Device and signed distribution checks remain open.
 - Added the authorized sandbox policy register and checker approval form under `/nidhi/policy`. Playwright and EnvKit verified that the appointed maker can review but receives 403 on approval. The appointed checker recorded a synthetic approval. Signed statutory applicability, dedicated production credentials and device UAT remain open.
+
+### 2026-12-03 — NidhiCore Gate B journal precision
+
+- Added exact journal and scoped reversal preparation in `lib/accounting/journalInput.ts`, with synthetic tests in `tests/nidhiJournal.test.ts` and `tests/e2e-business/nidhiJournal.test.ts`. EnvKit MySQL verified exact paise storage, contention on the existing journal key, transaction rollback and reversal preparation from stored lines. Existing accounting paths are unchanged. `docs/NidhiCore_V2/evidence/GATE_B.md` records the remaining CA posting matrix, transaction, reversal persistence and reconciliation checks. Production financial activation remains disabled.
