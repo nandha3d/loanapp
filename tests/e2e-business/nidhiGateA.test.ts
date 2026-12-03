@@ -74,7 +74,8 @@ test('sandbox staff authentication, branch-scoped reads and zero financial write
     }
     const loans = await listLoans(request('/api/v1/loans', { headers }));
     assert.equal(loans.status, 200, await loans.clone().text());
-    assert.deepEqual((await loans.json()).data.map((row: { id: string }) => row.id), [southLoan.id]);
+    assert.deepEqual((await loans.json()).data.map((row: { id: string; principalDisplay: string }) =>
+      [row.id, row.principalDisplay]), [[southLoan.id, '₹1,000']]);
     const profile = await me(request('/api/v1/auth/me', { headers }));
     assert.equal(profile.status, 200, await profile.clone().text());
     assert.equal((await profile.json()).data.capabilities.payouts, false);

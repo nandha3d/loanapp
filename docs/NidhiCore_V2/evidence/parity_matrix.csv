@@ -1,0 +1,4 @@
+Feature ID,Role,Branch,Web route,Flutter screen,API,Contract,Web evidence,Flutter evidence,Open restriction
+A-READ-CUSTOMERS,Staff,Authorized branch,/nidhi?view=customers,/nidhi,GET /api/v1/customers,Cursor-based results with customer ID name and phone,Playwright scoped branch and customer directory,Flutter widget reads mocked response and rejects a legacy deep link,Device UAT pending
+A-READ-LOANS,Staff,Authorized branch,/nidhi?view=loans,/nidhi,GET /api/v1/loans,Cursor-based results with principalDisplay from the server,Playwright scoped loan directory at desktop and 320 px,Flutter widget displays server-formatted principal at 320 px,Device UAT pending
+A-BRANCH,Superadmin,Assigned branch,/nidhi,/nidhi,GET /api/v1/auth/me/branches,Active branch and assigned branches only,Playwright branch switching and rejection of all,Shared Flutter branch selector with backend test evidence,Flutter branch switch on a real device pending

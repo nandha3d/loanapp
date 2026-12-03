@@ -158,3 +158,4 @@
 
 - Continued Developer 1 work in 00A gate order. Added the dedicated `/nidhi` read-only web workspace using Auth.js credentials and the existing scoped v1 APIs. Browser sessions carry no API bearer. Legacy auth providers and financial writes remain disabled in the sandbox.
 - Verified synthetic login, authorized branch switch, customer and loan lists, branch denial, sign-out, private session data and 320 px rendering against the EnvKit MySQL sandbox. Six-locale labels and browser evidence are in the repository.
+- Added the Flutter read workspace and Nidhi session routing. A scoped user stays in `/nidhi` when following a legacy deep link. Both clients render the sandbox loan API's `principalDisplay` value. Flutter 3.44.0 widget and router tests passed with 320 px evidence. Device and signed distribution checks remain open.

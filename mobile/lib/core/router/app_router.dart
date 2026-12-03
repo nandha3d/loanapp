@@ -51,6 +51,7 @@ import 'package:zolofund/features/loans/route_customers_screen.dart';
 import 'package:zolofund/features/more/more_screen.dart';
 import 'package:zolofund/features/notifications/notifications_screen.dart';
 import 'package:zolofund/features/npa/npa_screen.dart';
+import 'package:zolofund/features/nidhi/nidhi_workspace_screen.dart';
 import 'package:zolofund/features/penalties/penalties_screen.dart';
 import 'package:zolofund/features/profile/superadmin_profile_screen.dart';
 import 'package:zolofund/features/profile/account_profile_screen.dart';
@@ -147,6 +148,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Authenticated redirect.
       final user = auth.user;
       if (user != null) {
+        if (user.isNidhiSandbox) return loc == '/nidhi' ? null : '/nidhi';
+        if (loc == '/nidhi') return '/';
         // Agents are pinned to one
         // vertical (AUTH-3) → explain and offer logout. Admins pick a shipped
         // vertical from /portal.
@@ -190,6 +193,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/nidhi', builder: (_, __) => const NidhiWorkspaceScreen()),
       GoRoute(
         path: '/unavailable',
         builder: (_, __) => const VerticalUnavailableScreen(),

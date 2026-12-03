@@ -4,15 +4,13 @@ import { auth } from '@/lib/auth';
 import { issueMobileToken } from '@/lib/api/v1-auth';
 import type { Envelope } from '@/lib/api/v1-envelope';
 import { getDictionary } from '@/lib/i18n';
-import { getSetting } from '@/lib/tenant';
-import { formatCurrency } from '@/lib/utils';
 import {
   getNidhiEdition, isNidhiStaffScope, NIDHI_LOGIN_PATH, NIDHI_PRODUCT_NAME, NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import SignOutButton from './SignOutButton';
 
 type Customer = { id: string; customerCode: string; name: string; phone: string };
-type Loan = { id: string; loanCode: string; customer: { name: string }; principal: string };
+type Loan = { id: string; loanCode: string; customer: { name: string }; principalDisplay: string };
 type Branches = { activeBranchId: string; branches: { id: string; name: string }[] };
 type Search = { view?: string; branch?: string; q?: string; cursor?: string };
 
@@ -49,10 +47,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   if (query) filters.set('q', query);
   if (typeof cursor === 'string') filters.set('cursor', cursor);
   const url = `/api/v1/${resource}?${filters.toString()}`;
-  const [results, symbol] = await Promise.all([
-    branches ? read<(Customer | Loan)[]>(url, activeBranch) : null,
-    loans ? getSetting(edition.tenantId, 'currency_symbol', '₹') : '',
-  ]);
+  const results = branches ? await read<(Customer | Loan)[]>(url, activeBranch) : null;
   const list = results?.data ?? [];
   const nextCursor = results?.pagination?.nextCursor;
   const href = (target: string, targetBranch: string | undefined, targetCursor?: string) => {
@@ -107,7 +102,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
             <tbody>
               {list.map((row) => {
                 const cells = 'loanCode' in row
-                  ? [row.loanCode, row.customer.name, formatCurrency(row.principal, symbol)]
+                  ? [row.loanCode, row.customer.name, row.principalDisplay]
                   : [row.customerCode, row.name, row.phone];
                 return <tr key={row.id}>{cells.map((value, index) => (
                   <td key={columns[index]} data-label={columns[index]}>{value}</td>

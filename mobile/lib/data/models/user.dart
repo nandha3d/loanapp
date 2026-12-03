@@ -103,6 +103,8 @@ class User {
     this.email,
     this.branchId,
     this.tenantSlug,
+    this.edition,
+    this.productName,
     this.biometricLockRequired = false,
     this.appLockTimeoutMinutes = 1,
     this.gpsTrackingEnabled = false,
@@ -147,6 +149,10 @@ class User {
 
   /// Tenant slug — needed for X-Tenant-Slug header.
   final String? tenantSlug;
+  final String? edition;
+  final String? productName;
+
+  bool get isNidhiSandbox => edition == 'NIDHI_CORE';
 
   /// Tenant security policy (Settings → Security): only when true does the
   /// app gate a stored session behind the biometric lock screen.
@@ -253,6 +259,8 @@ class User {
       enabledModules: enabledModules ?? this.enabledModules,
       verticals: verticals ?? this.verticals,
       tenantSlug: tenantSlug ?? this.tenantSlug,
+      edition: edition,
+      productName: productName,
       biometricLockRequired:
           biometricLockRequired ?? this.biometricLockRequired,
       appLockTimeoutMinutes:
@@ -296,6 +304,8 @@ class User {
               .map((dynamic e) => e.toString())
               .toList(growable: false),
       tenantSlug: json['tenantSlug'] as String?,
+      edition: json['edition'] as String?,
+      productName: json['productName'] as String?,
       biometricLockRequired: (json['biometricLockRequired'] as bool?) ?? false,
       appLockTimeoutMinutes: (json['appLockTimeoutMinutes'] as num?)?.toInt() ?? 1,
       gpsTrackingEnabled: (json['gpsTrackingEnabled'] as bool?) ?? false,
@@ -331,6 +341,8 @@ class User {
         'enabledModules': enabledModules,
         'verticals': verticals,
         'tenantSlug': tenantSlug,
+        if (edition != null) 'edition': edition,
+        if (productName != null) 'productName': productName,
         'biometricLockRequired': biometricLockRequired,
         'appLockTimeoutMinutes': appLockTimeoutMinutes,
         'gpsTrackingEnabled': gpsTrackingEnabled,

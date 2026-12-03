@@ -101,7 +101,7 @@ class AuthController extends StateNotifier<AuthState> {
           stage: canLock ? AuthStage.locked : AuthStage.authenticated,
           user: user,
         );
-        _fcm.startTokenSync();
+        if (!user.isNidhiSandbox) _fcm.startTokenSync();
       }
     } on Object catch (e) {
       debugPrint('Bootstrap error or timeout: $e');
@@ -139,7 +139,7 @@ class AuthController extends StateNotifier<AuthState> {
         _pendingTotpTenantSlug = null;
         clearDomainCaches();
         state = AuthState(stage: AuthStage.authenticated, user: user);
-        _fcm.startTokenSync();
+        if (!user.isNidhiSandbox) _fcm.startTokenSync();
         unawaited(refreshUser());
       }
     } on Object catch (e) {

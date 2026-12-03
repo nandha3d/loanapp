@@ -131,6 +131,7 @@
 "API","POST","/api/auth/[...nextauth]","app/api/auth/[...nextauth]/route.ts","Gate A","staff session","Credentials callback and sign-out only","Exact Nidhi allowlist and Auth.js credentials","Gate A browser smoke"
 "web","PAGE","/nidhi","app/nidhi/page.tsx","Gate A","scoped read workspace","Allowed with edition session","Nidhi profile, Auth.js and scoped v1 reads","Gate A browser smoke"
 "web","PAGE","/nidhi/login","app/nidhi/login/page.tsx","Gate A","credentials form","Allowed in sandbox","Nidhi profile and exact allowlist","Gate A browser smoke"
+"Flutter","DEEP LINK","/nidhi","mobile/lib/features/nidhi/nidhi_workspace_screen.dart","Gate A","scoped read workspace","Allowed for an authenticated Nidhi edition session","GoRouter edition redirect and scoped v1 reads","Flutter workspace widget and router tests"
 "API","POST","/api/auth/change-password","app/api/auth/change-password/route.ts","Gate A","outside sandbox API allowlist","Denied at HTTP boundary","Nidhi route allowlist","Gate A representative deny cases"
 "API","POST","/api/auth/firebase-precheck","app/api/auth/firebase-precheck/route.ts","Gate A","outside sandbox API allowlist","Denied at HTTP boundary","Nidhi route allowlist","Gate A representative deny cases"
 "API","POST","/api/auth/resend-verification","app/api/auth/resend-verification/route.ts","Gate A","outside sandbox API allowlist","Denied at HTTP boundary","Nidhi route allowlist","Gate A representative deny cases"

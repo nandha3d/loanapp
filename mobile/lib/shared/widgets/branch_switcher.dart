@@ -107,7 +107,11 @@ class BranchSwitcherLabel extends ConsumerWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${t.x('branch.switched')}: ${_label(t, picked)}')),
     );
-    final appType = ref.read(authControllerProvider).user?.appType ?? AppType.microlending;
-    context.go(AppType.landingRoute(appType));
+    final user = ref.read(authControllerProvider).user;
+    context.go(
+      user?.isNidhiSandbox == true
+          ? '/nidhi'
+          : AppType.landingRoute(user?.appType ?? AppType.microlending),
+    );
   }
 }

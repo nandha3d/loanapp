@@ -18,6 +18,8 @@ import {
   postLoanOrigination,
 } from '@/lib/accounting/originationPosting';
 import { getSetting } from '@/lib/tenant';
+import { getNidhiEdition } from '@/lib/nidhi/edition';
+import { formatCurrency } from '@/lib/utils';
 
 class OriginationInputError extends Error {}
 
@@ -105,15 +107,18 @@ export async function GET(req: NextRequest) {
   };
   const orderBy = orderByMap[sort] || { id: 'desc' };
   // DEC-03 (B): list progress is a server figure (closed = 1), not client maths.
-  const withProgress = <T extends { status: string; paidCount: number; totalInstalments: number }>(rows: T[]) =>
+  const withProgress = <T extends { status: string; paidCount: number; totalInstalments: number;
+    principal: Parameters<typeof formatCurrency>[0] }>(rows: T[], displayCurrency: string | null) =>
     rows.map((l) => ({
       ...l,
       progressPct: l.status === 'closed'
         ? 1
         : l.totalInstalments > 0 ? Math.min(1, Math.max(0, l.paidCount / l.totalInstalments)) : 0,
+      ...(displayCurrency === null ? {} : { principalDisplay: formatCurrency(l.principal, displayCurrency) }),
     }));
 
   try {
+    const displayCurrency = getNidhiEdition() ? await getSetting(ctx.tenantId, 'currency_symbol', '₹') : null;
     if (pageParam) {
       // Offset pagination
       const page = Math.max(1, parseInt(pageParam) || 1);
@@ -140,7 +145,7 @@ export async function GET(req: NextRequest) {
         }),
       ]);
 
-      return ok(withProgress(rows), {
+      return ok(withProgress(rows, displayCurrency), {
         page,
         limit,
         total,
@@ -168,7 +173,7 @@ export async function GET(req: NextRequest) {
       const hasMore = rows.length > limit;
       const data = hasMore ? rows.slice(0, limit) : rows;
       const nextCursor = hasMore ? data[data.length - 1]!.id : null;
-      return ok(withProgress(data), { nextCursor, limit });
+      return ok(withProgress(data, displayCurrency), { nextCursor, limit });
     }
   } catch (e: any) {
     console.error('[/api/v1/loans GET]', e);
