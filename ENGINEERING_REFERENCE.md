@@ -45,6 +45,12 @@ Canonical list: `types/modules.ts` → `ALL_MODULES`. **This is the only place m
 
 Surfaces: **Next.js web app** (staff + borrower portals), **Flutter mobile app** (`mobile/`, field agents + borrowers) talking to `/api/v1/*`, **cron endpoints** for scheduled work, and **webhooks** for payment gateways.
 
+### NidhiCore Finance sandbox on `nidhi-care`
+
+- **NIDHI-1** — `DEPLOYMENT_EDITION=NIDHI_CORE` selects a server-owned, local API sandbox. It requires a dedicated loopback MySQL database with exactly one active tenant matching the configured identity. Missing or inconsistent Nidhi configuration fails closed. The default deployment keeps its current behavior.
+- **NIDHI-2** — The operational partition is `microlending`. Sandbox bearer tokens have a separate issuer. Staff must belong to the bound tenant, retain their role and module grant, and resolve an active, authorized branch. Sandbox scope has no tenant-wide branch selection. REQ-1 and SCOPE-1 through SCOPE-17 still apply.
+- **NIDHI-3** — The sandbox exposes staff session endpoints and scoped customer and loan reads. All business writes, legacy loan funding, web sessions, cron, webhook and payment routes stay disabled. A policy review result is evidence for a decision and cannot grant execution. Gate A evidence and pending approval controls are recorded in `docs/NidhiCore_V2/evidence/GATE_A.md`.
+
 ---
 
 ## 2. Stack

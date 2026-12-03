@@ -4,14 +4,16 @@ import { ok, fail } from '@/lib/api/v1-envelope';
 import { requireMobileContext, resolveUserVerticals } from '@/lib/api/v1-auth';
 import { getSetting } from '@/lib/tenant';
 import { getAppLockPolicy } from '@/lib/appLock';
+import { getNidhiEdition, nidhiSandboxAccess } from '@/lib/nidhi/edition';
 
 export async function GET(req: NextRequest) {
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
-  const { userId } = auth.context;
+  const { userId, tenantId, appType } = auth.context;
+  const edition = getNidhiEdition();
 
   const user = await prisma.user.findUnique({
-    where: { id: userId },
+    where: { id: userId, ...(edition ? { tenantId, appType } : {}) },
     include: { tenant: { select: { slug: true, status: true } } },
   });
   if (!user || user.tenant.status !== 'active') {
@@ -59,9 +61,9 @@ export async function GET(req: NextRequest) {
     kycEnabled: Boolean(subscription?.kycEnabled),
     kycMethod,
     // LOAN-02: mobile shows the Bullet option only when the tenant enabled it.
-    bulletTermEnabled: !isChitEffective && (await (await import('@/lib/features')).isBulletTermEnabled(user.tenantId)),
+    bulletTermEnabled: !edition && !isChitEffective && (await (await import('@/lib/features')).isBulletTermEnabled(user.tenantId)),
     // LOAN-03: mobile offers Interest-Only only when the tenant enabled it.
-    interestOnlyEnabled: !isChitEffective && (await (await import('@/lib/features')).isInterestOnlyEnabled(user.tenantId)),
+    interestOnlyEnabled: !edition && !isChitEffective && (await (await import('@/lib/features')).isInterestOnlyEnabled(user.tenantId)),
     // CUST-07: country code for wa.me links (setting phone_country_code, default 91).
     phoneCountryCode: await getSetting(user.tenantId, 'phone_country_code', '91'),
     bureauEnabled: !isChitEffective && Boolean(subscription?.bureauEnabled),
@@ -85,6 +87,7 @@ export async function GET(req: NextRequest) {
     tenantSlug: user.tenant.slug,
     bypassLoanApproval: !isChitEffective && (user.role === 'agent' ? Boolean(user.bypassLoanApproval) : true),
     enabledModules: enabledModulesForRole(user.role, effectiveAppType),
+    ...(edition ? nidhiSandboxAccess() : {}),
   });
 }
 

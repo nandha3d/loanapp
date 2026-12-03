@@ -4,6 +4,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { fail } from './v1-envelope';
 import { checkLoginWindow } from '../autofinance/operations';
 import { resolveUnbranchedAdminBranch, UNBRANCHED_ADMIN_ERROR } from '../branchScope';
+import { getNidhiEdition, isNidhiSandboxRoute, isNidhiStaffScope, NIDHI_APP_TYPE } from '../nidhi/edition';
 
 const ALG = 'HS256';
 const ISSUER = 'zolofund';
@@ -54,11 +55,13 @@ export function loginWindowFailure(
 }
 
 export async function issueMobileToken(claims: MobileTokenClaims): Promise<string> {
+  const edition = getNidhiEdition();
+  if (edition && !isNidhiStaffScope(edition, claims)) throw new Error('NIDHI_SCOPE_DENIED');
   return await new SignJWT({ ...claims })
     .setProtectedHeader({ alg: ALG })
     .setJti(randomUUID())
     .setIssuedAt()
-    .setIssuer(ISSUER)
+    .setIssuer(edition?.id ?? ISSUER)
     .setAudience(AUDIENCE)
     .setSubject(claims.userId)
     .setExpirationTime(ACCESS_TOKEN_TTL)
@@ -66,8 +69,10 @@ export async function issueMobileToken(claims: MobileTokenClaims): Promise<strin
 }
 
 export async function issueRefreshToken(userId: string, tenantId: string): Promise<string> {
+  const edition = getNidhiEdition();
+  if (edition && edition.tenantId !== tenantId) throw new Error('NIDHI_SCOPE_DENIED');
   const { randomBytes } = await import('crypto');
-  const token = randomBytes(40).toString('hex');
+  const token = (edition ? 'nidhi_sandbox_' : '') + randomBytes(40).toString('hex');
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
   const prisma = (await import('../db')).default;
   await prisma.mobileRefreshToken.create({ data: { token, userId, tenantId, expiresAt } });
@@ -77,6 +82,8 @@ export async function issueRefreshToken(userId: string, tenantId: string): Promi
 export async function rotateRefreshToken(
   oldToken: string,
 ): Promise<{ claims: MobileTokenClaims; newRefreshToken: string } | null> {
+  const edition = getNidhiEdition();
+  if (edition && !/^nidhi_sandbox_[a-f0-9]{80}$/.test(oldToken)) return null;
   const prisma = (await import('../db')).default;
   let record: any = null;
   try {
@@ -85,6 +92,7 @@ export async function rotateRefreshToken(
     return null; // table doesn't exist yet — migration pending
   }
   if (!record || record.revokedAt || record.expiresAt < new Date()) return null;
+  if (edition && record.tenantId !== edition.tenantId) return null;
 
   // Revoke old token
   await prisma.mobileRefreshToken.update({
@@ -97,6 +105,7 @@ export async function rotateRefreshToken(
     select: { id: true, tenantId: true, branchId: true, role: true, appType: true, status: true },
   });
   if (!user || user.status !== 'active') return null;
+  if (edition && !isNidhiStaffScope(edition, user)) return null;
 
   const claims: MobileTokenClaims = {
     userId: user.id,
@@ -110,17 +119,20 @@ export async function rotateRefreshToken(
 }
 
 export async function verifyMobileToken(token: string): Promise<MobileTokenClaims> {
+  const edition = getNidhiEdition();
   const { payload } = await jwtVerify(token, getSecret(), {
-    issuer: ISSUER,
+    issuer: edition?.id ?? ISSUER,
     audience: AUDIENCE,
   });
-  return {
+  const claims = {
     userId: payload.userId as string,
     tenantId: payload.tenantId as string,
     branchId: (payload.branchId as string | null) ?? null,
     role: payload.role as string,
-    appType: (payload.appType as string) || 'microlending',
+    appType: edition ? payload.appType as string : (payload.appType as string) || 'microlending',
   };
+  if (edition && !isNidhiStaffScope(edition, claims)) throw new Error('NIDHI_SCOPE_DENIED');
+  return claims;
 }
 
 export async function isTokenRevoked(token: string): Promise<boolean> {
@@ -333,6 +345,10 @@ export type MobileAuthResult =
  * `X-Branch-Id` headers per spec §2.4.
  */
 export async function requireMobileContext(req: NextRequest): Promise<MobileAuthResult> {
+  const edition = getNidhiEdition();
+  if (edition && !isNidhiSandboxRoute(req.nextUrl.pathname, req.method)) {
+    return { response: fail('NIDHI_ROUTE_DISABLED', 404) };
+  }
   const header = req.headers.get('authorization') || req.headers.get('Authorization');
   if (!header || !header.startsWith('Bearer ')) {
     return { response: fail('Unauthorized', 401) };
@@ -343,6 +359,16 @@ export async function requireMobileContext(req: NextRequest): Promise<MobileAuth
   }
   try {
     const claims = await verifyMobileToken(token);
+    if (edition) {
+      const requestedAppType = req.headers.get('x-app-type');
+      const requestedBranchId = req.headers.get('x-branch-id');
+      if ((requestedAppType !== null && requestedAppType !== NIDHI_APP_TYPE) || requestedBranchId === 'all') {
+        return { response: fail('NIDHI_SCOPE_DENIED', 403) };
+      }
+      const { context: active, response } = await requireNidhiBranchContext(claims, requestedBranchId);
+      if (response) return { response };
+      return { context: { ...active, tenantSlug: req.headers.get('x-tenant-slug') } };
+    }
     // Active module override: web forwards the URL-resolved module via X-App-Type
     // (already module-gated by getUserAppType). Mobile sends no header → JWT appType.
     // Privileged roles may switch module freely; others are pinned to their own.
@@ -370,6 +396,37 @@ export async function requireMobileContext(req: NextRequest): Promise<MobileAuth
     }
     return { response: fail('Unauthorized', 401) };
   }
+}
+
+async function requireNidhiBranchContext(
+  claims: MobileTokenClaims,
+  requestedBranchId: string | null,
+): Promise<MobileAuthResult> {
+  const prisma = (await import('../db')).default;
+  const user = await prisma.user.findFirst({
+    where: { id: claims.userId, tenantId: claims.tenantId, appType: NIDHI_APP_TYPE, status: 'active', deletedAt: null,
+      tenant: { status: 'active' } },
+    select: { role: true, branchId: true },
+  });
+  if (!user || user.role !== claims.role) return { response: fail('Unauthorized', 401) };
+
+  const branchId = user.role === 'superadmin'
+    ? requestedBranchId ?? await resolveScopeBranchId({ ...claims, branchId: user.branchId }, null)
+    : user.branchId;
+  if (!branchId || (requestedBranchId && requestedBranchId !== branchId)) {
+    return { response: fail('NIDHI_SCOPE_DENIED', 403) };
+  }
+  const branch = await prisma.branch.findFirst({
+    where: { id: branchId, tenantId: claims.tenantId, status: 'active', deletedAt: null,
+      ...(user.role === 'superadmin' ? { superadminId: claims.userId } : {}) },
+    select: { id: true },
+  });
+  const { getUserModulesForBranch } = await import('../branch');
+  if (!branch || !(await getUserModulesForBranch(claims.userId, branch.id, user.role, NIDHI_APP_TYPE))
+    .includes(NIDHI_APP_TYPE)) {
+    return { response: fail('NIDHI_SCOPE_DENIED', 403) };
+  }
+  return { context: { ...claims, branchId, homeBranchId: user.branchId, requestedBranchId, tenantSlug: null } };
 }
 
 export async function resolveUserVerticals(user: {

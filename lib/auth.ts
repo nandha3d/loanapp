@@ -5,6 +5,7 @@ import { compare } from 'bcryptjs';
 // Prisma is imported dynamically inside functions to prevent Edge Runtime errors in middleware
 import { verifySync } from 'otplib';
 import { checkRateLimit, getClientIp, loginIpKey, loginUserKey } from './rateLimit';
+import { getNidhiEdition } from './nidhi/edition';
 
 const LOGIN_MAX_ATTEMPTS = Number(process.env.LOGIN_MAX_ATTEMPTS || 10);
 const LOGIN_WINDOW_MS = Number(process.env.LOGIN_WINDOW_MS || 15 * 60 * 1000);
@@ -519,6 +520,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       return baseUrl;
     },
     async signIn({ user, account }: any) {
+      if (getNidhiEdition()) return false;
       if (account?.provider === 'google') {
         try {
           const prisma = (await import('./db')).default;
@@ -550,6 +552,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       return true;
     },
     async jwt({ token, user }: any) {
+      if (getNidhiEdition()) return null;
       // Always read user's current role/permissions/customRole from DB on JWT issue or 15-min refresh
       if (user) {
         // Only store minimal essential data in JWT for authorization
@@ -706,6 +709,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       return token;
     },
     async session({ session, token }: any) {
+      if (getNidhiEdition()) return null;
       if (session.user) {
         (session.user as any).id = token.userId;
 

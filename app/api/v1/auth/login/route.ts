@@ -4,6 +4,7 @@ import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { issueMobileToken, issueRefreshToken, loginWindowFailure, resolveUserVerticals } from '@/lib/api/v1-auth';
 import { extractTenantSlugFromHost, getTenantIdFromHost } from '@/lib/tenant';
+import { getNidhiEdition, isNidhiStaffScope, nidhiSandboxAccess } from '@/lib/nidhi/edition';
 
 /**
  * Mobile login. Returns either a token + user, or `{ requiresTotp: true }`
@@ -18,11 +19,12 @@ export async function POST(req: NextRequest) {
       return fail('username and password are required', 400);
     }
     const username = String(body.username).trim().toLowerCase();
+    const edition = getNidhiEdition();
     const rawHost = req.headers.get('host');
     const explicitSlug = (body.tenantSlug ? String(body.tenantSlug).trim().toLowerCase() : null) ||
       req.headers.get('x-tenant-slug')?.trim().toLowerCase();
 
-    let tenantId: string | null = null;
+    let tenantId: string | null = edition?.tenantId ?? null;
     if (explicitSlug) {
       const tenant = await prisma.tenant.findFirst({
         where: {
@@ -30,11 +32,11 @@ export async function POST(req: NextRequest) {
         },
         select: { id: true, status: true },
       });
-      if (!tenant || tenant.status !== 'active') {
+      if (!tenant || tenant.status !== 'active' || (edition && tenant.id !== edition.tenantId)) {
         return fail('Invalid credentials', 401);
       }
       tenantId = tenant.id;
-    } else if (rawHost) {
+    } else if (!edition && rawHost) {
       tenantId = await getTenantIdFromHost(rawHost);
     }
 
@@ -119,6 +121,7 @@ export async function POST(req: NextRequest) {
     if (!user || user.tenant.status !== 'active') {
       return fail('Invalid credentials', 401);
     }
+    if (edition && !isNidhiStaffScope(edition, user)) return fail('Invalid credentials', 401);
     if (!user.passwordHash) {
       return fail('Password login not set. Please use Google Sign-In.', 401);
     }
@@ -144,6 +147,7 @@ export async function POST(req: NextRequest) {
     if (windowFailure) return windowFailure;
 
     if (user.totpSecret) {
+      if (edition) return fail('NIDHI_MOBILE_TOTP_UNAVAILABLE', 403);
       // Caller must follow up with /api/v1/auth/2fa
       return ok({ requiresTotp: true });
     }
@@ -155,7 +159,9 @@ export async function POST(req: NextRequest) {
     return ok({
       token,
       refreshToken,
-      user: serializeUser(user, verticals),
+      user: edition
+        ? { ...serializeUser(user, verticals), ...nidhiSandboxAccess() }
+        : serializeUser(user, verticals),
     });
   } catch (e: any) {
     return fail(e?.message ?? 'Login failed', 500);

@@ -1,0 +1,47 @@
+# Gate A evidence and status
+
+**Status:** In progress. The local API sandbox and synthetic policy review contract have test evidence. The remaining Gate A acceptance criteria below are open, so Gate B has not started.
+
+**Branch:** `nidhi-care`, HEAD `736dcf9b79639f730866c09367fa21a56a7f8c4d`, tree `a3a084af2089a49df32b5e7f0801e842cefc767c`. Evidence applies to the working tree on 3 December 2026. Existing module removals and V2 specifications were present before these changes. The remote branch tip matched HEAD when fetched. All implementation stays on `nidhi-care`; the suggested feature branch names were treated as workstream labels.
+
+## Requirement trace
+
+| Requirement | Implementation | Evidence | Remaining work |
+|---|---|---|---|
+| 01.1, route isolation | [Route inventory](route_inventory.csv) and default-deny rules in `lib/nidhi/edition.ts`, enforced in `proxy.ts` | Representative denied routes tested in `tests/nidhiGateA.test.ts` | Review deployment rewrites, navigation, provider callbacks, direct actions and device deep links against the inventory |
+| 01.2, edition and dedicated deployment | Trusted sandbox profile, loopback origin and database restrictions, single tenant boot check | Config tests reject missing, mismatched and production configuration. MySQL fixture and Next runtime boot use a dedicated local database. | Validate separately provisioned deployment, DB grants, file storage, secrets, provider resources and backups |
+| 01.3, existing loan channels and scope | `requireMobileContext` checks the route, separate token issuer, current staff role, module grant and active authorized branch. Web sessions, cron and wallet disbursement have separate guards. | Scoped customer and loan reads, wrong branch and module rejection, token isolation, blocked renewal and origination, and zero cash-book and journal writes | Complete full direct action and device route coverage and review settlement paths for lawful existing obligations |
+| 01.4, branding and parity | Sandbox capabilities returned by v1 staff endpoints | API assertions confirm permitted read modules and disabled writes | Web and Flutter workspace, six-language UI, branding, provider integration and desktop/320 px device proof |
+| 01.5, historical data | Retains existing Prisma schema and migrations | Prisma schema validation | Classify dormant paths and audit historical rows before migration |
+| 01.6, branch bootstrap | Synthetic three-branch fixture in `tests/e2e-business/nidhiGateA.test.ts` | Owner sees only two assigned branches. Company-wide selection and third branch access fail. | Confirm legal entity, three approved branches, roles, first administrator and client provisioning |
+| 02.1–02.3, versioned review | `lib/nidhi/policy.ts` defines a read-only contract with effective dates, maker/checker identity, evidence hashes, scoped facts and rule IDs | Tests cover missing, expired, revoked and same-actor approval, stale and foreign facts, hard prohibitions, and an existing obligation reviewed independently of an origination bar | Persist immutable versions and decisions, verify reviewer authority and actual signatures, evaluate authoritative rule inputs, and re-evaluate in transaction with an aggregate capacity lock |
+| 02.4–02.6, live enforcement and approvals | Sandbox execution disabled independently of policy review | Synthetic fixture can satisfy a review; `executionAllowed` remains false | Persist and scope approvals, wire the service into future commands, and review exception and notification flows |
+
+## Approval register
+
+All entries are pending. The client company secretary must determine legal applicability for the specific entity. Current official references include the [2022 Gazette amendment](https://www.mca.gov.in/bin/dms/getdocument?mds=LTZyclKMNK0LX6JwM%252BaPeA%253D%253D&type=open) and [MCA advisory](https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2314436&lang=2&reg=48). Synthetic fixture rule results model a signed assessment and carry no statutory parameter values.
+
+| Rules | Owner and evidence needed | Tests still needed before activation | Blocked capability |
+|---|---|---|---|
+| N01–N03 | Company secretary. CIN, declaration and entity history, membership and share applicability. | Eligibility and legacy exception cases | New business, membership and shares |
+| N04, N07–N08 | Company secretary and CA. Audited deposits, net owned funds, reserve positions, profitability and interpretation of band boundaries. | Below, equal and above limits, stale snapshots and cross-branch capacity concurrency | Deposit acceptance and lending |
+| N05–N06, N10 | Company secretary and CA. Effective rate schedules, tenor and premature closure, deceased-holder settlement and approved pricing examples. | Boundary dates, approved historic snapshots and exact monetary examples | Deposit publication, renewal, early closure and loan pricing |
+| N09, N13 | Company secretary, CA and management. Eligible security, exposure, repayment, nominee and recovery controls. | Security and exposure boundaries, verified obligations and accounting consequences | Funded secured loans, payout, repayment and recovery |
+| N11 | Company secretary. Branch approvals and written field collection applicability. | Approved operating locations and field staff permissions | Field deposit acceptance |
+| N12 and cross-cutting | CA, company secretary and management. Dividend, provisioning, filings, tax, cash, data retention and KYC applicability. | Approved thresholds, reconciliations, maker-checker and statutory outputs | Dividend, live import and compliance operations |
+
+## Reproducing the synthetic checks
+
+Set `DEPLOYMENT_EDITION=NIDHI_CORE`, `NIDHI_ENVIRONMENT=sandbox`, `NIDHI_TENANT_ID=synthetic-company` and `NIDHI_ORIGIN` to the exact loopback server origin. Set `DATABASE_URL` to a new local database named `nidhi_sandbox_*`. Use dedicated disposable signing and encryption keys. Load the schema with `prisma db push --skip-generate` against that empty database. Run `npm run test:e2e-nidhi-gate-a` once per empty database. The test creates its own synthetic records and refuses to seed a database with tenant records. Start Next with an explicit loopback hostname if testing HTTP. Use separate provisioning and least-privilege application credentials for a longer-lived demo.
+
+## Test record
+
+| Check | Result |
+|---|---|
+| `npm run test:calc` before and after changes | Exit 0, 185/185 each |
+| `npm run test:nidhi-gate-a` | Exit 0, four tests |
+| `npm run test:e2e-nidhi-gate-a` | Exit 0, one integrated scenario, disposable MySQL 8.4. The test harness uses the repository's server-only shim. |
+| `npm run test:security`, `npm run test:branch-scoping`, `npm run test:portal-routing`, `npm run test:proxy-public` | Exit 0 |
+| `npm run typecheck`, `npm run i18n:check`, `npm run db:validate`, targeted ESLint and whitespace checks | Exit 0 |
+| Next.js 16.3 loopback HTTP smoke | Seven expected responses. Anonymous loan read returned 401. Loan origination, legacy chits, cron, webhook, web session and web approval requests returned 404. |
+| Full release, browser layout and Flutter | Pending. There is no Nidhi UI in this slice. The existing full CI script also references suites removed in the pre-existing working tree. |

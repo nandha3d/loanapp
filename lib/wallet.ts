@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { assertLegacyLoanFundingAllowed } from '@/lib/nidhi/edition';
 
 type Tx = Prisma.TransactionClient;
 
@@ -384,6 +385,7 @@ export async function disburseFromAgent(
   tx: Tx,
   input: { tenantId: string; appType: string; agentId: string; amount: number; loanId: string; byUserId?: string | null },
 ): Promise<number> {
+  assertLegacyLoanFundingAllowed();
   if (!(input.amount > 0)) return 0;
   return applyAgent(
     tx,
@@ -401,6 +403,7 @@ export async function disburseFromBranch(
   tx: Tx,
   input: { tenantId: string; appType: string; branchId: string; amount: number; loanId: string; byUserId?: string | null },
 ): Promise<number> {
+  assertLegacyLoanFundingAllowed();
   if (!(input.amount > 0)) return 0;
   return applyBranch(
     tx,

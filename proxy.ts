@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { parseModulePath } from '@/types/modules';
 import { corsHeadersFor } from '@/lib/cors';
+import { fail } from '@/lib/api/v1-envelope';
+import { getNidhiEdition, isNidhiSandboxRoute } from '@/lib/nidhi/edition';
 import {
   canStaffVisitPage,
   decodePermissionClaims,
@@ -334,6 +336,19 @@ export async function proxy(request: NextRequest) {
     '';
   const hostname = normalizeHost(host) || '';
   const tenantSlug = extractTenantSlugFromHost(host);
+  const edition = getNidhiEdition();
+  if (edition) {
+    const origin = new URL(edition.origin);
+    const incomingHost = request.headers.get('host') ?? request.nextUrl.host;
+    if (incomingHost !== origin.host || host !== origin.host) {
+      return new NextResponse(null, { status: 404 });
+    }
+    if (!isNidhiSandboxRoute(pathname, request.method)) {
+      return pathname.startsWith('/api/v1/')
+        ? fail('NIDHI_ROUTE_DISABLED', 404)
+        : new NextResponse(null, { status: 404 });
+    }
+  }
 
   // Marketing domain routing: zolofunds.com / www.zolofunds.com
   const isMarketingDomain = hostname === 'zolofunds.com' || hostname === 'www.zolofunds.com';

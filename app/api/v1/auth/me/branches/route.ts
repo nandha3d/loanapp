@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { ok } from '@/lib/api/v1-envelope';
 import { requireMobileContext } from '@/lib/api/v1-auth';
-import { getSuperadminBranches } from '@/lib/branch';
+import { getSuperadminBranches, getUserModulesForBranch } from '@/lib/branch';
+import { getNidhiEdition, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 
 /**
  * GET /api/v1/auth/me/branches — the branch switcher, same list as the web
@@ -22,8 +23,15 @@ export async function GET(req: NextRequest) {
   }
 
   const own = await getSuperadminBranches(ctx.tenantId, ctx.userId);
-  const branches = own.map((b) => ({ id: b.id, name: b.name, code: b.code }));
-  if (branches.length > 1) branches.unshift({ id: 'all', name: 'All Branches', code: null });
+  const edition = getNidhiEdition();
+  const permitted = edition
+    ? (await Promise.all(own.map(async (branch) => {
+      const modules = await getUserModulesForBranch(ctx.userId, branch.id, ctx.role, ctx.appType);
+      return modules.includes(NIDHI_APP_TYPE) ? branch : null;
+    }))).filter((branch) => branch !== null)
+    : own;
+  const branches = permitted.map((b) => ({ id: b.id, name: b.name, code: b.code }));
+  if (!edition && branches.length > 1) branches.unshift({ id: 'all', name: 'All Branches', code: null });
 
   return ok({
     canSwitch: branches.length > 1,

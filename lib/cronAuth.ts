@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { getClientIp } from '@/lib/rateLimit';
+import { getNidhiEdition } from '@/lib/nidhi/edition';
 
 /**
  * SEC-13: cron route guard.
@@ -9,6 +10,7 @@ import { getClientIp } from '@/lib/rateLimit';
  *  - Empty allowlist = bearer-only (back-compat for local/dev).
  */
 export function authorizeCron(req: Request): NextResponse | null {
+  if (getNidhiEdition()) return new NextResponse(null, { status: 404 });
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     return NextResponse.json({ error: 'CRON_SECRET not configured' }, { status: 500 });

@@ -1,5 +1,7 @@
 'use server';
 
+import { getNidhiEdition } from '@/lib/nidhi/edition';
+
 import { LOAN_PRECLOSE_REQUEST } from '@/lib/loanPreclosePolicy';
 import { reviewLoanPrecloseRequest } from '@/lib/loanPrecloseRequests';
 
@@ -609,6 +611,7 @@ export async function submitEditRequest(formData: FormData) {
  * Admin/Superadmin/Developer can approve or reject.
  */
 export async function reviewPendingLoan(formData: FormData) {
+  if (getNidhiEdition()) return { success: false, error: 'NIDHI_LEGACY_LOAN_FUNDING_DISABLED' };
   const session = await auth();
   const tenantId = await getDefaultTenantId();
   const appType = await getUserAppType();

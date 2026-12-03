@@ -1,0 +1,111 @@
+export const NIDHI_APP_TYPE = 'microlending';
+export const NIDHI_PRODUCT_NAME = 'NidhiCore Finance';
+
+type NidhiEdition = Readonly<{
+  id: 'NIDHI_CORE';
+  environment: 'sandbox';
+  tenantId: string;
+  origin: string;
+}>;
+
+function isLoopback(host: string): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(host);
+}
+
+function configurationError(): never {
+  throw new Error('NIDHI_EDITION_CONFIG_INVALID');
+}
+
+/** Server-owned deployment configuration. An absent edition preserves the existing deployment. */
+export function getNidhiEdition(env: NodeJS.ProcessEnv = process.env): NidhiEdition | null {
+  const { DEPLOYMENT_EDITION, NIDHI_ENVIRONMENT, NIDHI_TENANT_ID, NIDHI_ORIGIN, DATABASE_URL } = env;
+  if (DEPLOYMENT_EDITION === undefined || DEPLOYMENT_EDITION === 'ZOLOFUND') {
+    if (NIDHI_ENVIRONMENT !== undefined || NIDHI_TENANT_ID !== undefined || NIDHI_ORIGIN !== undefined) {
+      configurationError();
+    }
+    return null;
+  }
+  if (DEPLOYMENT_EDITION !== 'NIDHI_CORE' || NIDHI_ENVIRONMENT !== 'sandbox' ||
+      !NIDHI_TENANT_ID || NIDHI_TENANT_ID.trim() !== NIDHI_TENANT_ID || !NIDHI_ORIGIN || !DATABASE_URL) {
+    configurationError();
+  }
+
+  let origin: URL;
+  let database: URL;
+  try {
+    origin = new URL(NIDHI_ORIGIN);
+    database = new URL(DATABASE_URL);
+  } catch {
+    configurationError();
+  }
+  if (!['http:', 'https:'].includes(origin.protocol) || !isLoopback(origin.hostname) ||
+      origin.origin !== NIDHI_ORIGIN || !isLoopback(database.hostname) ||
+      database.protocol !== 'mysql:' || !/^\/nidhi_sandbox_[a-z0-9_]+$/.test(database.pathname)) {
+    configurationError();
+  }
+  return { id: 'NIDHI_CORE', environment: 'sandbox', tenantId: NIDHI_TENANT_ID, origin: origin.origin };
+}
+
+export function isNidhiStaffScope(
+  edition: NidhiEdition,
+  scope: { tenantId?: string | null; appType?: string | null; role?: string | null },
+): boolean {
+  return scope.tenantId === edition.tenantId && scope.appType === NIDHI_APP_TYPE &&
+    (scope.role === 'superadmin' || scope.role === 'admin' || scope.role === 'agent');
+}
+
+const mobileSessionWrites = new Set([
+  '/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout',
+]);
+const mobileReads = new Set([
+  '/api/v1/auth/me', '/api/v1/auth/me/branches', '/api/v1/customers', '/api/v1/loans',
+]);
+const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
+
+/** Default-deny HTTP surface. Authentication and scope are checked at each entry point. */
+export function isNidhiSandboxRoute(path: string, method: string): boolean {
+  const detail = mobileDetail.test(path) && !['/api/v1/loans/calculate', '/api/v1/loans/funding'].includes(path);
+  return ((method === 'GET' || method === 'HEAD') &&
+    (mobileReads.has(path) || detail)) ||
+    (method === 'POST' && mobileSessionWrites.has(path));
+}
+
+const capabilities = {
+  customersRead: true,
+  loansRead: true,
+  membershipWrite: false,
+  depositWrite: false,
+  loanOrigination: false,
+  repayments: false,
+  settlement: false,
+  payouts: false,
+  bankingExport: false,
+  migrationActivation: false,
+} as const;
+
+export function hasNidhiSandboxCapability(capability: string): boolean {
+  return Object.hasOwn(capabilities, capability) && capabilities[capability as keyof typeof capabilities];
+}
+
+export function nidhiSandboxAccess() {
+  return {
+    edition: 'NIDHI_CORE',
+    productName: NIDHI_PRODUCT_NAME,
+    enabledModules: ['customers', 'loans'],
+    capabilities: { ...capabilities },
+    gpsTrackingEnabled: false,
+    npaEnabled: false,
+    kycEnabled: false,
+    bureauEnabled: false,
+    premiumAccountingEnabled: false,
+    whatsappSmsEnabled: false,
+    foreclosureEnabled: false,
+    receiptPdfAllowed: false,
+    nachEnabled: false,
+    bypassLoanApproval: false,
+  };
+}
+
+export function assertLegacyLoanFundingAllowed(): void {
+  if (getNidhiEdition()) throw new Error('NIDHI_LEGACY_LOAN_FUNDING_DISABLED');
+}
