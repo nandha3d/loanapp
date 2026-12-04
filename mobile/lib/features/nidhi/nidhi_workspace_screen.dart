@@ -26,8 +26,9 @@ final _recordsProvider = FutureProvider.autoDispose
   if (user == null || !user.isNidhiSandbox) return [];
   final deposits = search.directory == _Directory.deposits;
   if (search.directory == _Directory.members || deposits) {
-    if (!user.hasModule(deposits ? 'nidhi-deposits' : 'nidhi-members'))
+    if (!user.hasModule(deposits ? 'nidhi-deposits' : 'nidhi-members')) {
       return [];
+    }
     final dio = ref.watch(dioProvider);
     final result = <_Record>[];
     String? cursor;
