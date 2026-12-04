@@ -951,12 +951,12 @@ export async function saveCustomRole(formData: FormData) {
     parseStaffPermissions,
     serializeStaffPermissions,
   } = await import('@/lib/staffPermissions');
-  const { canModifyChitApprovalPermissions } = await import('@/lib/chits/access');
+  const canModifyChitApprovalPermissions = (role: string) => role === 'superadmin' || role === 'developer';
 
   const id = ((formData.get('id') as string | null) ?? '').trim() || null;
   const name = ((formData.get('name') as string | null) ?? '').trim();
   const description = ((formData.get('description') as string | null) ?? '').trim() || null;
-  const appType = ((formData.get('appType') as string | null) ?? (await getUserAppType())).trim() || 'chitfunds';
+  const appType = ((formData.get('appType') as string | null) ?? (await getUserAppType())).trim() || 'microlending';
   if (!name) return { success: false, error: 'Role name is required.' };
   if (name.length > 60) return { success: false, error: 'Role name is too long (max 60 characters).' };
 
@@ -1066,11 +1066,9 @@ export async function saveChitApprovalPolicyAction(input: {
   adminCanReleasePayout: boolean;
 }) {
   const actor = await settingsManagerActor();
-  const {
-    canModifyChitApprovalPermissions,
-    CHIT_ADMIN_APPROVE_SECURITY_KEY,
-    CHIT_ADMIN_RELEASE_PAYOUT_KEY,
-  } = await import('@/lib/chits/access');
+  const canModifyChitApprovalPermissions = (role: string) => role === 'superadmin' || role === 'developer';
+  const CHIT_ADMIN_APPROVE_SECURITY_KEY = 'chit_admin_approve_security';
+  const CHIT_ADMIN_RELEASE_PAYOUT_KEY = 'chit_admin_release_payout';
   if (!actor || !canModifyChitApprovalPermissions(actor.role)) {
     return {
       success: false,
@@ -1110,7 +1108,7 @@ export async function toggleUserChitApprovalAction(input: {
   enabled: boolean;
 }) {
   const actor = await settingsManagerActor();
-  const { canModifyChitApprovalPermissions } = await import('@/lib/chits/access');
+  const canModifyChitApprovalPermissions = (role: string) => role === 'superadmin' || role === 'developer';
   if (!actor || !canModifyChitApprovalPermissions(actor.role)) {
     return {
       success: false,

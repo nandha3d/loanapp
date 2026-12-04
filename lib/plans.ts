@@ -18,7 +18,7 @@ export const PLAN_FEATURES: Record<string, PlanFeature> = {
   // Not a buyable/public plan; assigned manually to a specific tenant.
   lifetime: {
     loans: 999999, agents: 999, branches: 999,
-    modules: ['microlending', 'autofinance', 'chitfunds', 'goldloan', 'property', 'productfinance'],
+    modules: ['microlending'],
     gracePeriodDays: 999999, trialDays: 0,
   },
   // Internal — assigned on registration before user picks a plan.
@@ -42,17 +42,17 @@ export const PLAN_FEATURES: Record<string, PlanFeature> = {
   },
   basic: {
     loans: 200, agents: 5, branches: 2,
-    modules: ['microlending', 'autofinance'],
+    modules: ['microlending'],
     gracePeriodDays: 7, trialDays: 15,
   },
   business: {
     loans: 1000, agents: 25, branches: 5,
-    modules: ['microlending', 'autofinance', 'chitfunds', 'goldloan', 'property', 'productfinance'],
+    modules: ['microlending'],
     gracePeriodDays: 14, trialDays: 15,
   },
   enterprise: {
     loans: 999999, agents: 9999, branches: 999,
-    modules: ['microlending', 'autofinance', 'chitfunds', 'goldloan', 'property', 'productfinance'],
+    modules: ['microlending'],
     gracePeriodDays: 30,
     trialDays: 15,
   },
@@ -99,9 +99,6 @@ export const PLAN_DESCRIPTIONS: Record<string, string> = {
 
 export const MODULE_LABELS: Record<string, string> = {
   microlending: 'Micro Lending',
-  autofinance:  'Auto Finance',
-  chitfunds:    'Chit Funds',
-  goldloan:     'Gold Loan',
 };
 
 /** Returns trial end date for a plan, or null if the plan has no trial. */

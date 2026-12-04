@@ -7,8 +7,28 @@ import { createLoan, checkLoanFunding } from '../actions';
 import { useRouter } from 'next/navigation';
 import FundingPopup, { fundingVars, type FundingView } from '@/components/loans/FundingPopup';
 import { fillTemplate, fundingWalletLink } from '@/lib/loanFundingPolicy';
-import { resolveOrnamentLine, ornamentTotals } from '@/lib/gold/ornaments';
-import { addGoldMaster } from '../../settings/gold-master/actions';
+
+function resolveOrnamentLine(input: { quantity: number; grossWeightGrams: number; wastageGrams: number; netWeightGrams?: number; ratePerGram: number }) {
+  const netWeightGrams = input.netWeightGrams ?? Math.max(0, input.grossWeightGrams - input.wastageGrams);
+  const value = Math.round(netWeightGrams * input.ratePerGram * 100) / 100;
+  return { ...input, netWeightGrams, value };
+}
+
+function ornamentTotals(rows: Array<{ quantity: number; grossWeightGrams: number; wastageGrams: number; netWeightGrams?: number; ratePerGram: number }>) {
+  return rows.reduce(
+    (acc, r) => {
+      const line = resolveOrnamentLine(r);
+      return {
+        totalQuantity: acc.totalQuantity + (line.quantity || 0),
+        totalGrossWeight: acc.totalGrossWeight + line.grossWeightGrams,
+        totalWastage: acc.totalWastage + line.wastageGrams,
+        totalNetWeight: acc.totalNetWeight + line.netWeightGrams,
+        totalValue: acc.totalValue + line.value,
+      };
+    },
+    { totalQuantity: 0, totalGrossWeight: 0, totalWastage: 0, totalNetWeight: 0, totalValue: 0 },
+  );
+}
 import { calculateEndDate, formatDateISO } from '@/lib/utils';
 import { getCreditScoreGaugePresentation } from '@/lib/creditScoreGauge';
 import Link from '@/components/layout/DashboardLink';
@@ -215,7 +235,7 @@ export default function LoanForm({
     const name = quickAddName.trim();
     if (!name || quickAddBusy) return;
     setQuickAddBusy(true);
-    const res = await addGoldMaster(quickAddKind, name, quickAddKind === 'spec' ? { purityKarat: '' } : {});
+    const res: { error?: string } = { error: 'Gold master is unavailable.' };
     setQuickAddBusy(false);
     if (res && 'error' in res && res.error) { alert(res.error); return; }
     const row = { id: `new-${Date.now()}`, name };

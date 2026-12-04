@@ -77,59 +77,13 @@ import { buildCashBook } from './builders/cash-book';
 import { buildLedgerReport } from './builders/ledger-report';
 import { buildBankBook } from './builders/bank-book';
 
-// Module: gold
-import { buildGoldPledgeRegister } from './builders/gold-pledge-register';
-import { buildGoldMaturityAuction } from './builders/gold-maturity-auction';
-import { buildGoldReleasedRedeemed } from './builders/gold-released-redeemed';
-import { buildGoldBankRepledgeReport } from './builders/gold-bank-repledge-report';
-
-// Module: property
-import { buildPropertyCollateralRegister } from './builders/property-collateral-register';
-import { buildPropertyMortgageStatus } from './builders/property-mortgage-status';
-
-// Module: product finance
-import { buildProductFinanceRegister } from './builders/product-finance-register';
-import { buildProductRepossessionReport } from './builders/product-repossession-report';
-
-// Module: chit funds
-import { buildChitGroupReport } from './builders/chit-group-report';
-import { buildChitAuctionReport } from './builders/chit-auction-report';
-import { buildChitSubscriptionDue } from './builders/chit-subscription-due';
-import {
-  buildChitAgreementPendingReport,
-  buildChitAuctionRegister,
-  buildChitBidHistory,
-  buildChitDefaultsReport,
-  buildChitDividendRegister,
-  buildChitForemanCommission,
-  buildChitGroupLedger,
-  buildChitPayoutReport,
-  buildChitPrizedSubscribers,
-  buildChitReceiptRegister,
-  buildChitSecurityPendingReport,
-  buildChitSubscriberLedger,
-  buildVacantChitReport,
-} from './builders/chit-production-reports';
-import { buildChitCashFlow } from './builders/chit-cash-flow';
-import { buildChitGroupPortfolio } from './builders/chit-group-portfolio';
-
 // Module: wallet / NPA
 import { buildWalletFloatLedger } from './builders/wallet-float-ledger';
-import {
-  buildInsuranceExpiryReport,
-  buildSeizureRepoReport,
-  buildVehicleHypothecationReport,
-} from './builders/auto-finance-reports';
 import { buildNpaClassificationReport } from './builders/npa-classification-report';
 
 export type ReportBuilder = (params: ReportBuilderParams) => Promise<ReportPayload>;
 
 export const reportRegistry: Record<string, ReportBuilder> = {
-  // Module: auto finance
-  'vehicle-hypothecation-report': buildVehicleHypothecationReport,
-  'insurance-expiry-report': buildInsuranceExpiryReport,
-  'seizure-repo-report': buildSeizureRepoReport,
-
   // Loan
   'loan-register': buildLoanRegister,
   'loan-status-report': buildLoanStatusReport,
@@ -206,45 +160,6 @@ export const reportRegistry: Record<string, ReportBuilder> = {
   'cash-book': buildCashBook,
   'ledger-report': buildLedgerReport,
   'bank-book': buildBankBook,
-
-  // Module: gold
-  'gold-pledge-register': buildGoldPledgeRegister,
-  'gold-maturity-auction': buildGoldMaturityAuction,
-  'gold-released-redeemed': buildGoldReleasedRedeemed,
-  'gold-bank-repledge-report': buildGoldBankRepledgeReport,
-
-  // Module: property
-  'property-collateral-register': buildPropertyCollateralRegister,
-  'property-mortgage-status': buildPropertyMortgageStatus,
-
-  // Module: product finance
-  'product-finance-register': buildProductFinanceRegister,
-  'product-repossession-report': buildProductRepossessionReport,
-
-  // Module: chit funds
-  'chit-group-report': buildChitGroupReport,
-  'chit-auction-report': buildChitAuctionReport,
-  'chit-subscription-due': buildChitSubscriptionDue,
-  'chit-group-ledger': buildChitGroupLedger,
-  'chit-cash-flow': buildChitCashFlow,
-  'chit-group-portfolio': buildChitGroupPortfolio,
-  'chit-subscriber-ledger': buildChitSubscriberLedger,
-  'chit-auction-register': buildChitAuctionRegister,
-  'auction-bid-history': buildChitBidHistory,
-  'chit-bid-history': buildChitBidHistory,
-  'chit-prized-subscriber-report': buildChitPrizedSubscribers,
-  'chit-prized-subscribers': buildChitPrizedSubscribers,
-  'prized-subscriber-report': buildChitPrizedSubscribers,
-  'chit-dividend-register': buildChitDividendRegister,
-  'chit-foreman-commission-report': buildChitForemanCommission,
-  'chit-foreman-commission': buildChitForemanCommission,
-  'chit-default-report': buildChitDefaultsReport,
-  'chit-defaults-report': buildChitDefaultsReport,
-  'chit-payout-report': buildChitPayoutReport,
-  'chit-security-pending-report': buildChitSecurityPendingReport,
-  'chit-agreement-pending-report': buildChitAgreementPendingReport,
-  'chit-receipt-register': buildChitReceiptRegister,
-  'vacant-chit-report': buildVacantChitReport,
 
   // Module: wallet / NPA
   'wallet-float-ledger': buildWalletFloatLedger,

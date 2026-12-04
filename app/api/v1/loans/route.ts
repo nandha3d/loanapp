@@ -9,9 +9,6 @@ import { buildAgentCustomerAccessWhere, canAgentAccessCustomer, canCreateLoanFor
 import { InsufficientFloatError, disburseFromAgent, disburseFromBranch } from '@/lib/wallet';
 import { isBulletTerm, isInterestOnly, resolveTermShape } from '@/lib/loanCalculator';
 import { isBulletTermEnabled, isInterestOnlyEnabled } from '@/lib/features';
-import { buildHpOriginationTerms } from '@/lib/autofinance/origination';
-import { validateGoldOrigination } from '@/lib/gold/origination';
-import { ornamentTotals, resolveOrnamentLine } from '@/lib/gold/ornaments';
 import { nextContractCode } from '@/lib/origination/contractNumber';
 import {
   AccountingConfigurationError,
@@ -200,50 +197,16 @@ export async function POST(req: NextRequest) {
     const customerId = String(body.customerId || '');
     const startDateStr = body.startDate || new Date().toISOString();
     const startDate = new Date(startDateStr);
-    const autoFinanceInput: any = body.autoFinance;
-    let hpTerms: ReturnType<typeof buildHpOriginationTerms> | null = null;
-    if (autoFinanceInput && typeof autoFinanceInput === 'object') {
-      try {
-        hpTerms = buildHpOriginationTerms({
-          vehicleValue: Number(autoFinanceInput.vehicleValue),
-          downPayment: Number(autoFinanceInput.downPayment ?? 0),
-          interestRate: Number(autoFinanceInput.interestRate ?? 0),
-          interestMethod: autoFinanceInput.interestMethod,
-          tenureMonths: Number(body.tenure),
-          roundOffEmi: Boolean(autoFinanceInput.roundOffEmi),
-          startDate,
-          firstDueDate: autoFinanceInput.firstDueDate ?? null,
-          dueDay: body.dueDay != null ? Number(body.dueDay) : null,
-          handLoanAmount: Number(autoFinanceInput.handLoanAmount ?? 0),
-          insuranceCharge: Number(autoFinanceInput.insuranceCharge ?? 0),
-          documentCharge: Number(autoFinanceInput.documentCharge ?? 0),
-          brokerCommission: Number(autoFinanceInput.brokerCommission ?? 0),
-          payoutMode1: autoFinanceInput.payoutMode1 ?? null,
-          payoutAmount1: autoFinanceInput.payoutAmount1,
-          payoutMode2: autoFinanceInput.payoutMode2 ?? null,
-          payoutAmount2: autoFinanceInput.payoutAmount2,
-        });
-      } catch (error) {
-        return fail(error instanceof Error ? error.message : 'Invalid HP terms', 400);
-      }
-    }
-    const principal = hpTerms?.principal ?? Number(body.principal);
-    const rate = hpTerms
-      ? Number(autoFinanceInput.interestRate ?? 0)
-      : Number(body.deduction ?? body.interestRate ?? 0);
-    const deductionType = hpTerms?.deductionType ?? String(
+    const principal = Number(body.principal);
+    const rate = Number(body.deduction ?? body.interestRate ?? 0);
+    const deductionType = String(
       body.deductionType ?? body.interestType ?? 'upfront_fixed',
     );
-    const tenure = hpTerms?.schedule.length ?? Number(body.tenure);
-    const frequency = hpTerms ? 'monthly' : String(body.frequency || 'daily');
+    const tenure = Number(body.tenure);
+    const frequency = String(body.frequency || 'daily');
     const defaultPenaltyStr = await getSetting(ctx.tenantId, 'default_penalty_per_day', '50');
     const defaultPenalty = Number(defaultPenaltyStr) || 0;
-    const penaltyRate = hpTerms
-      ? Number(autoFinanceInput.penaltyPerDay ?? 0)
-      : (body.penaltyRate != null && body.penaltyRate !== '' ? Number(body.penaltyRate) : defaultPenalty);
-    // Term axis (STABLE-2): absent means 'scheduled', which is the shape every
-    // caller written before this field existed already sends. HP terms build
-    // their own amortising schedule and are always scheduled.
+    const penaltyRate = body.penaltyRate != null && body.penaltyRate !== '' ? Number(body.penaltyRate) : defaultPenalty;
     const shape = resolveTermShape({
       frequency,
       termType: body.termType,
@@ -251,7 +214,7 @@ export async function POST(req: NextRequest) {
       startDate,
       endDate: body.endDate ?? null,
     });
-    const termType = hpTerms ? 'scheduled' : shape.termType;
+    const termType = shape.termType;
     const termDays = shape.termDays;
     const loanType = String(body.loanType || 'cheque');
     const collateralDetails: string | null = body.collateralDetails ?? null;
@@ -372,98 +335,18 @@ export async function POST(req: NextRequest) {
     }
 
     const { calculateLoanPreview } = await import('@/lib/loanCalculator');
-    const preview = hpTerms
-      ? {
-          principal: hpTerms.principal,
-          deduction: hpTerms.deduction,
-          disbursedAmount: hpTerms.disbursedAmount,
-          totalPayable: hpTerms.totalPayable,
-          perInstalment: hpTerms.perInstalment,
-          schedule: hpTerms.schedule.map((row) => ({
-            instalmentNo: row.instalmentNo,
-            dueDate: row.dueDate,
-            dueAmount: row.dueAmount,
-            principalComponent: row.principalComponent,
-            interestComponent: row.interestComponent,
-          })),
-        }
-      : calculateLoanPreview({
-          principal,
-          interestType: deductionType,
-          interestRate: rate,
-          tenure,
-          frequency,
-          startDate,
-          dueDay,
-          termType,
-          termDays,
-          endDate: body.endDate || null,
-        });
-
-    const goldInput: any = body.goldCollateral;
-    let goldOrigination: null | {
-      items: any[];
-      grossWeightGrams: number;
-      netWeightGrams: number;
-      assessedValue: number;
-      validation: ReturnType<typeof validateGoldOrigination>;
-    } = null;
-    if (ctx.appType === 'goldloan' && (!goldInput || typeof goldInput !== 'object')) {
-      return fail('Gold or silver collateral is required for a gold loan', 400);
-    }
-    if (goldInput && typeof goldInput === 'object') {
-      const items = Array.isArray(goldInput.items) ? goldInput.items : [];
-      const totals = ornamentTotals(items);
-      const grossWeightGrams = items.length > 0
-        ? totals.totalGrossWeight
-        : Number(goldInput.grossWeightGrams ?? 0);
-      const netWeightGrams = items.length > 0
-        ? totals.totalNetWeight
-        : Number(goldInput.netWeightGrams ?? 0);
-      const assessedValue = totals.totalValue > 0
-        ? totals.totalValue
-        : Number(goldInput.assessedValue ?? 0);
-      if (!(grossWeightGrams > 0) || !(netWeightGrams > 0)) {
-        return fail('Gross and net collateral weights must be greater than zero', 400);
-      }
-      if (netWeightGrams > grossWeightGrams) {
-        return fail('Net collateral weight cannot exceed gross weight', 400);
-      }
-
-      const existingGoldLoans = await prisma.loan.findMany({
-        where: {
-          tenantId: ctx.tenantId,
-          appType: ctx.appType,
-          customerId,
-          status: { in: ['active', 'pending_review'] },
-          goldCollateral: { isNot: null },
-        },
-        select: { principal: true, outstandingPrincipal: true },
-      });
-      const existingExposure = existingGoldLoans.reduce(
-        (sum, existing) => sum + Number(existing.outstandingPrincipal ?? existing.principal),
-        0,
-      );
-      try {
-        const validation = validateGoldOrigination({
-          assessedValue,
-          requestedPrincipal: principal,
-          totalPayableAtMaturity: preview.totalPayable,
-          repaymentModel: goldInput.repaymentModel === 'bullet' ? 'bullet' : 'amortizing',
-          requestedLtvPercent: goldInput.eligibleLtvPercent,
-          borrowerExistingConsumptionExposure: existingExposure,
-        });
-        goldOrigination = {
-          items,
-          grossWeightGrams,
-          netWeightGrams,
-          assessedValue,
-          validation,
-        };
-      } catch (error) {
-        return fail(error instanceof Error ? error.message : 'Invalid gold LTV', 400);
-      }
-    }
+    const preview = calculateLoanPreview({
+      principal,
+      interestType: deductionType,
+      interestRate: rate,
+      tenure,
+      frequency,
+      startDate,
+      dueDay,
+      termType,
+      termDays,
+      endDate: body.endDate || null,
+    });
 
     let bypassLoanApproval = false;
     let autoReleaseFloat = true;
@@ -518,37 +401,6 @@ export async function POST(req: NextRequest) {
         appType: ctx.appType,
         prefix: contractPrefix,
       });
-
-      if (goldOrigination) {
-        const existingGoldLoans = await tx.loan.findMany({
-          where: {
-            tenantId: ctx.tenantId,
-            appType: ctx.appType,
-            customerId,
-            status: { in: ['active', 'pending_review'] },
-            goldCollateral: { isNot: null },
-          },
-          select: { principal: true, outstandingPrincipal: true },
-        });
-        const existingExposure = existingGoldLoans.reduce(
-          (sum, existing) => sum + Number(existing.outstandingPrincipal ?? existing.principal),
-          0,
-        );
-        try {
-          goldOrigination.validation = validateGoldOrigination({
-            assessedValue: goldOrigination.assessedValue,
-            requestedPrincipal: principal,
-            totalPayableAtMaturity: preview.totalPayable,
-            repaymentModel: goldInput.repaymentModel === 'bullet' ? 'bullet' : 'amortizing',
-            requestedLtvPercent: goldInput.eligibleLtvPercent,
-            borrowerExistingConsumptionExposure: existingExposure,
-          });
-        } catch (error) {
-          throw new OriginationInputError(
-            error instanceof Error ? error.message : 'Invalid gold LTV',
-          );
-        }
-      }
 
       let guarantorId: string | null = null;
       if (guarantorInput?.name && guarantorInput?.phone) {
@@ -639,36 +491,7 @@ export async function POST(req: NextRequest) {
         status,
         brokerId,
         dealerId,
-        productFamily: hpTerms
-          ? 'hire_purchase'
-          : goldOrigination
-            ? 'gold_pledge'
-            : null,
-        ...(hpTerms
-          ? { termsSnapshot: {
-              version: 'HP_TERMS_V1',
-              vehicleValue: Number(autoFinanceInput.vehicleValue),
-              downPayment: Number(autoFinanceInput.downPayment ?? 0),
-              interestMethod: autoFinanceInput.interestMethod === 'diminishing' ? 'diminishing' : 'flat',
-              interestRate: rate,
-              tenureMonths: tenure,
-              totalInterest: hpTerms.totalInterest,
-              totalPayable: hpTerms.totalPayable,
-              grossPayout: hpTerms.grossPayout,
-              recoveredCharges: hpTerms.recoveredCharges,
-              netPayout: hpTerms.netPayout,
-              payoutLegs: hpTerms.payoutLegs,
-            } }
-          : {}),
-        ...(goldOrigination
-          ? { policySnapshot: {
-              version: 'RBI_GOLD_SILVER_2025_V1',
-              maximumLtvPercent: goldOrigination.validation.maximumLtvPercent,
-              appliedLtvPercent: goldOrigination.validation.appliedLtvPercent,
-              eligibleAmount: goldOrigination.validation.eligibleAmount,
-              exposureForLtv: goldOrigination.validation.exposureForLtv,
-            } }
-          : {}),
+        productFamily: null,
         // Interest-Only servicing state. The rate must survive origination because
         // interest is recomputed whenever principal is prepaid; every other model
         // keeps only the rate's result, so both stay null for them.
@@ -702,75 +525,6 @@ export async function POST(req: NextRequest) {
         newValue: JSON.stringify({ loanCode, principal, customerId }),
       },
     });
-
-    // Gold/Silver pledge: collateral and ornament rows are part of the same
-    // transaction as the loan, schedule, wallet debit and accounting entry.
-    if (goldInput && typeof goldInput === 'object' && goldOrigination) {
-        const itemsInput = goldOrigination.items;
-        await tx.goldLoanCollateral.create({
-          data: {
-            tenantId: ctx.tenantId,
-            branchId: loan.branchId,
-            loanId: loan.id,
-            customerId,
-            packetNo: goldInput.packetNo ?? null,
-            ornamentDescription: goldInput.ornamentDescription ?? null,
-            grossWeightGrams: goldOrigination.grossWeightGrams,
-            netWeightGrams: goldOrigination.netWeightGrams,
-            purityKarat: String(goldInput.purityKarat ?? itemsInput[0]?.purityKarat ?? '22K'),
-            marketRatePerGram: goldInput.marketRatePerGram != null ? Number(goldInput.marketRatePerGram) : null,
-            assessedValue: goldOrigination.assessedValue,
-            eligibleLtvPercent: goldOrigination.validation.appliedLtvPercent,
-            eligibleAmount: goldOrigination.validation.eligibleAmount,
-            ltvAtOrigination: (goldOrigination.validation.exposureForLtv / goldOrigination.assessedValue) * 100,
-            policySnapshot: {
-              version: 'RBI_GOLD_SILVER_2025_V1',
-              purpose: 'consumption',
-              repaymentModel: goldInput.repaymentModel === 'bullet' ? 'bullet' : 'amortizing',
-              maximumLtvPercent: goldOrigination.validation.maximumLtvPercent,
-              appliedLtvPercent: goldOrigination.validation.appliedLtvPercent,
-              borrowerConsumptionExposure: goldOrigination.validation.borrowerConsumptionExposure,
-              exposureForLtv: goldOrigination.validation.exposureForLtv,
-            },
-            storageLocation: goldInput.storageLocation ?? null,
-            valuerName: goldInput.valuerName ?? null,
-            valuationDate: goldInput.valuationDate ? new Date(goldInput.valuationDate) : null,
-            photoPath: goldInput.photoPath ?? null,
-            documentPath: goldInput.documentPath ?? null,
-            ...(itemsInput.length > 0
-              ? {
-                  items: {
-                    create: itemsInput.map((it: any, idx: number) => {
-                      const line = resolveOrnamentLine({
-                        quantity: Number(it.quantity),
-                        grossWeightGrams: Number(it.grossWeightGrams),
-                        wastageGrams: Number(it.wastageGrams),
-                        netWeightGrams: it.netWeightGrams != null ? Number(it.netWeightGrams) : undefined,
-                        ratePerGram: Number(it.ratePerGram),
-                      });
-                      return {
-                        tenantId: ctx.tenantId,
-                        ornamentType: String(it.ornamentType ?? ''),
-                        specification: it.specification ?? null,
-                        purityKarat: it.purityKarat ?? null,
-                        quantity: line.quantity,
-                        grossWeightGrams: line.grossWeightGrams,
-                        wastageGrams: line.wastageGrams,
-                        netWeightGrams: line.netWeightGrams,
-                        ratePerGram: line.ratePerGram,
-                        value: line.value,
-                        bankName: it.bankName ?? null,
-                        refNo: it.refNo ?? null,
-                        photoPath: it.photoPath ?? null,
-                        sortOrder: idx,
-                      };
-                    }),
-                  },
-                }
-              : {}),
-          },
-        });
-    }
 
     // Property collateral (mortgage).
     const propertyInput: any = body.propertyCollateral;
@@ -829,37 +583,6 @@ export async function POST(req: NextRequest) {
         });
     }
 
-    // Auto Finance (HP): financial configuration + the financed vehicle, both
-    // created in the same origination call so the 4-step wizard is one
-    // transaction from the operator's point of view. Any failure rolls the
-    // complete origination back.
-    if (autoFinanceInput && typeof autoFinanceInput === 'object') {
-        await tx.autoFinanceDetail.create({
-          data: {
-            tenantId: ctx.tenantId,
-            loanId: loan.id,
-            vehicleValue: autoFinanceInput.vehicleValue != null ? Number(autoFinanceInput.vehicleValue) : null,
-            downPayment: autoFinanceInput.downPayment != null ? Number(autoFinanceInput.downPayment) : null,
-            interestMethod: autoFinanceInput.interestMethod === 'diminishing' ? 'diminishing' : 'flat',
-            interestRate: autoFinanceInput.interestRate != null ? Number(autoFinanceInput.interestRate) : null,
-            roundOffEmi: Boolean(autoFinanceInput.roundOffEmi),
-            gracePeriodDays: Number(autoFinanceInput.gracePeriodDays) || 0,
-            penaltyPerDay: Number(autoFinanceInput.penaltyPerDay) || 0,
-            handLoanAmount: Number(autoFinanceInput.handLoanAmount) || 0,
-            insuranceCharge: Number(autoFinanceInput.insuranceCharge) || 0,
-            documentCharge: Number(autoFinanceInput.documentCharge) || 0,
-            brokerCommission: Number(autoFinanceInput.brokerCommission) || 0,
-            payoutMode1: autoFinanceInput.payoutMode1 || null,
-            payoutAmount1: autoFinanceInput.payoutAmount1 != null ? Number(autoFinanceInput.payoutAmount1) : null,
-            payoutMode2: autoFinanceInput.payoutMode2 || null,
-            payoutAmount2: autoFinanceInput.payoutAmount2 != null ? Number(autoFinanceInput.payoutAmount2) : null,
-            grossPayout: hpTerms?.grossPayout ?? null,
-            recoveredCharges: hpTerms?.recoveredCharges ?? null,
-            netPayout: hpTerms?.netPayout ?? null,
-          },
-        });
-    }
-
     if (vehicleInput && typeof vehicleInput === 'object' && vehicleInput.registrationNo) {
         const vehicle = await tx.vehicle.create({
           data: {
@@ -901,7 +624,7 @@ export async function POST(req: NextRequest) {
     // legs remain visible in the operational cash book and statutory journal.
     const shouldDisburse = loan.status === 'active' && (ctx.role === 'agent' || autoReleaseFloat);
     if (shouldDisburse) {
-      const disburseAmt = hpTerms?.cashPayout ?? Number(preview.disbursedAmount);
+      const disburseAmt = Number(preview.disbursedAmount);
       if (ctx.role === 'agent') {
         await disburseFromAgent(tx, {
           tenantId: ctx.tenantId,
@@ -926,7 +649,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (loan.status === 'active') {
-      const payoutLegs = hpTerms?.payoutLegs ?? [
+      const payoutLegs = [
         { mode: 'cash', amount: Number(preview.disbursedAmount) },
       ];
       await tx.accountEntry.createMany({
@@ -956,7 +679,7 @@ export async function POST(req: NextRequest) {
         principal,
         disbursedAmount: Number(preview.disbursedAmount),
         payoutLegs,
-        upfrontCreditKey: hpTerms ? 'processing_fee_income' : 'interest_income',
+        upfrontCreditKey: 'interest_income',
       });
     }
 

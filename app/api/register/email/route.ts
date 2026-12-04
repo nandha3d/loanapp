@@ -87,7 +87,7 @@ export async function POST(request: Request) {
       isWhatsAppVerified = await verifyRegistrationToken(whatsappVerificationToken, phone);
     }
 
-    const ALL_MODULES_LIST = ['microlending', 'autofinance', 'chitfunds', 'goldloan', 'property', 'productfinance'];
+    const ALL_MODULES_LIST = ['microlending'];
     const finalModules = standaloneClaim ? ALL_MODULES_LIST : normalizeSelectedModules(selectedModules);
 
     // Generate unique slug

@@ -1,5 +1,4 @@
 import type { AppType } from '@/lib/appConfig';
-import { CHIT_REPORT_SLUGS } from '@/lib/chits/reports';
 import { reportRegistry, type ReportBuilder } from './registry';
 
 export type ReportAddon = 'premium_accounting';
@@ -16,14 +15,9 @@ export type ReportDefinition = {
 
 const ALL_APP_TYPES: readonly AppType[] = [
   'microlending',
-  'autofinance',
-  'chitfunds',
-  'goldloan',
-  'property',
-  'productfinance',
 ];
 
-const LENDING_APP_TYPES: readonly AppType[] = ALL_APP_TYPES.filter((appType) => appType !== 'chitfunds');
+const LENDING_APP_TYPES: readonly AppType[] = ALL_APP_TYPES;
 
 type DefinitionSeed = Omit<ReportDefinition, 'builder'>;
 
@@ -65,28 +59,6 @@ const lendingSeeds: DefinitionSeed[] = [
   ...seeds('Premium Accounting Statements', ['day-book', 'cash-book', 'ledger-report', 'bank-book'], LENDING_APP_TYPES, { addon: 'premium_accounting' }),
 ];
 
-const moduleSeeds: DefinitionSeed[] = [
-  ...seeds('Auto Finance Reports', ['vehicle-hypothecation-report', 'insurance-expiry-report', 'seizure-repo-report'], ['autofinance']),
-  ...seeds('Gold Loan Reports', ['gold-pledge-register', 'gold-maturity-auction', 'gold-released-redeemed', 'gold-bank-repledge-report'], ['goldloan']),
-  ...seeds('Property Finance Reports', ['property-collateral-register', 'property-mortgage-status'], ['property']),
-  ...seeds('Product Finance Reports', ['product-finance-register', 'product-repossession-report'], ['productfinance']),
-];
-
-const chitSeeds: DefinitionSeed[] = seeds('Chit Fund Reports', CHIT_REPORT_SLUGS, ['chitfunds']);
-
-const compatibilityAliasSeeds: DefinitionSeed[] = seeds(
-  'Chit Fund Reports',
-  [
-    'auction-bid-history',
-    'chit-prized-subscribers',
-    'prized-subscriber-report',
-    'chit-foreman-commission',
-    'chit-defaults-report',
-  ],
-  ['chitfunds'],
-  { visible: false },
-);
-
 const neutralSeeds: DefinitionSeed[] = [
   ...seeds('Financial & Accounting', ['cash-flow'], ALL_APP_TYPES),
   ...seeds('Wallet / Float', ['wallet-float-ledger'], ALL_APP_TYPES),
@@ -94,9 +66,6 @@ const neutralSeeds: DefinitionSeed[] = [
 
 const definitionSeeds = [
   ...lendingSeeds,
-  ...moduleSeeds,
-  ...chitSeeds,
-  ...compatibilityAliasSeeds,
   ...neutralSeeds,
 ];
 

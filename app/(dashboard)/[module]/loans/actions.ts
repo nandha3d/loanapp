@@ -10,28 +10,10 @@ import { getUserAppType } from '@/lib/tenant';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { modulePath } from '@/types/modules';
-import { computeGoldValuation } from '@/lib/gold/valuation';
 
-/**
- * Assessed value of the pledged gold. Uses the appraiser's entered value when
- * present; otherwise auto-computes from net weight × market rate × purity
- * fineness so the LTV is never guessed. The market rate should be prefilled in
- * the form from the tenant's AppSetting gold rate (never hardcoded).
- */
 function resolveAssessedValue(formData: FormData): number | null {
   const provided = formData.get('assessedValue');
-  if (provided) return Number(provided);
-  const rate = Number(formData.get('marketRatePerGram')) || 0;
-  const weight = Number(formData.get('netWeightGrams')) || 0;
-  if (rate > 0 && weight > 0) {
-    return computeGoldValuation({
-      netWeightGrams: weight,
-      purityKarat: (formData.get('purityKarat') as string) || '22K',
-      ratePerGram: rate,
-      ltvPercent: 100,
-    }).assessedValue;
-  }
-  return null;
+  return provided ? Number(provided) : null;
 }
 
 async function uploadFileHelper(file: File, context: ApiRequestContext): Promise<string | null> {

@@ -9,7 +9,6 @@ import { markNotificationRead, markAllNotificationsRead } from '@/app/(dashboard
 import { parseModulePath } from '@/types/modules';
 import { formatNotificationTime } from '@/lib/utils';
 import { renderNotificationText } from '@/lib/notificationText';
-import TopbarLiveAuctionBar from '@/components/chits/TopbarLiveAuctionBar';
 import { useBreadcrumbLabels } from './BreadcrumbLabelContext';
 
 interface BreadcrumbItem {
@@ -199,13 +198,6 @@ export default function Topbar({
       </div>
 
       <div className="topbar-right">
-        {activeModule === 'chitfunds' && (
-          <TopbarLiveAuctionBar
-            mode="staff"
-            canConductAuction={canConductChitAuction}
-            dict={dict}
-          />
-        )}
         {branchSwitcher}
 
         <select

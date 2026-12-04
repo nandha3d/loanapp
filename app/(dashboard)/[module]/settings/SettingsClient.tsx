@@ -13,14 +13,11 @@ import {
   type StaffPermissions,
 } from '@/lib/staffPermissions';
 import ElementPrivilegeSelector from '@/components/settings/ElementPrivilegeSelector';
-import ChitApprovalDelegationPanel from '@/components/settings/ChitApprovalDelegationPanel';
 import { THEME_PRESETS, THEME_SETTING_KEY } from '@/lib/themes';
 import Modal from '@/components/Modal';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { manageBranchAgent, setBranchAgentStatus } from '../../../admin/actions';
-import GoldMasterClient from './gold-master/GoldMasterClient';
-import ChitTypesSettingsClient from './chit-types/ChitTypesSettingsClient';
 import { customerRouteSettingKey, isLendingAppType, normalizeSettingsTab, resolveCustomerRouteMode, type CustomerRouteMode } from '@/lib/moduleCapabilities';
 import { MODULE_LABELS, normalizeModuleList, type ModuleKey } from '@/types/modules';
 import { TEMPLATE_PLACEHOLDER_KEYS } from '@/lib/notify/templateRenderer';
@@ -513,17 +510,6 @@ export default function SettingsClient({
               )}
             </div>
           </div>
-
-          {effAppType === 'chitfunds' && (
-            <ChitApprovalDelegationPanel
-              canModify={isSuperadminOrDev}
-              policy={chitApprovalPolicy}
-              onSavePolicy={handleSaveChitApprovalPolicy}
-              users={users || []}
-              onToggleUserPermission={handleToggleUserChitApproval}
-              manageBranchName={manageBranchName}
-            />
-          )}
 
           {/* Role Settings & Templates Card */}
           <div
@@ -1675,31 +1661,6 @@ export default function SettingsClient({
       )}
 
       {/* Bulk Tools Tab */}
-
-      {/* Gold Master Tab */}
-      {effAppType === 'goldloan' && (
-        <div className={`tab-content ${activeTab === 'goldmaster' ? 'active' : ''}`}>
-          <GoldMasterClient master={goldMaster || { ornamentTypes: [], ornamentSpecs: [], bankNames: [] }} config={goldConfig} />
-        </div>
-      )}
-
-      {/* Chit Types Tab */}
-      {effAppType === 'chitfunds' && (
-        <div className={`tab-content ${activeTab === 'chittypes' ? 'active' : ''}`}>
-          <ChitTypesSettingsClient
-            settings={chitTypeSettings}
-            dict={dict}
-            currencySymbol={currencySymbol}
-            initialVoiceSpeakingRate={Number(settings.chit_voice_speaking_rate || 0.88)}
-            initialVoiceProfile={settings.chit_voice_profile || 'MALE_CLASSIC'}
-            initialRouteMode={customerRouteMode}
-            canModifyApprovalPolicy={isSuperadminOrDev}
-            approvalPolicy={chitApprovalPolicy}
-            onSaveApprovalPolicy={handleSaveChitApprovalPolicy}
-            onManageStaffApprovals={() => setActiveTab('users')}
-          />
-        </div>
-      )}
 
       {/* Payment / UPI Tab */}
       <div className={`tab-content ${activeTab === 'payment' ? 'active' : ''}`}>

@@ -24,8 +24,6 @@ export function slugify(text: string): string {
  */
 const MODULE_CODES: Record<string, string> = {
   microlending: 'ml',
-  autofinance: 'af',
-  chitfunds: 'cf'
 };
 
 /**
@@ -38,8 +36,8 @@ export async function generateTenantSlug(
 ): Promise<string> {
   const baseSlug = slugify(businessName);
   
-  // Ordered module codes (ml, af, cf)
-  const orderedModuleCodes = ['microlending', 'autofinance', 'chitfunds']
+  // Ordered module codes (ml)
+  const orderedModuleCodes = ['microlending']
     .filter(m => selectedModules.includes(m))
     .map(m => MODULE_CODES[m])
     .filter(Boolean);

@@ -27,6 +27,11 @@ export function monthlyInterestFor(principal: number, monthlyRatePercent: number
   return Math.round(Math.max(principal, 0) * (Math.max(monthlyRatePercent, 0) / 100));
 }
 
+/** Applies a principal part-payment and returns the remaining outstanding principal. */
+export function applyPartPayment(outstandingPrincipal: number, amount: number): number {
+  return Math.max(0, Math.round((outstandingPrincipal - amount) * 100) / 100);
+}
+
 /** A monthly rate quoted as an annual one — 2.5%/month → 30% APR. */
 export function toAprPercent(monthlyRatePercent: number): number {
   return monthlyRatePercent * 12;

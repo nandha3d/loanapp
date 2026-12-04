@@ -6,7 +6,7 @@ import { requireMobileContext, scopedBranchWhere } from '@/lib/api/v1-auth';
 import { writeAudit } from '@/lib/audit';
 import { notify } from '@/lib/notify/events';
 import { isInterestOnly } from '@/lib/loanCalculator';
-import { applyPartPayment } from '@/lib/gold/pledgeInterest';
+import { applyPartPayment } from '@/lib/interestOnly';
 import { summarizeInterestOnlyLoan, monthlyInterestFor } from '@/lib/interestOnly';
 
 /**

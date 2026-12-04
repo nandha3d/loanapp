@@ -3,9 +3,7 @@ import { serverFetch } from '@/lib/api-client/server';
 import prisma from '@/lib/db';
 import { getDefaultTenantId, getSetting, getTenantName, getUserAppType } from '@/lib/tenant';
 import LoanDetailClient from './LoanDetailClient';
-import HpCustomer360 from './HpCustomer360';
 import { notFound } from 'next/navigation';
-import { formatDate } from '@/lib/utils';
 import { getDictionary } from '@/lib/i18n';
 import { auth } from '@/lib/auth';
 import { getSubscription } from '@/lib/subscription';
@@ -16,7 +14,6 @@ export default async function LoanDetailPage({
   params: Promise<{ id: string }>
 }) {
   const appType = await getUserAppType();
-  if (appType === 'chitfunds') notFound();
   const resolvedParams = await params;
   const tenantId = await getDefaultTenantId();
   const session = await auth();
@@ -163,20 +160,6 @@ export default async function LoanDetailPage({
       precloseRequest={precloseRequest}
       foreclosureEnabled={foreclosureEnabled}
     />
-    {hp && (
-      <HpCustomer360
-        loanId={serializedLoan.id}
-        loanCode={serializedLoan.loanCode}
-        registrationNo={hp.registrationNo}
-        instalments={hp.instalments}
-        guarantors={hp.guarantors}
-        photos={hp.photos}
-        rcDocPath={hp.rcDocPath}
-        currencySymbol={currencySymbol}
-        canRecordReceipt={role !== 'agent'}
-        formatDate={(d) => (d ? formatDate(d as any) : '—')}
-      />
-    )}
     </>
   );
 }

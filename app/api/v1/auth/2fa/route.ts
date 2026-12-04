@@ -85,13 +85,8 @@ export async function POST(req: NextRequest) {
   }
 }
 
-function enabledModulesForRole(role: string, appType: string): string[] {
-  if (appType === 'chitfunds') {
-    const chitBase = ['dashboard', 'customers', 'chits', 'collection'];
-    if (role === 'agent') return chitBase;
-    return [...chitBase, 'accounting', 'reports', 'settings'];
-  }
+function enabledModulesForRole(role: string, _appType: string): string[] {
   const base = ['dashboard', 'customers', 'loans', 'collection'];
   if (role === 'agent') return base;
-  return [...base, 'approvals', 'analytics', 'chits', 'reports', 'settings'];
+  return [...base, 'approvals', 'analytics', 'reports', 'settings'];
 }

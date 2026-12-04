@@ -2,11 +2,8 @@ import { getBorrowerSession } from '@/lib/borrowerAuth';
 import { redirect } from 'next/navigation';
 import prisma from '@/lib/db';
 import BorrowerDashboardClient from './BorrowerDashboardClient';
-import ChitOnlyPanel from './ChitOnlyPanel';
 import PaymentProofPanel from './PaymentProofPanel';
 import { getDictionary } from '@/lib/i18n';
-import { getSetting } from '@/lib/tenant';
-import { getMyChitMemberships } from '@/lib/chits/customerPortal';
 
 export default async function BorrowerDashboard() {
   const session = await getBorrowerSession();
@@ -35,27 +32,14 @@ export default async function BorrowerDashboard() {
       payments: {
         orderBy: { paymentDate: 'desc' },
       },
-      vehicle: true,
     },
     orderBy: {
       createdAt: 'desc',
     },
   });
 
-  // Module-aware: a customer can belong to loans, chits, or both — never
-  // assume every login is a loan borrower.
-  const chitMemberships = await getMyChitMemberships(session.customerId, session.tenantId);
-
-  if (loans.length === 0 && chitMemberships.length === 0) {
-    redirect('/borrower/login');
-  }
-
   if (loans.length === 0) {
-    const [dict, currencySymbol] = await Promise.all([
-      getDictionary(session.tenantId),
-      getSetting(session.tenantId, 'currency_symbol', '₹'),
-    ]);
-    return <ChitOnlyPanel memberships={chitMemberships} dict={dict} currencySymbol={currencySymbol} />;
+    redirect('/borrower/login');
   }
 
   // Fetch payment/UPI settings for custom QR display
@@ -76,10 +60,7 @@ export default async function BorrowerDashboard() {
   // Convert rich Prisma types (Decimal, Date) to plain JSON objects for Client Components compatibility
   const serializedLoans = JSON.parse(JSON.stringify(loans));
 
-  const [dict, currencySymbol] = await Promise.all([
-    getDictionary(session.tenantId),
-    getSetting(session.tenantId, 'currency_symbol', '₹'),
-  ]);
+  const dict = await getDictionary(session.tenantId);
 
   return (
     <>
@@ -90,9 +71,6 @@ export default async function BorrowerDashboard() {
         paymentSettings={paymentSettings}
         dict={dict}
       />
-      {chitMemberships.length > 0 && (
-        <ChitOnlyPanel memberships={chitMemberships} dict={dict} currencySymbol={currencySymbol} />
-      )}
     </>
   );
 }

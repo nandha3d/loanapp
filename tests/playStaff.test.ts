@@ -44,11 +44,11 @@ test('verification can only narrow the ceiling and platform roles cannot bypass 
   const policy = compilePlayPolicy({
     ...reviewed, approvalEvidence: 'approved-test',
     capabilities: Object.fromEntries(ALL_MODULES.map((appType) => [
-      appType, [appType === 'chitfunds' ? 'chit.records.read' : 'portfolio.read'],
+      appType, ['portfolio.read'],
     ])),
   });
   for (const appType of ALL_MODULES) {
-    const capability = appType === 'chitfunds' ? 'chit.records.read' : 'portfolio.read';
+    const capability = 'portfolio.read';
     assert.deepEqual(effectivePlayCapabilities(appType, 'admin', [capability], policy.capabilities), [capability]);
     assert.deepEqual(effectivePlayCapabilities(appType, 'admin', [], policy.capabilities), []);
     for (const role of ['developer', 'borrower', 'affiliate', '']) {
@@ -56,19 +56,18 @@ test('verification can only narrow the ceiling and platform roles cannot bypass 
       assert.deepEqual(effectivePlayCapabilities(appType, role, [capability], policy.capabilities), []);
     }
   }
-  assert.deepEqual(effectivePlayCapabilities('chitfunds', 'agent', ['chit.records.read'], policy.capabilities), []);
 });
 
 test('workspace selection requires an exact branch and module grant', () => {
   const workspace: PlayWorkspace = {
-    appType: 'property', branchId: 'branch-a', branchName: 'Branch A', capabilities: ['portfolio.read'],
+    appType: 'microlending', branchId: 'branch-a', branchName: 'Branch A', capabilities: ['portfolio.read'],
   };
   const request = (appType: string, branch: string) => new Request('https://example.test/api/v1/play/portfolio', {
     headers: { 'x-app-type': appType, 'x-branch-id': branch },
   });
-  assert.equal(findPlayWorkspace(request('property', 'branch-a'), [workspace]), workspace);
+  assert.equal(findPlayWorkspace(request('microlending', 'branch-a'), [workspace]), workspace);
   for (const [module, branch] of [
-    ['property', ''], ['property', 'all'], ['property', 'branch-b'],
+    ['microlending', ''], ['microlending', 'all'], ['microlending', 'branch-b'],
     ['goldloan', 'branch-a'], ['unknown', 'branch-a'],
   ]) {
     assert.equal(findPlayWorkspace(request(module, branch), [workspace]), undefined);

@@ -649,7 +649,7 @@ export default function BorrowerDashboardClient({ loans, initialLoanId, paymentS
                     <div>
                       <div style={{ fontSize: '0.62rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.5px', color: 'rgba(255,255,255,0.75)' }}>Active Account card</div>
                       <div style={{ fontSize: '0.9rem', fontWeight: 800, marginTop: '2px', letterSpacing: '0.5px' }}>
-                        {loan.appType === 'autofinance' ? 'Auto Finance Collateral' : 'Micro Development Loan'}
+                        {'Micro Development Loan'}
                       </div>
                     </div>
                     {/* Gold smart card chip */}
@@ -1283,7 +1283,7 @@ export default function BorrowerDashboardClient({ loans, initialLoanId, paymentS
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: '2px 0 0' }}>{b.loanDetailsDesc}</p>
               </div>
               
-              <div style={{ display: 'grid', gridTemplateColumns: loan.appType === 'autofinance' && loan.vehicle ? '1fr 1fr' : '1fr', gap: '20px' }} className="grid-2">
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }} className="grid-2">
                 {/* Parameters */}
                 <div className="card" style={{ padding: '20px 24px' }}>
                   <h3 style={{ fontSize: '0.9rem', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: '10px', marginBottom: '14px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
@@ -1328,7 +1328,7 @@ export default function BorrowerDashboardClient({ loans, initialLoanId, paymentS
                 </div>
                 
                 {/* Vehicle Collateral */}
-                {loan.appType === 'autofinance' && loan.vehicle && (
+                {false && (
                   <div className="card" style={{ padding: '20px 24px', borderLeft: '4px solid var(--info)' }}>
                     <h3 style={{ fontSize: '0.9rem', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: '10px', marginBottom: '14px', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--info)' }}>
                       {b.vehicleCollateral}

@@ -37,14 +37,7 @@ export async function GET(req: NextRequest) {
     },
   });
   const verticals = await resolveUserVerticals(user);
-  const requestedAppType = req.headers.get('x-app-type')?.trim().toLowerCase();
-  const effectiveAppType =
-    requestedAppType &&
-    user.role !== 'agent' &&
-    verticals.includes(requestedAppType as any)
-      ? requestedAppType
-      : user.appType;
-  const isChitEffective = effectiveAppType === 'chitfunds';
+  const effectiveAppType = 'microlending';
 
   // Tenant security policy: the mobile app only shows the biometric lock
   // screen when this is explicitly enabled (Settings → Security).
@@ -56,24 +49,24 @@ export async function GET(req: NextRequest) {
     biometricLockRequired,
     // Minutes the app may be backgrounded/idle before it asks to unlock (0 = every time).
     appLockTimeoutMinutes,
-    gpsTrackingEnabled: !isChitEffective && Boolean(subscription?.gpsTrackingEnabled),
-    npaEnabled: !isChitEffective && Boolean(subscription?.npaEnabled),
+    gpsTrackingEnabled: Boolean(subscription?.gpsTrackingEnabled),
+    npaEnabled: Boolean(subscription?.npaEnabled),
     kycEnabled: Boolean(subscription?.kycEnabled),
     kycMethod,
     // LOAN-02: mobile shows the Bullet option only when the tenant enabled it.
-    bulletTermEnabled: !edition && !isChitEffective && (await (await import('@/lib/features')).isBulletTermEnabled(user.tenantId)),
+    bulletTermEnabled: !edition && await (await import('@/lib/features')).isBulletTermEnabled(user.tenantId),
     // LOAN-03: mobile offers Interest-Only only when the tenant enabled it.
-    interestOnlyEnabled: !edition && !isChitEffective && (await (await import('@/lib/features')).isInterestOnlyEnabled(user.tenantId)),
+    interestOnlyEnabled: !edition && await (await import('@/lib/features')).isInterestOnlyEnabled(user.tenantId),
     // CUST-07: country code for wa.me links (setting phone_country_code, default 91).
     phoneCountryCode: await getSetting(user.tenantId, 'phone_country_code', '91'),
-    bureauEnabled: !isChitEffective && Boolean(subscription?.bureauEnabled),
+    bureauEnabled: Boolean(subscription?.bureauEnabled),
     premiumAccountingEnabled: Boolean(subscription?.premiumAccountingEnabled),
     whatsappSmsEnabled: Boolean(subscription?.whatsappSmsEnabled),
-    foreclosureEnabled: !isChitEffective && Boolean(subscription?.foreclosureEnabled),
+    foreclosureEnabled: Boolean(subscription?.foreclosureEnabled),
     // SET-02: plan gate for receipt / document PDFs (web hides the toggle without it).
     receiptPdfAllowed: Boolean(subscription?.receiptPdfAllowed),
     // eNACH is a plan feature (Enterprise by default), not a tenant setting.
-    nachEnabled: !isChitEffective && Boolean(subscription?.nachEnabled),
+    nachEnabled: Boolean(subscription?.nachEnabled),
     id: user.id,
     name: user.name,
     phone: user.phone,
@@ -85,19 +78,14 @@ export async function GET(req: NextRequest) {
     status: user.status,
     totpEnabled: Boolean(user.totpSecret),
     tenantSlug: user.tenant.slug,
-    bypassLoanApproval: !isChitEffective && (user.role === 'agent' ? Boolean(user.bypassLoanApproval) : true),
+    bypassLoanApproval: user.role === 'agent' ? Boolean(user.bypassLoanApproval) : true,
     enabledModules: enabledModulesForRole(user.role, effectiveAppType),
     ...(edition ? nidhiSandboxAccess() : {}),
   });
 }
 
-function enabledModulesForRole(role: string, appType: string): string[] {
-  if (appType === 'chitfunds') {
-    const chitBase = ['dashboard', 'customers', 'chits', 'collection'];
-    if (role === 'agent') return chitBase;
-    return [...chitBase, 'accounting', 'reports', 'settings'];
-  }
+function enabledModulesForRole(role: string, _appType: string): string[] {
   const base = ['dashboard', 'customers', 'loans', 'collection'];
   if (role === 'agent') return base;
-  return [...base, 'approvals', 'analytics', 'chits', 'reports', 'settings'];
+  return [...base, 'approvals', 'analytics', 'reports', 'settings'];
 }

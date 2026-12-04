@@ -18,57 +18,13 @@ export const STANDARD_VERTICAL_BASES: VerticalBaseCatalogItem[] = [
     isActive: true,
     sortOrder: 0,
   },
-  {
-    id: '',
-    module: 'autofinance',
-    displayName: 'Auto Finance',
-    description: 'Vehicle financing, hire purchase, collateral tracking, and hypothecation',
-    monthlyPrice: 0,
-    isActive: true,
-    sortOrder: 1,
-  },
-  {
-    id: '',
-    module: 'chitfunds',
-    displayName: 'Chit Funds',
-    description: 'Organize chit groups, auctions, dividend distribution, and member entries',
-    monthlyPrice: 0,
-    isActive: true,
-    sortOrder: 2,
-  },
-  {
-    id: '',
-    module: 'goldloan',
-    displayName: 'Gold Loan',
-    description: 'Gold-backed lending, valuation, LTV, packets, pledges, and release tracking',
-    monthlyPrice: 0,
-    isActive: true,
-    sortOrder: 3,
-  },
-  {
-    id: '',
-    module: 'property',
-    displayName: 'Property Loan',
-    description: 'Property-backed lending, mortgage documents, valuation, and release tracking',
-    monthlyPrice: 0,
-    isActive: true,
-    sortOrder: 4,
-  },
-  {
-    id: '',
-    module: 'productfinance',
-    displayName: 'Product Finance',
-    description: 'Consumer-durable and product financing with dealer and EMI tracking',
-    monthlyPrice: 0,
-    isActive: true,
-    sortOrder: 5,
-  },
 ];
 
 export function withStandardVerticalBases<T extends VerticalBaseCatalogItem>(modules: T[]) {
-  const moduleKeys = new Set(modules.map((item) => item.module));
+  const allowedModules = modules.filter((item) => item.module === 'microlending');
+  const moduleKeys = new Set(allowedModules.map((item) => item.module));
   const missingModules = STANDARD_VERTICAL_BASES.filter((item) => !moduleKeys.has(item.module));
-  return [...modules, ...missingModules].sort((a, b) => a.sortOrder - b.sortOrder);
+  return [...allowedModules, ...missingModules].sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 export function normalizeSelectedModules(selectedModules: unknown): string[] {
@@ -76,7 +32,7 @@ export function normalizeSelectedModules(selectedModules: unknown): string[] {
 
   const modules = selectedModules
     .map((module) => String(module).trim())
-    .filter(Boolean);
+    .filter((module) => module === 'microlending');
 
   return modules.length > 0 ? Array.from(new Set(modules)) : ['microlending'];
 }

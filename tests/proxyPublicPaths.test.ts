@@ -26,7 +26,7 @@ assert.equal(getRoleRedirectTarget('/portal', 'agent'), null);
 assert.equal(getRoleRedirectTarget('/dashboard', 'developer'), '/admin');
 assert.equal(getRoleRedirectTarget('/microlending/dashboard', 'developer'), null);
 assert.equal(getRoleRedirectTarget('/microlending/reports', 'agent'), '/microlending/collection');
-assert.equal(getRoleRedirectTarget('/autofinance/customers/customer-1/edit', 'agent'), '/autofinance/customers');
+assert.equal(getRoleRedirectTarget('/microlending/customers/customer-1/edit', 'agent'), '/microlending/customers');
 assert.equal(getRoleRedirectTarget('/admin', 'admin'), '/portal');
 assert.equal(getRoleRedirectTarget('/portal', 'superadmin'), null);
 
