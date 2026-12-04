@@ -1,5 +1,11 @@
 export const te = {
   nidhi: {
+    deposits: 'డిపాజిట్లు',
+    fixedDeposit: 'స్థిర డిపాజిట్',
+    recurringDeposit: 'ఆవర్తన డిపాజిట్',
+    fundingPending: 'నిధులు పెండింగ్‌లో ఉన్నాయి',
+    noDeposits: 'డిపాజిట్ ఖాతాలు కనబడలేదు.',
+    maturityDate: 'మెచ్యూరిటీ తేదీ',
     members: 'సభ్యులు',
     memberNumber: 'సభ్యుని సంఖ్య',
     shares: 'షేర్లు',

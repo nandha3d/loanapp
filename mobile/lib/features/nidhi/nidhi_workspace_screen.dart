@@ -8,9 +8,15 @@ import 'package:zolofund/data/repositories/customer_repository.dart';
 import 'package:zolofund/data/services/loan_service.dart';
 import 'package:zolofund/shared/widgets/branch_switcher.dart';
 
-typedef _Record = ({String code, String name, String subtitle, bool? verified});
+typedef _Record = ({
+  String code,
+  String name,
+  String subtitle,
+  String? status,
+  String? kind
+});
 
-enum _Directory { customers, loans, members }
+enum _Directory { customers, loans, members, deposits }
 
 typedef _Search = ({_Directory directory, String query, String sharesLabel});
 
@@ -18,14 +24,16 @@ final _recordsProvider = FutureProvider.autoDispose
     .family<List<_Record>, _Search>((ref, search) async {
   final user = ref.watch(authControllerProvider).user;
   if (user == null || !user.isNidhiSandbox) return [];
-  if (search.directory == _Directory.members) {
-    if (!user.hasModule('nidhi-members')) return [];
+  final deposits = search.directory == _Directory.deposits;
+  if (search.directory == _Directory.members || deposits) {
+    if (!user.hasModule(deposits ? 'nidhi-deposits' : 'nidhi-members'))
+      return [];
     final dio = ref.watch(dioProvider);
     final result = <_Record>[];
     String? cursor;
     for (var page = 0; page < 50; page++) {
       final response = await dio.get<Map<String, dynamic>>(
-        '/nidhi/members',
+        deposits ? '/nidhi/deposits' : '/nidhi/members',
         queryParameters: {
           'q': search.query,
           'limit': 100,
@@ -36,15 +44,36 @@ final _recordsProvider = FutureProvider.autoDispose
       final rows =
           (envelope['data'] as List<dynamic>).cast<Map<String, dynamic>>();
       for (final row in rows) {
-        result.add(
-          (
-            code: row['memberNumber'] as String,
-            name: row['name'] as String,
-            subtitle:
-                "${row['customerCode']} · ${search.sharesLabel} ${row['shareCount']}",
-            verified: row['kycStatus'] == 'verified',
-          ),
-        );
+        if (deposits) {
+          result.add(
+            (
+              code: row['accountNumber'] as String,
+              name: row['name'] as String,
+              subtitle: "₹${row['postedPrincipal']} · ${row['maturityDate']}",
+              status: switch (row['status']) {
+                'active' => 'status.active',
+                'funding_pending' => 'nidhi.fundingPending',
+                _ => 'status.pending',
+              },
+              kind: row['kind'] == 'FD'
+                  ? 'nidhi.fixedDeposit'
+                  : 'nidhi.recurringDeposit',
+            ),
+          );
+        } else {
+          result.add(
+            (
+              code: row['memberNumber'] as String,
+              name: row['name'] as String,
+              subtitle:
+                  "${row['customerCode']} · ${search.sharesLabel} ${row['shareCount']}",
+              status: row['kycStatus'] == 'verified'
+                  ? 'nidhi.kycVerified'
+                  : 'nidhi.kycPending',
+              kind: null,
+            ),
+          );
+        }
       }
       cursor = (envelope['pagination'] as Map<String, dynamic>?)?['nextCursor']
           as String?;
@@ -61,7 +90,8 @@ final _recordsProvider = FutureProvider.autoDispose
           code: loan['loanCode'] as String,
           name: (loan['customer'] as Map<String, dynamic>)['name'] as String,
           subtitle: loan['principalDisplay'] as String,
-          verified: null,
+          status: null,
+          kind: null,
         ),
     ];
   }
@@ -74,7 +104,8 @@ final _recordsProvider = FutureProvider.autoDispose
         code: customer.customerCode,
         name: customer.name,
         subtitle: customer.phone,
-        verified: null,
+        status: null,
+        kind: null,
       ),
   ];
 });
@@ -111,6 +142,8 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
       if (hasCustomers) _Directory.customers: 'nav.customers',
       if (hasLoans) _Directory.loans: 'nav.loans',
       if (hasMembers) _Directory.members: 'nidhi.members',
+      if (user.hasModule('nidhi-deposits'))
+        _Directory.deposits: 'nidhi.deposits',
     };
     final directory = directories.containsKey(_directory) || directories.isEmpty
         ? _directory
@@ -194,14 +227,10 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                             title: Text(item.name),
                             subtitle: Text(
                               [
+                                if (item.kind != null) t.x(item.kind!),
                                 item.code,
                                 item.subtitle,
-                                if (item.verified != null)
-                                  t.x(
-                                    item.verified!
-                                        ? 'nidhi.kycVerified'
-                                        : 'nidhi.kycPending',
-                                  ),
+                                if (item.status != null) t.x(item.status!),
                               ].join('\n'),
                             ),
                             isThreeLine: true,

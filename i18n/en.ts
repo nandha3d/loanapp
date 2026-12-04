@@ -1,5 +1,11 @@
 export const en = {
   nidhi: {
+    deposits: 'Deposits',
+    fixedDeposit: 'Fixed deposit',
+    recurringDeposit: 'Recurring deposit',
+    fundingPending: 'Funding pending',
+    noDeposits: 'No deposit accounts found.',
+    maturityDate: 'Maturity date',
     members: 'Members',
     memberNumber: 'Member number',
     shares: 'Shares',

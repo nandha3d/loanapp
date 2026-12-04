@@ -1,5 +1,11 @@
 export const hi = {
   nidhi: {
+    deposits: 'जमा',
+    fixedDeposit: 'सावधि जमा',
+    recurringDeposit: 'आवर्ती जमा',
+    fundingPending: 'जमा राशि लंबित',
+    noDeposits: 'कोई जमा खाता नहीं मिला।',
+    maturityDate: 'परिपक्वता तिथि',
     members: 'सदस्य',
     memberNumber: 'सदस्य संख्या',
     shares: 'शेयर',

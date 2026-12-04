@@ -1,5 +1,11 @@
 export const ta = {
   nidhi: {
+    deposits: 'வைப்புகள்',
+    fixedDeposit: 'நிலையான வைப்பு',
+    recurringDeposit: 'தொடர் வைப்பு',
+    fundingPending: 'நிதியளிப்பு நிலுவையில் உள்ளது',
+    noDeposits: 'வைப்புக் கணக்குகள் கிடைக்கவில்லை.',
+    maturityDate: 'முதிர்வு தேதி',
     members: 'உறுப்பினர்கள்',
     memberNumber: 'உறுப்பினர் எண்',
     shares: 'பங்குகள்',

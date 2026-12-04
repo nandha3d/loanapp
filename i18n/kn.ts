@@ -1,5 +1,11 @@
 export const kn = {
   nidhi: {
+    deposits: 'ಠೇವಣಿಗಳು',
+    fixedDeposit: 'ಸ್ಥಿರ ಠೇವಣಿ',
+    recurringDeposit: 'ಆವರ್ತಕ ಠೇವಣಿ',
+    fundingPending: 'ಹಣ ಪಾವತಿ ಬಾಕಿಯಿದೆ',
+    noDeposits: 'ಠೇವಣಿ ಖಾತೆಗಳು ಕಂಡುಬಂದಿಲ್ಲ.',
+    maturityDate: 'ಮುಕ್ತಾಯ ದಿನಾಂಕ',
     members: 'ಸದಸ್ಯರು',
     memberNumber: 'ಸದಸ್ಯರ ಸಂಖ್ಯೆ',
     shares: 'ಷೇರುಗಳು',
