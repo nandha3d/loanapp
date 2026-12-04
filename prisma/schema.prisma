@@ -429,7 +429,6 @@ model Customer {
   goldCollaterals         GoldLoanCollateral[]
   collectionPoints        CustomerCollectionPoint[]
   nachMandates            NachMandate[]
-  nidhiMemberProfile      NidhiMemberProfile?
 
   @@unique([tenantId, customerCode])
   // ? Bolt: Added composite index on tenantId, appType, and status to optimize frequent list queries across the app
@@ -2310,6 +2309,7 @@ model AccountEntry {
   tenant Tenant  @relation(fields: [tenantId], references: [id])
   branch Branch? @relation(fields: [branchId], references: [id])
   user   User?   @relation(fields: [createdBy], references: [id])
+  nidhiEvent NidhiFinancialEvent?
 
   @@index([tenantId, appType, entryDate])
   @@index([tenantId, appType, type])
@@ -2651,6 +2651,7 @@ model JournalEntry {
   reversedBy    JournalEntry?     @relation("JEReversal", fields: [reversedById], references: [id])
   reversalOf    JournalEntry[]    @relation("JEReversal")
   closingPeriod AccountingPeriod? @relation("PeriodClosingJE")
+  nidhiEvent    NidhiFinancialEvent?
 
   @@unique([tenantId, entryNo])
   @@unique([dedupKey])
@@ -2926,6 +2927,7 @@ model BankStatementLine {
   statement          BankStatement       @relation(fields: [statementId], references: [id], onDelete: Cascade)
   matchedJournalLine JournalLine?        @relation(fields: [matchedJournalLineId], references: [id])
   proposals          BankMatchProposal[]
+  nidhiEvent         NidhiFinancialEvent?
 
   @@index([statementId, postingDate])
   @@index([status])
@@ -3574,307 +3576,70 @@ model NidhiPolicyDecision {
   createdAt         DateTime @default(now()) @map("created_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  financialEvent NidhiFinancialEvent?
 
   @@unique([tenantId, appType, branchId, decisionRef])
   @@index([tenantId, appType, branchId, subjectRef])
   @@map("nidhi_policy_decisions")
 }
 
-model NidhiMemberProfile {
-  id                     String    @id @default(cuid())
-  tenantId               String    @map("tenant_id")
-  appType                String    @default("microlending") @map("app_type")
-  branchId               String    @map("branch_id")
-  customerId             String    @unique @map("customer_id")
-  memberNumber           String    @map("member_number")
-  legacyMemberId         String?   @map("legacy_member_id")
-  membershipStatus       String    @default("draft") @map("membership_status")
-  kycStatus              String    @default("pending") @map("kyc_status")
-  applicantType          String    @default("individual") @map("applicant_type")
-  dateOfBirth            DateTime? @map("date_of_birth")
-  joinDate               DateTime? @map("join_date")
-  introducerMemberId     String?   @map("introducer_member_id")
-  jointOrder             Int       @default(1) @map("joint_order")
-  submittedById          String?   @map("submitted_by_id")
-  submittedAt            DateTime? @map("submitted_at")
-  approvedById           String?   @map("approved_by_id")
-  approvedAt             DateTime? @map("approved_at")
-  rejectionReason        String?   @map("rejection_reason") @db.Text
-  bankAccountNo          String?   @map("bank_account_no")
-  bankIfsc               String?   @map("bank_ifsc")
-  bankAccountHolderName  String?   @map("bank_account_holder_name")
-  bankChangePendingJson  String?   @map("bank_change_pending_json") @db.Text
-  bankApprovedById       String?   @map("bank_approved_by_id")
-  activeShareCount       Int       @default(0) @map("active_share_count")
-  shareCapitalAmount     Decimal   @default(0.00) @map("share_capital_amount") @db.Decimal(18, 2)
-  createdAt              DateTime  @default(now()) @map("created_at")
-  updatedAt              DateTime  @updatedAt @map("updated_at")
-
-  customer          Customer                @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  nominees          NidhiMemberNominee[]
-  shareApplications NidhiShareApplication[]
-  shareAllotments   NidhiShareAllotment[]
-  shareTransactions NidhiShareTransaction[]
-
-  @@unique([tenantId, memberNumber])
-  @@index([tenantId, appType, branchId, membershipStatus])
-  @@map("nidhi_member_profiles")
-}
-
-model NidhiMemberNominee {
+model NidhiFinancialEvent {
   id              String   @id @default(cuid())
   tenantId        String   @map("tenant_id")
+  appType         String   @map("app_type")
   branchId        String   @map("branch_id")
-  memberProfileId String   @map("member_profile_id")
-  name            String
-  relationship    String
-  sharePct        Decimal  @default(100.00) @map("share_pct") @db.Decimal(5, 2)
-  phone           String?
-  isMinor         Boolean  @default(false) @map("is_minor")
-  guardianName    String?  @map("guardian_name")
-  effectiveFrom   DateTime @default(now()) @map("effective_from")
-  verifiedStatus  String   @default("pending") @map("verified_status")
-  verifiedById    String?  @map("verified_by_id")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
-
-  memberProfile NidhiMemberProfile @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
-
-  @@index([tenantId, branchId, memberProfileId])
-  @@map("nidhi_member_nominees")
-}
-
-model NidhiShareApplication {
-  id              String    @id @default(cuid())
-  tenantId        String    @map("tenant_id")
-  appType         String    @default("microlending") @map("app_type")
-  branchId        String    @map("branch_id")
-  memberProfileId String    @map("member_profile_id")
-  shareClass      String    @default("EQUITY") @map("share_class")
-  nominalValue    Decimal   @default(10.00) @map("nominal_value") @db.Decimal(18, 2)
-  shareCount      Int       @map("share_count")
-  totalAmount     Decimal   @map("total_amount") @db.Decimal(18, 2)
-  status          String    @default("pending")
-  idempotencyKey  String    @unique @map("idempotency_key")
-  makerId         String    @map("maker_id")
-  checkerId       String?   @map("checker_id")
-  allottedAt      DateTime? @map("allotted_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-
-  memberProfile NidhiMemberProfile   @relation(fields: [memberProfileId], references: [id], onDelete: Restrict)
-  allotment     NidhiShareAllotment?
-
-  @@index([tenantId, appType, branchId, status])
-  @@map("nidhi_share_applications")
-}
-
-model NidhiShareAllotment {
-  id              String   @id @default(cuid())
-  tenantId        String   @map("tenant_id")
-  branchId        String   @map("branch_id")
-  memberProfileId String   @map("member_profile_id")
-  applicationId   String   @unique @map("application_id")
-  shareCount      Int      @map("share_count")
-  nominalValue    Decimal  @map("nominal_value") @db.Decimal(18, 2)
-  paidAmount      Decimal  @map("paid_amount") @db.Decimal(18, 2)
-  allotmentDate   DateTime @map("allotment_date")
-  resolutionRef   String   @map("resolution_ref")
-  certificateNo   String   @map("certificate_no")
-  distinctiveFrom Int      @map("distinctive_from")
-  distinctiveTo   Int      @map("distinctive_to")
-  status          String   @default("active")
+  kind            String
+  sourceRef       String   @map("source_ref")
+  sequence        Int
+  subjectRef      String   @map("subject_ref")
+  businessDate    DateTime @db.Date @map("business_date")
+  requestHash     String   @db.Char(64) @map("request_hash")
+  matrixHash      String   @db.Char(64) @map("matrix_hash")
+  policyDecisionId String  @unique @map("policy_decision_id")
+  journalEntryId  String   @unique @map("journal_entry_id")
+  reversesEventId String?  @unique @map("reverses_event_id")
+  cashEntryId     String?  @unique @map("cash_entry_id")
+  bankEvidenceId  String?  @unique @map("bank_evidence_id")
+  allocation      Json
   createdAt       DateTime @default(now()) @map("created_at")
 
-  memberProfile NidhiMemberProfile    @relation(fields: [memberProfileId], references: [id], onDelete: Restrict)
-  application   NidhiShareApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  decision NidhiPolicyDecision @relation(fields: [policyDecisionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journal  JournalEntry        @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reverses NidhiFinancialEvent? @relation("NidhiEventReversal", fields: [reversesEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversal NidhiFinancialEvent? @relation("NidhiEventReversal")
+  cashEntry AccountEntry?       @relation(fields: [cashEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bankEvidence BankStatementLine? @relation(fields: [bankEvidenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  outbox   NidhiLedgerOutbox?
 
-  @@unique([tenantId, certificateNo])
-  @@index([tenantId, branchId, memberProfileId])
-  @@map("nidhi_share_allotments")
+  @@unique([tenantId, appType, kind, sourceRef, sequence], map: "nidhi_event_source_key")
+  @@index([tenantId, appType, branchId, businessDate], map: "nidhi_event_branch_day_idx")
+  @@map("nidhi_financial_events")
 }
 
-model NidhiShareTransaction {
-  id              String    @id @default(cuid())
-  tenantId        String    @map("tenant_id")
-  branchId        String    @map("branch_id")
-  memberProfileId String    @map("member_profile_id")
-  fromMemberId    String?   @map("from_member_id")
-  toMemberId      String?   @map("to_member_id")
-  txnType         String    @map("txn_type")
-  shareCount      Int       @map("share_count")
-  amount          Decimal   @map("amount") @db.Decimal(18, 2)
-  status          String    @default("pending")
-  idempotencyKey  String    @unique @map("idempotency_key")
-  makerId         String    @map("maker_id")
-  checkerId       String?   @map("checker_id")
-  approvedAt      DateTime? @map("approved_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
+model NidhiLedgerOutbox {
+  eventId     String    @id @map("event_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  deliveredAt DateTime? @map("delivered_at")
+  claimToken String?   @map("claim_token")
+  claimUntil DateTime? @map("claim_until")
 
-  memberProfile NidhiMemberProfile @relation(fields: [memberProfileId], references: [id], onDelete: Restrict)
+  event NidhiFinancialEvent @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
-  @@index([tenantId, branchId, memberProfileId, status])
-  @@map("nidhi_share_transactions")
+  @@index([deliveredAt, createdAt])
+  @@map("nidhi_ledger_outbox")
 }
 
-model NidhiUnifiedCollection {
-  id                  String   @id @default(cuid())
-  tenantId            String   @map("tenant_id")
-  appType             String   @default("microlending") @map("app_type")
-  branchId            String   @map("branch_id")
-  memberProfileId     String   @map("member_profile_id")
-  collectorId         String   @map("collector_id")
-  collectionDate      DateTime @map("collection_date")
-  paymentMode         String   @map("payment_mode") // cash | verified_upi | cheque | bank_transfer
-  upiReference        String?  @map("upi_reference")
-  upiVerified         Boolean  @default(false) @map("upi_verified")
-  totalAmount         Decimal  @map("total_amount") @db.Decimal(18, 2)
-  receiptNumber       String   @map("receipt_number")
-  status              String   @default("quoted") // quoted | recorded | offline_exception | voided
-  offlineException    String?  @map("offline_exception")
-  idempotencyKey      String   @map("idempotency_key")
-  createdAt           DateTime @default(now()) @map("created_at")
+model NidhiLedgerDay {
+  tenantId     String   @map("tenant_id")
+  appType      String   @map("app_type")
+  branchId     String   @map("branch_id")
+  businessDate DateTime @db.Date @map("business_date")
+  held         Boolean
+  report       Json
+  checkedAt    DateTime @updatedAt @map("checked_at")
 
-  allocations NidhiUnifiedCollectionAllocation[]
-
-  @@unique([tenantId, appType, branchId, idempotencyKey])
-  @@unique([tenantId, appType, receiptNumber])
-  @@index([tenantId, appType, branchId, collectionDate])
-  @@map("nidhi_unified_collections")
-}
-
-model NidhiUnifiedCollectionAllocation {
-  id           String  @id @default(cuid())
-  collectionId String  @map("collection_id")
-  targetType   String  @map("target_type") // loan | rd_installment | fd_installment | fee
-  targetId     String  @map("target_id")
-  targetCode   String  @map("target_code")
-  amount       Decimal @db.Decimal(18, 2)
-  principalAmt Decimal @default(0.00) @map("principal_amt") @db.Decimal(18, 2)
-  interestAmt  Decimal @default(0.00) @map("interest_amt") @db.Decimal(18, 2)
-  penaltyAmt   Decimal @default(0.00) @map("penalty_amt") @db.Decimal(18, 2)
-
-  collection NidhiUnifiedCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
-
-  @@index([collectionId])
-  @@map("nidhi_unified_collection_allocations")
-}
-
-model NidhiBusinessDay {
-  id           String    @id @default(cuid())
-  tenantId     String    @map("tenant_id")
-  appType      String    @default("microlending") @map("app_type")
-  branchId     String    @map("branch_id")
-  businessDate DateTime  @map("business_date") @db.Date
-  status       String    @default("OPEN") // OPEN | CLOSING | EXCEPTION_REVIEW | CLOSED
-  openedById   String    @map("opened_by_id")
-  openedAt     DateTime  @default(now()) @map("opened_at")
-  closedById   String?   @map("closed_by_id")
-  closedAt     DateTime? @map("closed_at")
-
-  tellerSessions NidhiTellerSession[]
-  dayCloseRuns   NidhiDayCloseRun[]
-
-  @@unique([tenantId, appType, branchId, businessDate])
-  @@index([tenantId, appType, branchId, status])
-  @@map("nidhi_business_days")
-}
-
-model NidhiTellerSession {
-  id              String    @id @default(cuid())
-  tenantId        String    @map("tenant_id")
-  appType         String    @default("microlending") @map("app_type")
-  branchId        String    @map("branch_id")
-  businessDayId   String    @map("business_day_id")
-  tellerId        String    @map("teller_id")
-  status          String    @default("OPEN") // OPEN | COUNTED | CLOSED
-  openingCash     Decimal   @default(0.00) @map("opening_cash") @db.Decimal(18, 2)
-  expectedClosing Decimal   @default(0.00) @map("expected_closing") @db.Decimal(18, 2)
-  countedClosing  Decimal?  @map("counted_closing") @db.Decimal(18, 2)
-  variance        Decimal   @default(0.00) @db.Decimal(18, 2)
-  openedAt        DateTime  @default(now()) @map("opened_at")
-  closedAt        DateTime? @map("closed_at")
-
-  businessDay NidhiBusinessDay   @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
-  cashCounts  NidhiCashCount[]
-  movements   NidhiCashMovement[]
-
-  @@index([tenantId, appType, branchId, businessDayId])
-  @@map("nidhi_teller_sessions")
-}
-
-model NidhiCashCount {
-  id              String   @id @default(cuid())
-  tellerSessionId String   @map("teller_session_id")
-  denomination    Int
-  pieceCount      Int      @map("piece_count")
-  totalAmount     Decimal  @map("total_amount") @db.Decimal(18, 2)
-  countedById     String   @map("counted_by_id")
-  countedAt       DateTime @default(now()) @map("counted_at")
-
-  tellerSession NidhiTellerSession @relation(fields: [tellerSessionId], references: [id], onDelete: Cascade)
-
-  @@index([tellerSessionId])
-  @@map("nidhi_cash_counts")
-}
-
-model NidhiCashMovement {
-  id              String   @id @default(cuid())
-  tenantId        String   @map("tenant_id")
-  appType         String   @default("microlending") @map("app_type")
-  branchId        String   @map("branch_id")
-  tellerSessionId String   @map("teller_session_id")
-  movementType    String   @map("movement_type") // VAULT_ISSUE | VAULT_RETURN | AGENT_HANDOVER_IN | DISBURSAL_OUT | RECEIPT_IN
-  amount          Decimal  @db.Decimal(18, 2)
-  referenceId     String?  @map("reference_id")
-  actorId         String   @map("actor_id")
-  createdAt       DateTime @default(now()) @map("created_at")
-
-  tellerSession NidhiTellerSession @relation(fields: [tellerSessionId], references: [id], onDelete: Restrict)
-
-  @@index([tenantId, appType, branchId, tellerSessionId])
-  @@map("nidhi_cash_movements")
-}
-
-model NidhiChequeInstrument {
-  id             String    @id @default(cuid())
-  tenantId       String    @map("tenant_id")
-  appType        String    @default("microlending") @map("app_type")
-  branchId       String    @map("branch_id")
-  chequeNumber   String    @map("cheque_number")
-  bankName       String    @map("bank_name")
-  ifscCode       String?   @map("ifsc_code")
-  amount         Decimal   @db.Decimal(18, 2)
-  status         String    @default("RECEIVED") // RECEIVED | PRESENTED | CLEARED | RETURNED
-  receivedAt     DateTime  @default(now()) @map("received_at")
-  presentedAt    DateTime? @map("presented_at")
-  clearedAt      DateTime? @map("cleared_at")
-  returnedAt     DateTime? @map("returned_at")
-  returnReason   String?   @map("return_reason")
-
-  @@unique([tenantId, appType, branchId, chequeNumber, bankName])
-  @@index([tenantId, appType, branchId, status])
-  @@map("nidhi_cheque_instruments")
-}
-
-model NidhiDayCloseRun {
-  id              String    @id @default(cuid())
-  tenantId        String    @map("tenant_id")
-  appType         String    @default("microlending") @map("app_type")
-  branchId        String    @map("branch_id")
-  businessDayId   String    @map("business_day_id")
-  status          String    @default("PENDING") // PENDING | EXCEPTION_REVIEW | CLOSED
-  expectedCash    Decimal   @db.Decimal(18, 2)
-  countedCash     Decimal   @db.Decimal(18, 2)
-  variance        Decimal   @db.Decimal(18, 2)
-  exceptionNotes  String?   @map("exception_notes")
-  initiatedById   String    @map("initiated_by_id")
-  approvedById    String?   @map("approved_by_id")
-  completedAt     DateTime? @map("completed_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-
-  businessDay NidhiBusinessDay @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
-
-  @@index([tenantId, appType, branchId, businessDayId])
-  @@map("nidhi_day_close_runs")
+  @@id([tenantId, appType, branchId, businessDate])
+  @@index([tenantId, appType, held, businessDate], map: "nidhi_ledger_day_hold_idx")
+  @@map("nidhi_ledger_days")
 }
 

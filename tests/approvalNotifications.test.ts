@@ -147,10 +147,8 @@ for (const [file, pattern] of [
   ['app/api/v1/loans/route.ts', /requesterRole: ctx\.role/],
   ['app/api/v1/loans/[id]/route.ts', /requesterRole: ctx\.role/],
   ['app/api/v1/approvals/route.ts', /requesterRole: ctx\.role/],
-  ['app/api/v1/vehicles/route.ts', /requesterRole: ctx\.role/],
   ['app/api/v1/collection/handover/route.ts', /requesterRole: ctx\.role/],
   ['app/(dashboard)/[module]/approvals/actions.ts', /requesterRole: userRole/],
-  ['app/(dashboard)/[module]/vehicles/actions.ts', /requesterRole: role/],
   ['lib/collectionRun.ts', /requesterRole: actor\.role/],
 ] as Array<[string, RegExp]>) {
   assert.match(read(file), pattern, `${file} must declare the filer's role alongside their branch`);

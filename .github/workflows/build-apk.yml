@@ -20,10 +20,13 @@ on:
       - "mobile/**"
       - "config/play-staff-policy.json"
       - "lib/playStaff/**"
+      - "lib/accounting/**"
+      - "lib/nidhi/**"
+      - "types/modules.ts"
       - "app/api/**/play*/**"
       - "prisma/**"
       - "scripts/*play*"
-      - "tests/*play*"
+      - "tests/**"
       - "package*.json"
       - ".github/workflows/build-apk.yml"
   push:
@@ -130,9 +133,11 @@ jobs:
       - name: Test scoped staff operations on synthetic MySQL
         env:
           DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
+          TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
         run: |
           npx prisma db push --skip-generate
           npm run test:play-staff:db
+          npm run test:e2e-loans
       - name: Flutter checks
         working-directory: mobile
         run: |

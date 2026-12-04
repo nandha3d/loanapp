@@ -2,17 +2,7 @@
 const playStaffPolicyVersion = 'play-staff-v1';
 const playStaffKnownModules = <String>{
   'microlending',
-  'autofinance',
-  'chitfunds',
-  'goldloan',
-  'property',
-  'productfinance',
 };
 const playStaffCapabilityCeiling = <String, Set<String>>{
   'microlending': {'portfolio.read'},
-  'autofinance': {'portfolio.read'},
-  'chitfunds': {'chit.records.read'},
-  'goldloan': {'portfolio.read'},
-  'property': {'portfolio.read'},
-  'productfinance': {'portfolio.read'},
 };

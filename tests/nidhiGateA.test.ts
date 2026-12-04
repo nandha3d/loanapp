@@ -5,6 +5,7 @@ import { proxy } from '../proxy';
 import { authorizeCron } from '../lib/cronAuth';
 import { issueMobileToken, requireMobileContext, verifyMobileToken } from '../lib/api/v1-auth';
 import { disburseFromAgent, disburseFromBranch } from '../lib/wallet';
+import { runNidhiLedgerTransaction } from '../lib/accounting/nidhiLedger';
 import {
   getNidhiEdition, hasNidhiSandboxCapability, isNidhiSandboxRoute,
 } from '../lib/nidhi/edition';
@@ -73,6 +74,10 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
       ['POST', '/nidhi/login'],
       ['POST', '/nidhi/policy'],
       ['GET', '/api/nidhi/policy/approve'],
+      ['POST', '/api/nidhi/ledger/post'],
+      ['POST', '/api/nidhi/ledger/reverse'],
+      ['POST', '/api/nidhi/ledger/outbox'],
+      ['GET', '/api/nidhi/ledger/reconciliation'],
       ['GET', '/api/auth/signin/google'],
       ['POST', '/api/auth/callback/firebase'],
       ['POST', '/api/webhooks/razorpay'],
@@ -95,6 +100,10 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     const funding = { tenantId: claims.tenantId, appType: claims.appType, loanId: 'l1', amount: 100 };
     await assert.rejects(disburseFromAgent({} as never, { ...funding, agentId: 'u1' }), /NIDHI_LEGACY_LOAN_FUNDING_DISABLED/);
     await assert.rejects(disburseFromBranch({} as never, { ...funding, branchId: 'b1' }), /NIDHI_LEGACY_LOAN_FUNDING_DISABLED/);
+    process.env = { MOBILE_JWT_SECRET: sandbox.MOBILE_JWT_SECRET };
+    await assert.rejects(runNidhiLedgerTransaction(async () => assert.fail('legacy execution')), /NIDHI_LEDGER_DISABLED/);
+    process.env = { ...sandbox, NODE_ENV: 'production' };
+    await assert.rejects(runNidhiLedgerTransaction(async () => assert.fail('production execution')), /NIDHI_LEDGER_DISABLED/);
     process.env = { MOBILE_JWT_SECRET: sandbox.MOBILE_JWT_SECRET };
     await assert.rejects(verifyMobileToken(token));
   } finally {

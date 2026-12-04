@@ -10,6 +10,7 @@
 import prisma from '@/lib/db';
 import { getOrCreateAccountingSettings } from './premium';
 import { getSetting } from '@/lib/tenant';
+import { NIDHI_JOURNAL_SOURCE } from './postingKeys';
 
 export class TallyExportLimitError extends RangeError {}
 
@@ -71,17 +72,18 @@ export async function generateTallyXml(params: {
 
   const vouchers = entries.map((je) => {
     const vchType = VALID_VOUCHER_TYPES.has(je.voucherType) ? je.voucherType : 'Journal';
+    const nidhi = je.sourceType === NIDHI_JOURNAL_SOURCE;
     const lines = je.lines
       .map((line) => {
-        const debit = Number(line.debit);
-        const credit = Number(line.credit);
-        const isDebit = debit > 0;
-        const amount = isDebit ? -debit : credit;
+        const isDebit = line.debit.gt(0);
+        const amount = nidhi
+          ? (isDebit ? line.debit.negated() : line.credit).toFixed(2)
+          : (isDebit ? -Number(line.debit) : Number(line.credit)).toFixed(2);
         return `
           <ALLLEDGERENTRIES.LIST>
             <LEDGERNAME>${escapeXml(line.account.name)}</LEDGERNAME>
             <ISDEEMEDPOSITIVE>${isDebit ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>
-            <AMOUNT>${amount.toFixed(2)}</AMOUNT>
+            <AMOUNT>${amount}</AMOUNT>
           </ALLLEDGERENTRIES.LIST>`;
       })
       .join('');
@@ -89,7 +91,7 @@ export async function generateTallyXml(params: {
     return `
       <TALLYMESSAGE xmlns:UDF="TallyUDF">
         <VOUCHER VCHTYPE="${escapeXml(vchType)}" ACTION="Create">
-          <DATE>${formatTallyDate(je.entryDate)}</DATE>
+          <DATE>${nidhi ? je.entryDate.toISOString().slice(0, 10).replaceAll('-', '') : formatTallyDate(je.entryDate)}</DATE>
           <VOUCHERTYPENAME>${escapeXml(vchType)}</VOUCHERTYPENAME>
           <VOUCHERNUMBER>${escapeXml(je.entryNo ?? je.id)}</VOUCHERNUMBER>
           <NARRATION>${escapeXml(je.narration ?? '')}</NARRATION>
