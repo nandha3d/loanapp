@@ -9,7 +9,9 @@ import 'package:zolofund/data/services/loan_service.dart';
 import 'package:zolofund/shared/widgets/branch_switcher.dart';
 
 typedef _Record = ({String code, String name, String subtitle, bool? verified});
+
 enum _Directory { customers, loans, members }
+
 typedef _Search = ({_Directory directory, String query, String sharesLabel});
 
 final _recordsProvider = FutureProvider.autoDispose
@@ -24,17 +26,26 @@ final _recordsProvider = FutureProvider.autoDispose
     for (var page = 0; page < 50; page++) {
       final response = await dio.get<Map<String, dynamic>>(
         '/nidhi/members',
-        queryParameters: {'q': search.query, 'limit': 100, if (cursor != null) 'cursor': cursor},
+        queryParameters: {
+          'q': search.query,
+          'limit': 100,
+          if (cursor != null) 'cursor': cursor,
+        },
       );
       final envelope = response.data!;
-      final rows = (envelope['data'] as List<dynamic>).cast<Map<String, dynamic>>();
-      result.addAll(rows.map((row) => (
-        code: row['memberNumber'] as String,
-        name: row['name'] as String,
-        subtitle: "${row['customerCode']} · ${search.sharesLabel} ${row['shareCount']}",
-        verified: row['kycStatus'] == 'verified',
-      )));
-      cursor = (envelope['pagination'] as Map<String, dynamic>?)?['nextCursor'] as String?;
+      final rows =
+          (envelope['data'] as List<dynamic>).cast<Map<String, dynamic>>();
+      for (final row in rows) {
+        result.add((
+          code: row['memberNumber'] as String,
+          name: row['name'] as String,
+          subtitle:
+              "${row['customerCode']} · ${search.sharesLabel} ${row['shareCount']}",
+          verified: row['kycStatus'] == 'verified',
+        ));
+      }
+      cursor = (envelope['pagination'] as Map<String, dynamic>?)?['nextCursor']
+          as String?;
       if (cursor == null) break;
     }
     return result;
@@ -99,8 +110,11 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
       if (hasLoans) _Directory.loans: 'nav.loans',
       if (hasMembers) _Directory.members: 'nidhi.members',
     };
-    final directory = directories.containsKey(_directory) || directories.isEmpty ? _directory : directories.keys.first;
-    final search = (directory: directory, query: _query, sharesLabel: t.x('nidhi.shares'));
+    final directory = directories.containsKey(_directory) || directories.isEmpty
+        ? _directory
+        : directories.keys.first;
+    final search =
+        (directory: directory, query: _query, sharesLabel: t.x('nidhi.shares'));
     final records = ref.watch(_recordsProvider(search));
     final colors = Theme.of(context).colorScheme;
 
@@ -135,7 +149,8 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                           ChoiceChip(
                             label: Text(t.x(entry.value)),
                             selected: directory == entry.key,
-                            onSelected: (_) => setState(() => _directory = entry.key),
+                            onSelected: (_) =>
+                                setState(() => _directory = entry.key),
                           ),
                       ],
                     ),
@@ -175,12 +190,16 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                           final item = items[index];
                           return ListTile(
                             title: Text(item.name),
-                            subtitle: Text([
-                              item.code,
-                              item.subtitle,
-                              if (item.verified != null)
-                                t.x(item.verified! ? 'nidhi.kycVerified' : 'nidhi.kycPending'),
-                            ].join('\n')),
+                            subtitle: Text(
+                              [
+                                item.code,
+                                item.subtitle,
+                                if (item.verified != null)
+                                  t.x(item.verified!
+                                      ? 'nidhi.kycVerified'
+                                      : 'nidhi.kycPending'),
+                              ].join('\n'),
+                            ),
                             isThreeLine: true,
                           );
                         },
