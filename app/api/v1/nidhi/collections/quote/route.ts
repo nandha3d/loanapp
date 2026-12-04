@@ -3,26 +3,23 @@ import { z } from 'zod';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { requireMobileContext } from '@/lib/api/v1-auth';
 import { getNidhiEdition, isNidhiStaffScope } from '@/lib/nidhi/edition';
-import { quoteCollection } from '@/lib/nidhi/collections';
+import { quoteNidhiCollectionFromServer } from '@/lib/nidhi/collections';
 
 const allocationSchema = z.object({
   targetType: z.enum(['loan', 'rd_installment', 'fd_installment', 'fee']),
   targetId: z.string().min(1),
-  targetCode: z.string().min(1),
-  amount: z.string().min(1),
+  amount: z.string().regex(/^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,2})?$/),
   principalAmt: z.string().optional(),
   interestAmt: z.string().optional(),
   penaltyAmt: z.string().optional(),
 });
 
 const quoteSchema = z.object({
-  memberProfileId: z.string().min(1),
-  collectorId: z.string().min(1),
+  customerId: z.string().min(1),
+  requestId: z.string().min(1).max(128),
   collectionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   paymentMode: z.enum(['cash', 'verified_upi', 'cheque', 'bank_transfer']),
   upiReference: z.string().optional(),
-  upiVerified: z.boolean().optional(),
-  allowFieldDepositCollection: z.boolean().optional(),
   isOfflineQueue: z.boolean().optional(),
   offlineException: z.string().optional(),
   allocations: z.array(allocationSchema).min(1),
@@ -40,11 +37,15 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return fail('Invalid collection quote request', 400);
 
   try {
-    const receipt = quoteCollection({
-      ...parsed.data,
-      tenantId: ctx.tenantId,
-      branchId: ctx.branchId,
-    });
+    const receipt = await quoteNidhiCollectionFromServer(
+      {
+        tenantId: ctx.tenantId,
+        appType: ctx.appType,
+        branchId: ctx.branchId,
+        userId: ctx.userId,
+      },
+      parsed.data,
+    );
     return ok(receipt);
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Collection quote rejected', 422);

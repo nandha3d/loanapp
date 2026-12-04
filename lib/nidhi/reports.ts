@@ -1,3 +1,7 @@
+import { Prisma } from '@prisma/client';
+import prisma from '@/lib/db';
+import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+
 export type NidhiReportCategory =
   | 'MEMBERS_AND_SHARES'
   | 'DEPOSITS'
@@ -50,6 +54,30 @@ function formatPaise(paise: bigint): string {
   return `${sign}${whole}.${frac}`;
 }
 
+export const DEFAULT_MIN_PAID_UP_EQUITY = '1000000.00'; // ₹10,00,000
+export const DEFAULT_MIN_NOF = '2000000.00'; // ₹20,00,000
+export const DEFAULT_MIN_MEMBERS = 200;
+
+/**
+ * Per Nidhi Rules, 2014 Rule 14: 10% unencumbered term deposit reserve is computed
+ * on the last working day of the second preceding month relative to `asOfDate`.
+ */
+export function computeRule14ReferenceDate(asOfDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate)) {
+    throw new Error('NIDHI_INVALID_AS_OF_DATE');
+  }
+  const [yStr, mStr] = asOfDate.split('-');
+  const year = Number(yStr);
+  const monthIdx = Number(mStr) - 1; // 0-based
+  // Last calendar day of (monthIdx - 2): day 0 of (monthIdx - 1)
+  const d = new Date(Date.UTC(year, monthIdx - 1, 0));
+  // If Sunday (0), step back to Saturday (last working day)
+  if (d.getUTCDay() === 0) {
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+  return d.toISOString().slice(0, 10);
+}
+
 export interface NidhiComplianceSnapshotInput {
   asOfDate: string; // YYYY-MM-DD
   memberCount: number;
@@ -57,12 +85,13 @@ export interface NidhiComplianceSnapshotInput {
   netOwnedFunds: string;
   currentDepositsOutstanding: string;
   eligibleUnencumberedReserve: string;
-  reserveReferenceDate: string | null; // last working day of 2nd preceding month
-  reserveReferenceAgeDays: number | null;
+  reserveReferenceDate: string | null;
   npaGrossAmount: string;
   npaProvisionHeld: string;
-  nofDepositMultiplier?: number; // default 20 per Rule 11
-  minReservePct?: number; // default 10 per Rule 14
+  nofDepositMultiplier?: number; // default 20 per Rule 11 (server-authorized only)
+  minReservePct?: number; // default 10 per Rule 14 (server-authorized only)
+  minPaidUpEquity?: string;
+  minNof?: string;
   signedCaInputsPresent: boolean;
   policyVersionStatus: 'draft' | 'approved' | 'expired';
   policyVersionCode: string;
@@ -70,11 +99,15 @@ export interface NidhiComplianceSnapshotInput {
 
 export function buildNidhiComplianceSnapshot(input: NidhiComplianceSnapshotInput) {
   const zero = BigInt(0);
+  const equityPaise = parsePaise(input.paidUpEquityShareCapital, 'paidUpEquityShareCapital');
   const nofPaise = parsePaise(input.netOwnedFunds, 'netOwnedFunds');
   const depositsPaise = parsePaise(input.currentDepositsOutstanding, 'currentDepositsOutstanding');
   const reservePaise = parsePaise(input.eligibleUnencumberedReserve, 'eligibleUnencumberedReserve');
   const npaGrossPaise = parsePaise(input.npaGrossAmount, 'npaGrossAmount');
   const npaProvPaise = parsePaise(input.npaProvisionHeld, 'npaProvisionHeld');
+
+  const minEquityPaise = parsePaise(input.minPaidUpEquity ?? DEFAULT_MIN_PAID_UP_EQUITY, 'minPaidUpEquity');
+  const minNofPaise = parsePaise(input.minNof ?? DEFAULT_MIN_NOF, 'minNof');
 
   const multiplier = BigInt(input.nofDepositMultiplier ?? 20);
   const depositCapPaise = nofPaise > zero ? nofPaise * multiplier : zero;
@@ -84,25 +117,33 @@ export function buildNidhiComplianceSnapshot(input: NidhiComplianceSnapshotInput
   const requiredReservePaise = (depositsPaise * minReservePct) / BigInt(100);
   const reserveShortfallPaise = requiredReservePaise - reservePaise;
 
+  const expectedRule14ReferenceDate = computeRule14ReferenceDate(input.asOfDate);
+
   const reviewReasons: string[] = [];
   if (!input.signedCaInputsPresent) reviewReasons.push('MISSING_SIGNED_CA_INPUTS');
   if (input.policyVersionStatus !== 'approved') reviewReasons.push('POLICY_VERSION_NOT_APPROVED');
-  if (!input.reserveReferenceDate) reviewReasons.push('MISSING_RESERVE_REFERENCE_DATE');
-  if (input.reserveReferenceAgeDays !== null && input.reserveReferenceAgeDays > 45) {
+  if (!input.reserveReferenceDate) {
+    reviewReasons.push('MISSING_RESERVE_REFERENCE_DATE');
+  } else if (input.reserveReferenceDate < expectedRule14ReferenceDate) {
     reviewReasons.push('STALE_RESERVE_REFERENCE_SNAPSHOT');
+  } else if (input.reserveReferenceDate !== expectedRule14ReferenceDate) {
+    reviewReasons.push('RULE_14_REFERENCE_DATE_MISMATCH');
   }
+  if (equityPaise < minEquityPaise) reviewReasons.push('BELOW_MINIMUM_PAID_UP_EQUITY');
+  if (nofPaise < minNofPaise) reviewReasons.push('BELOW_MINIMUM_NOF');
   if (remainingDepositCapacityPaise < zero) reviewReasons.push('DEPOSIT_CAP_EXCEEDED');
   if (reserveShortfallPaise > zero) reviewReasons.push('RULE_14_RESERVE_SHORTFALL');
-  if (input.memberCount < 200) reviewReasons.push('BELOW_200_MEMBER_THRESHOLD');
+  if (input.memberCount < DEFAULT_MIN_MEMBERS) reviewReasons.push('BELOW_200_MEMBER_THRESHOLD');
 
   return {
     asOfDate: input.asOfDate,
     policyVersionCode: input.policyVersionCode,
+    expectedRule14ReferenceDate,
     overallStatus: reviewReasons.length > 0 ? ('REVIEW_REQUIRED' as const) : ('COMPLIANT' as const),
     reviewReasons,
     metrics: {
       memberCount: input.memberCount,
-      paidUpEquityShareCapital: formatPaise(parsePaise(input.paidUpEquityShareCapital, 'paidUpEquityShareCapital')),
+      paidUpEquityShareCapital: formatPaise(equityPaise),
       netOwnedFunds: formatPaise(nofPaise),
       depositCap: formatPaise(depositCapPaise),
       currentDepositsOutstanding: formatPaise(depositsPaise),
@@ -115,6 +156,84 @@ export function buildNidhiComplianceSnapshot(input: NidhiComplianceSnapshotInput
       npaProvisionHeld: formatPaise(npaProvPaise),
     },
   };
+}
+
+/**
+ * Authoritative server-side compliance snapshot:
+ * Pulls member count, loan/NPA figures, and approved NidhiPolicyVersion parameters from DB.
+ * Regulatory parameters cannot be overridden by the API caller.
+ */
+export async function buildNidhiComplianceSnapshotFromServer(
+  scope: { tenantId: string; appType: string; branchId: string },
+  asOfDate: string,
+) {
+  if (scope.appType !== NIDHI_APP_TYPE) {
+    throw new Error('NIDHI_INVALID_APP_SCOPE');
+  }
+  const now = new Date();
+  const [memberCount, policyVersion, npaLoans] = await Promise.all([
+    prisma.customer.count({
+      where: {
+        tenantId: scope.tenantId,
+        appType: scope.appType,
+        status: 'active',
+        kycStatus: 'verified',
+        deletedAt: null,
+      },
+    }),
+    prisma.nidhiPolicyVersion.findFirst({
+      where: {
+        tenantId: scope.tenantId,
+        appType: scope.appType,
+        appliesFrom: { lte: now },
+        appliesUntil: { gt: now },
+        approval: { isNot: null },
+      },
+      orderBy: { appliesFrom: 'desc' },
+      select: { versionCode: true, sourceRegister: true },
+    }),
+    prisma.loan.aggregate({
+      where: {
+        tenantId: scope.tenantId,
+        appType: scope.appType,
+        status: 'overdue',
+        deletedAt: null,
+      },
+      _sum: { principal: true },
+    }),
+  ]);
+
+  const params = (policyVersion?.sourceRegister ?? {}) as Record<string, unknown>;
+  const paidUpEquityShareCapital =
+    typeof params.signedPaidUpEquity === 'string' ? params.signedPaidUpEquity : '0.00';
+  const netOwnedFunds =
+    typeof params.signedNetOwnedFunds === 'string' ? params.signedNetOwnedFunds : '0.00';
+  const currentDepositsOutstanding =
+    typeof params.signedDepositsOutstanding === 'string' ? params.signedDepositsOutstanding : '0.00';
+  const eligibleUnencumberedReserve =
+    typeof params.signedUnencumberedReserve === 'string' ? params.signedUnencumberedReserve : '0.00';
+  const reserveReferenceDate =
+    typeof params.reserveReferenceDate === 'string' ? params.reserveReferenceDate : null;
+  const signedCaInputsPresent = params.signedCaInputsPresent === true;
+
+  return buildNidhiComplianceSnapshot({
+    asOfDate,
+    memberCount,
+    paidUpEquityShareCapital,
+    netOwnedFunds,
+    currentDepositsOutstanding,
+    eligibleUnencumberedReserve,
+    reserveReferenceDate,
+    npaGrossAmount: npaLoans._sum.principal?.toFixed(2) ?? '0.00',
+    npaProvisionHeld:
+      typeof params.signedNpaProvisionHeld === 'string' ? params.signedNpaProvisionHeld : '0.00',
+    nofDepositMultiplier:
+      typeof params.nofDepositMultiplier === 'number' ? params.nofDepositMultiplier : 20,
+    minReservePct: typeof params.minReservePct === 'number' ? params.minReservePct : 10,
+    signedCaInputsPresent,
+    policyVersionStatus: policyVersion ? 'approved' : 'draft',
+    policyVersionCode: policyVersion?.versionCode ?? 'UNAPPROVED',
+  });
 }
 
 export interface NidhiBranchOperationalSummary {

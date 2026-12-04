@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildNidhiLoanFundingDraft,
   buildNidhiReducingBalanceSchedule,
   computeNidhiMonthlySimpleInterest,
-  prepareNidhiLoanOriginationJournal,
   validateNidhiSecuredLoanPolicy,
 } from '@/lib/nidhi/lending';
+import { nidhiPostingMatrixHash } from '@/lib/accounting/nidhiPostingPlan';
 import { isNidhiSandboxRoute } from '@/lib/nidhi/edition';
 
 const baseInput = {
@@ -135,17 +136,25 @@ test('Pure reducing-balance simple monthly accrual matches 14.75% synthetic scen
   assert.equal(schedule[1].interestComponent, '1106.25');
   assert.equal(schedule[9].closingPrincipal, '0.00');
 
-  const journal = prepareNidhiLoanOriginationJournal({
-    tenantId: 'tenant-nidhi-1',
-    branchId: 'branch-1',
-    loanId: 'loan-1',
-    loanCode: 'NL-001',
-    principal: '80000.00',
-    loanReceivableAccountId: 'acct-1310',
-    cashOrBankAccountId: 'acct-1100',
-    entryDate: new Date('2026-12-04'),
-    createdById: 'user-checker',
-  });
-  assert.equal(journal.lines.length, 2);
+  const accounts = {
+    loan_receivable: '1310',
+    bank_account: '1200',
+  } as const;
+  const matrix = { version: 'v1', accounts };
+  process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = nidhiPostingMatrixHash(matrix);
+
+  const draft = buildNidhiLoanFundingDraft(
+    { tenantId: 'tenant-nidhi-1', appType: 'microlending', branchId: 'branch-1', userId: 'user-checker', role: 'superadmin' },
+    matrix,
+    {
+      sourceRef: 'nl-001',
+      sequence: 1,
+      businessDate: '2026-12-04',
+      loanId: 'loan-1',
+      principal: '80000.00',
+    },
+  );
+  assert.equal(draft.plan.lines.length, 2);
+  assert.ok(draft.intentReference.startsWith('ledger-'));
   assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/loans/quote', 'POST'), true);
 });

@@ -3,29 +3,18 @@ import { z } from 'zod';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { requireMobileContext } from '@/lib/api/v1-auth';
 import { getNidhiEdition, isNidhiStaffScope } from '@/lib/nidhi/edition';
-import {
-  buildNidhiReducingBalanceSchedule,
-  validateNidhiSecuredLoanPolicy,
-} from '@/lib/nidhi/lending';
+import { quoteNidhiSecuredLoanFromServer } from '@/lib/nidhi/lending';
 
 const quoteSchema = z.object({
-  memberStatus: z.string().min(1),
-  isFirstNamedJointHolder: z.boolean().default(true),
-  collateralClass: z.string().min(1),
-  assessedValue: z.union([z.string(), z.number()]),
-  requestedPrincipal: z.union([z.string(), z.number()]),
+  customerId: z.string().min(1),
+  collateralClass: z.enum(['GOLD', 'PROPERTY', 'FD_LIEN']),
+  collateralId: z.string().min(1).optional(),
+  requestedPrincipal: z.string().regex(/^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,2})?$/),
   tenureMonths: z.number().int().positive(),
   annualRatePct: z.number().nonnegative(),
-  highestDepositRatePct: z.number().nonnegative(),
-  existingMemberExposure: z.union([z.string(), z.number()]).default('0.00'),
-  memberExposureCap: z.union([z.string(), z.number()]),
-  fundingSource: z.string().optional(),
-  valuationAgeDays: z.number().int().nonnegative().optional(),
-  fdMaturityDate: z.string().optional().nullable(),
-  loanMaturityDate: z.string().optional().nullable(),
-  fdAlreadyLiened: z.boolean().optional(),
-  allowUnapprovedRateStep: z.boolean().optional(),
   startDate: z.string().optional(),
+  fdMaturityDate: z.string().optional().nullable(),
+  fdAlreadyLiened: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -43,27 +32,16 @@ export async function POST(req: NextRequest) {
   if (Number.isNaN(startDate.getTime())) return fail('Invalid start date', 400);
 
   try {
-    const policyCheck = validateNidhiSecuredLoanPolicy({
-      ...parsed.data,
-      tenantId: ctx.tenantId,
-      appType: ctx.appType,
-      branchId: ctx.branchId,
-      fdMaturityDate: parsed.data.fdMaturityDate ? new Date(parsed.data.fdMaturityDate) : null,
-      loanMaturityDate: parsed.data.loanMaturityDate ? new Date(parsed.data.loanMaturityDate) : null,
-    });
-    const schedule = buildNidhiReducingBalanceSchedule({
-      principal: parsed.data.requestedPrincipal,
-      annualRatePct: parsed.data.annualRatePct,
-      tenureMonths: parsed.data.tenureMonths,
-      startDate,
-    });
-    return ok({
-      currency: 'INR',
-      policyCheck,
-      schedule,
-      executionAllowed: false,
-    });
-  } catch (e: any) {
-    return fail(e?.message ?? 'Loan quote rejected', 400);
+    const result = await quoteNidhiSecuredLoanFromServer(
+      { tenantId: ctx.tenantId, appType: ctx.appType, branchId: ctx.branchId },
+      {
+        ...parsed.data,
+        startDate,
+        fdMaturityDate: parsed.data.fdMaturityDate ? new Date(parsed.data.fdMaturityDate) : null,
+      },
+    );
+    return ok(result);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : 'Loan quote rejected', 422);
   }
 }

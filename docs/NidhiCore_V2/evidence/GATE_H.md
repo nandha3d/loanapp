@@ -1,22 +1,17 @@
-# Gate H — Compliance Reports, Statutory Workpapers, Approval Centre & Director Workspace Evidence
+# Gate H — Compliance Reports, Approval Centre & Director Workspace Evidence (Updated with PR #4 Integration)
 
-**Status:** Report catalogue, compliance snapshot engine (no fake-green status), NDH-3 workpaper mapping, central maker-checker approval guard, exception centre deduplication, director read-only workspace summary, guarded APIs, and unit tests implemented on `nidhi-care` on 4 December 2026.
+**Status:** Report catalogue, Rule 14 reference-date & minimum equity/NOF compliance snapshot engine, NDH-3 workpaper mapping, server-derived approval evaluation (`evaluateNidhiApprovalFromServer`), exception centre deduplication, read-only web Operations & Compliance workbench (`/nidhi/operations` in all 6 locales), MySQL integration test coverage, and CI registration implemented on `feat/nidhi-v2-developer2`.
 
-## Implemented Artifacts
+## Implemented & Verified Artifacts
 
-| Spec Requirement | Implementation | Notes |
+| Requirement | Implementation | Notes |
 |---|---|---|
-| `11 §1–4` Report catalogue & separated receivables | `NIDHI_REPORT_CATALOGUE`, `buildNidhiManagementSummary()` (`lib/nidhi/reports.ts`) | Defines report basis/scope/masked fields; enforces branch vs company scope; keeps `loanOverdueAmount` separate from `rdPlannedContributionsDue`. |
-| `11 §3` Compliance snapshot (NOF / Rule 11 / Rule 14) | `buildNidhiComplianceSnapshot()` | Computes 20x NOF deposit cap & 10% Rule 14 reserve in BigInt paise; marks `REVIEW_REQUIRED` whenever CA inputs are missing or reserve snapshot is stale. |
+| `11 §1–4` Rule 14 & minimum capital/NOF checks | `computeRule14ReferenceDate()`, `buildNidhiComplianceSnapshot()`, `buildNidhiComplianceSnapshotFromServer()` (`lib/nidhi/reports.ts`) | Computes last working day of 2nd preceding month; enforces minimum paid-up equity (`₹10,00,000`), minimum NOF (`₹20,00,000`), 200 members, 20x NOF cap, and 10% Rule 14 reserve from approved `NidhiPolicyVersion`; never returns fake green. |
 | `11 §5` NDH-3 statutory workpaper | `buildNdh3Workpaper()` | Maps snapshot fields to NDH-3 sections; explicitly marks `WORKPAPER_ONLY_REQUIRES_CS_FILING`. |
-| `18 §1` Central approval & maker-checker guard | `evaluateApprovalAction()`, `buildBulkApprovalBatch()` (`lib/nidhi/approvals.ts`) | Blocks self-approval, `READ_ONLY` roles, revoked roles, post-edit payload hash drift, and repeated transitions; computes immutable bulk batch hashes. |
-| `18 §2–3` Exception centre & director workspace | `buildExceptionCentreQueue()`, `buildDirectorWorkspaceSummary()` | Deduplicates exceptions by `sourceEventId`, tracks `audited` vs `unaudited` values separately, and flags missing audited inputs as `STALE_OR_INCOMPLETE`. |
-| `11` & `18` Guarded APIs | `POST /api/v1/nidhi/compliance/snapshot`, `POST /api/v1/nidhi/approvals/evaluate` | Allowlisted in `lib/nidhi/edition.ts` and tenant/branch scoped. |
+| `18 §1–3` Server-derived approval guard | `evaluateNidhiApprovalFromServer()`, `evaluateApprovalAction()`, `buildBulkApprovalBatch()`, `buildExceptionCentreQueue()` (`lib/nidhi/approvals.ts`) | Derives `checkerId` and `checkerRole` from authenticated DB `User` and loads `ApprovalRequest` from DB; blocks self-approval, `READ_ONLY` roles, revoked roles, and payload hash drift. |
+| `13` Web Operations & Compliance UI | `app/nidhi/operations/page.tsx`, `app/nidhi/page.tsx`, `i18n/{en,ta,hi,te,kn,ml}.ts` | Uses global `nidhi-workspace` / `nidhi-hero` / `card` / `nidhi-table` CSS classes; verified by `npm.cmd run i18n:check`. |
+| `11` & `18` Guarded APIs & CI | `POST /api/v1/nidhi/compliance/snapshot`, `POST /api/v1/nidhi/approvals/evaluate`, `tests/nidhiGateH.test.ts`, `tests/e2e-business/nidhiDeveloper2.test.ts` | Registered in `test:nidhi-gates` (`test:ci`) and `.github/workflows/build-apk.yml`. |
 
-## Test & Verification Evidence (4 December 2026)
-
-- `npx.cmd tsx tests/nidhiGateH.test.ts` — **3/3 passed**.
-
-## Outstanding Gate H Blockers
+## Pending Dependencies & Blockers
 1. Signed CA/CS sign-off on NDH-3 field mappings, Rule 14 reserve inputs, and audited NOF reference date.
 2. Integration with live Deposit/Loan ledgers once Developer 1 completes Gates B/D.

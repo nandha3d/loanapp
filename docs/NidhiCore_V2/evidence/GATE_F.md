@@ -1,25 +1,17 @@
-# Gate F — Unified Field Collections, Teller Counter, Cheques & Day-End Evidence
+# Gate F — Unified Field Collections, Teller, Cheques & Day-End Evidence (Updated with PR #4 Integration)
 
-**Status:** Domain models, collection quote engine, teller day-end/denomination reconciliation, cheque lifecycle, guarded preview APIs, and unit tests implemented on `nidhi-care` on 4 December 2026. Live receipt posting and day-close execution remain disabled pending branch cash/vault dual-control sign-off and legal review of field deposit collection.
+**Status:** Server-authoritative collection quote engine, cash/verified-UPI/pending-clearing separation, teller business-day & cash denomination reconciliation, cheque lifecycle, Developer 1 atomic ledger integration (`postNidhiLoanRepaymentInTx`, `postNidhiCashHandoverInTx`), MySQL integration test coverage, and CI registration implemented on `feat/nidhi-v2-developer2`. Unmigrated standalone Gate F Prisma tables were removed to coordinate shared migrations with Developer 1; live receipt posting remains disabled (`executionAllowed: false`).
 
-## Implemented Artifacts
+## Implemented & Verified Artifacts
 
-| Spec Requirement | Implementation | Notes |
+| Requirement | Implementation | Notes |
 |---|---|---|
-| `09 §1–3` Unified collection & idempotency | `quoteCollection()`, `recordCollection()` (`lib/nidhi/collections.ts`) | Reuses `buildCollectionIdempotencyKey()`, enforces `cash` vs `verified_upi` settlement separation, blocks unverified UPI, blocks field deposit collection by default, and routes offline conflicts to `offline_exception`. |
-| `09 §4` Collection journal preparation | `prepareNidhiCollectionJournal()` | Uses `prepareDecimalJournal()` for balanced `DECIMAL(18,2)` lines. |
-| `09` Guarded Collection Quote API | `POST /api/v1/nidhi/collections/quote` | Server-authoritative consolidated receipt DTO; `executionAllowed: false`. |
-| `16 §1–3` Business-day & cash denominations | `assertBusinessDayAcceptsPosting()`, `transitionBusinessDayStatus()`, `countCashDenominations()`, `computeDayCloseSummary()` (`lib/nidhi/teller.ts`) | Enforces `OPEN -> CLOSING -> EXCEPTION_REVIEW -> CLOSED`, blocks backdated/future posting, validates INR denominations with BigInt paise, and flags variance/pending UPI/handovers. |
-| `16 §4` Cheque lifecycle & clearance journal | `transitionChequeStatus()`, `prepareNidhiChequeClearanceJournal()` | Enforces `RECEIVED -> PRESENTED -> CLEARED/RETURNED` (return reason required) and balanced clearing journal. |
-| `16` Guarded Day-Close Preview API | `POST /api/v1/nidhi/teller/day-close-preview` | Server-authoritative cash variance & blocker assessment (`executionAllowed: false`). |
-| `09` & `16` Schema models | `prisma/schema.prisma` | Added `NidhiUnifiedCollection`, `NidhiUnifiedCollectionAllocation`, `NidhiBusinessDay`, `NidhiTellerSession`, `NidhiCashCount`, `NidhiCashMovement`, `NidhiChequeInstrument`, `NidhiDayCloseRun` (validated with `prisma validate`). |
+| `09 §1–3` Server-authoritative collection quote | `quoteCollection()`, `quoteNidhiCollectionFromServer()` (`lib/nidhi/collections.ts`) | Validates scoped `Customer` & `Loan` records, verifies `verified_upi`/`bank_transfer` against `BankStatementLine`, checks `allowFieldDepositCollection` from approved `NidhiPolicyVersion`, routes `cheque` and unverified `bank_transfer` to `pendingClearingAmount` (never `verifiedDigitalAmount`), and uses canonical SHA-256 `intentHash` + `buildDedupKey` without `Number()` money math. |
+| `09 §4` Developer 1 atomic ledger integration | `buildNidhiLoanRepaymentLedgerDraft()`, `postNidhiLoanRepaymentInTx()` | Delegates to `planNidhiPosting('loan_repaid')` and `postNidhiSandboxEventInTx()`. |
+| `16 §1–4` Teller & day-close integration | `previewNidhiDayCloseFromServer()`, `postNidhiCashHandoverInTx()`, `countCashDenominations()`, `transitionChequeStatus()` (`lib/nidhi/teller.ts`) | Queries `DayClosingLog`, `CollectionEntry`, `CashHandover`, and `NidhiLedgerDay` (`held`) from DB; integrates `cash_handover` with `nidhiLedger.ts`. |
+| `09` & `16` Guarded APIs & CI | `POST /api/v1/nidhi/collections/quote`, `POST /api/v1/nidhi/teller/day-close-preview`, `tests/nidhiGateF.test.ts`, `tests/e2e-business/nidhiDeveloper2.test.ts` | Registered in `test:nidhi-gates` (`test:ci`) and `.github/workflows/build-apk.yml`. |
 
-## Test & Verification Evidence (4 December 2026)
-
-- `npx.cmd tsx tests/nidhiGateF.test.ts` — **3/3 passed**.
-- `npx.cmd prisma validate` — **passed**.
-
-## Outstanding Gate F Blockers
-1. Signed branch cash, vault dual-control, and cheque clearing policies.
-2. Legal review sign-off before enabling field deposit collection (`rd_installment` / `fd_installment`).
-3. Live persistence wiring once Gate B/D ledger & deposit posting tables are finalized.
+## Pending Dependencies & Blockers
+1. Coordinated Prisma migration with Developer 1 for persistent `UnifiedCollection` / `TellerSession` / `ChequeInstrument` tables if required beyond existing `CollectionEntry` / `DayClosingLog` / `CashHandover` / `NidhiFinancialEvent`.
+2. Signed branch cash, vault dual-control, and cheque clearing policies; legal sign-off before enabling field deposit collection.
+3. Full interactive agent collection & teller counter web screens (after PR #4 merges and schema is finalized).

@@ -1,5 +1,10 @@
-import { prepareDecimalJournal } from '@/lib/accounting/journalInput';
+import { Prisma } from '@prisma/client';
+import prisma from '@/lib/db';
+import { startOfBusinessDate, startOfBusinessDayUtc } from '@/lib/businessTime';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
+import { nidhiPostingIntentRef, postNidhiSandboxEventInTx } from '@/lib/accounting/nidhiLedger';
+import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
 export type NidhiBusinessDayStatus = 'OPEN' | 'CLOSING' | 'EXCEPTION_REVIEW' | 'CLOSED';
 export type NidhiChequeStatus = 'RECEIVED' | 'PRESENTED' | 'CLEARED' | 'RETURNED';
@@ -164,30 +169,120 @@ export function transitionChequeStatus(
   return next;
 }
 
-export function prepareNidhiChequeClearanceJournal(input: {
-  tenantId: string;
-  branchId: string;
-  chequeId: string;
-  chequeNumber: string;
-  amount: string;
-  bankAccountId: string;
-  chequeClearingAccountId: string;
-  entryDate: Date;
-  createdById: string;
-}) {
-  const prepared = prepareDecimalJournal([
-    { accountId: input.bankAccountId, debit: input.amount, credit: '0.00' },
-    { accountId: input.chequeClearingAccountId, debit: '0.00', credit: input.amount },
+export function buildNidhiCashHandoverLedgerDraft(
+  actor: NidhiPolicyActor,
+  matrix: NidhiPostingMatrix,
+  input: {
+    sourceRef: string;
+    sequence: number;
+    businessDate: string;
+    agentId: string;
+    amount: string;
+  },
+) {
+  const plan = planNidhiPosting('cash_handover', { amount: input.amount });
+  const intentReference = nidhiPostingIntentRef(actor, matrix, {
+    sourceRef: input.sourceRef,
+    sequence: input.sequence,
+    businessDate: input.businessDate,
+    kind: 'cash_handover',
+    subjectRef: input.agentId,
+    components: { amount: input.amount },
+  });
+  return { plan, intentReference };
+}
+
+export async function postNidhiCashHandoverInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  matrix: NidhiPostingMatrix,
+  input: {
+    sourceRef: string;
+    sequence: number;
+    businessDate: string;
+    decisionId: string;
+    agentId: string;
+    amount: string;
+  },
+) {
+  return postNidhiSandboxEventInTx(tx, actor, matrix, {
+    sourceRef: input.sourceRef,
+    sequence: input.sequence,
+    businessDate: input.businessDate,
+    decisionId: input.decisionId,
+    kind: 'cash_handover',
+    subjectRef: input.agentId,
+    components: { amount: input.amount },
+  });
+}
+
+export async function previewNidhiDayCloseFromServer(
+  scope: { tenantId: string; appType: string; branchId: string },
+  input: {
+    businessDate: string;
+    counts: Array<{ denomination: number; pieceCount: number }>;
+  },
+) {
+  if (scope.appType !== NIDHI_APP_TYPE) {
+    throw new Error('NIDHI_INVALID_APP_SCOPE');
+  }
+  const day = startOfBusinessDayUtc(startOfBusinessDate(input.businessDate));
+  const nextDay = new Date(day.getTime() + 86_400_000);
+
+  const [previousClose, cashCollections, pendingHandovers, ledgerDay] = await Promise.all([
+    prisma.dayClosingLog.findFirst({
+      where: {
+        tenantId: scope.tenantId,
+        appType: scope.appType,
+        branchId: scope.branchId,
+        businessDate: { lt: day },
+      },
+      orderBy: { businessDate: 'desc' },
+      select: { countedClosing: true },
+    }),
+    prisma.collectionEntry.aggregate({
+      where: {
+        tenantId: scope.tenantId,
+        paymentMode: 'cash',
+        submittedAt: { gte: day, lt: nextDay },
+        loan: { appType: scope.appType, branchId: scope.branchId },
+      },
+      _sum: { receivedAmount: true },
+    }),
+    prisma.cashHandover.count({
+      where: {
+        tenantId: scope.tenantId,
+        appType: scope.appType,
+        branchId: scope.branchId,
+        status: 'pending',
+      },
+    }),
+    prisma.nidhiLedgerDay.findUnique({
+      where: {
+        tenantId_appType_branchId_businessDate: {
+          tenantId: scope.tenantId,
+          appType: scope.appType,
+          branchId: scope.branchId,
+          businessDate: day,
+        },
+      },
+      select: { held: true },
+    }),
   ]);
+
+  const summary = computeDayCloseSummary({
+    openingCash: previousClose?.countedClosing.toFixed(2) ?? '0.00',
+    cashReceipts: cashCollections._sum?.receivedAmount?.toFixed(2) ?? '0.00',
+    agentHandoverIn: '0.00',
+    cashDisbursals: '0.00',
+    vaultReturnOut: '0.00',
+    counts: input.counts,
+    pendingHandoverCount: pendingHandovers,
+  });
+
   return {
-    ...prepared,
-    tenantId: input.tenantId,
-    appType: NIDHI_APP_TYPE,
-    branchId: input.branchId,
-    sourceType: 'nidhi_cheque_clearance' as const,
-    sourceId: input.chequeId,
-    narration: `Nidhi cheque clearance ${input.chequeNumber}`,
-    entryDate: input.entryDate,
-    createdById: input.createdById,
+    ...summary,
+    businessDate: input.businessDate,
+    ledgerDayHeld: Boolean(ledgerDay?.held),
   };
 }

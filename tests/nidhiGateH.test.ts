@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NIDHI_REPORT_CATALOGUE,
+  computeRule14ReferenceDate,
   buildNidhiComplianceSnapshot,
   buildNidhiManagementSummary,
   buildNdh3Workpaper,
@@ -18,15 +19,16 @@ import { isNidhiSandboxRoute } from '@/lib/nidhi/edition';
 test('Compliance snapshot never returns fake green on missing/stale evidence and separates loan due from RD planned', () => {
   assert.ok(NIDHI_REPORT_CATALOGUE.some((r) => r.code === 'NDH_3_HALF_YEARLY_WORKPAPER'));
 
+  assert.equal(computeRule14ReferenceDate('2026-12-04'), '2026-10-31');
+
   const incomplete = buildNidhiComplianceSnapshot({
     asOfDate: '2026-12-04',
     memberCount: 250,
-    paidUpEquityShareCapital: '2000000.00',
-    netOwnedFunds: '2500000.00',
+    paidUpEquityShareCapital: '500000.00', // below 10L minimum
+    netOwnedFunds: '1500000.00', // below 20L minimum
     currentDepositsOutstanding: '10000000.00',
     eligibleUnencumberedReserve: '1200000.00',
-    reserveReferenceDate: '2026-10-31',
-    reserveReferenceAgeDays: 50, // stale > 45
+    reserveReferenceDate: '2026-09-30', // stale vs 2026-10-31
     npaGrossAmount: '50000.00',
     npaProvisionHeld: '10000.00',
     signedCaInputsPresent: false,
@@ -36,6 +38,8 @@ test('Compliance snapshot never returns fake green on missing/stale evidence and
   assert.equal(incomplete.overallStatus, 'REVIEW_REQUIRED');
   assert.ok(incomplete.reviewReasons.includes('MISSING_SIGNED_CA_INPUTS'));
   assert.ok(incomplete.reviewReasons.includes('STALE_RESERVE_REFERENCE_SNAPSHOT'));
+  assert.ok(incomplete.reviewReasons.includes('BELOW_MINIMUM_PAID_UP_EQUITY'));
+  assert.ok(incomplete.reviewReasons.includes('BELOW_MINIMUM_NOF'));
 
   const compliant = buildNidhiComplianceSnapshot({
     asOfDate: '2026-12-04',
@@ -45,7 +49,6 @@ test('Compliance snapshot never returns fake green on missing/stale evidence and
     currentDepositsOutstanding: '10000000.00',
     eligibleUnencumberedReserve: '1200000.00',
     reserveReferenceDate: '2026-10-31',
-    reserveReferenceAgeDays: 34,
     npaGrossAmount: '50000.00',
     npaProvisionHeld: '10000.00',
     signedCaInputsPresent: true,

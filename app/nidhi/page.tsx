@@ -6,7 +6,7 @@ import type { Envelope } from '@/lib/api/v1-envelope';
 import { getDictionary } from '@/lib/i18n';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import {
-  getNidhiEdition, isNidhiStaffScope, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH, NIDHI_PRODUCT_NAME, NIDHI_WORKSPACE_PATH,
+  getNidhiEdition, isNidhiStaffScope, NIDHI_LOGIN_PATH, NIDHI_OPERATIONS_PATH, NIDHI_POLICY_PATH, NIDHI_PRODUCT_NAME, NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import SignOutButton from './SignOutButton';
 
@@ -78,6 +78,9 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
         </Link>
         <Link className="btn btn-secondary" href={href('loans', activeBranch)} aria-current={loans ? 'page' : undefined}>
           {dict.loansList.title}
+        </Link>
+        <Link className="btn btn-secondary" href={NIDHI_OPERATIONS_PATH}>
+          {dict.nidhi.operationsWorkbench}
         </Link>
         {sandboxPolicyReviewerRole(user.id) && <Link className="btn btn-secondary" href={NIDHI_POLICY_PATH}>
           {dict.nidhi.policyReview}

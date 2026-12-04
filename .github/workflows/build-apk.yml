@@ -138,6 +138,18 @@ jobs:
           npx prisma db push --skip-generate
           npm run test:play-staff:db
           npm run test:e2e-loans
+      - name: Test Nidhi Developer 2 Gates E/F/H on synthetic MySQL
+        env:
+          DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_nidhi_dev2_test
+          TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_nidhi_dev2_test
+          DEPLOYMENT_EDITION: NIDHI_CORE
+          NIDHI_ENVIRONMENT: sandbox
+          NIDHI_TENANT_ID: nidhi-ci-sandbox
+          NIDHI_ORIGIN: http://127.0.0.1:3000
+        run: |
+          mysql -h 127.0.0.1 -u root -pzolofund-ci-local -e "CREATE DATABASE IF NOT EXISTS zolofund_nidhi_dev2_test;"
+          npx prisma migrate deploy
+          npm run test:e2e-nidhi-dev2
       - name: Flutter checks
         working-directory: mobile
         run: |

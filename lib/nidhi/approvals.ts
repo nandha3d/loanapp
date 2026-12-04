@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import prisma from '@/lib/db';
+import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 
 export type NidhiApprovalResourceType =
   | 'MEMBERSHIP'
@@ -156,4 +158,93 @@ export function buildDirectorWorkspaceSummary(input: {
     pendingApprovalsCount: input.pendingApprovalsCount,
     exceptionsCount: input.exceptionsCount,
   };
+}
+
+/**
+ * Authoritative server-side approval evaluator:
+ * Derives checkerId and checkerRole from the authenticated server User record,
+ * and loads the pending ApprovalRequest from DB instead of trusting caller data.
+ */
+export async function evaluateNidhiApprovalFromServer(
+  scope: { tenantId: string; appType: string; branchId: string; userId: string },
+  input: {
+    approvalRequestId: string;
+    action: 'APPROVE' | 'REJECT';
+  },
+) {
+  if (scope.appType !== NIDHI_APP_TYPE) {
+    throw new Error('NIDHI_INVALID_APP_SCOPE');
+  }
+
+  const checker = await prisma.user.findFirst({
+    where: {
+      id: scope.userId,
+      tenantId: scope.tenantId,
+      appType: scope.appType,
+      status: 'active',
+      deletedAt: null,
+    },
+    select: { id: true, role: true },
+  });
+  if (!checker) {
+    throw new Error('NIDHI_CHECKER_ROLE_REVOKED');
+  }
+
+  const reqRecord = await prisma.approvalRequest.findFirst({
+    where: {
+      id: input.approvalRequestId,
+      tenantId: scope.tenantId,
+      appType: scope.appType,
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      requestType: true,
+      entityId: true,
+      requestedById: true,
+      requestedChanges: true,
+      status: true,
+    },
+  });
+  if (!reqRecord) {
+    throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
+  }
+
+  let payloadObj: Record<string, unknown> = {};
+  try {
+    const parsedChanges = JSON.parse(reqRecord.requestedChanges);
+    if (parsedChanges && typeof parsedChanges === 'object' && !Array.isArray(parsedChanges)) {
+      payloadObj = parsedChanges as Record<string, unknown>;
+    }
+  } catch {
+    payloadObj = { raw: reqRecord.requestedChanges };
+  }
+  const payloadHash = computeCanonicalPayloadHash(payloadObj);
+
+  const mappedStatus: NidhiApprovalStatus =
+    reqRecord.status === 'pending'
+      ? 'PENDING'
+      : reqRecord.status === 'approved'
+        ? 'APPROVED'
+        : reqRecord.status === 'rejected'
+          ? 'REJECTED'
+          : 'EXPIRED';
+
+  return evaluateApprovalAction({
+    request: {
+      id: reqRecord.id,
+      tenantId: reqRecord.tenantId,
+      branchId: scope.branchId,
+      resourceType: 'LOAN_SANCTION',
+      resourceId: reqRecord.entityId ?? reqRecord.id,
+      makerId: reqRecord.requestedById ?? '',
+      payloadHash,
+      policyVersionCode: 'SERVER_VERIFIED',
+      status: mappedStatus,
+    },
+    checkerId: checker.id,
+    checkerRole: checker.role,
+    action: input.action,
+    currentPayload: payloadObj,
+  });
 }

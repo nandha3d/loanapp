@@ -3,23 +3,18 @@ import { z } from 'zod';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { requireMobileContext } from '@/lib/api/v1-auth';
 import { getNidhiEdition, isNidhiStaffScope } from '@/lib/nidhi/edition';
-import { computeDayCloseSummary } from '@/lib/nidhi/teller';
+import { previewNidhiDayCloseFromServer } from '@/lib/nidhi/teller';
 
 const previewSchema = z.object({
-  openingCash: z.string().min(1),
-  cashReceipts: z.string().min(1),
-  agentHandoverIn: z.string().min(1),
-  cashDisbursals: z.string().min(1),
-  vaultReturnOut: z.string().min(1),
-  counts: z.array(
-    z.object({
-      denomination: z.number().int().positive(),
-      pieceCount: z.number().int().nonnegative(),
-    }),
-  ).min(1),
-  unverifiedUpiCount: z.number().int().nonnegative().optional(),
-  pendingHandoverCount: z.number().int().nonnegative().optional(),
-  offlineExceptionCount: z.number().int().nonnegative().optional(),
+  businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  counts: z
+    .array(
+      z.object({
+        denomination: z.number().int().positive(),
+        pieceCount: z.number().int().nonnegative(),
+      }),
+    )
+    .min(1),
 });
 
 export async function POST(req: NextRequest) {
@@ -34,7 +29,10 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return fail('Invalid day-close preview request', 400);
 
   try {
-    const summary = computeDayCloseSummary(parsed.data);
+    const summary = await previewNidhiDayCloseFromServer(
+      { tenantId: ctx.tenantId, appType: ctx.appType, branchId: ctx.branchId },
+      parsed.data,
+    );
     return ok(summary);
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Day-close preview rejected', 422);

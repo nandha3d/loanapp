@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   quoteCollection,
   recordCollection,
-  prepareNidhiCollectionJournal,
+  buildNidhiLoanRepaymentLedgerDraft,
 } from '@/lib/nidhi/collections';
 import {
   assertBusinessDayAcceptsPosting,
@@ -11,18 +11,20 @@ import {
   countCashDenominations,
   computeDayCloseSummary,
   transitionChequeStatus,
-  prepareNidhiChequeClearanceJournal,
+  buildNidhiCashHandoverLedgerDraft,
 } from '@/lib/nidhi/teller';
+import { nidhiPostingMatrixHash } from '@/lib/accounting/nidhiPostingPlan';
 import { isNidhiSandboxRoute } from '@/lib/nidhi/edition';
 
-test('Unified collection quote enforces cash vs verified UPI separation, legal deposit gate, and deterministic idempotency', () => {
+test('Unified collection quote enforces cash vs verified UPI vs pending clearing separation, legal deposit gate, and intent hash', () => {
   assert.throws(
     () =>
       quoteCollection({
         tenantId: 't1',
         branchId: 'b1',
-        memberProfileId: 'm1',
+        customerId: 'm1',
         collectorId: 'agent-1',
+        requestId: 'req-1',
         collectionDate: '2026-12-04',
         paymentMode: 'cash',
         allocations: [
@@ -37,12 +39,13 @@ test('Unified collection quote enforces cash vs verified UPI separation, legal d
       quoteCollection({
         tenantId: 't1',
         branchId: 'b1',
-        memberProfileId: 'm1',
+        customerId: 'm1',
         collectorId: 'agent-1',
+        requestId: 'req-2',
         collectionDate: '2026-12-04',
         paymentMode: 'verified_upi',
         upiReference: 'UTR123456',
-        upiVerified: false,
+        serverVerifiedDigitalSettlement: false,
         allocations: [
           { targetType: 'loan', targetId: 'l1', targetCode: 'NL-001', amount: '1229.17' },
         ],
@@ -53,8 +56,9 @@ test('Unified collection quote enforces cash vs verified UPI separation, legal d
   const cashQuote = quoteCollection({
     tenantId: 't1',
     branchId: 'b1',
-    memberProfileId: 'm1',
+    customerId: 'm1',
     collectorId: 'agent-1',
+    requestId: 'req-3',
     collectionDate: '2026-12-04',
     paymentMode: 'cash',
     allocations: [
@@ -65,30 +69,62 @@ test('Unified collection quote enforces cash vs verified UPI separation, legal d
   assert.equal(cashQuote.totalAmount, '1050.00');
   assert.equal(cashQuote.cashHandoverEligibleAmount, '1050.00');
   assert.equal(cashQuote.verifiedDigitalAmount, '0.00');
+  assert.equal(cashQuote.pendingClearingAmount, '0.00');
   assert.equal(cashQuote.executionAllowed, false);
 
   const upiQuote = quoteCollection({
     tenantId: 't1',
     branchId: 'b1',
-    memberProfileId: 'm1',
+    customerId: 'm1',
     collectorId: 'agent-1',
+    requestId: 'req-4',
     collectionDate: '2026-12-04',
     paymentMode: 'verified_upi',
     upiReference: 'UTR999888',
-    upiVerified: true,
+    serverVerifiedDigitalSettlement: true,
     allocations: [
       { targetType: 'loan', targetId: 'l1', targetCode: 'NL-001', amount: '1050.00' },
     ],
   });
   assert.equal(upiQuote.cashHandoverEligibleAmount, '0.00');
   assert.equal(upiQuote.verifiedDigitalAmount, '1050.00');
+  assert.equal(upiQuote.pendingClearingAmount, '0.00');
+
+  // Pending cheque and unverified bank_transfer are NEVER confirmed digital collections
+  const chequeQuote = quoteCollection({
+    tenantId: 't1',
+    branchId: 'b1',
+    customerId: 'm1',
+    collectorId: 'agent-1',
+    requestId: 'req-5',
+    collectionDate: '2026-12-04',
+    paymentMode: 'cheque',
+    allocations: [{ targetType: 'loan', targetId: 'l1', targetCode: 'NL-001', amount: '2500.00' }],
+  });
+  assert.equal(chequeQuote.verifiedDigitalAmount, '0.00');
+  assert.equal(chequeQuote.pendingClearingAmount, '2500.00');
+
+  const unverifiedBankQuote = quoteCollection({
+    tenantId: 't1',
+    branchId: 'b1',
+    customerId: 'm1',
+    collectorId: 'agent-1',
+    requestId: 'req-6',
+    collectionDate: '2026-12-04',
+    paymentMode: 'bank_transfer',
+    serverVerifiedDigitalSettlement: false,
+    allocations: [{ targetType: 'loan', targetId: 'l1', targetCode: 'NL-001', amount: '2500.00' }],
+  });
+  assert.equal(unverifiedBankQuote.verifiedDigitalAmount, '0.00');
+  assert.equal(unverifiedBankQuote.pendingClearingAmount, '2500.00');
 
   // Offline queue exception goes to supervisor queue instead of posting
   const offline = recordCollection({
     tenantId: 't1',
     branchId: 'b1',
-    memberProfileId: 'm1',
+    customerId: 'm1',
     collectorId: 'agent-1',
+    requestId: 'req-7',
     collectionDate: '2026-12-04',
     paymentMode: 'cash',
     isOfflineQueue: true,
@@ -104,8 +140,9 @@ test('Unified collection quote enforces cash vs verified UPI separation, legal d
       recordCollection({
         tenantId: 't1',
         branchId: 'b1',
-        memberProfileId: 'm1',
+        customerId: 'm1',
         collectorId: 'agent-1',
+        requestId: 'req-8',
         collectionDate: '2026-12-04',
         paymentMode: 'cash',
         allocations: [{ targetType: 'loan', targetId: 'l1', targetCode: 'NL-001', amount: '500.00' }],
@@ -181,7 +218,7 @@ test('Teller business-day state machine blocks backdated posting and validates c
   assert.deepEqual(shortageClose.blockers, ['CASH_VARIANCE', 'UNVERIFIED_UPI_PENDING']);
 });
 
-test('Cheque lifecycle, balanced journals, and Gate F sandbox route allowlist work cleanly', () => {
+test('Cheque lifecycle, Developer 1 ledger posting plans, and Gate F sandbox routes work cleanly', () => {
   assert.equal(transitionChequeStatus('RECEIVED', 'PRESENTED'), 'PRESENTED');
   assert.equal(transitionChequeStatus('PRESENTED', 'CLEARED'), 'CLEARED');
   assert.throws(
@@ -194,31 +231,36 @@ test('Cheque lifecycle, balanced journals, and Gate F sandbox route allowlist wo
     /NIDHI_INVALID_CHEQUE_TRANSITION/,
   );
 
-  const collJournal = prepareNidhiCollectionJournal({
-    tenantId: 't1',
-    branchId: 'b1',
-    collectionId: 'col-1',
-    receiptNumber: 'REC-001',
-    totalAmount: '1050.00',
-    debitAccountId: 'acct-cash',
-    creditAccountId: 'acct-loan-rec',
-    entryDate: new Date('2026-12-04'),
-    createdById: 'user-1',
-  });
-  assert.equal(collJournal.lines.length, 2);
+  const accounts = {
+    branch_cash: '1100',
+    agent_cash: '1105',
+    loan_receivable: '1310',
+    loan_interest_receivable: '1315',
+  } as const;
+  const matrix = { version: 'v1', accounts };
+  process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = nidhiPostingMatrixHash(matrix);
+  const actor = { tenantId: 't1', appType: 'microlending', branchId: 'b1', userId: 'u1', role: 'superadmin' };
 
-  const chqJournal = prepareNidhiChequeClearanceJournal({
-    tenantId: 't1',
-    branchId: 'b1',
-    chequeId: 'chq-1',
-    chequeNumber: 'CHQ-1002',
-    amount: '25000.00',
-    bankAccountId: 'acct-bank',
-    chequeClearingAccountId: 'acct-chq-clr',
-    entryDate: new Date('2026-12-04'),
-    createdById: 'user-1',
+  const repayDraft = buildNidhiLoanRepaymentLedgerDraft(actor, matrix, {
+    sourceRef: 'rec-001',
+    sequence: 1,
+    businessDate: '2026-12-04',
+    loanId: 'loan-1',
+    principal: '800.00',
+    interest: '250.00',
   });
-  assert.equal(chqJournal.lines.length, 2);
+  assert.equal(repayDraft.plan.lines.length, 4);
+  assert.ok(repayDraft.intentReference.startsWith('ledger-'));
+
+  const handoverDraft = buildNidhiCashHandoverLedgerDraft(actor, matrix, {
+    sourceRef: 'ho-001',
+    sequence: 1,
+    businessDate: '2026-12-04',
+    agentId: 'agent-1',
+    amount: '2000.00',
+  });
+  assert.equal(handoverDraft.plan.lines.length, 2);
+  assert.ok(handoverDraft.intentReference.startsWith('ledger-'));
 
   assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/collections/quote', 'POST'), true);
   assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/teller/day-close-preview', 'POST'), true);

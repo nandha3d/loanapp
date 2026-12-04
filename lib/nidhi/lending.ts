@@ -1,5 +1,9 @@
+import { Prisma } from '@prisma/client';
+import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from './edition';
-import { prepareDecimalJournal } from '@/lib/accounting/journalInput';
+import { type NidhiPolicyActor } from './policyStore';
+import { nidhiPostingIntentRef, postNidhiSandboxEventInTx } from '@/lib/accounting/nidhiLedger';
+import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
 export const NIDHI_ALLOWED_COLLATERAL_CLASSES = ['GOLD', 'PROPERTY', 'FD_LIEN'] as const;
 export type NidhiCollateralClass = (typeof NIDHI_ALLOWED_COLLATERAL_CLASSES)[number];
@@ -224,30 +228,214 @@ export function validateNidhiSecuredLoanPolicy(
   };
 }
 
-export function prepareNidhiLoanOriginationJournal(input: {
-  tenantId: string;
-  branchId: string;
-  loanId: string;
-  loanCode: string;
-  principal: string;
-  loanReceivableAccountId: string;
-  cashOrBankAccountId: string;
-  entryDate: Date;
-  createdById: string;
-}) {
-  const prepared = prepareDecimalJournal([
-    { accountId: input.loanReceivableAccountId, debit: input.principal, credit: '0.00' },
-    { accountId: input.cashOrBankAccountId, debit: '0.00', credit: input.principal },
-  ]);
+export async function quoteNidhiSecuredLoanFromServer(
+  scope: { tenantId: string; appType: string; branchId: string },
+  input: {
+    customerId: string;
+    collateralClass: string;
+    collateralId?: string;
+    requestedPrincipal: string;
+    tenureMonths: number;
+    annualRatePct: number;
+    startDate?: Date;
+    fdMaturityDate?: Date | null;
+    fdAlreadyLiened?: boolean;
+  },
+) {
+  if (scope.appType !== NIDHI_APP_TYPE) {
+    throw new Error('NIDHI_INVALID_APP_SCOPE');
+  }
+  const now = new Date();
+  const startDate = input.startDate ?? now;
+
+  const customer = await prisma.customer.findFirst({
+    where: {
+      id: input.customerId,
+      tenantId: scope.tenantId,
+      appType: scope.appType,
+      branchId: scope.branchId,
+      deletedAt: null,
+    },
+    select: { id: true, status: true, kycStatus: true },
+  });
+  if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND_IN_SCOPE');
+
+  const memberStatus =
+    customer.status === 'active' && customer.kycStatus === 'verified' ? 'ACTIVE' : 'INACTIVE';
+
+  const policyVersion = await prisma.nidhiPolicyVersion.findFirst({
+    where: {
+      tenantId: scope.tenantId,
+      appType: scope.appType,
+      appliesFrom: { lte: now },
+      appliesUntil: { gt: now },
+      approval: { isNot: null },
+    },
+    orderBy: { appliesFrom: 'desc' },
+    select: { id: true, versionCode: true, sourceRegister: true },
+  });
+  if (!policyVersion) {
+    throw new Error('NIDHI_APPROVED_POLICY_VERSION_REQUIRED');
+  }
+
+  const params = (policyVersion.sourceRegister ?? {}) as Record<string, unknown>;
+  const memberExposureCap =
+    typeof params.memberExposureCap === 'string' && /^\d+(\.\d{1,2})?$/.test(params.memberExposureCap)
+      ? params.memberExposureCap
+      : null;
+  const highestDepositRatePct =
+    typeof params.highestDepositRatePct === 'number' && Number.isFinite(params.highestDepositRatePct)
+      ? params.highestDepositRatePct
+      : null;
+  if (!memberExposureCap || highestDepositRatePct === null) {
+    throw new Error('NIDHI_POLICY_LENDING_PARAMETERS_MISSING');
+  }
+
+  const activeLoans = await prisma.loan.findMany({
+    where: {
+      tenantId: scope.tenantId,
+      appType: scope.appType,
+      customerId: customer.id,
+      status: { in: ['active', 'overdue', 'pending_review'] },
+      deletedAt: null,
+    },
+    select: { principal: true },
+  });
+  const existingExposureDecimal = activeLoans.reduce(
+    (sum, loan) => sum.plus(loan.principal),
+    new Prisma.Decimal(0),
+  );
+
+  let assessedValue: string | null = null;
+  let valuationAgeDays = 0;
+
+  if (input.collateralClass === 'GOLD') {
+    if (!input.collateralId) throw new Error('NIDHI_COLLATERAL_RECORD_REQUIRED');
+    const gold = await prisma.goldLoanCollateral.findFirst({
+      where: {
+        id: input.collateralId,
+        tenantId: scope.tenantId,
+        customerId: customer.id,
+        loan: { appType: scope.appType, branchId: scope.branchId },
+      },
+      select: { assessedValue: true, valuationDate: true },
+    });
+    if (!gold || !gold.assessedValue) throw new Error('NIDHI_GOLD_COLLATERAL_NOT_FOUND');
+    assessedValue = gold.assessedValue.toFixed(2);
+    valuationAgeDays = gold.valuationDate
+      ? Math.floor((now.getTime() - gold.valuationDate.getTime()) / 86_400_000)
+      : 999;
+  } else if (input.collateralClass === 'PROPERTY') {
+    if (!input.collateralId) throw new Error('NIDHI_COLLATERAL_RECORD_REQUIRED');
+    const prop = await prisma.propertyCollateral.findFirst({
+      where: {
+        id: input.collateralId,
+        tenantId: scope.tenantId,
+        customerId: customer.id,
+        loan: { appType: scope.appType, branchId: scope.branchId },
+      },
+      select: { marketValue: true, valuationDate: true },
+    });
+    if (!prop || !prop.marketValue) throw new Error('NIDHI_PROPERTY_COLLATERAL_NOT_FOUND');
+    assessedValue = prop.marketValue.toFixed(2);
+    valuationAgeDays = prop.valuationDate
+      ? Math.floor((now.getTime() - prop.valuationDate.getTime()) / 86_400_000)
+      : 999;
+  } else {
+    throw new Error('NIDHI_COLLATERAL_AUTHORITATIVE_LOOKUP_REQUIRED');
+  }
+
+  const loanMaturityDate = new Date(Date.UTC(
+    startDate.getUTCFullYear(),
+    startDate.getUTCMonth() + input.tenureMonths,
+    startDate.getUTCDate(),
+  ));
+
+  const policyCheck = validateNidhiSecuredLoanPolicy({
+    tenantId: scope.tenantId,
+    appType: scope.appType,
+    branchId: scope.branchId,
+    memberStatus,
+    isFirstNamedJointHolder: true,
+    collateralClass: input.collateralClass,
+    assessedValue,
+    requestedPrincipal: input.requestedPrincipal,
+    tenureMonths: input.tenureMonths,
+    annualRatePct: input.annualRatePct,
+    highestDepositRatePct,
+    existingMemberExposure: existingExposureDecimal.toFixed(2),
+    memberExposureCap,
+    valuationAgeDays,
+    fdMaturityDate: input.fdMaturityDate ?? null,
+    loanMaturityDate,
+    fdAlreadyLiened: input.fdAlreadyLiened,
+  });
+
+  const schedule = buildNidhiReducingBalanceSchedule({
+    principal: input.requestedPrincipal,
+    annualRatePct: input.annualRatePct,
+    tenureMonths: input.tenureMonths,
+    startDate,
+  });
+
   return {
-    ...prepared,
-    tenantId: input.tenantId,
-    appType: NIDHI_APP_TYPE,
-    branchId: input.branchId,
-    sourceType: 'nidhi_loan_origination' as const,
-    sourceId: input.loanId,
-    narration: `Nidhi secured loan disbursement ${input.loanCode}`,
-    entryDate: input.entryDate,
-    createdById: input.createdById,
+    policyVersionCode: policyVersion.versionCode,
+    policyCheck,
+    schedule,
+    executionAllowed: false as const,
   };
+}
+
+/**
+ * Integrates secured loan funding directly with Developer 1's atomic Nidhi sandbox ledger.
+ * Builds the `loan_funded` posting plan, verifies policy intent, and posts in `tx`.
+ */
+export function buildNidhiLoanFundingDraft(
+  actor: NidhiPolicyActor,
+  matrix: NidhiPostingMatrix,
+  input: {
+    sourceRef: string;
+    sequence: number;
+    businessDate: string;
+    loanId: string;
+    principal: string;
+  },
+) {
+  const plan = planNidhiPosting('loan_funded', { principal: input.principal });
+  const draft = {
+    sourceRef: input.sourceRef,
+    sequence: input.sequence,
+    businessDate: input.businessDate,
+    kind: 'loan_funded' as const,
+    subjectRef: input.loanId,
+    components: { principal: input.principal },
+  };
+  const intentReference = nidhiPostingIntentRef(actor, matrix, draft);
+  return { plan, draft, intentReference };
+}
+
+export async function postNidhiLoanFundingInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  matrix: NidhiPostingMatrix,
+  input: {
+    sourceRef: string;
+    sequence: number;
+    businessDate: string;
+    decisionId: string;
+    settlementLineId: string;
+    loanId: string;
+    principal: string;
+  },
+) {
+  return postNidhiSandboxEventInTx(tx, actor, matrix, {
+    sourceRef: input.sourceRef,
+    sequence: input.sequence,
+    businessDate: input.businessDate,
+    decisionId: input.decisionId,
+    settlementLineId: input.settlementLineId,
+    kind: 'loan_funded',
+    subjectRef: input.loanId,
+    components: { principal: input.principal },
+  });
 }
