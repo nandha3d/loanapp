@@ -36,13 +36,15 @@ final _recordsProvider = FutureProvider.autoDispose
       final rows =
           (envelope['data'] as List<dynamic>).cast<Map<String, dynamic>>();
       for (final row in rows) {
-        result.add((
-          code: row['memberNumber'] as String,
-          name: row['name'] as String,
-          subtitle:
-              "${row['customerCode']} · ${search.sharesLabel} ${row['shareCount']}",
-          verified: row['kycStatus'] == 'verified',
-        ));
+        result.add(
+          (
+            code: row['memberNumber'] as String,
+            name: row['name'] as String,
+            subtitle:
+                "${row['customerCode']} · ${search.sharesLabel} ${row['shareCount']}",
+            verified: row['kycStatus'] == 'verified',
+          ),
+        );
       }
       cursor = (envelope['pagination'] as Map<String, dynamic>?)?['nextCursor']
           as String?;
@@ -195,9 +197,11 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                                 item.code,
                                 item.subtitle,
                                 if (item.verified != null)
-                                  t.x(item.verified!
-                                      ? 'nidhi.kycVerified'
-                                      : 'nidhi.kycPending'),
+                                  t.x(
+                                    item.verified!
+                                        ? 'nidhi.kycVerified'
+                                        : 'nidhi.kycPending',
+                                  ),
                               ].join('\n'),
                             ),
                             isThreeLine: true,
