@@ -27,7 +27,7 @@ const _sandboxUser = User(
   appType: AppType.microlending,
   status: 'active',
   totpEnabled: false,
-  enabledModules: ['customers', 'loans'],
+  enabledModules: ['customers', 'loans', 'nidhi-deposits'],
   branchId: 'synthetic-branch',
   tenantSlug: 'synthetic',
   edition: 'NIDHI_CORE',
@@ -69,10 +69,32 @@ class _DirectoryAdapter implements HttpClientAdapter {
             'principalDisplay': '₹1,000',
           },
         ],
+      '/nidhi/deposits' => [
+          {
+            'id': 'rd1',
+            'accountNumber': 'SYN-RD-001',
+            'name': 'Synthetic recurring member',
+            'kind': 'RD',
+            'status': 'active',
+            'postedPrincipal': '160.00',
+            'maturityDate': '2027-12-04',
+          },
+        ],
+      '/nidhi/deposits/rd1/schedule' => [
+          {
+            'sequence': 1,
+            'dueDate': '2026-12-04',
+            'amount': '100.00',
+            'remaining': '40.00',
+          },
+        ],
       _ => [],
     };
+    final pagination = options.path.endsWith('/schedule')
+        ? {'page': 1, 'pageSize': 20, 'total': 1}
+        : null;
     return ResponseBody.fromString(
-      jsonEncode({'data': data, 'error': null, 'pagination': null}),
+      jsonEncode({'data': data, 'error': null, 'pagination': pagination}),
       200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -171,5 +193,14 @@ void main() {
         image.dispose();
       });
     }
+    await tester.tap(find.text('Deposits'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('₹160.00'), findsOneWidget);
+    await tester.tap(find.text('Synthetic recurring member'));
+    await tester.pumpAndSettle();
+    expect(find.text('Payment Schedule'), findsOneWidget);
+    expect(find.textContaining('₹40.00'), findsOneWidget);
+    expect(adapter.requests, contains('/nidhi/deposits/rd1/schedule'));
+    expect(tester.takeException(), isNull);
   });
 }
