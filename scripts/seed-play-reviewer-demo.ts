@@ -116,13 +116,13 @@ async function main() {
     email: 'play-agent-demo@zolofunds.com',
     name: 'Play Restricted Staff',
     role: 'agent',
-    appType: 'chitfunds',
+    appType: 'microlending',
     passwordHash,
   });
 
   // Synthetic verification records (separate submitter & checker per maker-checker rule).
   for (const appType of ALL_MODULES) {
-    const caps = appType === 'chitfunds' ? ['chit.records.read'] : ['portfolio.read'];
+    const caps = ['portfolio.read'];
     await prisma.playStaffVerification.upsert({
       where: { tenantId_appType: { tenantId: tenant.id, appType } },
       update: {

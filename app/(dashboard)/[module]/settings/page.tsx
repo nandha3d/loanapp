@@ -187,28 +187,9 @@ export default async function SettingsPage() {
   }
 
   // Gold master data + config for the Gold Master settings tab (gold module only).
-  let goldMaster: any = null;
-  let goldConfig: any = null;
-  if (appType === 'goldloan') {
-    try {
-      const { getGoldConfig } = await import('@/lib/gold/settings');
-      const [m, cfg] = await Promise.all([
-        serverFetch<any>('/gold/master').catch(() => null),
-        getGoldConfig(tenantId).catch(() => null),
-      ]);
-      goldMaster = m?.data ?? null;
-      goldConfig = cfg;
-    } catch { goldMaster = null; goldConfig = null; }
-  }
-
-  // Chit engine enablement & default rules (chitfunds module only).
-  let chitTypeSettings: any = null;
-  if (appType === 'chitfunds') {
-    try {
-      const { getChitTypeSettings } = await import('@/lib/chits/settings');
-      chitTypeSettings = await getChitTypeSettings(tenantId);
-    } catch { chitTypeSettings = null; }
-  }
+  const goldMaster: any = null;
+  const goldConfig: any = null;
+  const chitTypeSettings: any = null;
 
   return (
     <SettingsClient

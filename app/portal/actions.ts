@@ -63,9 +63,7 @@ export async function selectApp(appType: AppType) {
   
   const targetPage =
     user.role === 'agent'
-      ? appType === 'chitfunds'
-        ? '/collection'
-        : '/agent-dashboard'
+      ? '/agent-dashboard'
       : '/dashboard';
   redirect(modulePath(appType, targetPage));
 }

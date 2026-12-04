@@ -46,9 +46,6 @@ export async function createSelfPayLink(input: {
   channel?: string;
   ttlHours?: number;
 }): Promise<SelfPayLink> {
-  if (input.appType === 'chitfunds') {
-    throw new Error('self_pay_not_supported_for_chits');
-  }
   let instalment = input.instalmentId
     ? await prisma.instalment.findUnique({
         where: { id: input.instalmentId },

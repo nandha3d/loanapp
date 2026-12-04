@@ -281,16 +281,6 @@ export async function checkLimit(tenantId: string, resource: 'loans' | 'agents' 
       throw new Error(`Branch limit reached (${sub.maxBranches}). Upgrade your plan to create more branches.`);
     }
   }
-
-  if (resource === 'vehicles') {
-    const enabled = await getEnabledModules(tenantId);
-    if (!enabled.includes('autofinance')) throw new Error('Auto Finance module not enabled on your plan.');
-  }
-
-  if (resource === 'chits') {
-    const enabled = await getEnabledModules(tenantId);
-    if (!enabled.includes('chitfunds')) throw new Error('Chit Funds module not enabled on your plan.');
-  }
 }
 
 export async function getSubscription(tenantId: string | null | undefined) {

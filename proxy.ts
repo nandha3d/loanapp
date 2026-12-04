@@ -13,7 +13,6 @@ import {
 
 const AGENT_BLOCKED = [
   '/dashboard',
-  '/chits',
   '/penalties',
   '/reports',
   '/settings',
@@ -21,24 +20,6 @@ const AGENT_BLOCKED = [
   '/accounting',
   '/analytics',
 ];
-
-// Module-exclusive routes that only live under one module. When hit WITHOUT a
-// module prefix (bare /chits, /vehicles — e.g. a typed URL or stale link) the
-// `[module]` segment captures the page name and 404s. Map them to their owner.
-const BARE_EXCLUSIVE: Record<string, string> = {
-  '/chits': 'chitfunds',
-  '/foreman': 'chitfunds',
-  '/vehicles': 'autofinance',
-  '/finance-partners': 'autofinance',
-  '/pending-tasks': 'autofinance',
-};
-
-function bareExclusiveModule(pathname: string): string | null {
-  for (const [bare, mod] of Object.entries(BARE_EXCLUSIVE)) {
-    if (pathname === bare || pathname.startsWith(`${bare}/`)) return mod;
-  }
-  return null;
-}
 
 const SUPERADMIN_ONLY: string[] = [];
 const DEVELOPER_ONLY = ['/admin'];
@@ -177,16 +158,6 @@ export function getRoleRedirectTarget(
     return null;
   }
 
-  // Bare module-exclusive route (no module prefix) → send to its owning module
-  // so it resolves instead of 404-ing. For agents the prefixed path re-enters
-  // middleware: /autofinance/vehicles renders (agents allowed), while
-  // /chitfunds/chits hits the agent block below and lands on agent-dashboard.
-  if (module === null) {
-    const exclusive = bareExclusiveModule(pathname);
-    if (exclusive) return `/${exclusive}${pathname}`;
-  }
-
-  // Superadmin: allow specific /admin paths for user and branch management
   if (role === 'superadmin' && pathname.startsWith('/admin')) {
     const allowedPaths = ['/admin/users', '/admin/branches'];
     if (allowedPaths.some(p => pathname.startsWith(p))) return null;
@@ -223,7 +194,7 @@ export function getRoleRedirectTarget(
       return `/${module}/collection`;
     }
     if (module && AGENT_BLOCKED.some((prefix) => page === prefix || page.startsWith(`${prefix}/`))) {
-      return module === 'chitfunds' ? `/${module}/collection` : `/${module}/agent-dashboard`;
+      return `/${module}/agent-dashboard`;
     }
     if (!module && AGENT_BLOCKED.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
       return '/portal';
@@ -238,11 +209,7 @@ export function getRoleRedirectTarget(
       return '/customers';
     }
     if (SUPERADMIN_ONLY.some((prefix) => pathname.startsWith(prefix))) {
-      return module
-        ? module === 'chitfunds'
-          ? `/${module}/collection`
-          : `/${module}/agent-dashboard`
-        : '/portal';
+      return module ? `/${module}/agent-dashboard` : '/portal';
     }
   }
 

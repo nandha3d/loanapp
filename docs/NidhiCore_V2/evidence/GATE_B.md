@@ -34,7 +34,7 @@ Run `npm run test:e2e-nidhi-ledger` once on the empty database. The suite seeds 
 | Check | Result |
 |---|---|
 | `npm run test:calc` | 185/185 before and after. |
-| `npm run test:money-core` and `npm run test:accounting-export-boundary` | Passed. |
+| `npm run test:money-core` and `npm run test:accounting-export-boundary` | Passed on the combined `nidhi-care` tree. The money suite covers retained microlending, shared accounting and Nidhi journal behavior after the module removal. |
 | `npm run test:nidhi-gate-a` | 4 passed. |
 | `npm run test:nidhi-journal` | 6 passed, including scoped reversal and synthetic maturity and payout totals. |
 | Additive migration, schema diff and `npm run test:e2e-nidhi-ledger` | 8 passed. Both Nidhi migrations applied to the prior schema on disposable EnvKit MySQL 8.4.4. Prisma reported no schema differences. The integration suite checks authorization and scope, replays and rollback, immutable reversals, independent period approval, reconciliation holds, recoverable outbox delivery, exact Tally output, bank evidence, branch clearing, and a 32-post collection batch. |

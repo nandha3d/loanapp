@@ -4,7 +4,7 @@ import { ok, fail } from '@/lib/api/v1-envelope';
 import { checkRateLimit, getClientIp, routeKey } from '@/lib/rateLimit';
 import { issueMobileToken, issueRefreshToken, loginWindowFailure, resolveUserVerticals } from '@/lib/api/v1-auth';
 import { issueBorrowerMobileToken } from '@/lib/api/borrower-mobile';
-import { markAttendanceOnLogin } from '@/lib/chits/attendanceAuto';
+
 import { isSamuraiExcludedDomain, verifyWhatsAppAuthOtp } from '@/lib/whatsappAuth';
 
 /**
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
         role: 'borrower',
       });
 
-      markAttendanceOnLogin(customer.id, customer.tenantId).catch(() => {});
+      
 
       return ok({
         token,

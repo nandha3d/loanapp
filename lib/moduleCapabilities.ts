@@ -8,13 +8,9 @@ export type SettingsSubscriptionFlags = {
 
 const LENDING_APP_TYPES: readonly AppType[] = [
   'microlending',
-  'autofinance',
-  'goldloan',
-  'property',
-  'productfinance',
 ];
 
-export function isLendingAppType(appType: string): appType is Exclude<AppType, 'chitfunds'> {
+export function isLendingAppType(appType: string): appType is AppType {
   return LENDING_APP_TYPES.includes(appType as AppType);
 }
 
@@ -24,8 +20,6 @@ export function getSettingsTabsForAppType(
 ): string[] {
   const tabs = ['routes'];
   if (isLendingAppType(appType)) tabs.push('penalty', 'packages');
-  if (appType === 'goldloan') tabs.push('goldmaster');
-  if (appType === 'chitfunds') tabs.push('chittypes');
   tabs.push('payment', 'integrations');
   if (subscription.whatsappSmsEnabled) tabs.push('notifications');
   tabs.push('bulk');
@@ -53,11 +47,11 @@ export function customerRouteSettingKey(appType: string): string {
 }
 
 export function resolveCustomerRouteMode(
-  appType: string,
+  _appType: string,
   rawValue?: string | null,
 ): CustomerRouteMode {
   if (rawValue === 'DISABLED' || rawValue === 'ENABLED_OPTIONAL' || rawValue === 'ENABLED_REQUIRED') {
     return rawValue;
   }
-  return appType === 'chitfunds' ? 'ENABLED_OPTIONAL' : 'ENABLED_REQUIRED';
+  return 'ENABLED_REQUIRED';
 }

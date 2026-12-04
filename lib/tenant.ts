@@ -86,7 +86,7 @@ export async function getUserAppType(): Promise<string> {
 
   const headerStore = await headers();
   const pathname = headerStore.get('x-zolofund-path') || '';
-  const { module, page } = parseModulePath(pathname);
+  const { module } = parseModulePath(pathname);
 
   if (module) {
     return module;
@@ -95,17 +95,8 @@ export async function getUserAppType(): Promise<string> {
   const cookieStore = await cookies();
   const activeApp = cookieStore.get('active_app_type')?.value;
 
-  // Determine if the route is exclusive to a module
-  let routeModule: string | null = null;
-  if (page === '/vehicles' || page.startsWith('/vehicles/')) {
-    routeModule = 'autofinance';
-  } else if (page === '/chits' || page.startsWith('/chits/')) {
-    routeModule = 'chitfunds';
-  }
-
   if (role === 'developer') {
-    if (routeModule) return routeModule;
-    return activeApp || 'microlending';
+    return activeApp === 'microlending' ? activeApp : 'microlending';
   }
   if (role === 'superadmin') {
     const { getActiveBranchId, getBranchEnabledModules } = await import('./branch');
@@ -113,30 +104,20 @@ export async function getUserAppType(): Promise<string> {
     if (branchId) {
       const modules = await getBranchEnabledModules(branchId);
       if (modules.length > 0) {
-        // If route is module-exclusive and that module is enabled, use it
-        if (routeModule && modules.includes(routeModule as any)) {
-          return routeModule;
-        }
-        // Otherwise, respect activeApp cookie first if it's enabled
         if (activeApp && modules.includes(activeApp as any)) {
           return activeApp;
         }
         return modules[0];
       }
     }
-    if (routeModule) return routeModule;
-    if (activeApp) return activeApp;
-    return user?.appType || 'microlending';
+    if (activeApp === 'microlending') return activeApp;
+    return user?.appType === 'microlending' ? user.appType : 'microlending';
   }
   if (role === 'admin') {
     const { getActiveModules } = await import('./branch');
     const allowed = await getActiveModules();
     if (allowed.length > 0) {
-      // If route is module-exclusive and that module is enabled, use it
-      if (routeModule && allowed.includes(routeModule as any)) {
-        return routeModule;
-      }
-      // Otherwise, respect activeApp cookie first if it's enabled
+      // Respect activeApp cookie first if it's enabled
       if (activeApp && allowed.includes(activeApp as any)) {
         return activeApp;
       }
@@ -144,16 +125,12 @@ export async function getUserAppType(): Promise<string> {
     }
   }
 
-  if (routeModule && routeModule === user?.appType) {
-    return routeModule;
-  }
-
-  // Respect activeApp first if set and not overridden by exclusive routes
-  if (activeApp && !routeModule && isModuleKey(activeApp)) {
+  // Respect activeApp first if set
+  if (activeApp && isModuleKey(activeApp)) {
     return activeApp;
   }
 
-  return user?.appType || 'microlending';
+  return user?.appType === 'microlending' ? user.appType : 'microlending';
 }
 
 // ─── Tenant Context ───────────────────────────

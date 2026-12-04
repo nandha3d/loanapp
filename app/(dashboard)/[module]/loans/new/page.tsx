@@ -4,7 +4,6 @@ import { getDefaultTenantId, getSetting, getUserAppType } from '@/lib/tenant';
 import { isBulletTermEnabled, isInterestOnlyEnabled } from '@/lib/features';
 import { getDictionary } from '@/lib/i18n';
 import LoanForm from './LoanForm';
-import HpOriginationWizard from './HpOriginationWizard';
 import { auth } from '@/lib/auth';
 import { getActiveBranchId, branchScopeWhere } from '@/lib/branch';
 import { notFound } from 'next/navigation';
@@ -17,8 +16,6 @@ export default async function NewLoanPage({
   const resolvedSearchParams = await searchParams;
   const tenantId = await getDefaultTenantId();
   const appType = await getUserAppType();
-  // Chitfunds is chit-only — no loan origination.
-  if (appType === 'chitfunds') notFound();
   const dict = await getDictionary(tenantId);
   const session = await auth();
   const userId = session?.user?.id;
@@ -29,17 +26,13 @@ export default async function NewLoanPage({
   const userRole = user?.role || (session?.user as any)?.role || 'agent';
   const bypassLoanApproval = userRole === 'agent' ? Boolean(user?.bypassLoanApproval) : true;
   
-  const [customersRes, rawPackagesRes, defaultPenalty, currencySymbol, routesRes, agentsRes, goldMasterRes, goldConfigRes, interestOnlyEnabled, bulletTermEnabled] = await Promise.all([
+  const [customersRes, rawPackagesRes, defaultPenalty, currencySymbol, routesRes, agentsRes, interestOnlyEnabled, bulletTermEnabled] = await Promise.all([
     serverFetch<any>('/customers?status=active&page=1&limit=1000'),
     serverFetch<any>('/packages'),
     getSetting(tenantId, 'default_penalty_per_day', '50'),
     getSetting(tenantId, 'currency_symbol', '₹'),
     serverFetch<any>('/routes'),
     serverFetch<any>('/agents'),
-    // Gold master + config drive the pledge dropdowns + defaults (no hardcode).
-    // Tolerate failure (e.g. before the gated master-data migration is applied).
-    serverFetch<any>('/gold/master').catch(() => null),
-    serverFetch<any>('/gold/config').catch(() => null),
     isInterestOnlyEnabled(tenantId),
     isBulletTermEnabled(tenantId),
   ]);
@@ -48,8 +41,8 @@ export default async function NewLoanPage({
   const rawPackages = rawPackagesRes?.data || [];
   const routes = routesRes?.data || routesRes || [];
   const agents = agentsRes?.data || agentsRes || [];
-  const goldMaster = goldMasterRes?.data || { ornamentTypes: [], ornamentSpecs: [], bankNames: [] };
-  const goldConfig = goldConfigRes?.data || null;
+  const goldMaster = { ornamentTypes: [], ornamentSpecs: [], bankNames: [] };
+  const goldConfig = null;
 
   const packages = rawPackages.map((p: any) => ({
     ...p,
@@ -58,40 +51,6 @@ export default async function NewLoanPage({
     perInstalment: p.perInstalment.toString(),
     penaltyRate: p.penaltyRate.toString(),
   }));
-
-  // Auto Finance gets the purpose-built 4-step HP wizard instead of the
-  // shared single-page loan form.
-  if (appType === 'autofinance') {
-    const partners = await prisma.financePartner.findMany({
-      // Same branch scope as the Finance Partners page (SCOPE-12, SCOPE-16).
-      where: { tenantId, appType, status: 'active', deletedAt: null, ...branchScopeWhere(await getActiveBranchId()) },
-      select: { id: true, name: true, type: true, commissionRate: true },
-      orderBy: { name: 'asc' },
-    }).catch(() => []);
-
-    const serialized = partners.map((p) => ({
-      id: p.id,
-      name: p.name,
-      type: p.type,
-      commissionRate: p.commissionRate != null ? p.commissionRate.toString() : null,
-    }));
-
-    return (
-      <HpOriginationWizard
-        customers={customers}
-        brokers={serialized.filter((p) => p.type === 'broker')}
-        dealers={serialized.filter((p) => p.type === 'dealer')}
-        currencySymbol={currencySymbol}
-        defaultPenalty={Number(defaultPenalty)}
-        preSelectedCustomerId={resolvedSearchParams.customerId}
-        routes={routes}
-        agents={agents}
-        dict={dict}
-        viewerRole={userRole}
-        bypassLoanApproval={bypassLoanApproval}
-      />
-    );
-  }
 
   let agentFloatBalance: number | null = null;
   if (session?.user?.id) {

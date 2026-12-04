@@ -13,10 +13,8 @@ assert.match(post, /nextContractCode\(tx,/);
 for (const model of [
   'loan',
   'guarantor',
-  'goldLoanCollateral',
   'propertyCollateral',
   'productFinanceItem',
-  'autoFinanceDetail',
   'vehicle',
   'vehiclePhoto',
   'auditLog',
@@ -25,11 +23,10 @@ for (const model of [
   assert.match(post, new RegExp(`(?:await )?tx\\.${model}\\.`), `${model} must use the origination transaction`);
 }
 assert.doesNotMatch(post, /persist failed for loan/);
-assert.match(post, /existingGoldLoans = await tx\.loan\.findMany/);
 assert.match(post, /isolationLevel:\s*'Serializable'/);
 assert.match(post, /InsufficientFloatError/);
 assert.match(post, /Branch is required to fund an active loan/);
-assert.match(post, /const disburseAmt = hpTerms\?\.cashPayout/);
+assert.match(post, /const disburseAmt = Number\(preview\.disbursedAmount\)/);
 assert.match(post, /await postLoanOrigination\(tx,/);
 assert.doesNotMatch(post, /autoPostLoanDisburse/);
 

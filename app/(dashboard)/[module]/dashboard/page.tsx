@@ -12,9 +12,6 @@ import { VerifyUpiButton, BulkVerifyUpiButton } from './DashboardActions';
 import CollectionTrendChart from './CollectionTrendChart';
 import { ensurePendingPenaltiesForMissedLoans } from '@/lib/penalties';
 import { getDictionary } from '@/lib/i18n';
-import HpOperationsWidgets from '@/components/autofinance/HpOperationsWidgets';
-import { getTodayDueList, getPromisedCustomers } from '@/lib/autofinance/dashboard';
-import { getDayClosingSnapshot, getDayClosingGate } from '../operations/actions';
 import CollectionBreakdownCards, { FrequencyKey } from './CollectionBreakdownCards';
 import RecentActivityCard from './RecentActivityCard';
 import { OverdueAgeingChart, TopOverdueCustomers, CashFlowChart, PortfolioHealthDonut } from './DashboardCharts';
@@ -23,8 +20,6 @@ import { buildOverdueAgeing, parseAgeingEdges, topOverdueCustomers, DEFAULT_AGEI
 import { COLLECTIBLE_LOAN_STATUSES } from '@/lib/collectionPolicy';
 import { getTodayDueMetrics } from '@/lib/dashboard/todayMetrics';
 import { getDashboardBookTotals } from '@/lib/dashboard/bookTotals';
-import { getChitFundsDashboardData } from '@/lib/chits/dashboard';
-import ChitDashboardView from './ChitDashboardView';
 
 type DashboardInstalment = {
   id: string;
@@ -1435,19 +1430,6 @@ export default async function DashboardPage() {
   const upiManualVerify =
     (await getSetting(tenantId, 'upi_manual_verification', 'false')) === 'true';
 
-  if (appType === 'chitfunds') {
-    const chitData = await getChitFundsDashboardData(prisma, tenantId, activeBranchId);
-    return (
-      <ChitDashboardView
-        data={chitData}
-        currencySymbol={branding.currencySymbol}
-        dict={dict}
-      />
-    );
-  }
-
-
-
   if (userRole === 'agent' && !(session.user as any)?.staffPermissions?.canViewDashboard) {
     const agentData = await getAgentDashboardData(tenantId, appType, session.user.id as string);
     const progressPct = agentData.todayExpected > 0
@@ -1690,35 +1672,8 @@ export default async function DashboardPage() {
   // Auto Finance operations strip: today's due list, promise-to-pay follow-ups,
   // the EMI calculator and the day-closing gate. Loaded only for that module,
   // and tolerant of a workspace that has not run the HP migration yet.
-  let hpOps: {
-    dueToday: Awaited<ReturnType<typeof getTodayDueList>>;
-    promises: Awaited<ReturnType<typeof getPromisedCustomers>>;
-    closing: Awaited<ReturnType<typeof getDayClosingSnapshot>> | null;
-    gate: { blocked: boolean; message: string | null };
-  } | null = null;
-
-  if (appType === 'autofinance') {
-    const [dueToday, promises, closing, gate] = await Promise.all([
-      getTodayDueList(tenantId, appType).catch(() => []),
-      getPromisedCustomers(tenantId, appType).catch(() => []),
-      getDayClosingSnapshot().catch(() => null),
-      getDayClosingGate().catch(() => ({ blocked: false, pendingDate: null, message: null })),
-    ]);
-    hpOps = { dueToday, promises, closing, gate };
-  }
-
   return (
     <>
-      {hpOps && (
-        <HpOperationsWidgets
-          dueToday={hpOps.dueToday}
-          promises={hpOps.promises}
-          closing={hpOps.closing}
-          gateBlocked={hpOps.gate.blocked}
-          gateMessage={hpOps.gate.message}
-          currencySymbol={branding.currencySymbol ?? '₹'}
-        />
-      )}
       <CollectionBreakdownCards
         todayData={{
           total: data.todayStatusSummary.total,

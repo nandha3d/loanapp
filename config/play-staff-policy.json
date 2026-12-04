@@ -2,11 +2,6 @@
   "version": "play-staff-v1",
   "approvalEvidence": "play-staff-v1-approved-2026-11-30",
   "capabilities": {
-    "microlending": ["portfolio.read"],
-    "autofinance": ["portfolio.read"],
-    "chitfunds": ["chit.records.read"],
-    "goldloan": ["portfolio.read"],
-    "property": ["portfolio.read"],
-    "productfinance": ["portfolio.read"]
+    "microlending": ["portfolio.read"]
   }
 }

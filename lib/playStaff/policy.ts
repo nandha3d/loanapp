@@ -10,8 +10,8 @@ export function isPlayCapability(value: unknown): value is PlayCapability {
   return playCapabilities.some((capability) => capability === value);
 }
 
-export function supportsPlayCapability(appType: ModuleKey, capability: PlayCapability) {
-  return capability === (appType === 'chitfunds' ? 'chit.records.read' : 'portfolio.read');
+export function supportsPlayCapability(_appType: ModuleKey, capability: PlayCapability) {
+  return capability === 'portfolio.read';
 }
 
 export function isPlayStaffRole(role: string): role is 'agent' | 'admin' | 'superadmin' {
@@ -54,6 +54,6 @@ export function effectivePlayCapabilities(
   verified: readonly PlayCapability[],
   ceiling: ReadonlyMap<ModuleKey, readonly PlayCapability[]> = playPolicy.capabilities,
 ) {
-  if (!isPlayStaffRole(role) || (role === 'agent' && appType === 'chitfunds')) return [];
+  if (!isPlayStaffRole(role)) return [];
   return (ceiling.get(appType) ?? []).filter((capability) => verified.includes(capability));
 }

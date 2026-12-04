@@ -14,8 +14,7 @@ export async function GET(request: Request) {
     const account = await getPlayStaffAccount(request);
     if (!account) return fail('Unauthorized', 401);
     const workspace = findPlayWorkspace(request, await getPlayWorkspaces(account));
-    const capability = workspace?.appType === 'chitfunds' ? 'chit.records.read' : 'portfolio.read';
-    if (!workspace?.capabilities.includes(capability)) return fail('Workspace unavailable', 403);
+    if (!workspace?.capabilities.includes('portfolio.read')) return fail('Workspace unavailable', 403);
     const data = await getPlayPortfolio(account, workspace, result.data);
     return data === null ? fail('Record not found', 404) : playOk(data);
   } catch {

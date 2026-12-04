@@ -150,14 +150,7 @@ export default function OnboardingTour({
   role: string;
 }) {
   const router = useRouter();
-  const steps =
-    module === 'chitfunds'
-      ? role === 'agent'
-        ? CHITFUNDS_AGENT_STEPS
-        : CHITFUNDS_ADMIN_STEPS
-      : role === 'agent'
-        ? AGENT_STEPS
-        : ADMIN_STEPS;
+  const steps = role === 'agent' ? AGENT_STEPS : ADMIN_STEPS;
   const storageKey = `lt_onboarding_v2_${module || 'default'}`;
   const [active, setActive] = useState(false);
   const [index, setIndex] = useState(0);
@@ -169,7 +162,7 @@ export default function OnboardingTour({
       if (legacyRaw) {
         try {
           const legacy = JSON.parse(legacyRaw) as { done?: boolean };
-          if (legacy?.done && module !== 'chitfunds') return;
+          if (legacy?.done) return;
         } catch { }
       }
       const raw = localStorage.getItem(storageKey);

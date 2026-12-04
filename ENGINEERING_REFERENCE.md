@@ -30,18 +30,13 @@ Rules are numbered (`SCOPE-1`, `MONEY-4`, `CHIT-7`, …) so they can be cited in
 
 ZoloFund is a **multi-tenant SaaS lending platform** for Indian micro-finance operators. One deployment, one MySQL database, many tenants.
 
-A tenant runs one or more **modules** (verticals). All six share the same database schema definitions, but **all operational data (customers, loans, accounting ledgers, collections, and field agents) is strictly isolated per module (`appType`)**: entities belong to exactly one vertical and are never shared across modules (see SCOPE-17).
+A tenant runs the **Micro Lending** (`microlending`) module. All operational data (customers, loans, accounting ledgers, collections, and field agents) is scoped by `appType = 'microlending'` (see SCOPE-17).
 
 | Module key | Label | Distinct machinery |
 |---|---|---|
 | `microlending` | Micro Lending | Daily/weekly field collection, routes, agent float |
-| `autofinance` | Auto Finance | Hire-purchase (HP) terms, vehicles, dealers/brokers, repossession |
-| `chitfunds` | Chit Funds | Groups, auctions, bidding, dividends, payouts |
-| `goldloan` | Gold Loan | Ornament valuation, RBI LTV ceilings, pledge interest, redemption |
-| `property` | Property Loan | Mortgage collateral (generic loan lifecycle) |
-| `productfinance` | Product Finance | Financed goods (generic loan lifecycle) |
 
-Canonical list: `types/modules.ts` → `ALL_MODULES`. **This is the only place modules are enumerated.**
+Canonical list: `types/modules.ts` → `ALL_MODULES` (`['microlending']`). **This is the only place modules are enumerated.** (Note: `nidhi-care` branch removed `autofinance`, `chitfunds`, `goldloan`, `property`, and `productfinance` from the web/API surface while keeping `prisma/schema.prisma` intact.)
 
 Surfaces: **Next.js web app** (staff + borrower portals), **Flutter mobile app** (`mobile/`, field agents + borrowers) talking to `/api/v1/*`, **cron endpoints** for scheduled work, and **webhooks** for payment gateways.
 

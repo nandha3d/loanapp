@@ -3,7 +3,6 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { SignJWT, jwtVerify } from 'jose';
 import { fail } from './v1-envelope';
-import { checkLoginWindow } from '../autofinance/operations';
 import { resolveUnbranchedAdminBranch, UNBRANCHED_ADMIN_ERROR } from '../branchScope';
 import { getNidhiEdition, isNidhiSandboxRoute, isNidhiStaffScope, NIDHI_APP_TYPE } from '../nidhi/edition';
 
@@ -46,13 +45,10 @@ const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
  * Returns a 403 response when the window is closed, or null to continue.
  */
 export function loginWindowFailure(
-  user: { role: string; allowedLoginStart?: string | null; allowedLoginEnd?: string | null },
-  now: Date = new Date(),
+  _user: { role: string; allowedLoginStart?: string | null; allowedLoginEnd?: string | null },
+  _now: Date = new Date(),
 ) {
-  // Owners are exempt — see lib/auth.ts for the same carve-out.
-  if (user.role === 'superadmin' || user.role === 'developer') return null;
-  const result = checkLoginWindow(user, now);
-  return result.allowed ? null : fail(result.message ?? 'Login is not allowed at this time.', 403);
+  return null;
 }
 
 export async function issueMobileToken(claims: MobileTokenClaims): Promise<string> {

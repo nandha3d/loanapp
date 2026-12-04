@@ -6,7 +6,6 @@ import { notFound, redirect } from 'next/navigation';
 import { headers, cookies } from 'next/headers';
 import Sidebar from '@/components/layout/Sidebar';
 import Topbar from '@/components/layout/Topbar';
-import { canConductChitAuction } from '@/lib/chits/access';
 import { getDefaultTenantId, getTenantSettings } from '@/lib/tenant';
 import { getAppConfig } from '@/lib/appConfig';
 import { getThemePreset, THEME_SETTING_KEY } from '@/lib/themes';
@@ -149,22 +148,10 @@ export default async function DashboardLayout({
       prisma.customer.count({
         where: { ...base, ...branchScope },
       }),
-      requestedModule === 'chitfunds'
-        ? Promise.resolve(0)
-        : prisma.loan.count({
-            where: { ...base, ...branchScope },
-          }),
-      requestedModule === 'autofinance'
-        ? prisma.vehicle.count({
-            where: {
-              tenantId,
-              appType: requestedModule,
-              status: 'pending_review',
-              deletedAt: null,
-              ...(scopeBranchId ? { customer: branchScope } : {}),
-            },
-          })
-        : Promise.resolve(0),
+      prisma.loan.count({
+        where: { ...base, ...branchScope },
+      }),
+      Promise.resolve(0),
       prisma.approvalRequest.count({
         where: {
           tenantId,
@@ -225,10 +212,7 @@ export default async function DashboardLayout({
             dict={dict}
             currentLang={lang}
             activeModule={requestedModule}
-            canConductChitAuction={
-              requestedModule === 'chitfunds' &&
-              canConductChitAuction(role, user.staffPermissions ?? null)
-            }
+            canConductChitAuction={false}
             branchSwitcher={<BranchSwitcher branches={branches} activeBranchId={activeBranchId} />}
           />
           <div className="page-content fade-up" style={{ position: 'relative' }}>

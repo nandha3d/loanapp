@@ -5,7 +5,7 @@ import { ok, fail } from '@/lib/api/v1-envelope';
 import { checkRateLimit, getClientIp, routeKey } from '@/lib/rateLimit';
 import { BORROWER_OTP_TTL_SECONDS, generateBorrowerOtp, hashBorrowerOtp } from '@/lib/borrowerOtp';
 import { issueBorrowerChallenge, issueBorrowerMobileToken } from '@/lib/api/borrower-mobile';
-import { markAttendanceOnLogin } from '@/lib/chits/attendanceAuto';
+
 import { isSamuraiExcludedDomain, sendWhatsAppAuthOtp } from '@/lib/whatsappAuth';
 
 function getBorrowerOtpSecret(): string {
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
         role: 'borrower',
       });
 
-      markAttendanceOnLogin(customer.id, customer.tenantId).catch(() => {});
+      
 
       return ok({
         token,
