@@ -1,0 +1,267 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import prisma from '@/lib/db';
+import { startOfBusinessDate, startOfBusinessDayUtc } from '@/lib/businessTime';
+import { getNidhiEdition, isNidhiStaffScope } from '@/lib/nidhi/edition';
+import { assessNidhiPolicy, type NidhiCommand } from '@/lib/nidhi/policy';
+import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
+import { bumpAccountBalance } from './balances';
+import { prepareDecimalJournal, prepareDecimalJournalReversal } from './journalInput';
+import { buildDedupKey, NIDHI_JOURNAL_SOURCE, type NidhiPostingKey } from './postingKeys';
+import { planNidhiPosting, requireSandboxMatrix, type NidhiPostingKind, type NidhiPostingMatrix } from './nidhiPostingPlan';
+
+type Tx = Prisma.TransactionClient;
+type Plan = ReturnType<typeof prepareDecimalJournal>;
+type Cash = { type: string; category: string; amount: Prisma.Decimal };
+type Actor = NidhiPolicyActor;
+type Source = Readonly<{ sourceRef: string; sequence: number; businessDate: string; decisionId: string; settlementLineId?: string }>;
+const sourceSchema = z.object({
+  sourceRef: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,127}$/),
+  sequence: z.number().int().min(1).max(2147483647),
+  businessDate: z.string(),
+  decisionId: z.string().min(1).max(191),
+  settlementLineId: z.string().min(1).max(191).optional(),
+});
+const subjectSchema = sourceSchema.shape.sourceRef;
+const approval = z.object({
+  status: z.literal('ALLOW'), executionAllowed: z.literal(false), policyVersionId: z.string(),
+  facts: z.object({
+    ref: z.string(), policyVersionId: z.string(), observedAt: z.iso.datetime(), validUntil: z.iso.datetime(),
+    existingObligation: z.boolean(), rules: z.record(z.string(), z.enum(['PASS', 'FAIL', 'UNRESOLVED'])),
+  }),
+});
+const cashMaximum = new Prisma.Decimal('9999999999.99');
+
+function scope(actor: Actor) {
+  return { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+}
+
+export async function lockSandboxLedger(tx: Tx, actor: Actor, permission: 'make' | 'evaluate' | 'check' = 'check') {
+  const edition = getNidhiEdition();
+  if (!edition || !isNidhiStaffScope(edition, actor) || !actor.branchId) throw new Error('NIDHI_LEDGER_DISABLED');
+  const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tenants
+    WHERE id = ${actor.tenantId} AND status = 'active' AND deleted_at IS NULL FOR UPDATE`;
+  if (locked.length !== 1 || await tx.tenant.count({ where: { status: 'active', deletedAt: null } }) !== 1) {
+    throw new Error('NIDHI_LEDGER_SANDBOX_SCOPE');
+  }
+  await assertSandboxPolicyAuthority(tx, actor, permission);
+  const subscription = await tx.tenantSubscription.findUnique({
+    where: { tenantId: actor.tenantId }, select: { premiumAccountingEnabled: true },
+  });
+  if (!subscription?.premiumAccountingEnabled) throw new Error('NIDHI_LEDGER_PLAN_REQUIRED');
+}
+
+async function requirePolicy(tx: Tx, actor: Actor, id: string, subjectRef: string, command: string) {
+  const decision = await tx.nidhiPolicyDecision.findFirst({
+    where: { id, ...scope(actor), subjectRef, command },
+    include: { financialEvent: { select: { id: true } } },
+  });
+  const data = approval.safeParse(decision?.evaluation);
+  const now = new Date();
+  if (!decision || decision.financialEvent || decision.actorId !== process.env.NIDHI_POLICY_MAKER_ID ||
+      !data.success || decision.evaluatedAt > now || new Date(data.data.facts.observedAt) > now ||
+      new Date(data.data.facts.validUntil) <= now) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
+  const version = await tx.nidhiPolicyVersion.findFirst({
+    where: { id: data.data.policyVersionId, tenantId: actor.tenantId, appType: actor.appType,
+      appliesFrom: { lte: now }, appliesUntil: { gt: now },
+      approval: { is: { approvedAt: { lte: decision.evaluatedAt } } } },
+    include: { approval: true },
+  });
+  if (!version?.approval) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
+  const subject = { ...scope(actor), subjectId: subjectRef };
+  const facts = data.data.facts;
+  const result = assessNidhiPolicy(command, subject, {
+    ...version, status: 'APPROVED', checkerId: version.approval.checkerId,
+  }, {
+    ...facts, ...subject, command: command as NidhiCommand,
+    observedAt: new Date(facts.observedAt), validUntil: new Date(facts.validUntil),
+  }, now);
+  if (result.status !== 'ALLOW') throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
+}
+
+async function openPeriod(tx: Tx, actor: Actor, date: Date) {
+  const periodKey = date.toISOString().slice(0, 7);
+  const rows = await tx.$queryRaw<{ id: string; status: string }[]>`SELECT id, status FROM accounting_periods
+    WHERE tenant_id = ${actor.tenantId} AND app_type = ${actor.appType} AND period_key = ${periodKey}
+      AND period_from <= ${date} AND period_to >= ${date} FOR UPDATE`;
+  if (rows[0]?.status !== 'open') throw new Error('NIDHI_LEDGER_PERIOD_CLOSED');
+  const day = await tx.nidhiLedgerDay.findUnique({
+    where: { tenantId_appType_branchId_businessDate: { ...scope(actor), businessDate: date } },
+    select: { held: true },
+  });
+  if (day?.held) throw new Error('NIDHI_LEDGER_RECONCILIATION_HOLD');
+  return periodKey;
+}
+
+async function prepareEvent(tx: Tx, actor: Actor, source: Source, kind: string, hash: string) {
+  const key = { tenantId: actor.tenantId, appType: actor.appType, kind, sourceRef: source.sourceRef, sequence: source.sequence };
+  const prior = await tx.nidhiFinancialEvent.findUnique({ where: { tenantId_appType_kind_sourceRef_sequence: key } });
+  if (prior && (prior.branchId !== actor.branchId || prior.requestHash !== hash)) {
+    throw new Error('NIDHI_LEDGER_SOURCE_CONFLICT');
+  }
+  return prior;
+}
+
+function requestHash(payload: unknown) {
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
+export function sandboxLedgerBusinessDay(value: string) {
+  const date = startOfBusinessDayUtc(startOfBusinessDate(value));
+  if (date.getUTCFullYear() < 1000) throw new Error('NIDHI_LEDGER_DATE_OUT_OF_RANGE');
+  if (date > startOfBusinessDayUtc()) throw new Error('NIDHI_LEDGER_FUTURE_DATE');
+  return date;
+}
+
+async function mappedJournal(tx: Tx, actor: Actor, plan: Plan, matrix: NidhiPostingMatrix) {
+  const keys = [...new Set(plan.lines.map(({ accountId }) => accountId as NidhiPostingKey))];
+  const codes = keys.map((key) => matrix.accounts[key]);
+  if (codes.some((code) => !code) || new Set(codes).size !== keys.length) throw new Error('NIDHI_LEDGER_ACCOUNT_REQUIRED');
+  const accounts = await tx.account.findMany({
+    where: { tenantId: actor.tenantId, code: { in: codes as string[] }, isActive: true, deletedAt: null },
+    select: { id: true, code: true },
+  });
+  const ids = new Map(accounts.map((account) => [account.code, account.id]));
+  if (keys.some((key) => !ids.has(matrix.accounts[key]!))) throw new Error('NIDHI_LEDGER_ACCOUNT_REQUIRED');
+  return { ...plan, lines: plan.lines.map((line) => ({ ...line, accountId: ids.get(matrix.accounts[line.accountId as NidhiPostingKey]!)! })) };
+}
+
+async function persistEvent(
+  tx: Tx, actor: Actor, source: Source, journal: Plan, cash: Cash | null, input: {
+    kind: string; subjectRef: string; matrixHash: string; hash: string; businessDate: Date; periodKey: string;
+    allocation: Prisma.InputJsonValue; reversesEventId?: string; settlementAccountId?: string;
+  },
+) {
+  if (cash?.amount.gt(cashMaximum)) throw new Error('NIDHI_LEDGER_CASH_OVERFLOW');
+  const eventId = randomUUID();
+  const entry = await tx.journalEntry.create({ data: {
+    ...scope(actor), entryDate: input.businessDate, sourceType: NIDHI_JOURNAL_SOURCE, sourceId: eventId,
+    dedupKey: buildDedupKey(NIDHI_JOURNAL_SOURCE, actor.tenantId, `${actor.appType}:${input.kind}:${source.sourceRef}:${source.sequence}`),
+    totalDebit: journal.totalDebit, totalCredit: journal.totalCredit,
+    createdById: actor.userId, approvedById: actor.userId, approvedAt: new Date(),
+    voucherType: cash?.type === 'receipt' ? 'Receipt' : cash?.type === 'payment' ? 'Payment' : 'Journal',
+    lines: { create: journal.lines.map((line, index) => ({ ...line, lineNo: index + 1 })) },
+  }, include: { lines: { select: { id: true, accountId: true } } } });
+  if (source.settlementLineId) {
+    const bankLine = entry.lines.find(({ accountId }) => accountId === input.settlementAccountId);
+    if (!bankLine || !cash) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+    const match = await tx.bankStatementLine.updateMany({
+      where: { id: source.settlementLineId, matchedJournalLineId: null, status: 'unmatched',
+        reference: source.sourceRef, postingDate: input.businessDate,
+        debit: cash.type === 'payment' ? cash.amount : 0, credit: cash.type === 'receipt' ? cash.amount : 0,
+        statement: { statementFrom: { lte: input.businessDate }, statementTo: { gte: input.businessDate },
+          bankAccount: { ...scope(actor), isActive: true, ledgerAccountId: bankLine.accountId } },
+      },
+      data: { matchedJournalLineId: bankLine.id, status: 'matched', matchedAt: new Date(), matchedById: actor.userId },
+    });
+    if (match.count !== 1) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+  }
+  for (const line of [...journal.lines].sort((a, b) => a.accountId.localeCompare(b.accountId))) {
+    await bumpAccountBalance(tx, line.accountId, input.businessDate, line.debit, line.credit, input.periodKey);
+  }
+  const cashEntry = cash ? await tx.accountEntry.create({ data: {
+    ...scope(actor), entryDate: input.businessDate, type: `nidhi_${cash.type}`, category: cash.category,
+    amount: cash.amount, referenceType: NIDHI_JOURNAL_SOURCE, referenceId: eventId, createdBy: actor.userId,
+  } }) : null;
+  return tx.nidhiFinancialEvent.create({ data: {
+    id: eventId, ...scope(actor), kind: input.kind, subjectRef: input.subjectRef, sourceRef: source.sourceRef,
+    sequence: source.sequence, businessDate: input.businessDate, matrixHash: input.matrixHash, requestHash: input.hash,
+    allocation: input.allocation, policyDecisionId: source.decisionId, journalEntryId: entry.id,
+    cashEntryId: cashEntry?.id, bankEvidenceId: source.settlementLineId,
+    reversesEventId: input.reversesEventId, outbox: { create: {} },
+  } });
+}
+
+/** Offline only. The caller may write its product subledger in the same transaction. */
+export async function postNidhiSandboxEventInTx(
+  tx: Tx, actor: Actor, matrix: NidhiPostingMatrix, input: Source & {
+    kind: NidhiPostingKind; subjectRef: string; components: Record<string, string>;
+  },
+) {
+  await lockSandboxLedger(tx, actor);
+  const source = sourceSchema.parse(input);
+  const subjectRef = subjectSchema.parse(input.subjectRef);
+  const matrixHash = requireSandboxMatrix(matrix);
+  const plan = planNidhiPosting(input.kind, input.components);
+  const hash = requestHash({ ...source, subjectRef, matrixHash, allocation: plan.allocation });
+  const prior = await prepareEvent(tx, actor, source, input.kind, hash);
+  if (prior) return { event: prior, replayed: true };
+  await requirePolicy(tx, actor, source.decisionId, subjectRef, plan.command);
+  if (plan.requiresBankEvidence !== !!source.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+  const date = sandboxLedgerBusinessDay(source.businessDate);
+  const periodKey = await openPeriod(tx, actor, date);
+  if (input.kind === 'branch_transfer_out' || input.kind === 'branch_transfer_in') {
+    if (subjectRef === actor.branchId) throw new Error('NIDHI_LEDGER_TRANSFER_SCOPE');
+    await assertSandboxPolicyAuthority(tx, { ...actor, branchId: subjectRef }, 'check');
+    if (input.kind === 'branch_transfer_in') {
+      const sent = await tx.nidhiFinancialEvent.findFirst({
+        where: { tenantId: actor.tenantId, appType: actor.appType, branchId: subjectRef, subjectRef: actor.branchId,
+          kind: 'branch_transfer_out', sourceRef: source.sourceRef, sequence: source.sequence,
+          matrixHash, businessDate: { lte: date }, reversal: { is: null } },
+        select: { journal: { select: { totalDebit: true } } },
+      });
+      if (!sent?.journal.totalDebit.eq(plan.totalDebit)) throw new Error('NIDHI_LEDGER_TRANSFER_UNMATCHED');
+    }
+  }
+  const journal = await mappedJournal(tx, actor, plan, matrix);
+  const bankIndex = plan.lines.findIndex((line) => line.accountId === 'bank_account');
+  const event = await persistEvent(tx, actor, source, journal, plan.cash, {
+    kind: input.kind, subjectRef, matrixHash, hash, businessDate: date, periodKey,
+    allocation: plan.allocation.map((line, index) => ({
+      ...line, debitAccountId: journal.lines[2 * index].accountId, creditAccountId: journal.lines[2 * index + 1].accountId,
+    })),
+    settlementAccountId: journal.lines[bankIndex]?.accountId,
+  });
+  return { event, replayed: false };
+}
+
+export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: Source & { originalId: string }) {
+  await lockSandboxLedger(tx, actor);
+  const source = sourceSchema.parse(input);
+  const kind = 'reversal';
+  const hash = requestHash({ ...source, originalId: input.originalId });
+  const prior = await prepareEvent(tx, actor, source, kind, hash);
+  if (prior) return { event: prior, replayed: true };
+  const original = await tx.nidhiFinancialEvent.findFirst({
+    where: { id: input.originalId, ...scope(actor) },
+    include: {
+      journal: { include: { lines: { orderBy: { lineNo: 'asc' } } } },
+      cashEntry: true, reversal: { select: { id: true } },
+      bankEvidence: { select: { matchedJournalLine: { select: { accountId: true } } } },
+    },
+  });
+  if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
+  if (original.kind === 'branch_transfer_in' || (original.kind === 'branch_transfer_out' && await tx.nidhiFinancialEvent.findFirst({
+    where: { tenantId: actor.tenantId, appType: actor.appType, kind: 'branch_transfer_in', branchId: original.subjectRef,
+      subjectRef: actor.branchId, sourceRef: original.sourceRef, sequence: original.sequence },
+    select: { id: true },
+  }))) throw new Error('NIDHI_LEDGER_TRANSFER_PAIRED');
+  await requirePolicy(tx, actor, source.decisionId, original.subjectRef, 'correctFinancialEvent');
+  if (!!original.bankEvidenceId !== !!source.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+  const date = sandboxLedgerBusinessDay(source.businessDate);
+  if (date < original.businessDate) throw new Error('NIDHI_LEDGER_REVERSAL_DATE');
+  const periodKey = await openPeriod(tx, actor, date);
+  const journal = prepareDecimalJournalReversal(scope(actor), original.journal);
+  const cash = original.cashEntry;
+  const event = await persistEvent(tx, actor, source, journal, cash ? {
+    type: cash.type === 'nidhi_receipt' ? 'payment' : 'receipt', category: cash.category, amount: cash.amount,
+  } : null, {
+    kind, subjectRef: original.subjectRef, matrixHash: original.matrixHash, hash, businessDate: date,
+    periodKey, reversesEventId: original.id, allocation: original.allocation as Prisma.InputJsonValue,
+    settlementAccountId: original.bankEvidence?.matchedJournalLine?.accountId,
+  });
+  return { event, replayed: false };
+}
+
+/** Retries the complete caller-owned transaction. Keep external effects in the outbox. */
+export async function runNidhiLedgerTransaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+  if (!getNidhiEdition()) throw new Error('NIDHI_LEDGER_DISABLED');
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } catch (error) {
+      if (attempt === 3 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2034') throw error;
+    }
+  }
+}

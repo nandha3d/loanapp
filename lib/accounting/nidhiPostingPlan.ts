@@ -1,0 +1,102 @@
+import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { prepareDecimalJournal } from './journalInput';
+import type { NidhiPostingKey } from './postingKeys';
+import type { NidhiCommand } from '@/lib/nidhi/policy';
+
+type Leg = readonly [debit: NidhiPostingKey, credit: NidhiPostingKey];
+type Rule = {
+  command: NidhiCommand;
+  components: Readonly<Record<string, Leg>>;
+  cash?: readonly [NidhiPostingKey, 'receipt' | 'payment', 'cash' | 'bank'];
+  requiresBankEvidence?: true;
+};
+
+// Candidate postings for synthetic verification. Changes to recognition and product
+// rules require a new matrix and evidence. The matrix hash below covers these rules too.
+const rules = {
+  fd_receipt: { command: 'openDeposit', components: { principal: ['bank_account', 'fd_liability'] }, cash: ['bank_account', 'receipt', 'bank'] },
+  rd_receipt: { command: 'collectFieldDeposit', components: { principal: ['agent_cash', 'rd_liability'] }, cash: ['agent_cash', 'receipt', 'cash'] },
+  rd_branch_receipt: { command: 'acceptDeposit', components: { principal: ['branch_cash', 'rd_liability'] }, cash: ['branch_cash', 'receipt', 'cash'] },
+  share_subscription: { command: 'allotShares', components: { subscription: ['bank_account', 'share_subscription_pending'] }, cash: ['bank_account', 'receipt', 'bank'] },
+  share_allotment: { command: 'allotShares', components: { allotment: ['share_subscription_pending', 'share_capital'] } },
+  loan_funded: { command: 'fundSecuredLoan', components: { principal: ['loan_receivable', 'bank_account'] },
+    cash: ['bank_account', 'payment', 'bank'], requiresBankEvidence: true },
+  loan_repaid: { command: 'repayLoan', components: {
+    principal: ['branch_cash', 'loan_receivable'], interest: ['branch_cash', 'loan_interest_receivable'],
+  }, cash: ['branch_cash', 'receipt', 'cash'] },
+  mixed_collection: { command: 'collectMixedReceipt', components: {
+    deposit: ['agent_cash', 'rd_liability'], principal: ['agent_cash', 'loan_receivable'], interest: ['agent_cash', 'loan_interest_receivable'],
+  }, cash: ['agent_cash', 'receipt', 'cash'] },
+  interest_accrued: { command: 'payInterest', components: { interest: ['deposit_interest_expense', 'interest_payable'] } },
+  interest_capitalized: { command: 'renewDeposit', components: { interest: ['interest_payable', 'fd_liability'] } },
+  interest_paid: { command: 'payInterest', components: {
+    net: ['interest_payable', 'bank_account'], withholding: ['interest_payable', 'tds_payable'],
+  }, cash: ['bank_account', 'payment', 'bank'], requiresBankEvidence: true },
+  fd_matured: { command: 'closeDeposit', components: {
+    principal: ['fd_liability', 'matured_payable'], interest: ['interest_payable', 'matured_payable'],
+  } },
+  rd_matured: { command: 'closeDeposit', components: {
+    principal: ['rd_liability', 'matured_payable'], interest: ['interest_payable', 'matured_payable'],
+  } },
+  maturity_paid: { command: 'closeDeposit', components: { amount: ['matured_payable', 'bank_account'] },
+    cash: ['bank_account', 'payment', 'bank'], requiresBankEvidence: true },
+  maturity_unclaimed: { command: 'closeDeposit', components: { amount: ['matured_payable', 'unclaimed_payable'] } },
+  cash_handover: { command: 'transferBranchCash', components: { amount: ['branch_cash', 'agent_cash'] } },
+  branch_transfer_out: { command: 'transferBranchCash', components: { amount: ['interbranch_clearing', 'branch_cash'] } },
+  branch_transfer_in: { command: 'transferBranchCash', components: { amount: ['branch_cash', 'interbranch_clearing'] } },
+} as const satisfies Record<string, Rule>;
+
+export type NidhiPostingKind = keyof typeof rules;
+export type NidhiPostingMatrix = Readonly<{
+  version: string;
+  accounts: Readonly<Partial<Record<NidhiPostingKey, string>>>;
+}>;
+
+export function nidhiPostingMatrixHash(matrix: NidhiPostingMatrix) {
+  return createHash('sha256').update(JSON.stringify({
+    version: matrix.version, accounts: Object.entries(matrix.accounts).sort(([a], [b]) => a.localeCompare(b)), rules,
+  })).digest('hex');
+}
+
+export function requireSandboxMatrix(matrix: NidhiPostingMatrix) {
+  const hash = nidhiPostingMatrixHash(matrix);
+  const accounts = Object.values(matrix.accounts);
+  if (!matrix.version.trim() || hash !== process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256) {
+    throw new Error('NIDHI_LEDGER_MATRIX_UNAPPROVED');
+  }
+  if (new Set(accounts.map((account) => account.toLowerCase())).size !== accounts.length) {
+    throw new Error('NIDHI_LEDGER_ACCOUNT_REQUIRED');
+  }
+  return hash;
+}
+
+export function planNidhiPosting(kind: NidhiPostingKind, components: Record<string, string>) {
+  if (!Object.hasOwn(rules, kind)) throw new Error('NIDHI_LEDGER_KIND_INVALID');
+  const rule: Rule = rules[kind];
+  if (Object.keys(components).some((key) => !Object.hasOwn(rule.components, key))) {
+    throw new Error('NIDHI_LEDGER_COMPONENT_INVALID');
+  }
+  const allocation = Object.entries(rule.components).flatMap(([component, [debitKey, creditKey]]) => {
+    const raw = components[component];
+    if (raw === undefined) return [];
+    const amount = z.string().max(19).regex(/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/).parse(raw);
+    const decimal = new Prisma.Decimal(amount);
+    return decimal.isZero() ? [] : [{ component, debitKey, creditKey, amount: decimal.toFixed(2) }];
+  });
+  const journal = prepareDecimalJournal(allocation.flatMap(({ debitKey, creditKey, amount }) => [
+    { accountId: debitKey, debit: amount, credit: '0' },
+    { accountId: creditKey, debit: '0', credit: amount },
+  ]));
+  const cash = rule.cash;
+  const cashLines = cash ? journal.lines.filter((line) => line.accountId === cash[0]) : [];
+  const cashAmount = cashLines.reduce((total, line) => total.plus(line.debit).plus(line.credit), new Prisma.Decimal(0));
+  return {
+    ...journal,
+    command: rule.command,
+    allocation,
+    requiresBankEvidence: rule.requiresBankEvidence === true,
+    cash: cash && !cashAmount.isZero() ? { type: cash[1], category: cash[2], amount: cashAmount } : null,
+  };
+}

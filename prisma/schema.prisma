@@ -2309,6 +2309,7 @@ model AccountEntry {
   tenant Tenant  @relation(fields: [tenantId], references: [id])
   branch Branch? @relation(fields: [branchId], references: [id])
   user   User?   @relation(fields: [createdBy], references: [id])
+  nidhiEvent NidhiFinancialEvent?
 
   @@index([tenantId, appType, entryDate])
   @@index([tenantId, appType, type])
@@ -2650,6 +2651,7 @@ model JournalEntry {
   reversedBy    JournalEntry?     @relation("JEReversal", fields: [reversedById], references: [id])
   reversalOf    JournalEntry[]    @relation("JEReversal")
   closingPeriod AccountingPeriod? @relation("PeriodClosingJE")
+  nidhiEvent    NidhiFinancialEvent?
 
   @@unique([tenantId, entryNo])
   @@unique([dedupKey])
@@ -2925,6 +2927,7 @@ model BankStatementLine {
   statement          BankStatement       @relation(fields: [statementId], references: [id], onDelete: Cascade)
   matchedJournalLine JournalLine?        @relation(fields: [matchedJournalLineId], references: [id])
   proposals          BankMatchProposal[]
+  nidhiEvent         NidhiFinancialEvent?
 
   @@index([statementId, postingDate])
   @@index([status])
@@ -3573,9 +3576,68 @@ model NidhiPolicyDecision {
   createdAt         DateTime @default(now()) @map("created_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  financialEvent NidhiFinancialEvent?
 
   @@unique([tenantId, appType, branchId, decisionRef])
   @@index([tenantId, appType, branchId, subjectRef])
   @@map("nidhi_policy_decisions")
+}
+
+model NidhiFinancialEvent {
+  id              String   @id @default(cuid())
+  tenantId        String   @map("tenant_id")
+  appType         String   @map("app_type")
+  branchId        String   @map("branch_id")
+  kind            String
+  sourceRef       String   @map("source_ref")
+  sequence        Int
+  subjectRef      String   @map("subject_ref")
+  businessDate    DateTime @db.Date @map("business_date")
+  requestHash     String   @db.Char(64) @map("request_hash")
+  matrixHash      String   @db.Char(64) @map("matrix_hash")
+  policyDecisionId String  @unique @map("policy_decision_id")
+  journalEntryId  String   @unique @map("journal_entry_id")
+  reversesEventId String?  @unique @map("reverses_event_id")
+  cashEntryId     String?  @unique @map("cash_entry_id")
+  bankEvidenceId  String?  @unique @map("bank_evidence_id")
+  allocation      Json
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  decision NidhiPolicyDecision @relation(fields: [policyDecisionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journal  JournalEntry        @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reverses NidhiFinancialEvent? @relation("NidhiEventReversal", fields: [reversesEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversal NidhiFinancialEvent? @relation("NidhiEventReversal")
+  cashEntry AccountEntry?       @relation(fields: [cashEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bankEvidence BankStatementLine? @relation(fields: [bankEvidenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  outbox   NidhiLedgerOutbox?
+
+  @@unique([tenantId, appType, kind, sourceRef, sequence], map: "nidhi_event_source_key")
+  @@index([tenantId, appType, branchId, businessDate], map: "nidhi_event_branch_day_idx")
+  @@map("nidhi_financial_events")
+}
+
+model NidhiLedgerOutbox {
+  eventId     String    @id @map("event_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  deliveredAt DateTime? @map("delivered_at")
+
+  event NidhiFinancialEvent @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([deliveredAt, createdAt])
+  @@map("nidhi_ledger_outbox")
+}
+
+model NidhiLedgerDay {
+  tenantId     String   @map("tenant_id")
+  appType      String   @map("app_type")
+  branchId     String   @map("branch_id")
+  businessDate DateTime @db.Date @map("business_date")
+  held         Boolean
+  report       Json
+  checkedAt    DateTime @updatedAt @map("checked_at")
+
+  @@id([tenantId, appType, branchId, businessDate])
+  @@index([tenantId, appType, held, businessDate], map: "nidhi_ledger_day_hold_idx")
+  @@map("nidhi_ledger_days")
 }
 

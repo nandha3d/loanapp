@@ -37,6 +37,8 @@ export const SCOPED_MODELS = [
   'NidhiPolicyVersion',
   'NidhiPolicyApproval',
   'NidhiPolicyDecision',
+  'NidhiFinancialEvent',
+  'NidhiLedgerDay',
 ] as const;
 
 /**
@@ -54,5 +56,7 @@ export const MONEY_SCOPED_MODELS = new Set<string>([
   'AgentAccount',
   'BranchCashAccount',
   'WalletTransaction',
+  'NidhiFinancialEvent',
+  'NidhiLedgerDay',
 ]);
 

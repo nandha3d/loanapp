@@ -25,6 +25,15 @@ export const POSTING_DEFAULTS = {
 
 export type PostingKey = keyof typeof POSTING_DEFAULTS;
 
+// Nidhi accounts must be explicitly mapped. Legacy defaults never apply to them.
+export type NidhiPostingKey = PostingKey |
+  'agent_cash' | 'branch_cash' | 'fd_liability' | 'rd_liability' |
+  'loan_interest_receivable' | 'interest_payable' | 'matured_payable' |
+  'unclaimed_payable' | 'share_subscription_pending' | 'share_capital' |
+  'deposit_interest_expense' | 'interbranch_clearing';
+
+export const NIDHI_JOURNAL_SOURCE = 'nidhi_financial_event';
+
 /**
  * Builds the value for `JournalEntry.dedupKey`, which carries a UNIQUE index —
  * so a re-run of an auto-posting path is rejected by the database rather than

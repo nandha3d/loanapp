@@ -36,7 +36,7 @@ export function sandboxPolicyReviewerRole(userId: string | undefined): 'maker' |
   return userId === checker ? 'checker' : null;
 }
 
-async function assertPolicyAuthority(tx: Tx, actor: NidhiPolicyActor, operation: 'make' | 'check' | 'evaluate') {
+export async function assertSandboxPolicyAuthority(tx: Tx, actor: NidhiPolicyActor, operation: 'make' | 'check' | 'evaluate') {
   const edition = getNidhiEdition();
   const reviewer = sandboxPolicyReviewerRole(actor.userId);
   if (!edition || !isNidhiStaffScope(edition, actor) || !actor.branchId ||
@@ -70,7 +70,7 @@ async function assertPolicyAuthority(tx: Tx, actor: NidhiPolicyActor, operation:
 
 export function listSandboxPolicyVersions(actor: NidhiPolicyActor) {
   return prisma.$transaction(async (tx) => {
-    await assertPolicyAuthority(tx, actor, 'evaluate');
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
     return tx.nidhiPolicyVersion.findMany({
       where: { tenantId: actor.tenantId, appType: actor.appType },
       select: { id: true, versionCode: true, appliesFrom: true, appliesUntil: true,
@@ -84,7 +84,7 @@ export function listSandboxPolicyVersions(actor: NidhiPolicyActor) {
 export function proposeSandboxPolicyVersion(actor: NidhiPolicyActor, input: z.input<typeof proposal>) {
   const proposed = proposal.parse(input);
   return prisma.$transaction(async (tx) => {
-    await assertPolicyAuthority(tx, actor, 'make');
+    await assertSandboxPolicyAuthority(tx, actor, 'make');
     return tx.nidhiPolicyVersion.create({ data: {
       ...proposed, tenantId: actor.tenantId, appType: actor.appType,
       makerId: actor.userId, makerBranchId: actor.branchId,
@@ -95,7 +95,7 @@ export function proposeSandboxPolicyVersion(actor: NidhiPolicyActor, input: z.in
 export function approveSandboxPolicyVersion(actor: NidhiPolicyActor, versionId: string, signedHash: string) {
   const signedEvidenceHash = evidenceHash.parse(signedHash);
   return prisma.$transaction(async (tx) => {
-    await assertPolicyAuthority(tx, actor, 'check');
+    await assertSandboxPolicyAuthority(tx, actor, 'check');
     const { tenantId, appType } = actor;
     // Legal policy applies to the entity. Serializing on its tenant row prevents overlapping
     // approvals from different branches from passing the same interval check.
@@ -155,7 +155,7 @@ export async function recordSandboxPolicyDecision(actor: NidhiPolicyActor, input
   const where = { tenantId_appType_branchId_decisionRef: { tenantId, appType, branchId, decisionRef } };
 
   return prisma.$transaction(async (tx) => {
-    await assertPolicyAuthority(tx, actor, 'evaluate');
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
     const prior = await tx.nidhiPolicyDecision.findUnique({ where });
     if (prior) {
       if (prior.inputHash !== inputHash) throw new Error('NIDHI_POLICY_DECISION_REFERENCE_CONFLICT');
