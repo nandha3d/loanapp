@@ -53,6 +53,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     deposit_interest_expense: 'fixture-expense', share_capital: 'fixture-equity',
     share_subscription_pending: 'fixture-subscription',
     tds_payable: 'fixture-withholding', interbranch_clearing: 'fixture-clearing',
+    matured_payable: 'fixture-matured', unclaimed_payable: 'fixture-unclaimed',
   };
   const chart = new Map<string, string>();
   for (const code of Object.values(accounts)) {
@@ -203,15 +204,34 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     });
     await assert.rejects(post(overflowing), /out of range/i);
     assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: overflowing.sourceRef } }), 0);
+    await post(await decision('day-matured', 'closeDeposit', 'dep', {
+      kind: 'fd_matured', components: { interest: '30.00' },
+    }));
+    await post(await decision('day-unclaimed', 'closeDeposit', 'dep', {
+      kind: 'maturity_unclaimed', components: { amount: '20.00' },
+    }));
+    const withholding = await decision('day-withholding', 'payInterest', 'dep', {
+      kind: 'interest_paid', components: { net: '1.00', withholding: '2.00' },
+    });
+    await post({ ...withholding, settlementLineId: (await evidence('day-withholding', '1', '0')).id });
     const entries = Object.entries({
-      [accounts.bank_account]: '0.00', [accounts.fd_liability]: '0.00', [accounts.agent_cash]: '100.00',
+      [accounts.bank_account]: '-1.00', [accounts.fd_liability]: '0.00', [accounts.agent_cash]: '100.00',
       [accounts.rd_liability]: '-100.00', [accounts.branch_cash]: '2500.00',
       [accounts.loan_receivable]: '-2000.00', [accounts.loan_interest_receivable]: '-500.00',
+      [accounts.interest_payable]: '-9999999999998966.99', [accounts.matured_payable]: '-10.00',
+      [accounts.unclaimed_payable]: '-20.00', [accounts.tds_payable]: '-2.00',
     }).map(([code, netDebit]) => ({ accountId: chart.get(code)!, reference: `daily-book-${code}`, netDebit }));
     assert.equal((await reconcileNidhiLedgerDay(wrongBranchActor, day, [])).sourceEvents.length, 0);
     await assert.rejects(reconcileNidhiLedgerDay(checkerActor, day, [{ ...entries[0], accountId: 'absent-account' }]),
       /NIDHI_RECONCILIATION_ACCOUNT_SCOPE/);
-    const mismatch = await reconcileNidhiLedgerDay(checkerActor, day, [{ ...entries[0], netDebit: '0.01' }, ...entries.slice(1)]);
+    const payables = new Set([accounts.interest_payable, accounts.matured_payable, accounts.unclaimed_payable, accounts.tds_payable]
+      .map((code) => chart.get(code)!));
+    const missing = await reconcileNidhiLedgerDay(checkerActor, day, entries.filter(({ accountId }) => !payables.has(accountId)));
+    assert.equal(missing.held, true);
+    assert.deepEqual(new Set(missing.checks.filter(({ matches }) => !matches).map(({ accountId }) => accountId)), payables);
+    const unclaimedId = chart.get(accounts.unclaimed_payable);
+    const mismatch = await reconcileNidhiLedgerDay(checkerActor, day,
+      entries.map((entry) => entry.accountId === unclaimedId ? { ...entry, netDebit: '-20.01' } : entry));
     assert.equal(mismatch.held, true);
     assert.deepEqual(mismatch.mismatchedEventIds, []);
     const blocked = await decision('blocked-rd', 'collectFieldDeposit', 'rd', {
@@ -220,6 +240,15 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await assert.rejects(post(blocked), /NIDHI_LEDGER_RECONCILIATION_HOLD/);
     const close = await requestNidhiPeriodChange(makerActor, periodKey, 'close', 'Synthetic closing review');
     await assert.rejects(approveNidhiPeriodChange(checkerActor, periodKey, 'close', close.id), /NIDHI_LEDGER_RECONCILIATION_HOLD/);
+    const reconciled = await reconcileNidhiLedgerDay(checkerActor, day, entries);
+    assert.equal(reconciled.held, false);
+    // Reports recorded before payable validation must be rerun, even with the same event count.
+    await prisma.nidhiLedgerDay.update({
+      where: { tenantId_appType_branchId_businessDate: { ...scope, businessDate: date } },
+      data: { report: { sourceEvents: reconciled.sourceEvents, checks: reconciled.checks } },
+    });
+    await assert.rejects(approveNidhiPeriodChange(checkerActor, periodKey, 'close', close.id),
+      /NIDHI_LEDGER_RECONCILIATION_REQUIRED/);
     assert.equal((await reconcileNidhiLedgerDay(checkerActor, day, entries)).held, false);
 
     let attempted = '';
@@ -241,18 +270,26 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(await deliverNidhiLedgerOutbox(wrongBranchActor, async () => assert.fail('cross-branch delivery')), null);
 
     const tally = await generateTallyXml({ ...scope, fromDate: date, toDate: date });
-    assert.equal(tally.voucherCount, 5);
+    assert.equal(tally.voucherCount, 8);
     assert.match(tally.xml, /<AMOUNT>-9999999999998999\.99<\/AMOUNT>/);
     assert.match(tally.xml, /<AMOUNT>9999999999998999\.99<\/AMOUNT>/);
     assert.ok(tally.xml.includes(`<DATE>${day.replaceAll('-', '')}</DATE>`));
     assert.equal((await generateTallyXml({ ...scope, branchId: south.id, fromDate: date, toDate: date })).voucherCount, 0);
 
     await assert.rejects(approveNidhiPeriodChange(makerActor, periodKey, 'close', close.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await prisma.user.update({ where: { id: maker.id }, data: { status: 'inactive' } });
+    await assert.rejects(approveNidhiPeriodChange(checkerActor, periodKey, 'close', close.id), /NIDHI_LEDGER_POLICY_REQUIRED/);
+    assert.equal((await prisma.accountingPeriod.findUniqueOrThrow({ where: { id: period.id } })).status, 'open');
+    await prisma.user.update({ where: { id: maker.id }, data: { status: 'active' } });
     await approveNidhiPeriodChange(checkerActor, periodKey, 'close', close.id);
     await assert.rejects(post(blocked), /NIDHI_LEDGER_PERIOD_CLOSED/);
     assert.equal((await post(fd)).replayed, true);
     const reopen = await requestNidhiPeriodChange(makerActor, periodKey, 'reopen', 'Synthetic reopen review');
     await assert.rejects(approveNidhiPeriodChange(wrongBranchActor, periodKey, 'reopen', reopen.id), /NIDHI_LEDGER_PERIOD_APPROVAL_REQUIRED/);
+    await prisma.user.update({ where: { id: maker.id }, data: { branchId: south.id } });
+    await assert.rejects(approveNidhiPeriodChange(checkerActor, periodKey, 'reopen', reopen.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    assert.equal((await prisma.accountingPeriod.findUniqueOrThrow({ where: { id: period.id } })).status, 'closed');
+    await prisma.user.update({ where: { id: maker.id }, data: { branchId: north.id } });
     await approveNidhiPeriodChange(checkerActor, periodKey, 'reopen', reopen.id);
     assert.equal((await post(blocked)).replayed, false);
     const history = await prisma.periodLock.findMany({ where: { periodId: period.id }, orderBy: { createdAt: 'asc' } });
@@ -293,7 +330,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await assert.rejects(post(payout), /NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED/);
     const incorrect = await evidence('payout', '804.16', '0');
     await assert.rejects(post({ ...payout, settlementLineId: incorrect.id }), /NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED/);
-    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, kind: 'interest_paid' } }), 0);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, kind: 'interest_paid', sourceRef: payout.sourceRef } }), 0);
     const confirmed = await evidence('payout', '804.17', '0');
     const posted = await post({ ...payout, settlementLineId: confirmed.id });
     assert.equal(posted.event.bankEvidenceId, confirmed.id);

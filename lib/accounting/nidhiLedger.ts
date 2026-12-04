@@ -57,6 +57,15 @@ export async function lockSandboxLedger(tx: Tx, actor: Actor, permission: 'make'
   if (!subscription?.premiumAccountingEnabled) throw new Error('NIDHI_LEDGER_PLAN_REQUIRED');
 }
 
+export async function assertCurrentNidhiLedgerMaker(tx: Tx, actor: Actor, makerId: string) {
+  const maker = await tx.user.findFirst({
+    where: { id: makerId, tenantId: actor.tenantId, appType: actor.appType, status: 'active', deletedAt: null },
+    select: { role: true },
+  });
+  if (!maker) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
+  await assertSandboxPolicyAuthority(tx, { ...scope(actor), userId: makerId, role: maker.role }, 'make');
+}
+
 async function requirePolicy(tx: Tx, actor: Actor, id: string, subjectRef: string, command: string, intentRef: string) {
   const decision = await tx.nidhiPolicyDecision.findFirst({
     where: { id, ...scope(actor), subjectRef, command, decisionRef: intentRef },
@@ -67,12 +76,7 @@ async function requirePolicy(tx: Tx, actor: Actor, id: string, subjectRef: strin
   if (!decision || decision.financialEvent || decision.actorId !== process.env.NIDHI_POLICY_MAKER_ID ||
       !data.success || decision.evaluatedAt > now || new Date(data.data.facts.observedAt) > now ||
       new Date(data.data.facts.validUntil) <= now) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
-  const maker = await tx.user.findFirst({
-    where: { id: decision.actorId, tenantId: actor.tenantId, appType: actor.appType, status: 'active', deletedAt: null },
-    select: { role: true },
-  });
-  if (!maker) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
-  await assertSandboxPolicyAuthority(tx, { ...scope(actor), userId: decision.actorId, role: maker.role }, 'make');
+  await assertCurrentNidhiLedgerMaker(tx, actor, decision.actorId);
   const version = await tx.nidhiPolicyVersion.findFirst({
     where: { id: data.data.policyVersionId, tenantId: actor.tenantId, appType: actor.appType,
       appliesFrom: { lte: now }, appliesUntil: { gt: now },
