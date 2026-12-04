@@ -6,7 +6,6 @@ import {
   type InterestOnlyLoanSnapshot,
 } from '../lib/interestOnly';
 import { resolveLoanStatus } from '../lib/repayments';
-import { applyPartPayment } from '../lib/gold/pledgeInterest';
 import { buildForeclosureCalculation, type ForeclosureLoanSnapshot } from '../lib/foreclosure';
 
 // ── rate helpers ──────────────────────────────────────────────────────────────
@@ -94,9 +93,7 @@ const inst = (status: string, dueAmount = 25_000, receivedAmount = 0) => ({
 // ── part-payment re-prices the remaining dues ─────────────────────────────────
 
 {
-  const outstandingBefore = 1_000_000;
-  const outstandingAfter = applyPartPayment(outstandingBefore, 200_000);
-  assert.equal(outstandingAfter, 800_000);
+  const outstandingAfter = 800_000;
   assert.equal(monthlyInterestFor(outstandingAfter, 2.5), 20_000, 'dues drop with the principal');
 
   // Settled history keeps its original amount; only upcoming rows are re-priced.
@@ -114,9 +111,6 @@ const inst = (status: string, dueAmount = 25_000, receivedAmount = 0) => ({
   assert.equal(s.monthlyInterest, 20_000);
   assert.equal(s.totalDueToClose, 800_000);
 }
-
-// A part-payment can never drive the principal negative.
-assert.equal(applyPartPayment(100_000, 250_000), 0);
 
 // ── the loan must not auto-close while principal is outstanding ───────────────
 

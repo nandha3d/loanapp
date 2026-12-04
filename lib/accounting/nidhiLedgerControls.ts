@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { sandboxLedgerBusinessDay, lockSandboxLedger, runNidhiLedgerTransaction } from './nidhiLedger';
@@ -232,22 +233,41 @@ export function approveNidhiPeriodChange(actor: Actor, periodKey: string, action
   });
 }
 
-/** The sink must deduplicate by event ID. Failed sends stay pending for retry. */
+const claimDurationMs = 60_000;
+
+/** The sink must deduplicate by event ID, including after lease expiry or a lost acknowledgement. */
 export async function deliverNidhiLedgerOutbox(actor: Actor, send: (eventId: string) => Promise<void>) {
   const scope = ledgerScope(actor);
+  const claimToken = randomUUID();
   const next = await runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor);
-    return tx.nidhiLedgerOutbox.findFirst({
-      where: { event: scope, deliveredAt: null }, orderBy: [{ createdAt: 'asc' }, { eventId: 'asc' }],
+    const now = new Date();
+    const next = await tx.nidhiLedgerOutbox.findFirst({
+      where: { event: scope, deliveredAt: null, OR: [{ claimUntil: null }, { claimUntil: { lte: now } }] },
+      orderBy: [{ createdAt: 'asc' }, { eventId: 'asc' }],
+    });
+    if (!next) return null;
+    return tx.nidhiLedgerOutbox.update({
+      where: { eventId: next.eventId, event: scope }, data: { claimToken, claimUntil: new Date(now.getTime() + claimDurationMs) },
     });
   });
   if (!next) return null;
-  await send(next.eventId);
-  await runNidhiLedgerTransaction(async (tx) => {
-    await lockSandboxLedger(tx, actor);
-    await tx.nidhiLedgerOutbox.updateMany({
-      where: { eventId: next.eventId, event: scope, deliveredAt: null }, data: { deliveredAt: new Date() },
+  const { eventId } = next;
+  async function finish(deliveredAt: Date | null) {
+    await runNidhiLedgerTransaction(async (tx) => {
+      await lockSandboxLedger(tx, actor);
+      await tx.nidhiLedgerOutbox.updateMany({
+        where: { eventId, event: scope, deliveredAt: null, claimToken },
+        data: { deliveredAt, claimToken: null, claimUntil: null },
+      });
     });
-  });
-  return next.eventId;
+  }
+  try {
+    await send(eventId);
+  } catch (error) {
+    await finish(null);
+    throw error;
+  }
+  await finish(new Date());
+  return eventId;
 }

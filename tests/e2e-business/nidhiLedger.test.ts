@@ -6,7 +6,7 @@ import { startOfBusinessDayUtc } from '../../lib/businessTime';
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
 import { type NidhiCommand } from '../../lib/nidhi/policy';
 import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
-import { postNidhiSandboxEventInTx, reverseNidhiSandboxEventInTx, runNidhiLedgerTransaction } from '../../lib/accounting/nidhiLedger';
+import { nidhiPostingIntentRef, nidhiReversalIntentRef, postNidhiSandboxEventInTx, reverseNidhiSandboxEventInTx, runNidhiLedgerTransaction } from '../../lib/accounting/nidhiLedger';
 import { approveNidhiPeriodChange, deliverNidhiLedgerOutbox, reconcileNidhiBranchPair, reconcileNidhiLedgerDay, requestNidhiPeriodChange } from '../../lib/accounting/nidhiLedgerControls';
 import { nidhiPostingMatrixHash, type NidhiPostingMatrix } from '../../lib/accounting/nidhiPostingPlan';
 import { generateTallyXml } from '../../lib/accounting/tallyExport';
@@ -74,18 +74,39 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   });
   await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64));
 
-  async function decision(ref: string, command: NidhiCommand, subjectRef: string, expires = validUntil, actor = makerActor) {
+  type Posting = Parameters<typeof postNidhiSandboxEventInTx>[3];
+  type Draft = Pick<Posting, 'kind' | 'components'> | { originalId: string };
+  async function decision<T extends Draft>(
+    ref: string, command: NidhiCommand, subjectRef: string, draft: T,
+    { expires = validUntil, actor = makerActor, sourceRef = ref } = {},
+  ) {
+    const input = { ...draft, sourceRef, sequence: 1, businessDate: day, subjectRef };
+    const decisionRef = 'originalId' in input
+      ? nidhiReversalIntentRef(actor, input)
+      : nidhiPostingIntentRef(actor, matrix, input);
     const result = await recordSandboxPolicyDecision(actor, {
-      decisionRef: ref, command, subjectRef,
+      decisionRef, command, subjectRef,
       facts: { tenantId, appType, branchId: actor.branchId, ref: `facts-${ref}`, command,
         subjectId: subjectRef, policyVersionId: version.id,
         observedAt, validUntil: expires, existingObligation: true, rules },
     });
-    return { sourceRef: ref, sequence: 1, businessDate: day, decisionId: result.id };
+    return { ...input, decisionId: result.id };
   }
 
-  const fd = { ...await decision('fd-receipt', 'openDeposit', 'fd'), kind: 'fd_receipt' as const,
-    subjectRef: 'fd', components: { principal: '100000' } };
+  const bank = await prisma.bankAccount.create({ data: {
+    ...scope, name: 'Synthetic settlement bank', bankName: 'Synthetic bank', accountNo: '0000000000',
+    ledgerAccountId: chart.get(accounts.bank_account)!, openingAsOf: date,
+  } });
+  const statement = await prisma.bankStatement.create({ data: {
+    bankAccountId: bank.id, fileName: 'synthetic.csv', fileFormat: 'csv', statementFrom: date,
+    statementTo: date, openingBalance: 0, closingBalance: 0, importedById: maker.id,
+  } });
+  const evidence = async (reference: string, debit: string, credit: string) => prisma.bankStatementLine.create({
+    data: { statementId: statement.id, postingDate: date, reference, description: 'Synthetic settlement', debit, credit },
+  });
+  const fdDraft = { kind: 'fd_receipt', components: { principal: '100000' } } as const;
+  const fdAuthorization = await decision('fd-receipt', 'openDeposit', 'fd', fdDraft);
+  const fd = { ...fdAuthorization, settlementLineId: (await evidence('fd-receipt', '0', '100000')).id };
   const post = (input: Parameters<typeof postNidhiSandboxEventInTx>[3], actor = checkerActor) =>
     runNidhiLedgerTransaction((tx) => postNidhiSandboxEventInTx(tx, actor, matrix, input));
   let fdEventId = '';
@@ -96,8 +117,15 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await assert.rejects(post(fd, wrongBranchActor), /NIDHI_LEDGER_POLICY_REQUIRED/);
     await assert.rejects(post(fd, { ...checkerActor, tenantId: 'foreign' }), /NIDHI_LEDGER_DISABLED/);
     await assert.rejects(post(fd, { ...checkerActor, appType: 'goldloan' }), /NIDHI_LEDGER_DISABLED/);
-    const expired = await decision('expired', 'openDeposit', 'fd', new Date(Date.now() - 1));
+    const expired = await decision('expired', 'openDeposit', 'fd', fdDraft, { expires: new Date(Date.now() - 1) });
     await assert.rejects(post({ ...fd, ...expired }), /NIDHI_LEDGER_POLICY_REQUIRED/);
+    await assert.rejects(post(fdAuthorization), /NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED/);
+    await assert.rejects(post({ ...fd, components: { principal: '100000.01' } }), /NIDHI_LEDGER_POLICY_REQUIRED/);
+    await assert.rejects(decision('checker-intent', 'openDeposit', 'fd', fdDraft, { actor: checkerActor }),
+      /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await prisma.user.update({ where: { id: maker.id }, data: { status: 'inactive' } });
+    await assert.rejects(post(fd), /NIDHI_LEDGER_POLICY_REQUIRED/);
+    await prisma.user.update({ where: { id: maker.id }, data: { status: 'active' } });
     delete process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256;
     await assert.rejects(post(fd), /NIDHI_LEDGER_MATRIX_UNAPPROVED/);
     process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = matrixHash;
@@ -128,6 +156,8 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const journal = await prisma.journalEntry.findFirstOrThrow({ where: { ...scope, id: fdJournalId } });
     assert.equal(journal.totalDebit.toFixed(2), '100000.00');
     assert.equal(journal.totalCredit.toFixed(2), '100000.00');
+    assert.equal(journal.createdById, maker.id);
+    assert.equal(journal.approvedById, checker.id);
     await assert.rejects(prisma.journalEntry.update({ where: { id: fdJournalId }, data: { status: 'draft' } }), /IMMUTABLE_NIDHI_JOURNAL/);
     await assert.rejects(prisma.journalLine.deleteMany({ where: { entryId: fdJournalId } }), /IMMUTABLE_NIDHI_JOURNAL_LINE/);
     await assert.rejects(prisma.journalLine.create({ data: { entryId: fdJournalId, accountId: chart.get(accounts.bank_account)! } }),
@@ -138,12 +168,13 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   });
 
   await t.test('reversal is compensating, scoped, and unique under concurrency', async () => {
-    const source = await decision('fd-reverse', 'correctFinancialEvent', 'fd');
-    const undo = { ...source, originalId: fdEventId };
+    const undo = { ...await decision('fd-reverse', 'correctFinancialEvent', 'fd', { originalId: fdEventId }),
+      settlementLineId: (await evidence('fd-reverse', '100000', '0')).id };
     const reverse = (input: typeof undo, actor = checkerActor) =>
       runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, actor, input));
     await assert.rejects(reverse(undo, wrongBranchActor), /NIDHI_LEDGER_NOT_REVERSIBLE/);
-    const alternate = { ...await decision('fd-reverse-alternate', 'correctFinancialEvent', 'fd'), originalId: fdEventId };
+    const alternate = { ...await decision('fd-reverse-alternate', 'correctFinancialEvent', 'fd', { originalId: fdEventId }),
+      settlementLineId: (await evidence('fd-reverse-alternate', '100000', '0')).id };
     const race = await Promise.allSettled([reverse(undo), reverse(alternate)]);
     const winner = race.find((result) => result.status === 'fulfilled');
     assert.ok(winner);
@@ -151,7 +182,8 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.match(String(race.find((result) => result.status === 'rejected')?.reason), /NIDHI_LEDGER_NOT_REVERSIBLE/);
     const reverted = winner.value.event;
     assert.equal((await reverse(reverted.sourceRef === undo.sourceRef ? undo : alternate)).replayed, true);
-    await assert.rejects(reverse({ ...await decision('second-reversal', 'correctFinancialEvent', 'fd'), originalId: reverted.id }), /NIDHI_LEDGER_NOT_REVERSIBLE/);
+    await assert.rejects(reverse({ ...await decision('second-reversal', 'correctFinancialEvent', 'fd', { originalId: reverted.id }),
+      settlementLineId: undo.settlementLineId }), /NIDHI_LEDGER_NOT_REVERSIBLE/);
     const original = await prisma.journalEntry.findFirstOrThrow({ where: { ...scope, id: fdJournalId } });
     assert.equal(original.reversedById, null);
     assert.equal(reverted.reversesEventId, fdEventId);
@@ -159,16 +191,16 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(cash.type, 'nidhi_payment');
   });
 
-  await t.test('daily scoped reconciliation, retryable outbox, Tally and close/reopen', async () => {
-    await post({ ...await decision('rd-receipt', 'collectFieldDeposit', 'rd'), kind: 'rd_receipt', subjectRef: 'rd',
-      components: { principal: '100.00' } });
-    await post({ ...await decision('loan-repayment', 'repayLoan', 'loan'), kind: 'loan_repaid', subjectRef: 'loan',
-      components: { principal: '2000', interest: '500' } });
-    const accrued = { ...await decision('interest-accrual', 'payInterest', 'dep'), kind: 'interest_accrued' as const,
-      subjectRef: 'dep', components: { interest: '9999999999998999.99' } };
+  await t.test('daily scoped reconciliation, retryable outbox, Tally and close/reopen', { timeout: 15_000 }, async () => {
+    await post(await decision('rd-receipt', 'collectFieldDeposit', 'rd', { kind: 'rd_receipt', components: { principal: '100.00' } }));
+    await post(await decision('loan-repayment', 'repayLoan', 'loan', { kind: 'loan_repaid', components: { principal: '2000', interest: '500' } }));
+    const accrued = await decision('interest-accrual', 'payInterest', 'dep', {
+      kind: 'interest_accrued', components: { interest: '9999999999998999.99' },
+    });
     await post(accrued);
-    const overflowing = { ...accrued, ...await decision('interest-overflow', 'payInterest', 'dep'),
-      components: { interest: '1000.01' } };
+    const overflowing = await decision('interest-overflow', 'payInterest', 'dep', {
+      kind: 'interest_accrued', components: { interest: '1000.01' },
+    });
     await assert.rejects(post(overflowing), /out of range/i);
     assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: overflowing.sourceRef } }), 0);
     const entries = Object.entries({
@@ -182,8 +214,9 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const mismatch = await reconcileNidhiLedgerDay(checkerActor, day, [{ ...entries[0], netDebit: '0.01' }, ...entries.slice(1)]);
     assert.equal(mismatch.held, true);
     assert.deepEqual(mismatch.mismatchedEventIds, []);
-    const blocked = { ...await decision('blocked-rd', 'collectFieldDeposit', 'rd'), kind: 'rd_receipt' as const,
-      subjectRef: 'rd', components: { principal: '100' } };
+    const blocked = await decision('blocked-rd', 'collectFieldDeposit', 'rd', {
+      kind: 'rd_receipt', components: { principal: '100' },
+    });
     await assert.rejects(post(blocked), /NIDHI_LEDGER_RECONCILIATION_HOLD/);
     const close = await requestNidhiPeriodChange(makerActor, periodKey, 'close', 'Synthetic closing review');
     await assert.rejects(approveNidhiPeriodChange(checkerActor, periodKey, 'close', close.id), /NIDHI_LEDGER_RECONCILIATION_HOLD/);
@@ -195,7 +228,15 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
       throw new Error('offline receiver');
     }), /offline receiver/);
     assert.ok(attempted);
-    assert.equal(await deliverNidhiLedgerOutbox(checkerActor, async (id) => assert.equal(id, attempted)), attempted);
+    const concurrentIds: string[] = [];
+    const bothSending = Promise.withResolvers<void>();
+    const concurrent = await Promise.all([0, 1].map(() => deliverNidhiLedgerOutbox(checkerActor, async (id) => {
+      concurrentIds.push(id);
+      if (concurrentIds.length === 2) bothSending.resolve();
+      await bothSending.promise;
+    })));
+    assert.equal(new Set(concurrentIds).size, 2);
+    assert.ok(concurrent.includes(attempted));
     assert.ok((await prisma.nidhiLedgerOutbox.findUnique({ where: { eventId: attempted } }))?.deliveredAt);
     assert.equal(await deliverNidhiLedgerOutbox(wrongBranchActor, async () => assert.fail('cross-branch delivery')), null);
 
@@ -224,8 +265,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   await t.test('32 scoped collection postings and a transaction retry retain exact totals', async () => {
     const batch = await Promise.all(Array.from({ length: 32 }, async (_, index) => {
       const ref = `stress-rd-${index}`;
-      return { ...await decision(ref, 'collectFieldDeposit', 'rd'), kind: 'rd_receipt' as const, subjectRef: 'rd',
-        components: { principal: '0.01' } };
+      return decision(ref, 'collectFieldDeposit', 'rd', { kind: 'rd_receipt', components: { principal: '0.01' } });
     }));
     for (let start = 0; start < batch.length; start += 8) {
       await Promise.all(batch.slice(start, start + 8).map((input) => post(input)));
@@ -248,19 +288,8 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   });
 
   await t.test('bank clearance is exact, unique and required for a payout and its reversal', async () => {
-    const bank = await prisma.bankAccount.create({ data: {
-      ...scope, name: 'Synthetic settlement bank', bankName: 'Synthetic bank', accountNo: '0000000000',
-      ledgerAccountId: chart.get(accounts.bank_account)!, openingAsOf: date,
-    } });
-    const statement = await prisma.bankStatement.create({ data: {
-      bankAccountId: bank.id, fileName: 'synthetic.csv', fileFormat: 'csv', statementFrom: date,
-      statementTo: date, openingBalance: 0, closingBalance: 0, importedById: maker.id,
-    } });
-    const evidence = async (reference: string, debit: string, credit: string) => prisma.bankStatementLine.create({
-      data: { statementId: statement.id, postingDate: date, reference, description: 'Synthetic settlement', debit, credit },
-    });
-    const payout = { ...await decision('payout', 'payInterest', 'dep'), kind: 'interest_paid' as const, subjectRef: 'dep',
-      components: { net: '804.17', withholding: '50' } };
+    const payoutDraft = { kind: 'interest_paid', components: { net: '804.17', withholding: '50' } } as const;
+    const payout = await decision('payout', 'payInterest', 'dep', payoutDraft);
     await assert.rejects(post(payout), /NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED/);
     const incorrect = await evidence('payout', '804.16', '0');
     await assert.rejects(post({ ...payout, settlementLineId: incorrect.id }), /NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED/);
@@ -270,11 +299,11 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(posted.event.bankEvidenceId, confirmed.id);
     const payoutCash = await prisma.accountEntry.findFirstOrThrow({ where: { ...scope, id: posted.event.cashEntryId! } });
     assert.equal(payoutCash.amount.toFixed(2), '804.17');
-    const duplicate = await decision('different-payout', 'payInterest', 'dep');
+    const duplicate = await decision('different-payout', 'payInterest', 'dep', payoutDraft);
     await assert.rejects(post({ ...payout, ...duplicate, settlementLineId: confirmed.id }), /NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED/);
     await assert.rejects(prisma.bankStatementLine.update({ where: { id: confirmed.id }, data: { status: 'unmatched' } }),
       /IMMUTABLE_NIDHI_BANK_EVIDENCE/);
-    const undo = { ...await decision('payout-returned', 'correctFinancialEvent', 'dep'), originalId: posted.event.id };
+    const undo = await decision('payout-returned', 'correctFinancialEvent', 'dep', { originalId: posted.event.id });
     await assert.rejects(runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, undo)),
       /NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED/);
     const returned = await evidence('payout-returned', '0', '804.17');
@@ -284,18 +313,20 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   });
 
   await t.test('internal handover and independently authorized branch clearing balance without cash duplication', async () => {
-    const combined = await post({ ...await decision('mixed-receipt', 'collectMixedReceipt', 'receipt'),
-      kind: 'mixed_collection', subjectRef: 'receipt', components: { deposit: '1100', principal: '2000', interest: '500' } });
+    const combined = await post(await decision('mixed-receipt', 'collectMixedReceipt', 'receipt', {
+      kind: 'mixed_collection', components: { deposit: '1100', principal: '2000', interest: '500' } }));
     const receipt = await prisma.accountEntry.findFirstOrThrow({ where: { ...scope, id: combined.event.cashEntryId! } });
     assert.equal(receipt.amount.toFixed(2), '3600.00');
     assert.equal(await prisma.accountEntry.count({ where: { ...scope, referenceId: combined.event.id } }), 1);
     const mixedJournal = await prisma.journalEntry.findFirstOrThrow({ where: { ...scope, id: combined.event.journalEntryId } });
     assert.equal(mixedJournal.totalCredit.toFixed(2), '3600.00');
-    const handover = await post({ ...await decision('handover', 'transferBranchCash', 'agent'),
-      kind: 'cash_handover', subjectRef: 'agent', components: { amount: '10.01' } });
+    const handover = await post(await decision('handover', 'transferBranchCash', 'agent', {
+      kind: 'cash_handover', components: { amount: '10.01' },
+    }));
     assert.equal(handover.event.cashEntryId, null);
-    const out = await post({ ...await decision('branch-transfer-out', 'transferBranchCash', south.id),
-      sourceRef: 'branch-transfer', kind: 'branch_transfer_out', subjectRef: south.id, components: { amount: '250.01' } });
+    const out = await post(await decision('branch-transfer-out', 'transferBranchCash', south.id, {
+      kind: 'branch_transfer_out', components: { amount: '250.01' },
+    }, { sourceRef: 'branch-transfer' }));
     assert.equal(out.event.cashEntryId, null);
     const pending = await reconcileNidhiBranchPair(checkerActor, south.id, day);
     assert.deepEqual(pending.map(({ clearingNet, matched }) => [clearingNet, matched]), [['250.01', false]]);
@@ -305,15 +336,17 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     } });
     // Appoint the destination branch maker for this separate acceptance.
     process.env.NIDHI_POLICY_MAKER_ID = destinationMaker.id;
-    const accepted = { ...await decision('branch-transfer-in', 'transferBranchCash', north.id, validUntil,
-      { ...makerActor, branchId: south.id, userId: destinationMaker.id }),
-    sourceRef: 'branch-transfer', kind: 'branch_transfer_in' as const, subjectRef: north.id };
-    await assert.rejects(post({ ...accepted, components: { amount: '250.00' } }, wrongBranchActor), /NIDHI_LEDGER_TRANSFER_UNMATCHED/);
-    assert.equal((await post({ ...accepted, components: { amount: '250.01' } }, wrongBranchActor)).event.cashEntryId, null);
+    const destination = { ...makerActor, branchId: south.id, userId: destinationMaker.id };
+    const wrongAmount = await decision('branch-transfer-in-wrong', 'transferBranchCash', north.id,
+      { kind: 'branch_transfer_in', components: { amount: '250.00' } }, { actor: destination, sourceRef: 'branch-transfer' });
+    await assert.rejects(post(wrongAmount, wrongBranchActor), /NIDHI_LEDGER_TRANSFER_UNMATCHED/);
+    const accepted = await decision('branch-transfer-in', 'transferBranchCash', north.id,
+      { kind: 'branch_transfer_in', components: { amount: '250.01' } }, { actor: destination, sourceRef: 'branch-transfer' });
+    assert.equal((await post(accepted, wrongBranchActor)).event.cashEntryId, null);
     const matched = await reconcileNidhiBranchPair(checkerActor, south.id, day);
     assert.deepEqual(matched.map(({ clearingNet, matched }) => [clearingNet, matched]), [['0.00', true]]);
     process.env.NIDHI_POLICY_MAKER_ID = maker.id;
-    const pairedUndo = { ...await decision('paired-undo', 'correctFinancialEvent', south.id), originalId: out.event.id };
+    const pairedUndo = await decision('paired-undo', 'correctFinancialEvent', south.id, { originalId: out.event.id });
     await assert.rejects(runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, pairedUndo)),
       /NIDHI_LEDGER_TRANSFER_PAIRED/);
   });

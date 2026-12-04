@@ -3620,6 +3620,8 @@ model NidhiLedgerOutbox {
   eventId     String    @id @map("event_id")
   createdAt   DateTime  @default(now()) @map("created_at")
   deliveredAt DateTime? @map("delivered_at")
+  claimToken String?   @map("claim_token")
+  claimUntil DateTime? @map("claim_until")
 
   event NidhiFinancialEvent @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

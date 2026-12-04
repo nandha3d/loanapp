@@ -10,7 +10,6 @@ type Rule = {
   command: NidhiCommand;
   components: Readonly<Record<string, Leg>>;
   cash?: readonly [NidhiPostingKey, 'receipt' | 'payment', 'cash' | 'bank'];
-  requiresBankEvidence?: true;
 };
 
 // Candidate postings for synthetic verification. Changes to recognition and product
@@ -22,7 +21,7 @@ const rules = {
   share_subscription: { command: 'allotShares', components: { subscription: ['bank_account', 'share_subscription_pending'] }, cash: ['bank_account', 'receipt', 'bank'] },
   share_allotment: { command: 'allotShares', components: { allotment: ['share_subscription_pending', 'share_capital'] } },
   loan_funded: { command: 'fundSecuredLoan', components: { principal: ['loan_receivable', 'bank_account'] },
-    cash: ['bank_account', 'payment', 'bank'], requiresBankEvidence: true },
+    cash: ['bank_account', 'payment', 'bank'] },
   loan_repaid: { command: 'repayLoan', components: {
     principal: ['branch_cash', 'loan_receivable'], interest: ['branch_cash', 'loan_interest_receivable'],
   }, cash: ['branch_cash', 'receipt', 'cash'] },
@@ -33,7 +32,7 @@ const rules = {
   interest_capitalized: { command: 'renewDeposit', components: { interest: ['interest_payable', 'fd_liability'] } },
   interest_paid: { command: 'payInterest', components: {
     net: ['interest_payable', 'bank_account'], withholding: ['interest_payable', 'tds_payable'],
-  }, cash: ['bank_account', 'payment', 'bank'], requiresBankEvidence: true },
+  }, cash: ['bank_account', 'payment', 'bank'] },
   fd_matured: { command: 'closeDeposit', components: {
     principal: ['fd_liability', 'matured_payable'], interest: ['interest_payable', 'matured_payable'],
   } },
@@ -41,7 +40,7 @@ const rules = {
     principal: ['rd_liability', 'matured_payable'], interest: ['interest_payable', 'matured_payable'],
   } },
   maturity_paid: { command: 'closeDeposit', components: { amount: ['matured_payable', 'bank_account'] },
-    cash: ['bank_account', 'payment', 'bank'], requiresBankEvidence: true },
+    cash: ['bank_account', 'payment', 'bank'] },
   maturity_unclaimed: { command: 'closeDeposit', components: { amount: ['matured_payable', 'unclaimed_payable'] } },
   cash_handover: { command: 'transferBranchCash', components: { amount: ['branch_cash', 'agent_cash'] } },
   branch_transfer_out: { command: 'transferBranchCash', components: { amount: ['interbranch_clearing', 'branch_cash'] } },
@@ -96,7 +95,7 @@ export function planNidhiPosting(kind: NidhiPostingKind, components: Record<stri
     ...journal,
     command: rule.command,
     allocation,
-    requiresBankEvidence: rule.requiresBankEvidence === true,
+    requiresBankEvidence: rule.cash?.[2] === 'bank',
     cash: cash && !cashAmount.isZero() ? { type: cash[1], category: cash[2], amount: cashAmount } : null,
   };
 }
