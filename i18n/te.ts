@@ -1,5 +1,12 @@
 export const te = {
   nidhi: {
+    members: 'సభ్యులు',
+    memberNumber: 'సభ్యుని సంఖ్య',
+    shares: 'షేర్లు',
+    membership: 'సభ్యత్వం',
+    kycVerified: 'కేవైసీ ధృవీకరించబడింది',
+    kycPending: 'కేవైసీ పెండింగ్‌లో ఉంది',
+    noMembers: 'సభ్యులు ఎవరూ కనబడలేదు.',
     workspace: 'సిబ్బంది కార్యస్థలం', readOnlySandbox: 'చూడటానికి మాత్రమే ఉన్న పరీక్షా వాతావరణం',
     username: 'వినియోగదారు పేరు', password: 'పాస్‌వర్డ్', code: 'ధృవీకరణ కోడ్ (ప్రారంభించి ఉంటే)',
     signIn: 'సైన్ ఇన్ చేయండి', signOut: 'సైన్ అవుట్ చేయండి', branch: 'శాఖ', search: 'వెతకండి', next: 'తదుపరి పేజీ',

@@ -3,18 +3,43 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
+import 'package:zolofund/core/network/dio_client.dart';
 import 'package:zolofund/data/repositories/customer_repository.dart';
 import 'package:zolofund/data/services/loan_service.dart';
 import 'package:zolofund/shared/widgets/branch_switcher.dart';
 
-typedef _Record = ({String code, String name, String subtitle});
-typedef _Search = ({bool loans, String query});
+typedef _Record = ({String code, String name, String subtitle, bool? verified});
+enum _Directory { customers, loans, members }
+typedef _Search = ({_Directory directory, String query, String sharesLabel});
 
 final _recordsProvider = FutureProvider.autoDispose
     .family<List<_Record>, _Search>((ref, search) async {
   final user = ref.watch(authControllerProvider).user;
   if (user == null || !user.isNidhiSandbox) return [];
-  if (search.loans) {
+  if (search.directory == _Directory.members) {
+    if (!user.hasModule('nidhi-members')) return [];
+    final dio = ref.watch(dioProvider);
+    final result = <_Record>[];
+    String? cursor;
+    for (var page = 0; page < 50; page++) {
+      final response = await dio.get<Map<String, dynamic>>(
+        '/nidhi/members',
+        queryParameters: {'q': search.query, 'limit': 100, if (cursor != null) 'cursor': cursor},
+      );
+      final envelope = response.data!;
+      final rows = (envelope['data'] as List<dynamic>).cast<Map<String, dynamic>>();
+      result.addAll(rows.map((row) => (
+        code: row['memberNumber'] as String,
+        name: row['name'] as String,
+        subtitle: "${row['customerCode']} · ${search.sharesLabel} ${row['shareCount']}",
+        verified: row['kycStatus'] == 'verified',
+      )));
+      cursor = (envelope['pagination'] as Map<String, dynamic>?)?['nextCursor'] as String?;
+      if (cursor == null) break;
+    }
+    return result;
+  }
+  if (search.directory == _Directory.loans) {
     if (!user.hasModule('loans')) return [];
     final loans = await ref.watch(loanServiceProvider).list(q: search.query);
     return [
@@ -23,6 +48,7 @@ final _recordsProvider = FutureProvider.autoDispose
           code: loan['loanCode'] as String,
           name: (loan['customer'] as Map<String, dynamic>)['name'] as String,
           subtitle: loan['principalDisplay'] as String,
+          verified: null,
         ),
     ];
   }
@@ -34,7 +60,8 @@ final _recordsProvider = FutureProvider.autoDispose
       (
         code: customer.customerCode,
         name: customer.name,
-        subtitle: customer.phone
+        subtitle: customer.phone,
+        verified: null,
       ),
   ];
 });
@@ -47,7 +74,7 @@ class NidhiWorkspaceScreen extends ConsumerStatefulWidget {
 }
 
 class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
-  bool _loans = false;
+  _Directory _directory = _Directory.customers;
   String _query = '';
   final _search = TextEditingController();
 
@@ -66,8 +93,14 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
     if (user == null || !user.isNidhiSandbox) return const SizedBox.shrink();
     final hasCustomers = user.hasModule('customers');
     final hasLoans = user.hasModule('loans');
-    final search =
-        (loans: hasLoans && (_loans || !hasCustomers), query: _query);
+    final hasMembers = user.hasModule('nidhi-members');
+    final directories = {
+      if (hasCustomers) _Directory.customers: 'nav.customers',
+      if (hasLoans) _Directory.loans: 'nav.loans',
+      if (hasMembers) _Directory.members: 'nidhi.members',
+    };
+    final directory = directories.containsKey(_directory) || directories.isEmpty ? _directory : directories.keys.first;
+    final search = (directory: directory, query: _query, sharesLabel: t.x('nidhi.shares'));
     final records = ref.watch(_recordsProvider(search));
     final colors = Theme.of(context).colorScheme;
 
@@ -94,20 +127,16 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                 children: [
                   Text(t.x('nidhi.read_only_sandbox')),
                   const BranchSwitcherLabel(),
-                  if (hasCustomers && hasLoans)
+                  if (directories.length > 1)
                     Wrap(
                       spacing: 8,
                       children: [
-                        ChoiceChip(
-                          label: Text(t.x('nav.customers')),
-                          selected: !_loans,
-                          onSelected: (_) => setState(() => _loans = false),
-                        ),
-                        ChoiceChip(
-                          label: Text(t.x('nav.loans')),
-                          selected: _loans,
-                          onSelected: (_) => setState(() => _loans = true),
-                        ),
+                        for (final entry in directories.entries)
+                          ChoiceChip(
+                            label: Text(t.x(entry.value)),
+                            selected: directory == entry.key,
+                            onSelected: (_) => setState(() => _directory = entry.key),
+                          ),
                       ],
                     ),
                   TextField(
@@ -146,7 +175,12 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                           final item = items[index];
                           return ListTile(
                             title: Text(item.name),
-                            subtitle: Text('${item.code}\n${item.subtitle}'),
+                            subtitle: Text([
+                              item.code,
+                              item.subtitle,
+                              if (item.verified != null)
+                                t.x(item.verified! ? 'nidhi.kycVerified' : 'nidhi.kycPending'),
+                            ].join('\n')),
                             isThreeLine: true,
                           );
                         },

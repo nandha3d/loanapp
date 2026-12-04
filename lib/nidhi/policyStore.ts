@@ -155,7 +155,7 @@ export async function recordSandboxPolicyDecision(actor: NidhiPolicyActor, input
   const where = { tenantId_appType_branchId_decisionRef: { tenantId, appType, branchId, decisionRef } };
 
   return prisma.$transaction(async (tx) => {
-    await assertSandboxPolicyAuthority(tx, actor, /^ledger-[a-f0-9]{64}$/.test(decisionRef) ? 'make' : 'evaluate');
+    await assertSandboxPolicyAuthority(tx, actor, /^(ledger|nidhi)-[a-f0-9]{64}$/.test(decisionRef) ? 'make' : 'evaluate');
     const prior = await tx.nidhiPolicyDecision.findUnique({ where });
     if (prior) {
       if (prior.inputHash !== inputHash) throw new Error('NIDHI_POLICY_DECISION_REFERENCE_CONFLICT');

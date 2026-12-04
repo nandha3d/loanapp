@@ -1,6 +1,9 @@
 import { NIDHI_APP_TYPE } from './edition';
 
 const commandRules = {
+  admitMember: ['N02'],
+  verifyNominees: ['N02', 'N13'],
+  approveShareTerms: ['N02', 'N03'],
   publishDepositProduct: ['N01', 'N05', 'N06', 'N13'],
   allotShares: ['N02', 'N03'],
   transferShares: ['N02', 'N03'],

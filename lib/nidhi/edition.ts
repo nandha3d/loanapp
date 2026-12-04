@@ -63,6 +63,7 @@ const mobileSessionWrites = new Set([
 ]);
 const mobileReads = new Set([
   '/api/v1/auth/me', '/api/v1/auth/me/branches', '/api/v1/customers', '/api/v1/loans',
+  '/api/v1/nidhi/members',
 ]);
 const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
 const webAuthReads = new Set(['/api/auth/csrf', '/api/auth/providers', '/api/auth/session']);
@@ -104,12 +105,12 @@ export function hasNidhiSandboxCapability(capability: string): boolean {
   return Object.hasOwn(capabilities, capability) && capabilities[capability as keyof typeof capabilities];
 }
 
-export function nidhiSandboxAccess() {
+export function nidhiSandboxAccess(membersRead = false) {
   return {
     edition: 'NIDHI_CORE',
     productName: NIDHI_PRODUCT_NAME,
-    enabledModules: ['customers', 'loans'],
-    capabilities: { ...capabilities },
+    enabledModules: membersRead ? ['customers', 'loans', 'nidhi-members'] : ['customers', 'loans'],
+    capabilities: { ...capabilities, membersRead },
     gpsTrackingEnabled: false,
     npaEnabled: false,
     kycEnabled: false,

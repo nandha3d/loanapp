@@ -1,5 +1,12 @@
 export const hi = {
   nidhi: {
+    members: 'सदस्य',
+    memberNumber: 'सदस्य संख्या',
+    shares: 'शेयर',
+    membership: 'सदस्यता',
+    kycVerified: 'केवाईसी सत्यापित',
+    kycPending: 'केवाईसी लंबित',
+    noMembers: 'कोई सदस्य नहीं मिला।',
     workspace: 'कर्मचारी कार्यक्षेत्र', readOnlySandbox: 'केवल देखने के लिए परीक्षण परिवेश',
     username: 'उपयोगकर्ता नाम', password: 'पासवर्ड', code: 'प्रमाणीकरण कोड (यदि चालू है)',
     signIn: 'साइन इन करें', signOut: 'साइन आउट करें', branch: 'शाखा', search: 'खोजें', next: 'अगला पृष्ठ',

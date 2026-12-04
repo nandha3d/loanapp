@@ -1,5 +1,12 @@
 export const ml = {
   nidhi: {
+    members: 'അംഗങ്ങൾ',
+    memberNumber: 'അംഗത്വ നമ്പർ',
+    shares: 'ഓഹരികൾ',
+    membership: 'അംഗത്വം',
+    kycVerified: 'കെവൈസി പരിശോധിച്ചു',
+    kycPending: 'കെവൈസി തീർപ്പായിട്ടില്ല',
+    noMembers: 'അംഗങ്ങളെ കണ്ടെത്തിയില്ല.',
     workspace: 'ജീവനക്കാരുടെ പ്രവർത്തന ഇടം', readOnlySandbox: 'കാണാൻ മാത്രമുള്ള പരീക്ഷണ പരിസരം',
     username: 'ഉപയോക്തൃനാമം', password: 'പാസ്‌വേഡ്', code: 'സ്ഥിരീകരണ കോഡ് (പ്രവർത്തനക്ഷമമാക്കിയെങ്കിൽ)',
     signIn: 'സൈൻ ഇൻ ചെയ്യുക', signOut: 'സൈൻ ഔട്ട് ചെയ്യുക', branch: 'ശാഖ', search: 'തിരയുക', next: 'അടുത്ത പേജ്',
