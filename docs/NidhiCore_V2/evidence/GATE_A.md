@@ -2,7 +2,7 @@
 
 **Status:** Synthetic readiness verified for edition isolation, scoped web and Flutter reads, and independent policy review. Dedicated deployment, signed statutory applicability, provider provisioning, and real-device UAT are open release checks. Production activation is disabled.
 
-**Branch:** `nidhi-care`. Evidence was collected on 3 December 2026 against the Gate A implementation. Existing module removals and V2 specifications were present before this work. The suggested feature branch names serve as workstream labels on `nidhi-care`.
+**Branch:** `feature/nidhi-financial-foundation` targets `nidhi-care` in `nandha3d/loanapp`. Evidence was collected on 3 December 2026 against the same implementation commits. Existing local module removals and specification drafts were left in the original checkout.
 
 ## Requirement trace
 

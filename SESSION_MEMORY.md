@@ -164,3 +164,9 @@
 ### 2026-12-03 — NidhiCore Gate B journal precision
 
 - Added exact journal and scoped reversal preparation in `lib/accounting/journalInput.ts`, with synthetic tests in `tests/nidhiJournal.test.ts` and `tests/e2e-business/nidhiJournal.test.ts`. EnvKit MySQL verified exact paise storage, contention on the existing journal key, transaction rollback and reversal preparation from stored lines. Existing accounting paths are unchanged. `docs/NidhiCore_V2/evidence/GATE_B.md` records the remaining CA posting matrix, transaction, reversal persistence and reconciliation checks. Production financial activation remains disabled.
+
+### 2026-12-04 — NidhiCore feature branch and review workflow
+
+- The canonical Nidhi repository is `nandha3d/loanapp`, named `upstream` in this checkout. Its integration branch is `nidhi-care`. The earlier direct pushes reached a different repository. Created the missing canonical integration branch at the original baseline `736dcf9b` and moved the seven existing Nidhi commits onto `feature/nidhi-financial-foundation` in a clean worktree.
+- For each Nidhi feature, fast-forward from canonical `nidhi-care`, create the assigned `feature/nidhi-...` branch, commit tested changes, push that branch to `nandha3d/loanapp`, and open a pull request targeting `nidhi-care`. Wait for the other developer to review before merging or starting the next feature from the updated base. Use no direct feature commits or force-pushes on the integration branch.
+- Developer 1 coordinates the Prisma schema and migrations, accounting, deposits, and membership. Developer 2 coordinates compliance, lending, collections, teller, app configuration, global UI, and mobile. The existing foundation includes mobile work from the earlier assignment. Coordinate localization and approve API contracts jointly. Gate B remains open for accounting sign-off and transaction safeguards.
