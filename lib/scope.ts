@@ -43,6 +43,9 @@ export const SCOPED_MODELS = [
   'NidhiShareApplication',
   'NidhiShareAllotment',
   'NidhiShareTransaction',
+  'NidhiDepositLimits',
+  'NidhiDepositProduct',
+  'NidhiDepositProductVersion',
 ] as const;
 
 /**

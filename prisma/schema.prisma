@@ -3800,3 +3800,62 @@ model NidhiShareTransaction {
   @@index([tenantId, appType, branchId, memberProfileId, id], map: "nidhi_share_register_idx")
   @@map("nidhi_share_transactions")
 }
+
+model NidhiDepositLimits {
+  id              String    @id @default(cuid()) @db.VarChar(128)
+  tenantId        String    @map("tenant_id")
+  appType         String    @map("app_type") @db.VarChar(32)
+  branchId        String    @map("branch_id")
+  policyVersionId String    @map("policy_version_id")
+  minimumFdMonths Int       @map("minimum_fd_months")
+  minimumRdMonths Int       @map("minimum_rd_months")
+  maximumMonths   Int       @map("maximum_months")
+  maximumRate     Decimal   @map("maximum_rate") @db.Decimal(9, 6)
+  maximumDepositLiability Decimal @map("maximum_deposit_liability") @db.Decimal(18, 2)
+  evidenceHash    String    @map("evidence_hash") @db.Char(64)
+  makerId         String    @map("maker_id")
+  checkerId       String?   @map("checker_id")
+  approvedAt      DateTime? @map("approved_at")
+  versions        NidhiDepositProductVersion[]
+
+  @@unique([tenantId, appType, policyVersionId], map: "nidhi_deposit_limits_policy_key")
+  @@map("nidhi_deposit_limits")
+}
+
+model NidhiDepositProduct {
+  id           String @id @default(cuid()) @db.VarChar(128)
+  tenantId     String @map("tenant_id")
+  appType      String @map("app_type") @db.VarChar(32)
+  branchId     String @map("branch_id")
+  code         String @db.VarChar(128)
+  kind         String @db.VarChar(2)
+  versions     NidhiDepositProductVersion[]
+
+  @@unique([tenantId, appType, branchId, code], map: "nidhi_deposit_product_code_key")
+  @@unique([tenantId, appType, branchId, id], map: "nidhi_deposit_product_scope_key")
+  @@map("nidhi_deposit_products")
+}
+
+model NidhiDepositProductVersion {
+  id            String    @id @default(cuid()) @db.VarChar(128)
+  tenantId      String    @map("tenant_id")
+  appType       String    @map("app_type") @db.VarChar(32)
+  branchId      String    @map("branch_id")
+  productId     String    @map("product_id") @db.VarChar(128)
+  limitsId      String    @map("limits_id") @db.VarChar(128)
+  versionCode   String    @map("version_code") @db.VarChar(128)
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime  @map("effective_to") @db.Date
+  terms         Json
+  evidenceHash  String    @map("evidence_hash") @db.Char(64)
+  makerId       String    @map("maker_id")
+  checkerId     String?   @map("checker_id")
+  approvedAt    DateTime? @map("approved_at")
+
+  product NidhiDepositProduct @relation(fields: [tenantId, appType, branchId, productId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+  limits  NidhiDepositLimits  @relation(fields: [limitsId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, productId, versionCode], map: "nidhi_deposit_version_code_key")
+  @@index([tenantId, appType, branchId, productId, effectiveFrom, effectiveTo], map: "nidhi_deposit_effective_idx")
+  @@map("nidhi_deposit_product_versions")
+}

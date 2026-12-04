@@ -4,6 +4,7 @@ const commandRules = {
   admitMember: ['N02'],
   verifyNominees: ['N02', 'N13'],
   approveShareTerms: ['N02', 'N03'],
+  approveDepositLimits: ['N01', 'N04', 'N05', 'N07'],
   publishDepositProduct: ['N01', 'N05', 'N06', 'N13'],
   allotShares: ['N02', 'N03'],
   transferShares: ['N02', 'N03'],

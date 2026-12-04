@@ -10,6 +10,7 @@ const migrations = [
   '20261204110000_nidhi_financial_ledger',
   '20261204120000_nidhi_outbox_claims',
   '20261204130000_nidhi_members_shares',
+  '20261204140000_nidhi_deposit_products',
 ];
 const schema = 'prisma/schema.prisma';
 const require = createRequire(import.meta.url);
