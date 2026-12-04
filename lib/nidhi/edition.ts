@@ -62,9 +62,16 @@ const mobileSessionWrites = new Set([
   '/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout',
 ]);
 const mobileReads = new Set([
-  '/api/v1/auth/me', '/api/v1/auth/me/branches', '/api/v1/customers', '/api/v1/loans',
+  '/api/v1/auth/me',
+  '/api/v1/auth/me/branches',
+  '/api/v1/customers',
+  '/api/v1/loans',
+  '/api/v1/nidhi/members',
+  '/api/v1/nidhi/shares/applications',
 ]);
-const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
+const mobileDetail = /^\/api\/v1\/(customers|loans|nidhi\/members)\/[\w-]+$/;
+const nidhiMemberReadSub = /^\/api\/v1\/nidhi\/members\/[\w-]+\/workspace$/;
+const nidhiMemberWrite = /^\/api\/v1\/nidhi\/(members|members\/[\w-]+\/(submit|approve|nominees)|shares\/(applications|transfer-request|[\w-]+\/(allot|approve))|loans\/quote|collections\/quote|teller\/day-close-preview|compliance\/snapshot|approvals\/evaluate)$/;
 const webAuthReads = new Set(['/api/auth/csrf', '/api/auth/providers', '/api/auth/session']);
 const webAuthWrites = new Set(['/api/auth/callback/credentials', '/api/auth/signout']);
 
@@ -82,8 +89,8 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
 export function isNidhiSandboxRoute(path: string, method: string): boolean {
   const detail = mobileDetail.test(path) && !['/api/v1/loans/calculate', '/api/v1/loans/funding'].includes(path);
   return ((method === 'GET' || method === 'HEAD') &&
-    (mobileReads.has(path) || detail)) ||
-    (method === 'POST' && mobileSessionWrites.has(path)) ||
+    (mobileReads.has(path) || detail || nidhiMemberReadSub.test(path))) ||
+    (method === 'POST' && (mobileSessionWrites.has(path) || nidhiMemberWrite.test(path))) ||
     isNidhiWebAuthRoute(path, method) || isNidhiWorkspaceRoute(path, method);
 }
 
