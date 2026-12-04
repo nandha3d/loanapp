@@ -1614,6 +1614,7 @@ model ChitGroup {
   foremen                 ChitGroupForeman[]
   poolTransactions        ChitPoolTransaction[]
   roomMessages            ChitRoomMessage[]
+  statutoryDeposits       ChitStatutoryDeposit[]
 
   @@unique([tenantId, groupCode])
   @@index([tenantId, appType, status])
@@ -1661,6 +1662,41 @@ model ChitMember {
   @@index([customerId], map: "chit_members_customer_id_fkey")
   @@index([chitGroupId, ticketNo])
   @@map("chit_members")
+}
+
+model ChitStatutoryDeposit {
+  id                      String    @id @default(cuid())
+  tenantId                String    @map("tenant_id")
+  appType                 String    @default("chitfunds") @map("app_type")
+  branchId                String?   @map("branch_id")
+  chitGroupId             String    @map("chit_group_id")
+  auctionId               String?   @map("auction_id")
+  periodNumber            Int       @default(1) @map("period_number")
+  depositName             String    @default("Foreman Statutory Security Deposit (Registrar FDR)") @map("deposit_name")
+  depositType             String    @default("APPROVED_BANK_FDR") @map("deposit_type")
+  bankName                String    @default("") @map("bank_name")
+  bankBranch              String?   @map("bank_branch")
+  receiptOrFdrNo          String    @map("receipt_or_fdr_no")
+  registrarOffice         String?   @map("registrar_office")
+  depositAmount           Decimal   @map("deposit_amount") @db.Decimal(14, 2)
+  depositDate             DateTime  @map("deposit_date")
+  releaseRule             String    @default("TWO_MONTHS") @map("release_rule")
+  eligibleReleaseDate     DateTime? @map("eligible_release_date")
+  status                  String    @default("deposited_pledged")
+  releasedAt              DateTime? @map("released_at")
+  releaseOrderNo          String?   @map("release_order_no")
+  releasedAmount          Decimal?  @map("released_amount") @db.Decimal(14, 2)
+  creditedToCompanyLedger Boolean   @default(false) @map("credited_to_company_ledger")
+  notes                   String?   @db.Text
+  createdBy               String?   @map("created_by")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+  chitGroup               ChitGroup @relation(fields: [chitGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([chitGroupId, periodNumber, receiptOrFdrNo])
+  @@index([tenantId, appType, branchId, status])
+  @@index([chitGroupId, periodNumber])
+  @@map("chit_statutory_deposits")
 }
 
 model ChitAuction {

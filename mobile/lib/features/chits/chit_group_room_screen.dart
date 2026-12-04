@@ -162,6 +162,7 @@ class _ChitGroupRoomScreenState extends ConsumerState<ChitGroupRoomScreen> {
 
   Future<void> _openSettingsSheet(Map<String, dynamic> group) async {
     String mode = (group['roomChatMode'] as String?) ?? 'open';
+    bool hideOtherMembers = (group['hideOtherMembers'] as bool?) ?? false;
     final pinCtrl =
         TextEditingController(text: group['pinnedAnnouncement'] as String? ?? '');
     final remCtrl = TextEditingController();
@@ -205,7 +206,15 @@ class _ChitGroupRoomScreenState extends ConsumerState<ChitGroupRoomScreen> {
                   border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Hide other members & proxy names'),
+                subtitle: const Text('Members only see their own seat in the mobile app'),
+                value: hideOtherMembers,
+                onChanged: (val) => setLocal(() => hideOtherMembers = val),
+              ),
+              const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -215,6 +224,7 @@ class _ChitGroupRoomScreenState extends ConsumerState<ChitGroupRoomScreen> {
                           widget.groupId,
                           roomChatMode: mode,
                           pinnedAnnouncement: pinCtrl.text.trim(),
+                          hideOtherMembersInMobile: hideOtherMembers,
                         );
                     await _loadRoom(silent: true);
                   },
@@ -386,7 +396,7 @@ class _ChitGroupRoomScreenState extends ConsumerState<ChitGroupRoomScreen> {
                             Text(
                               activeAuction['leadingBid'] != null
                                   ? 'Leading: ${fmt.format((activeAuction['leadingBid']['prizeAmount'] as num).toDouble())} '
-                                      '(#${activeAuction['leadingBid']['ticketNo']} ${activeAuction['leadingBid']['memberName']})'
+                                      '(${activeAuction['leadingBid']['ticketNo'] != null ? '#${activeAuction['leadingBid']['ticketNo']} ' : ''}${activeAuction['leadingBid']['memberName']})'
                                   : 'Max Prize: ${fmt.format(((bounds?['nextValidPrize'] ?? group?['chitValue'] ?? 0) as num).toDouble())}',
                               style: AppTypography.caption,
                             ),

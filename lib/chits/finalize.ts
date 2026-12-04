@@ -13,7 +13,8 @@ import { postRoomSettlementCard } from './groupRoom';
 type FinalizeScope = { tenantId: string; appType: string; userId?: string | null };
 
 // Distributes the per-ticket dividend according to the group's configuration.
-// ADJUST_NEXT_DUE credits only the immediately following period; ACCUMULATE and
+// ADJUST_NEXT_DUE credits only the immediately following period; ADJUST_CURRENT_DUE
+// credits the current period itself (for unpaid subscriptions); ACCUMULATE and
 // DEFERRED_BONUS_POOL record accruals without cash movement; CASH_PAYOUT moves cash.
 export async function applyDividendDistribution(
   tx: any,
@@ -64,12 +65,14 @@ export async function applyDividendDistribution(
     if (amount <= 0) continue;
     eligibleTicketCount++;
 
-    if (group.dividendDistribution === 'ADJUST_NEXT_DUE') {
-      const nextSubs = await tx.chitSubscription.findMany({
-        where: { memberId: member.id, periodNumber: params.periodNumber + 1, status: { not: 'paid' } },
+    if (group.dividendDistribution === 'ADJUST_NEXT_DUE' || group.dividendDistribution === 'ADJUST_CURRENT_DUE') {
+      const targetPeriod =
+        group.dividendDistribution === 'ADJUST_CURRENT_DUE' ? params.periodNumber : params.periodNumber + 1;
+      const targetSubs = await tx.chitSubscription.findMany({
+        where: { memberId: member.id, periodNumber: targetPeriod, status: { not: 'paid' } },
         select: { id: true, dueAmount: true },
       });
-      for (const sub of nextSubs) {
+      for (const sub of targetSubs) {
         await tx.chitSubscription.update({
           where: { id: sub.id },
           data: {

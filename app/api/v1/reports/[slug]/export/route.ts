@@ -6,7 +6,8 @@ import { getReportDefinitionForAppType } from '@/lib/reports/catalog';
 import type { AppType } from '@/lib/appConfig';
 import { toCSV } from '@/lib/reports/csv';
 import { toWorkbook } from '@/lib/reports/excel';
-import { TableReportPDF } from '@/lib/reports/pdf';
+import { TableReportPDF, GstFilingReportPDF } from '@/lib/reports/pdf';
+import { resolveChitPdfBranding } from '@/lib/chits/periodReport';
 import { resolvePdfLang } from '@/lib/reports/pdfFonts';
 import { getCurrentLanguage, getDictionarySync } from '@/lib/i18n';
 import { getBranding, getSetting } from '@/lib/tenant';
@@ -96,16 +97,32 @@ export async function GET(
     const tenantLang = await getCurrentLanguage(context.tenantId);
     const lang = resolvePdfLang(searchParams.get('lang') ?? tenantLang);
     const dict = getDictionarySync(lang);
-    const branding = await getBranding(context.tenantId);
-    const currencySymbol = await getSetting(context.tenantId, 'currency_symbol', '₹');
+    const [branding, currencySymbol, acctSettings, chitBranding] = await Promise.all([
+      getBranding(context.tenantId),
+      getSetting(context.tenantId, 'currency_symbol', '₹'),
+      prisma.accountingSettings.findUnique({
+        where: { tenantId: context.tenantId },
+        select: { gstin: true, state: true },
+      }),
+      resolveChitPdfBranding(context.tenantId),
+    ]);
 
-    // Populate metadata for export files
+    // Populate metadata for export files (preserving builder-supplied sections/template)
     payload.meta = {
+      ...payload.meta,
       from,
       to,
       branchName: branding.appTagline || 'All Branches',
-      appName: branding.appName || 'ZoloFund',
+      appName: chitBranding.tenantName || branding.appName || 'ZoloFund',
       currencySymbol,
+      companyAddress: chitBranding.companyAddress || null,
+      companyPhone: chitBranding.companyPhone || null,
+      gstin: acctSettings?.gstin || null,
+      placeOfSupply: acctSettings?.state || null,
+      logoDataUri: chitBranding.logoDataUri || null,
+      primaryColor: effectiveAppType === 'chitfunds' ? chitBranding.theme.primary : '#2563EB',
+      primaryDark: effectiveAppType === 'chitfunds' ? chitBranding.theme.primaryDark : '#1E40AF',
+      primaryTint: effectiveAppType === 'chitfunds' ? chitBranding.theme.primaryLight : '#EFF6FF',
     };
 
     if (format === 'csv') {
@@ -129,8 +146,9 @@ export async function GET(
     }
 
     if (format === 'pdf') {
+      const PdfTemplate = payload.meta?.template === 'gst-filing' ? GstFilingReportPDF : TableReportPDF;
       const pdfBuffer = await renderToBuffer(
-        createElement(TableReportPDF, { payload, dict, lang }) as any
+        createElement(PdfTemplate, { payload, dict, lang }) as any
       );
       return new NextResponse(new Uint8Array(pdfBuffer), {
         headers: {

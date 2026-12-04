@@ -160,6 +160,7 @@ export type ChitEngineConfig = {
     bidIncrementMultiple: number;
     strictBidMultiple?: boolean;
     allowConsecutiveSelfBid?: boolean;
+    bidInputMode?: 'PRIZE_DESCENDING' | 'DISCOUNT_ASCENDING';
   };
   dividendDistributionMode:
     | 'ALL_MEMBERS'
@@ -225,6 +226,9 @@ export type ChitEngineConfig = {
     monthlyLoanInterestPct: number;
     maxLoanMultiplier: number;
     adminExpensePerCycle: number;
+  };
+  memberPrivacy?: {
+    hideOtherMembersInMobile?: boolean;
   };
   seasonalDates?: string[];
   meetingSchedule?: {
@@ -687,6 +691,11 @@ export function parseChitEngineConfig(
       ...(dr.allowConsecutiveSelfBid !== undefined || dr.allow_consecutive_self_bid !== undefined
         ? { allowConsecutiveSelfBid: Boolean(dr.allowConsecutiveSelfBid ?? dr.allow_consecutive_self_bid) }
         : {}),
+      ...(dr.bidInputMode === 'DISCOUNT_ASCENDING' || dr.bid_input_mode === 'DISCOUNT_ASCENDING'
+        ? { bidInputMode: 'DISCOUNT_ASCENDING' as const }
+        : dr.bidInputMode === 'PRIZE_DESCENDING' || dr.bid_input_mode === 'PRIZE_DESCENDING'
+          ? { bidInputMode: 'PRIZE_DESCENDING' as const }
+          : {}),
     },
     dividendDistributionMode: (legacyDivDist ?? base.dividendDistributionMode) as ChitEngineConfig['dividendDistributionMode'],
     foremanCompensation: {
@@ -731,6 +740,15 @@ export function parseChitEngineConfig(
     hybridSplitPhase: obj.hybridSplitPhase ?? base.hybridSplitPhase,
     ascaPool: obj.ascaPool ?? base.ascaPool,
     seasonalDates: obj.seasonalDates ?? base.seasonalDates,
+    ...(obj.memberPrivacy && typeof obj.memberPrivacy === 'object'
+      ? {
+          memberPrivacy: {
+            hideOtherMembersInMobile: Boolean(
+              obj.memberPrivacy.hideOtherMembersInMobile ?? obj.memberPrivacy.hide_other_members_in_mobile,
+            ),
+          },
+        }
+      : {}),
     ...(obj.meetingSchedule && typeof obj.meetingSchedule === 'object'
       ? {
           meetingSchedule: {

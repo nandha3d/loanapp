@@ -531,6 +531,7 @@ class CustomerLiveAuctionState {
     this.winnerIsMe = false,
     this.latestMessages = const [],
     this.seats = const [],
+    this.hideOtherMembers = false,
     this.bell = const ChitBellState(enabled: false, bellsRung: 0, bellCount: 0, intervalSeconds: 60, autoClose: true),
   });
 
@@ -556,6 +557,7 @@ class CustomerLiveAuctionState {
   final String? winnerTicketNo;
   final bool winnerIsMe;
   final List<RoomMessage> latestMessages;
+  final bool hideOtherMembers;
   final ChitBellState bell;
 
   bool get roomLive => roomStatus == 'open' || roomStatus == 'extended';
@@ -614,6 +616,7 @@ class CustomerLiveAuctionState {
           : seatsRaw
               .map((dynamic e) => CustomerSeat.fromJson(e as Map<String, dynamic>))
               .toList(growable: false),
+      hideOtherMembers: (j['hideOtherMembers'] as bool?) ?? false,
       bell: ChitBellState.fromJson(j['bell'] as Map<String, dynamic>?),
     );
   }

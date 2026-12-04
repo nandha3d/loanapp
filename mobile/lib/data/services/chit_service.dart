@@ -494,6 +494,7 @@ class ChitService {
     String groupId, {
     required String roomChatMode,
     String? pinnedAnnouncement,
+    bool? hideOtherMembersInMobile,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       Endpoints.chitGroupRoom(groupId),
@@ -501,6 +502,8 @@ class ChitService {
         'action': 'settings',
         'roomChatMode': roomChatMode,
         'pinnedAnnouncement': pinnedAnnouncement,
+        if (hideOtherMembersInMobile != null)
+          'hideOtherMembersInMobile': hideOtherMembersInMobile,
       },
     );
     unwrapEnvelope(res, (_) => null);

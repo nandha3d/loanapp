@@ -59,6 +59,7 @@ import {
   resolveEngineTypeFromGroup,
 } from '@/lib/chits/engineTypes';
 import type { ChitGroupDividendLedger } from '@/lib/chits/memberDividendLedger';
+import ChitStatutoryDepositPanel, { type StatutoryDepositItem } from '@/components/chits/ChitStatutoryDepositPanel';
 import {
   ChitHeroBarsBg,
   ChitKpiSparkline,
@@ -74,6 +75,7 @@ interface ChitGroupDetailClientProps {
   customers?: Array<{ id: string; name: string; customerCode: string }>;
   cashDenominationMode?: CashDenominationMode;
   canExportStatutoryRegisters?: boolean;
+  statutoryDeposits?: StatutoryDepositItem[];
   currencySymbol: string;
   lang?: string;
   dict: any;
@@ -87,6 +89,7 @@ export default function ChitGroupDetailClient({
   customers = [],
   cashDenominationMode = 'OPTIONAL',
   canExportStatutoryRegisters = false,
+  statutoryDeposits = [],
   currencySymbol,
   lang,
   dict,
@@ -1689,6 +1692,16 @@ export default function ChitGroupDetailClient({
             );
           })}
         </div>
+        <ChitStatutoryDepositPanel
+          groupId={group.id}
+          groupName={group.name}
+          chitValue={Number(group.chitValue || 0)}
+          approvedBank={group.approvedBank}
+          registrarOffice={group.registrarOffice}
+          deposits={statutoryDeposits}
+          currencySymbol={currencySymbol}
+          dict={dict}
+        />
       </div>
       )}
 

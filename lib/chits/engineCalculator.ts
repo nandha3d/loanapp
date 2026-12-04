@@ -810,7 +810,9 @@ export function computeSubscriptionBalances(
   const penaltyAmount = Number(sub.penaltyAmount || 0);
   const paidAmount = Number(sub.paidAmount || 0);
 
-  const isAdjustedInDue = (dividendDistribution ?? 'ADJUST_NEXT_DUE') === 'ADJUST_NEXT_DUE';
+  const isAdjustedInDue = ['ADJUST_NEXT_DUE', 'ADJUST_CURRENT_DUE'].includes(
+    dividendDistribution ?? 'ADJUST_NEXT_DUE',
+  );
   const baseDueAmount =
     sub.baseDueAmount != null
       ? Number(sub.baseDueAmount)

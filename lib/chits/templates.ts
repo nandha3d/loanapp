@@ -29,7 +29,13 @@ export interface ChitTemplateDefinition {
   defaultCommissionPct: number;
   defaultHasForemanTicket: boolean;
   defaultDividendPolicy: 'ALL_MEMBERS' | 'NON_WINNERS_ONLY' | 'NON_PRIZED_ONLY' | 'NONE';
-  defaultDividendDistribution: 'ADJUST_NEXT_DUE' | 'CASH_PAYOUT' | 'ACCUMULATE' | 'DEFERRED_BONUS_POOL' | 'NONE';
+  defaultDividendDistribution:
+    | 'ADJUST_NEXT_DUE'
+    | 'ADJUST_CURRENT_DUE'
+    | 'CASH_PAYOUT'
+    | 'ACCUMULATE'
+    | 'DEFERRED_BONUS_POOL'
+    | 'NONE';
   defaultWinnerInterestType: 'NONE' | 'FIXED' | 'PERCENT';
   defaultWinnerInterestValue?: number;
   defaultFixedDiscountPct?: number;

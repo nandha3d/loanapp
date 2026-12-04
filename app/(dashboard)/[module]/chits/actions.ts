@@ -43,6 +43,12 @@ import {
   secondsRemaining,
 } from '@/lib/chits/liveAuction';
 import { getStaffChitLiveTicker } from '@/lib/chits/liveTicker';
+import {
+  recordChitStatutoryDeposit,
+  releaseChitStatutoryDeposit,
+  type StatutoryDepositType,
+  type StatutoryReleaseRule,
+} from '@/lib/chits/statutoryDeposit';
 import { getSetting } from '@/lib/tenant';
 import { syncRoom, ringBellManually, buildBellState } from '@/lib/chits/bell';
 import { buildAuctionTimeline } from '@/lib/chits/timeline';
@@ -2323,6 +2329,7 @@ export async function getLiveAuctionState(auctionId: string) {
     uncapped: engineType === 'AUCTION_UNCAPPED_ENTERPRISE' || engineCfg.discountRules.uncapped,
     bidIncrement: minStep,
     strictBidMultiple: Boolean(engineCfg.discountRules.strictBidMultiple),
+    bidInputMode: engineCfg.discountRules.bidInputMode,
     currentHighestDiscount: highestBid?.bidDiscount ?? 0,
     auctionType: auction.chitGroup.auctionType,
   });
@@ -3567,5 +3574,151 @@ export async function manageChitAuctionScheduleAction(
     revalidatePath(modulePath(scope.appType, `/chits/${auction.chitGroupId}`));
     revalidatePath(modulePath(scope.appType, `/chits/${auction.chitGroupId}/auctions/${auction.id}`));
     return { mode: input.mode, durationMinutes: cleanDuration, autoStart: cleanAutoStart };
+  });
+}
+
+export async function recordChitStatutoryDepositAction(input: {
+  chitGroupId: string;
+  auctionId?: string | null;
+  periodNumber?: number;
+  depositName?: string;
+  depositType?: StatutoryDepositType;
+  bankName: string;
+  bankBranch?: string | null;
+  receiptOrFdrNo: string;
+  registrarOffice?: string | null;
+  depositAmount: number;
+  depositDate: string;
+  releaseRule?: StatutoryReleaseRule;
+  customReleaseDate?: string | null;
+  notes?: string | null;
+}) {
+  return wrapChitAction(async () => {
+    const scope = await getWebChitScope();
+    if (!canAdminChits(scope.role, scope.staffPermissions)) {
+      throw new Error('Forbidden');
+    }
+    const depositDate = new Date(input.depositDate);
+    if (Number.isNaN(depositDate.getTime())) throw new Error('Invalid deposit date');
+    const customReleaseDate = input.customReleaseDate ? new Date(input.customReleaseDate) : null;
+    if (customReleaseDate && Number.isNaN(customReleaseDate.getTime())) {
+      throw new Error('Invalid custom release date');
+    }
+
+    const row = await prisma.$transaction((tx) =>
+      recordChitStatutoryDeposit(tx, scope, {
+        ...input,
+        depositDate,
+        customReleaseDate,
+      }),
+    );
+
+    revalidatePath(modulePath(scope.appType, '/chits'));
+    revalidatePath(modulePath(scope.appType, `/chits/${input.chitGroupId}`));
+    if (input.auctionId) {
+      revalidatePath(modulePath(scope.appType, `/chits/${input.chitGroupId}/auctions/${input.auctionId}`));
+    }
+    return {
+      id: row.id,
+      depositAmount: Number(row.depositAmount),
+      eligibleReleaseDate: row.eligibleReleaseDate?.toISOString() ?? null,
+    };
+  });
+}
+
+export async function releaseChitStatutoryDepositAction(input: {
+  chitGroupId: string;
+  depositId: string;
+  releaseOrderNo: string;
+  releasedAt?: string;
+  releasedAmount?: number;
+  creditToCompanyLedger?: boolean;
+  forceEarlyRelease?: boolean;
+  notes?: string | null;
+}) {
+  return wrapChitAction(async () => {
+    const scope = await getWebChitScope();
+    if (!canReleaseChitPayout(scope.role, scope.staffPermissions, scope.approvalPolicy)) {
+      throw new Error('Forbidden: Statutory deposit release requires release/approval authority');
+    }
+    const releasedAt = input.releasedAt ? new Date(input.releasedAt) : new Date();
+    if (Number.isNaN(releasedAt.getTime())) throw new Error('Invalid release date');
+
+    const updated = await prisma.$transaction((tx) =>
+      releaseChitStatutoryDeposit(tx, scope, {
+        depositId: input.depositId,
+        releaseOrderNo: input.releaseOrderNo,
+        releasedAt,
+        releasedAmount: input.releasedAmount,
+        creditToCompanyLedger: input.creditToCompanyLedger,
+        forceEarlyRelease: input.forceEarlyRelease,
+        notes: input.notes,
+      }),
+    );
+
+    revalidatePath(modulePath(scope.appType, '/chits'));
+    revalidatePath(modulePath(scope.appType, `/chits/${input.chitGroupId}`));
+    return {
+      id: updated.id,
+      status: updated.status,
+      releasedAmount: updated.releasedAmount != null ? Number(updated.releasedAmount) : null,
+    };
+  });
+}
+
+export async function updateChitMemberPrivacyAction(
+  chitGroupId: string,
+  hideOtherMembersInMobile: boolean,
+) {
+  return wrapChitAction(async () => {
+    const scope = await getWebChitScope();
+    const group = await prisma.chitGroup.findFirst({
+      where: scopedChitGroupWhere(scope, { id: chitGroupId }),
+      select: { id: true, engineConfig: true, chitEngineType: true },
+    });
+    if (!group) throw new Error('Chit group not found');
+
+    const isForeman = scope.userId
+      ? await prisma.chitGroupForeman.findFirst({
+          where: { chitGroupId: group.id, userId: scope.userId },
+          select: { id: true },
+        })
+      : null;
+    if (
+      !canAdminChits(scope.role, scope.staffPermissions) &&
+      !canConductChitAuction(scope.role, scope.staffPermissions) &&
+      !isForeman
+    ) {
+      throw new Error('Forbidden');
+    }
+
+    const { parseChitEngineConfig, resolveEngineTypeFromGroup } = await import('@/lib/chits/engineTypes');
+    const parsedCfg = parseChitEngineConfig(group.engineConfig, resolveEngineTypeFromGroup(group));
+    const nextCfg = {
+      ...parsedCfg,
+      memberPrivacy: {
+        ...(parsedCfg.memberPrivacy ?? {}),
+        hideOtherMembersInMobile: Boolean(hideOtherMembersInMobile),
+      },
+    };
+
+    await prisma.$transaction(async (tx) => {
+      await tx.chitGroup.update({
+        where: { id: group.id },
+        data: { engineConfig: JSON.stringify(nextCfg) },
+      });
+      await createChitAudit(tx, {
+        tenantId: scope.tenantId,
+        userId: scope.userId,
+        action: 'update_member_privacy',
+        entityType: 'chit_group',
+        entityId: group.id,
+        newValue: { hideOtherMembersInMobile: Boolean(hideOtherMembersInMobile) },
+      });
+    });
+
+    revalidatePath(modulePath(scope.appType, `/chits/${group.id}`));
+    revalidatePath(modulePath(scope.appType, `/chits/${group.id}/room`));
+    return { hideOtherMembersInMobile: Boolean(hideOtherMembersInMobile) };
   });
 }

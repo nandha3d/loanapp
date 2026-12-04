@@ -122,6 +122,7 @@ export default async function ChitAuctionDetailPage({ params }: { params: Promis
     uncapped: engineType === 'AUCTION_UNCAPPED_ENTERPRISE' || engineCfg.discountRules.uncapped,
     bidIncrement: groupIncrement > 0 ? groupIncrement : engineIncrement,
     strictBidMultiple: Boolean(engineCfg.discountRules.strictBidMultiple),
+    bidInputMode: engineCfg.discountRules.bidInputMode,
     currentHighestDiscount: highestDiscount,
     auctionType: auction.chitGroup.auctionType,
   });

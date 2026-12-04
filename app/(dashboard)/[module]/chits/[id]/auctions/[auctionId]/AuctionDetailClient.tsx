@@ -2287,6 +2287,7 @@ export default function AuctionDetailClient({
               }}
               bidding={{
                 enabled: canBidLiveNow,
+                bidInputMode: activeBidBounds.bidInputMode,
                 currencySymbol,
                 chitValue: Number(group.chitValue),
                 minPrize: activeBidBounds.minPrize,

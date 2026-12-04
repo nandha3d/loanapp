@@ -57,6 +57,7 @@ const totalRowStyle: React.CSSProperties = {
 };
 
 function distributionCopy(mode: string, dc?: any): string {
+  if (mode === 'ADJUST_CURRENT_DUE') return dc?.distAdjustCurrentDue || 'Dividend credited to current month\'s due';
   if (mode === 'CASH_PAYOUT') return dc?.distCashPayout || 'Dividend paid in cash';
   if (mode === 'ACCUMULATE') return dc?.distAccumulate || 'Dividend accrued, no cash movement this period';
   if (mode === 'DEFERRED_BONUS_POOL') return dc?.distDeferredPool || 'Dividend added to deferred maturity bonus pool';

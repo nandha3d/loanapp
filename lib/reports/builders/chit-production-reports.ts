@@ -560,3 +560,594 @@ export async function buildVacantChitReport(params: ReportBuilderParams): Promis
     meta: meta(),
   };
 }
+
+export async function buildChitGstReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const { from, to } = dateRange(params);
+  const [settings, auctions] = await Promise.all([
+    prisma.accountingSettings.findUnique({
+      where: { tenantId: params.tenantId },
+      select: { gstin: true, state: true },
+    }),
+    prisma.chitAuction.findMany({
+      where: {
+        chitGroup: groupWhere(params),
+        status: { in: ['confirmed', 'payout_pending', 'paid', 'completed'] },
+        auctionDate: { gte: from, lte: to },
+      },
+      include: {
+        chitGroup: { select: { name: true, groupCode: true, gstPct: true, stateCode: true } },
+      },
+      orderBy: { auctionDate: 'asc' },
+    }),
+  ]);
+
+  const rows = auctions.map((a) => {
+    const taxableCommission = Number(a.commission || 0);
+    const gstAmount = Number(a.gstAmount || 0);
+    const gstPct = Number(a.chitGroup.gstPct || 0);
+    const cgst = Math.round((gstAmount / 2) * 100) / 100;
+    const sgst = Math.round((gstAmount - cgst) * 100) / 100;
+    return {
+      invoiceRef: `${a.chitGroup.groupCode || a.chitGroupId.slice(0, 6)}-P${a.periodNumber}`,
+      auctionDate: a.auctionDate.toISOString().slice(0, 10),
+      chitName: a.chitGroup.name,
+      periodNumber: a.periodNumber,
+      sacCode: '997159',
+      gstin: settings?.gstin || 'Unregistered',
+      placeOfSupply: settings?.state || a.chitGroup.stateCode || '—',
+      taxableValue: taxableCommission,
+      gstPct,
+      cgst,
+      sgst,
+      gstAmount,
+      invoiceTotal: Math.round((taxableCommission + gstAmount) * 100) / 100,
+    };
+  });
+
+  return {
+    title: 'reports.chitGst.title',
+    columns: [
+      { key: 'invoiceRef', label: 'reports.col.reference', type: 'text' },
+      { key: 'auctionDate', label: 'reports.col.date', type: 'date' },
+      { key: 'chitName', label: 'reports.col.chitName', type: 'text' },
+      { key: 'periodNumber', label: 'reports.col.period', type: 'number', align: 'right' },
+      { key: 'sacCode', label: 'reports.col.sacCode', type: 'text', align: 'center' },
+      { key: 'gstin', label: 'reports.col.gstin', type: 'text' },
+      { key: 'placeOfSupply', label: 'reports.col.placeOfSupply', type: 'text' },
+      { key: 'taxableValue', label: 'reports.col.taxableValue', type: 'currency', align: 'right', total: true },
+      { key: 'gstPct', label: 'reports.col.gstPct', type: 'number', align: 'right' },
+      { key: 'cgst', label: 'reports.col.cgst', type: 'currency', align: 'right', total: true },
+      { key: 'sgst', label: 'reports.col.sgst', type: 'currency', align: 'right', total: true },
+      { key: 'gstAmount', label: 'reports.col.gstAmount', type: 'currency', align: 'right', total: true },
+      { key: 'invoiceTotal', label: 'reports.col.total', type: 'currency', align: 'right', total: true },
+    ],
+    rows,
+    totals: {
+      taxableValue: total(rows, 'taxableValue'),
+      cgst: total(rows, 'cgst'),
+      sgst: total(rows, 'sgst'),
+      gstAmount: total(rows, 'gstAmount'),
+      invoiceTotal: total(rows, 'invoiceTotal'),
+    },
+    kpis: [
+      { label: 'taxableCommission', value: total(rows, 'taxableValue') },
+      { label: 'totalGst', value: total(rows, 'gstAmount') },
+      { label: 'invoices', value: rows.length },
+    ],
+    meta: {
+      ...meta(),
+      template: 'gst-filing',
+      subtitle: 'SAC 997159 · Foreman Commission Outward Tax Register',
+    },
+  };
+}
+
+export async function buildChitStatutoryDepositReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const deposits = await prisma.chitStatutoryDeposit.findMany({
+    where: {
+      tenantId: params.tenantId,
+      appType: params.appType,
+      ...(params.branchId ? { branchId: params.branchId } : {}),
+      ...(params.groupId ? { chitGroupId: params.groupId } : {}),
+    },
+    include: {
+      chitGroup: { select: { name: true, groupCode: true } },
+    },
+    orderBy: [{ depositDate: 'desc' }, { createdAt: 'desc' }],
+  });
+
+  const rows = deposits.map((d) => ({
+    chitName: d.chitGroup.name,
+    periodNumber: d.periodNumber,
+    depositName: d.depositName,
+    depositType: d.depositType,
+    bankName: d.bankName,
+    receiptOrFdrNo: d.receiptOrFdrNo,
+    depositDate: d.depositDate.toISOString().slice(0, 10),
+    eligibleReleaseDate: d.eligibleReleaseDate ? d.eligibleReleaseDate.toISOString().slice(0, 10) : '—',
+    depositAmount: Number(d.depositAmount),
+    releasedAmount: d.releasedAmount != null ? Number(d.releasedAmount) : 0,
+    ledgerImpact: d.creditedToCompanyLedger ? 'Credited on Release' : 'Off Company Ledger',
+    status: d.status,
+  }));
+
+  return {
+    title: 'reports.chitStatutoryDeposit.title',
+    columns: [
+      { key: 'chitName', label: 'reports.col.chitName', type: 'text' },
+      { key: 'periodNumber', label: 'reports.col.period', type: 'number', align: 'right' },
+      { key: 'depositName', label: 'reports.col.depositName', type: 'text' },
+      { key: 'depositType', label: 'reports.col.type', type: 'badge', align: 'center' },
+      { key: 'bankName', label: 'reports.col.bank', type: 'text' },
+      { key: 'receiptOrFdrNo', label: 'reports.col.reference', type: 'text' },
+      { key: 'depositDate', label: 'reports.col.date', type: 'date' },
+      { key: 'eligibleReleaseDate', label: 'reports.col.releaseDate', type: 'text' },
+      { key: 'depositAmount', label: 'reports.col.amount', type: 'currency', align: 'right', total: true },
+      { key: 'releasedAmount', label: 'reports.col.releasedAmount', type: 'currency', align: 'right', total: true },
+      { key: 'ledgerImpact', label: 'reports.col.ledgerImpact', type: 'text' },
+      { key: 'status', label: 'reports.col.status', type: 'badge', align: 'center' },
+    ],
+    rows,
+    totals: {
+      depositAmount: total(rows, 'depositAmount'),
+      releasedAmount: total(rows, 'releasedAmount'),
+    },
+    kpis: [
+      { label: 'totalDeposited', value: total(rows, 'depositAmount') },
+      { label: 'totalReleased', value: total(rows, 'releasedAmount') },
+      { label: 'entries', value: rows.length },
+    ],
+    meta: meta(),
+  };
+}
+
+export async function buildChitGuarantorExposureReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const groups = await prisma.chitGroup.findMany({
+    where: groupWhere(params),
+    select: { id: true, name: true },
+  });
+  const groupIds = groups.map((g) => g.id);
+  const groupNameMap = new Map(groups.map((g) => [g.id, g.name]));
+
+  const securities =
+    groupIds.length === 0
+      ? []
+      : await prisma.chitSecurity.findMany({
+          where: {
+            tenantId: params.tenantId,
+            chitGroupId: { in: groupIds },
+            OR: [{ guarantorMemberId: { not: null } }, { guarantorName: { not: null } }],
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+
+  const memberIds = Array.from(
+    new Set(
+      securities
+        .flatMap((s) => [s.winnerMemberId, s.guarantorMemberId])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const members =
+    memberIds.length === 0
+      ? []
+      : await prisma.chitMember.findMany({
+          where: { id: { in: memberIds } },
+          include: {
+            customer: { select: { name: true } },
+            subscriptions: { select: { dueAmount: true, paidAmount: true } },
+          },
+        });
+  const memberMap = new Map(members.map((m) => [m.id, m]));
+
+  const rows = securities.map((s) => {
+    const winner = memberMap.get(s.winnerMemberId);
+    const guarantor = s.guarantorMemberId ? memberMap.get(s.guarantorMemberId) : undefined;
+    const overdue = (winner?.subscriptions || []).reduce(
+      (sum, sub) => sum + Math.max(0, Number(sub.dueAmount) - Number(sub.paidAmount)),
+      0,
+    );
+    return {
+      chitName: groupNameMap.get(s.chitGroupId) || s.chitGroupId,
+      prizedMember: winner?.customer?.name || s.winnerMemberId,
+      guarantorName: guarantor?.customer?.name || s.guarantorName || '—',
+      securityType: s.securityType,
+      securityValue: Number(s.securityValue || 0),
+      guaranteedOutstanding: overdue,
+      status: s.status,
+    };
+  });
+
+  return {
+    title: 'reports.chitGuarantorExposure.title',
+    columns: [
+      { key: 'chitName', label: 'reports.col.chitName', type: 'text' },
+      { key: 'prizedMember', label: 'reports.col.memberName', type: 'text' },
+      { key: 'guarantorName', label: 'reports.col.guarantor', type: 'text' },
+      { key: 'securityType', label: 'reports.col.type', type: 'badge', align: 'center' },
+      { key: 'securityValue', label: 'reports.col.value', type: 'currency', align: 'right', total: true },
+      { key: 'guaranteedOutstanding', label: 'reports.col.balance', type: 'currency', align: 'right', total: true },
+      { key: 'status', label: 'reports.col.status', type: 'badge', align: 'center' },
+    ],
+    rows,
+    totals: {
+      securityValue: total(rows, 'securityValue'),
+      guaranteedOutstanding: total(rows, 'guaranteedOutstanding'),
+    },
+    meta: meta(),
+  };
+}
+
+export async function buildChitGstr1B2cReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const { from, to } = dateRange(params);
+  const [settings, auctions] = await Promise.all([
+    prisma.accountingSettings.findUnique({ where: { tenantId: params.tenantId }, select: { state: true } }),
+    prisma.chitAuction.findMany({
+      where: {
+        chitGroup: groupWhere(params),
+        status: { in: ['confirmed', 'payout_pending', 'paid', 'completed'] },
+        auctionDate: { gte: from, lte: to },
+      },
+      include: { chitGroup: { select: { gstPct: true, stateCode: true } } },
+    }),
+  ]);
+
+  const buckets = new Map<string, { placeOfSupply: string; taxRate: number; taxableValue: number; cgst: number; sgst: number; igst: number; totalTax: number }>();
+  for (const a of auctions) {
+    const pos = settings?.state || a.chitGroup.stateCode || 'TN';
+    const rate = Number(a.chitGroup.gstPct || 0);
+    const key = `${pos}__${rate}`;
+    const taxable = Number(a.commission || 0);
+    const gst = Number(a.gstAmount || 0);
+    const cgst = Math.round((gst / 2) * 100) / 100;
+    const sgst = Math.round((gst - cgst) * 100) / 100;
+    const cur = buckets.get(key) ?? { placeOfSupply: pos, taxRate: rate, taxableValue: 0, cgst: 0, sgst: 0, igst: 0, totalTax: 0 };
+    cur.taxableValue = Math.round((cur.taxableValue + taxable) * 100) / 100;
+    cur.cgst = Math.round((cur.cgst + cgst) * 100) / 100;
+    cur.sgst = Math.round((cur.sgst + sgst) * 100) / 100;
+    cur.totalTax = Math.round((cur.totalTax + gst) * 100) / 100;
+    buckets.set(key, cur);
+  }
+
+  const rows = Array.from(buckets.values());
+  return {
+    title: 'GSTR-1 Table 7 — B2C Outward Supplies (Chit Commission)',
+    columns: [
+      { key: 'placeOfSupply', label: 'Place of Supply', type: 'text' },
+      { key: 'taxRate', label: 'Rate (%)', type: 'percent', align: 'right' },
+      { key: 'taxableValue', label: 'Taxable Value', type: 'currency', align: 'right', total: true },
+      { key: 'cgst', label: 'CGST', type: 'currency', align: 'right', total: true },
+      { key: 'sgst', label: 'SGST', type: 'currency', align: 'right', total: true },
+      { key: 'igst', label: 'IGST', type: 'currency', align: 'right', total: true },
+      { key: 'totalTax', label: 'Total Tax', type: 'currency', align: 'right', total: true },
+    ],
+    rows,
+    totals: {
+      taxableValue: total(rows, 'taxableValue'),
+      cgst: total(rows, 'cgst'),
+      sgst: total(rows, 'sgst'),
+      igst: total(rows, 'igst'),
+      totalTax: total(rows, 'totalTax'),
+    },
+    meta: { ...meta(), template: 'gst-filing', subtitle: 'GSTR-1 Table 7 Ready-to-File Summary' },
+  };
+}
+
+export async function buildChitGstr1HsnReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const { from, to } = dateRange(params);
+  const auctions = await prisma.chitAuction.findMany({
+    where: {
+      chitGroup: groupWhere(params),
+      status: { in: ['confirmed', 'payout_pending', 'paid', 'completed'] },
+      auctionDate: { gte: from, lte: to },
+    },
+    include: { chitGroup: { select: { gstPct: true } } },
+  });
+
+  const byRate = new Map<number, { sacCode: string; description: string; uqc: string; totalQty: number; taxRate: number; totalValue: number; taxableValue: number; cgst: number; sgst: number; igst: number }>();
+  for (const a of auctions) {
+    const rate = Number(a.chitGroup.gstPct || 0);
+    const taxable = Number(a.commission || 0);
+    const gst = Number(a.gstAmount || 0);
+    const cgst = Math.round((gst / 2) * 100) / 100;
+    const sgst = Math.round((gst - cgst) * 100) / 100;
+    const cur = byRate.get(rate) ?? {
+      sacCode: '997159',
+      description: 'Chit Fund Foreman Services',
+      uqc: 'OTH',
+      totalQty: 0,
+      taxRate: rate,
+      totalValue: 0,
+      taxableValue: 0,
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+    };
+    cur.totalQty += 1;
+    cur.taxableValue = Math.round((cur.taxableValue + taxable) * 100) / 100;
+    cur.cgst = Math.round((cur.cgst + cgst) * 100) / 100;
+    cur.sgst = Math.round((cur.sgst + sgst) * 100) / 100;
+    cur.totalValue = Math.round((cur.totalValue + taxable + gst) * 100) / 100;
+    byRate.set(rate, cur);
+  }
+  const rows = Array.from(byRate.values());
+  return {
+    title: 'GSTR-1 Table 12 — HSN / SAC Summary',
+    columns: [
+      { key: 'sacCode', label: 'HSN / SAC', type: 'text', align: 'center' },
+      { key: 'description', label: 'Description', type: 'text' },
+      { key: 'uqc', label: 'UQC', type: 'text', align: 'center' },
+      { key: 'totalQty', label: 'Count', type: 'number', align: 'right', total: true },
+      { key: 'taxRate', label: 'Rate (%)', type: 'percent', align: 'right' },
+      { key: 'totalValue', label: 'Total Value', type: 'currency', align: 'right', total: true },
+      { key: 'taxableValue', label: 'Taxable Value', type: 'currency', align: 'right', total: true },
+      { key: 'cgst', label: 'CGST', type: 'currency', align: 'right', total: true },
+      { key: 'sgst', label: 'SGST', type: 'currency', align: 'right', total: true },
+    ],
+    rows,
+    totals: {
+      totalQty: total(rows, 'totalQty'),
+      totalValue: total(rows, 'totalValue'),
+      taxableValue: total(rows, 'taxableValue'),
+      cgst: total(rows, 'cgst'),
+      sgst: total(rows, 'sgst'),
+    },
+    meta: { ...meta(), template: 'gst-filing', subtitle: 'GSTR-1 Table 12 SAC 997159 Summary' },
+  };
+}
+
+export async function buildChitGstr1DocsReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const { from, to } = dateRange(params);
+  const auctions = await prisma.chitAuction.findMany({
+    where: {
+      chitGroup: groupWhere(params),
+      auctionDate: { gte: from, lte: to },
+    },
+    include: { chitGroup: { select: { groupCode: true } } },
+    orderBy: [{ auctionDate: 'asc' }, { periodNumber: 'asc' }],
+  });
+
+  const issued = auctions.filter((a) => ['confirmed', 'payout_pending', 'paid', 'completed'].includes(a.status));
+  const cancelled = auctions.filter((a) => a.status === 'cancelled');
+  const firstRef = issued[0] ? `${issued[0].chitGroup.groupCode || issued[0].chitGroupId.slice(0, 6)}-P${issued[0].periodNumber}` : '—';
+  const lastRef = issued.length > 0 ? `${issued[issued.length - 1].chitGroup.groupCode || issued[issued.length - 1].chitGroupId.slice(0, 6)}-P${issued[issued.length - 1].periodNumber}` : '—';
+
+  const rows = [
+    {
+      natureOfDocument: 'Tax Invoices for Foreman Commission (SAC 997159)',
+      srFrom: firstRef,
+      srTo: lastRef,
+      totalIssued: issued.length + cancelled.length,
+      cancelled: cancelled.length,
+      netIssued: issued.length,
+    },
+  ];
+
+  return {
+    title: 'GSTR-1 Table 13 — Documents Issued Summary',
+    columns: [
+      { key: 'natureOfDocument', label: 'Nature of Document', type: 'text' },
+      { key: 'srFrom', label: 'Sr. No. From', type: 'text' },
+      { key: 'srTo', label: 'Sr. No. To', type: 'text' },
+      { key: 'totalIssued', label: 'Total Number', type: 'number', align: 'right', total: true },
+      { key: 'cancelled', label: 'Cancelled', type: 'number', align: 'right', total: true },
+      { key: 'netIssued', label: 'Net Issued', type: 'number', align: 'right', total: true },
+    ],
+    rows,
+    totals: {
+      totalIssued: issued.length + cancelled.length,
+      cancelled: cancelled.length,
+      netIssued: issued.length,
+    },
+    meta: { ...meta(), template: 'gst-filing', subtitle: 'GSTR-1 Table 13 Document Series Register' },
+  };
+}
+
+export async function buildChitGstr3bSummary(params: ReportBuilderParams): Promise<ReportPayload> {
+  const { from, to } = dateRange(params);
+  const auctions = await prisma.chitAuction.findMany({
+    where: {
+      chitGroup: groupWhere(params),
+      status: { in: ['confirmed', 'payout_pending', 'paid', 'completed'] },
+      auctionDate: { gte: from, lte: to },
+    },
+  });
+
+  const outwardTaxable = Math.round(auctions.reduce((s, a) => s + Number(a.commission || 0), 0) * 100) / 100;
+  const outwardGst = Math.round(auctions.reduce((s, a) => s + Number(a.gstAmount || 0), 0) * 100) / 100;
+  const cgst = Math.round((outwardGst / 2) * 100) / 100;
+  const sgst = Math.round((outwardGst - cgst) * 100) / 100;
+
+  const outwardCols = [
+    { key: 'nature', label: 'Nature of Supplies', type: 'text' as const },
+    { key: 'taxableValue', label: 'Total Taxable Value', type: 'currency' as const, align: 'right' as const, total: true },
+    { key: 'igst', label: 'Integrated Tax (IGST)', type: 'currency' as const, align: 'right' as const, total: true },
+    { key: 'cgst', label: 'Central Tax (CGST)', type: 'currency' as const, align: 'right' as const, total: true },
+    { key: 'sgst', label: 'State/UT Tax (SGST)', type: 'currency' as const, align: 'right' as const, total: true },
+  ];
+  const outwardRows = [
+    {
+      nature: '3.1(a) Outward taxable supplies (Foreman Commission — SAC 997159)',
+      taxableValue: outwardTaxable,
+      igst: 0,
+      cgst,
+      sgst,
+    },
+    {
+      nature: '3.1(c) Exempt / Non-GST Chit Pool Subscriptions & Prize Payouts',
+      taxableValue: 0,
+      igst: 0,
+      cgst: 0,
+      sgst: 0,
+    },
+  ];
+
+  const netCols = [
+    { key: 'description', label: 'Tax Head', type: 'text' as const },
+    { key: 'taxPayable', label: 'Tax Payable', type: 'currency' as const, align: 'right' as const, total: true },
+    { key: 'itcClaimed', label: 'Eligible ITC', type: 'currency' as const, align: 'right' as const, total: true },
+    { key: 'netCashPayable', label: 'Net Tax Payable in Cash', type: 'currency' as const, align: 'right' as const, total: true },
+  ];
+  const netRows = [
+    { description: 'CGST (Central Tax)', taxPayable: cgst, itcClaimed: 0, netCashPayable: cgst },
+    { description: 'SGST (State Tax)', taxPayable: sgst, itcClaimed: 0, netCashPayable: sgst },
+    { description: 'IGST (Integrated Tax)', taxPayable: 0, itcClaimed: 0, netCashPayable: 0 },
+  ];
+
+  return {
+    title: 'GSTR-3B Monthly Tax Summary (Chit Funds)',
+    columns: outwardCols,
+    rows: outwardRows,
+    totals: { taxableValue: outwardTaxable, igst: 0, cgst, sgst },
+    kpis: [
+      { label: 'Taxable Commission', value: outwardTaxable },
+      { label: 'CGST Payable', value: cgst },
+      { label: 'SGST Payable', value: sgst },
+      { label: 'Total GST Payable', value: outwardGst },
+    ],
+    meta: {
+      ...meta(),
+      template: 'gst-filing',
+      subtitle: 'Form GSTR-3B Table 3.1 & Table 6.1 Summary',
+      sections: [
+        {
+          title: 'Table 3.1 — Details of Outward Supplies',
+          columns: outwardCols,
+          rows: outwardRows,
+          totals: { taxableValue: outwardTaxable, igst: 0, cgst, sgst },
+        },
+        {
+          title: 'Table 6.1 — Net Tax Payable Summary',
+          columns: netCols,
+          rows: netRows,
+          totals: { taxPayable: outwardGst, itcClaimed: 0, netCashPayable: outwardGst },
+        },
+      ],
+    },
+  };
+}
+
+export async function buildChitOverdueAgingReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const now = new Date();
+  const subs = await prisma.chitSubscription.findMany({
+    where: {
+      member: { chitGroup: groupWhere(params) },
+      status: { in: ['upcoming', 'pending', 'partial', 'missed'] },
+      dueDate: { lt: now },
+    },
+    include: {
+      member: {
+        include: {
+          customer: { select: { name: true, phone: true } },
+          chitGroup: { select: { name: true } },
+        },
+      },
+    },
+  });
+
+  const byMember = new Map<string, { chitName: string; memberName: string; ticketNo: string; overdueCycles: number; b0_30: number; b31_60: number; b61_90: number; b90Plus: number; totalOverdue: number }>();
+  for (const s of subs) {
+    const unpaid = Math.max(0, Number(s.dueAmount) - Number(s.paidAmount));
+    if (unpaid <= 0) continue;
+    const days = Math.max(0, Math.floor((now.getTime() - s.dueDate.getTime()) / (1000 * 60 * 60 * 24)));
+    const cur = byMember.get(s.memberId) ?? {
+      chitName: s.member.chitGroup.name,
+      memberName: s.member.customer.name,
+      ticketNo: s.member.ticketNo || String(s.member.memberNumber),
+      overdueCycles: 0,
+      b0_30: 0,
+      b31_60: 0,
+      b61_90: 0,
+      b90Plus: 0,
+      totalOverdue: 0,
+    };
+    cur.overdueCycles += 1;
+    cur.totalOverdue = Math.round((cur.totalOverdue + unpaid) * 100) / 100;
+    if (days <= 30) cur.b0_30 = Math.round((cur.b0_30 + unpaid) * 100) / 100;
+    else if (days <= 60) cur.b31_60 = Math.round((cur.b31_60 + unpaid) * 100) / 100;
+    else if (days <= 90) cur.b61_90 = Math.round((cur.b61_90 + unpaid) * 100) / 100;
+    else cur.b90Plus = Math.round((cur.b90Plus + unpaid) * 100) / 100;
+    byMember.set(s.memberId, cur);
+  }
+
+  const rows = Array.from(byMember.values()).sort((a, b) => b.totalOverdue - a.totalOverdue);
+  return {
+    title: 'Chit Overdue Aging Report',
+    columns: [
+      { key: 'chitName', label: 'reports.col.chitName', type: 'text' },
+      { key: 'ticketNo', label: 'Ticket', type: 'text', align: 'center' },
+      { key: 'memberName', label: 'reports.col.memberName', type: 'text' },
+      { key: 'overdueCycles', label: 'Cycles', type: 'number', align: 'right', total: true },
+      { key: 'b0_30', label: '0–30 Days', type: 'currency', align: 'right', total: true },
+      { key: 'b31_60', label: '31–60 Days', type: 'currency', align: 'right', total: true },
+      { key: 'b61_90', label: '61–90 Days', type: 'currency', align: 'right', total: true },
+      { key: 'b90Plus', label: '90+ Days', type: 'currency', align: 'right', total: true },
+      { key: 'totalOverdue', label: 'Total Overdue', type: 'currency', align: 'right', total: true },
+    ],
+    rows,
+    totals: {
+      overdueCycles: total(rows, 'overdueCycles'),
+      b0_30: total(rows, 'b0_30'),
+      b31_60: total(rows, 'b31_60'),
+      b61_90: total(rows, 'b61_90'),
+      b90Plus: total(rows, 'b90Plus'),
+      totalOverdue: total(rows, 'totalOverdue'),
+    },
+    meta: meta(),
+  };
+}
+
+export async function buildChitForemanPnlReport(params: ReportBuilderParams): Promise<ReportPayload> {
+  const groups = await prisma.chitGroup.findMany({
+    where: groupWhere(params),
+    include: {
+      auctions: { where: { status: { in: ['confirmed', 'payout_pending', 'paid', 'completed'] } } },
+      members: { include: { subscriptions: { select: { penaltyAmount: true, paidAmount: true } } } },
+    },
+    orderBy: { startDate: 'desc' },
+  });
+
+  const rows = groups.map((g) => {
+    const commission = Math.round(g.auctions.reduce((s, a) => s + Number(a.commission || 0), 0) * 100) / 100;
+    const gst = Math.round(g.auctions.reduce((s, a) => s + Number(a.gstAmount || 0), 0) * 100) / 100;
+    const roundingIncome = Math.round(g.auctions.reduce((s, a) => s + Number(a.roundingIncome || 0), 0) * 100) / 100;
+    const penalty = Math.round(g.members.flatMap((m) => m.subscriptions).reduce((s, sub) => s + Number(sub.penaltyAmount || 0), 0) * 100) / 100;
+    const grossIncome = Math.round((commission + roundingIncome + penalty) * 100) / 100;
+    const netMargin = Math.round((grossIncome - gst) * 100) / 100;
+    return {
+      chitName: g.name,
+      auctionsCount: g.auctions.length,
+      commission,
+      roundingIncome,
+      penalty,
+      grossIncome,
+      gst,
+      netMargin,
+    };
+  });
+
+  return {
+    title: 'Foreman P&L & Group Profitability Statement',
+    columns: [
+      { key: 'chitName', label: 'reports.col.chitName', type: 'text' },
+      { key: 'auctionsCount', label: 'Cycles', type: 'number', align: 'right', total: true },
+      { key: 'commission', label: 'Commission', type: 'currency', align: 'right', total: true },
+      { key: 'roundingIncome', label: 'Rounding Income', type: 'currency', align: 'right', total: true },
+      { key: 'penalty', label: 'Penalty', type: 'currency', align: 'right', total: true },
+      { key: 'grossIncome', label: 'Gross Income', type: 'currency', align: 'right', total: true },
+      { key: 'gst', label: 'GST Liability', type: 'currency', align: 'right', total: true },
+      { key: 'netMargin', label: 'Net Margin', type: 'currency', align: 'right', total: true },
+    ],
+    rows,
+    totals: {
+      auctionsCount: total(rows, 'auctionsCount'),
+      commission: total(rows, 'commission'),
+      roundingIncome: total(rows, 'roundingIncome'),
+      penalty: total(rows, 'penalty'),
+      grossIncome: total(rows, 'grossIncome'),
+      gst: total(rows, 'gst'),
+      netMargin: total(rows, 'netMargin'),
+    },
+    meta: { ...meta(), template: 'gst-filing', subtitle: 'Group-wise Foreman Revenue & Tax Summary' },
+  };
+}

@@ -535,23 +535,35 @@ export function simulateChitLifecycle(rawInput: ChitSimulationInput): ChitSimula
       dividendPerTicket = res.dividendPerTicket;
       roundingIncome = res.roundingIncome;
 
-      // Apply prior dividend credit onto this cycle's net collection for multi-division
+      // Apply dividend credit onto this cycle (ADJUST_CURRENT_DUE) or prior cycle onto this cycle (ADJUST_NEXT_DUE)
+      const currentDivCreditTotal = roundMoney(dividendPerTicket * (res.dividendEligibleTickets ?? 0));
       const priorDivCreditTotal = t > 1 ? roundMoney((cycles[t - 2]?.dividendPerTicket ?? 0) * (cycles[t - 2]?.dividendEligibleTickets ?? 0)) : 0;
-      const netCycleCash = dividendDistribution === 'ADJUST_NEXT_DUE'
-        ? roundMoney(Math.max(0, grossPool - priorDivCreditTotal))
-        : grossPool;
+      const netCycleCash =
+        dividendDistribution === 'ADJUST_CURRENT_DUE'
+          ? roundMoney(Math.max(0, grossPool - currentDivCreditTotal))
+          : dividendDistribution === 'ADJUST_NEXT_DUE'
+            ? roundMoney(Math.max(0, grossPool - priorDivCreditTotal))
+            : grossPool;
 
       for (let m = 0; m < totalMembers; m++) {
         // Group the syndicate per-member view equivalently on normalized N-cycle basis
         const isAlreadyPrized = m < t - 1;
         const isCurrentWinner = m === t - 1;
-        const priorCredit =
-          t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
-            ? 0
-            : cycles[t - 2]!.dividendPerTicket * winnersPerCycle;
+        const eligibleNow =
+          dividendPolicy === 'ALL_MEMBERS' ||
+          (dividendPolicy === 'NON_WINNERS_ONLY' && !isCurrentWinner) ||
+          (dividendPolicy === 'NON_PRIZED_ONLY' && !isCurrentWinner && !isAlreadyPrized);
+        const appliedCredit =
+          dividendDistribution === 'ADJUST_CURRENT_DUE'
+            ? eligibleNow
+              ? dividendPerTicket * winnersPerCycle
+              : 0
+            : t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
+              ? 0
+              : cycles[t - 2]!.dividendPerTicket * winnersPerCycle;
         const baseForGroupSlot = roundMoney(monthlyContrib * winnersPerCycle);
         memberBaseDuePerTicket[m] = roundMoney(memberBaseDuePerTicket[m] + baseForGroupSlot);
-        const creditApplied = Math.min(baseForGroupSlot, priorCredit);
+        const creditApplied = Math.min(baseForGroupSlot, appliedCredit);
         memberDivSavedPerTicket[m] = roundMoney(memberDivSavedPerTicket[m] + creditApplied);
         memberNetPaidPerTicket[m] = roundMoney(memberNetPaidPerTicket[m] + (baseForGroupSlot - creditApplied));
         if (isCurrentWinner) {
@@ -559,11 +571,7 @@ export function simulateChitLifecycle(rawInput: ChitSimulationInput): ChitSimula
           memberPrizeReceivedPerTicket[m] = roundMoney(totalCyclePayout / winnersPerCycle);
         }
         if (t === totalMembers && dividendDistribution === 'ADJUST_NEXT_DUE' && dividendPerTicket > 0) {
-          const eligibleClose =
-            dividendPolicy === 'ALL_MEMBERS' ||
-            (dividendPolicy === 'NON_WINNERS_ONLY' && !isCurrentWinner) ||
-            (dividendPolicy === 'NON_PRIZED_ONLY' && !isCurrentWinner && !isAlreadyPrized);
-          if (eligibleClose) {
+          if (eligibleNow) {
             memberDivSavedPerTicket[m] = roundMoney(memberDivSavedPerTicket[m] + dividendPerTicket * winnersPerCycle);
           }
         }
@@ -571,9 +579,11 @@ export function simulateChitLifecycle(rawInput: ChitSimulationInput): ChitSimula
       void netCycleCash;
 
       nonPrizedInstalmentThisCycle = roundMoney(
-        t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
-          ? monthlyContrib
-          : Math.max(0, monthlyContrib - (cycles[t - 2]?.dividendPerTicket ?? 0)),
+        dividendDistribution === 'ADJUST_CURRENT_DUE'
+          ? Math.max(0, monthlyContrib - dividendPerTicket)
+          : t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
+            ? monthlyContrib
+            : Math.max(0, monthlyContrib - (cycles[t - 2]?.dividendPerTicket ?? 0)),
       );
       prizedInstalmentThisCycle = nonPrizedInstalmentThisCycle;
       nextCycleNetDueNonPrized =
@@ -988,14 +998,21 @@ export function simulateChitLifecycle(rawInput: ChitSimulationInput): ChitSimula
         prizedInstalmentThisCycle = roundMoney(baseInstalment + prizedPremiumAmount);
       } else {
         const avgPrevCredit = prevCycleDivCreditNonWinner[0] ?? 0;
-        nonPrizedInstalmentThisCycle =
-          t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
-            ? baseInstalment
-            : roundMoney(Math.max(0, baseInstalment - avgPrevCredit));
-        prizedInstalmentThisCycle =
-          t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
-            ? baseInstalment
-            : roundMoney(Math.max(0, baseInstalment - (dividendPolicy === 'ALL_MEMBERS' ? avgPrevCredit : 0)));
+        if (dividendDistribution === 'ADJUST_CURRENT_DUE') {
+          nonPrizedInstalmentThisCycle = roundMoney(Math.max(0, baseInstalment - dividendPerTicket));
+          prizedInstalmentThisCycle = roundMoney(
+            Math.max(0, baseInstalment - (dividendPolicy === 'ALL_MEMBERS' ? dividendPerTicket : 0)),
+          );
+        } else {
+          nonPrizedInstalmentThisCycle =
+            t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
+              ? baseInstalment
+              : roundMoney(Math.max(0, baseInstalment - avgPrevCredit));
+          prizedInstalmentThisCycle =
+            t === 1 || dividendDistribution !== 'ADJUST_NEXT_DUE'
+              ? baseInstalment
+              : roundMoney(Math.max(0, baseInstalment - (dividendPolicy === 'ALL_MEMBERS' ? avgPrevCredit : 0)));
+        }
       }
 
       nextCycleNetDueNonPrized = res.memberBreakdowns[totalMembers - 1]?.netPayableNextPeriod ?? 0;
@@ -1027,7 +1044,12 @@ export function simulateChitLifecycle(rawInput: ChitSimulationInput): ChitSimula
           baseThisCycle = alreadyPrizedBeforeT ? prizedInstalmentThisCycle : nonPrizedInstalmentThisCycle;
         }
         const premiumThisCycle = engineType === 'BASE_PLUS_PREMIUM' && alreadyPrizedBeforeT ? prizedPremiumAmount : 0;
-        const priorCredit = dividendDistribution === 'ADJUST_NEXT_DUE' ? prevCycleDivCreditNonWinner[m] : 0;
+        const priorCredit =
+          dividendDistribution === 'ADJUST_CURRENT_DUE'
+            ? mb.dividendEarned
+            : dividendDistribution === 'ADJUST_NEXT_DUE'
+              ? prevCycleDivCreditNonWinner[m]
+              : 0;
         const effectiveCredit = Math.min(baseThisCycle, priorCredit);
         const netPaidNow = roundMoney(Math.max(0, baseThisCycle - effectiveCredit) + premiumThisCycle);
 

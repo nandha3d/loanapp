@@ -106,6 +106,7 @@ interface Props {
   /** Optional interactive Chat-to-Bid controls synced with the live auction console */
   bidding?: {
     enabled: boolean;
+    bidInputMode?: 'PRIZE_DESCENDING' | 'DISCOUNT_ASCENDING';
     currencySymbol: string;
     chitValue: number;
     minPrize: number;
@@ -482,17 +483,21 @@ export default function AuctionRoomChatBox({
     return list.slice(0, 5);
   }, [bidding]);
 
+  const isDiscountAscending = bidding?.bidInputMode === 'DISCOUNT_ASCENDING';
+
   const effectiveStudioBidAmount = useMemo(() => {
     if (!bidding) return 0;
     if (customBidOpen) {
       const parsed = Math.round(Number(customBidInput));
-      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return isDiscountAscending ? Math.max(1, Math.round(bidding.chitValue - parsed)) : parsed;
+      }
     }
     if (selectedQuickPrize != null && selectedQuickPrize >= bidding.minPrize && selectedQuickPrize <= bidding.maxPrize) {
       return selectedQuickPrize;
     }
     return quickGridPrizes[0] ?? bidding.maxPrize;
-  }, [bidding, customBidOpen, customBidInput, selectedQuickPrize, quickGridPrizes]);
+  }, [bidding, isDiscountAscending, customBidOpen, customBidInput, selectedQuickPrize, quickGridPrizes]);
 
   return (
     <div
@@ -1423,7 +1428,7 @@ export default function AuctionRoomChatBox({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <strong style={{ fontSize: '0.92rem', fontWeight: 800, color: isStudio ? '#0f172a' : 'var(--text)' }}>
-              Quick Bid ({sym})
+              {isDiscountAscending ? `Quick Bid · Discount (${sym} ↑)` : `Quick Bid (${sym})`}
             </strong>
             <select
               aria-label="Chat quick bidder"
@@ -1479,7 +1484,9 @@ export default function AuctionRoomChatBox({
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {Number(amt).toLocaleString('en-IN')}
+                    {isDiscountAscending
+                      ? Number(Math.max(0, bidding.chitValue - amt)).toLocaleString('en-IN')
+                      : Number(amt).toLocaleString('en-IN')}
                   </button>
                 );
               })}
@@ -1488,7 +1495,11 @@ export default function AuctionRoomChatBox({
                 disabled={!!busy}
                 onClick={() => {
                   setCustomBidOpen((v) => !v);
-                  if (!customBidInput) setCustomBidInput(String(bidding.maxPrize));
+                  if (!customBidInput) {
+                    setCustomBidInput(
+                      String(isDiscountAscending ? Math.max(0, bidding.chitValue - bidding.maxPrize) : bidding.maxPrize),
+                    );
+                  }
                 }}
                 style={{
                   padding: '8px 6px',
@@ -1515,11 +1526,15 @@ export default function AuctionRoomChatBox({
           {customBidOpen && (
             <input
               type="number"
-              min={bidding.minPrize}
-              max={bidding.maxPrize}
+              min={isDiscountAscending ? Math.max(0, bidding.chitValue - bidding.maxPrize) : bidding.minPrize}
+              max={isDiscountAscending ? Math.max(0, bidding.chitValue - bidding.minPrize) : bidding.maxPrize}
               value={customBidInput}
               onChange={(e) => setCustomBidInput(e.target.value)}
-              placeholder={`Enter bid between ${formatCurrency(bidding.minPrize, sym)} and ${formatCurrency(bidding.maxPrize, sym)}`}
+              placeholder={
+                isDiscountAscending
+                  ? `Enter discount between ${formatCurrency(Math.max(0, bidding.chitValue - bidding.maxPrize), sym)} and ${formatCurrency(Math.max(0, bidding.chitValue - bidding.minPrize), sym)}`
+                  : `Enter bid between ${formatCurrency(bidding.minPrize, sym)} and ${formatCurrency(bidding.maxPrize, sym)}`
+              }
               style={{
                 width: '100%',
                 padding: '8px 10px',
@@ -1561,7 +1576,9 @@ export default function AuctionRoomChatBox({
               <span>
                 {busy === 'bid'
                   ? 'Placing Bid…'
-                  : `Place Bid · ${formatCurrency(effectiveStudioBidAmount, sym)}`}
+                  : isDiscountAscending
+                    ? `Place Bid · ${formatCurrency(Math.max(0, bidding.chitValue - effectiveStudioBidAmount), sym)} disc (${formatCurrency(effectiveStudioBidAmount, sym)})`
+                    : `Place Bid · ${formatCurrency(effectiveStudioBidAmount, sym)}`}
               </span>
               <span className="material-icons-outlined" style={{ fontSize: '20px', position: 'absolute', right: '16px' }}>arrow_forward</span>
             </button>

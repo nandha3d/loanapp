@@ -8,6 +8,7 @@ import { buildChitGroupDividendLedger } from '@/lib/chits/memberDividendLedger';
 import { getCashDenominationMode } from '@/lib/chits/denominations';
 import { resolveEngineTypeFromGroup } from '@/lib/chits/engineTypes';
 import { getChitPlanEntitlements } from '@/lib/chits/planEntitlements';
+import { listChitStatutoryDeposits } from '@/lib/chits/statutoryDeposit';
 
 export default async function ChitGroupDetailPage({ params }: { params: Promise<{ id: string; module: string }> }) {
   const { id } = await params;
@@ -57,7 +58,7 @@ export default async function ChitGroupDetailPage({ params }: { params: Promise<
 
   if (!group) notFound();
 
-  const [dividendLedger, poolTransactions, staffUsers, branchCustomers, cashDenominationMode, chitEntitlements] = await Promise.all([
+  const [dividendLedger, poolTransactions, staffUsers, branchCustomers, cashDenominationMode, chitEntitlements, statutoryDeposits] = await Promise.all([
     buildChitGroupDividendLedger(group.id, scope),
     resolveEngineTypeFromGroup(group) === 'ASCA_SHG_REVOLVING'
       ? prisma.chitPoolTransaction.findMany({
@@ -98,6 +99,7 @@ export default async function ChitGroupDetailPage({ params }: { params: Promise<
     }),
     getCashDenominationMode(prisma, tenantId),
     getChitPlanEntitlements(prisma, tenantId),
+    listChitStatutoryDeposits(scope, group.id),
   ]);
 
   return (
@@ -109,6 +111,7 @@ export default async function ChitGroupDetailPage({ params }: { params: Promise<
       customers={JSON.parse(JSON.stringify(branchCustomers))}
       cashDenominationMode={cashDenominationMode}
       canExportStatutoryRegisters={chitEntitlements.canExportStatutoryRegisters}
+      statutoryDeposits={JSON.parse(JSON.stringify(statutoryDeposits))}
       currencySymbol={currencySymbol}
       lang={lang}
       dict={dict}

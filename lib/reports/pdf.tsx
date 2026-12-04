@@ -1,5 +1,5 @@
 import React from 'react';
-import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
+import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
 import { getReportLabel } from './types';
 import { ensurePdfFonts, getPdfFontFamily, resolvePdfLang, type PdfLang } from './pdfFonts';
 
@@ -400,6 +400,287 @@ export function CollectionReportPDF({
 
 const getLabel = getReportLabel;
 
+function computeColumnWidths(columns: any[]): string[] {
+  const weights = columns.map((col) => {
+    if (typeof col.width === 'number' && col.width > 0) return col.width;
+    switch (col.type) {
+      case 'number':
+      case 'percent':
+        return 8;
+      case 'date':
+        return 10.5;
+      case 'badge':
+        return 11;
+      case 'currency':
+        return 13;
+      default:
+        return 18;
+    }
+  });
+  const total = weights.reduce((s, w) => s + w, 0) || 1;
+  return weights.map((w) => `${((w / total) * 100).toFixed(2)}%`);
+}
+
+function formatReportCell(
+  val: any,
+  type: string | undefined,
+  sym: string,
+) {
+  if (val === undefined || val === null || val === '') return '—';
+  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  if (type === 'currency' && typeof val === 'number') return fmt(val, sym);
+  if (type === 'percent' && typeof val === 'number') return `${val.toFixed(2)}%`;
+  if (type === 'number' && typeof val === 'number') return val.toLocaleString('en-IN');
+  return String(val);
+}
+
+function renderReportTable(params: {
+  columns: any[];
+  rows: Record<string, any>[];
+  totals?: Record<string, number>;
+  dict?: any;
+  sym: string;
+  primaryDark: string;
+  primaryTint: string;
+  bold: any;
+  totalsLabel: string;
+}) {
+  const { columns, rows, totals, dict, sym, primaryDark, primaryTint, bold, totalsLabel } = params;
+  const widths = computeColumnWidths(columns);
+  const compact = columns.length >= 9;
+  const fontSize = compact ? 7.2 : 8;
+  const headerFontSize = compact ? 7.2 : 7.8;
+
+  return (
+    <View style={{ border: '0.75 solid #CBD5E1', borderRadius: 4, overflow: 'hidden' }}>
+      <View
+        fixed
+        style={{
+          flexDirection: 'row',
+          backgroundColor: primaryDark,
+          borderBottom: '1 solid #94A3B8',
+        }}
+      >
+        {columns.map((col: any, idx: number) => (
+          <View
+            key={idx}
+            style={{
+              width: widths[idx],
+              paddingVertical: 5,
+              paddingHorizontal: 4,
+              borderRight: idx < columns.length - 1 ? '0.5 solid rgba(255,255,255,0.22)' : undefined,
+            }}
+          >
+            <Text
+              style={{
+                ...bold,
+                fontSize: headerFontSize,
+                color: '#FFFFFF',
+                textAlign: col.align || 'left',
+              }}
+            >
+              {getLabel(col.label, dict)}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      {rows.length === 0 ? (
+        <View style={{ padding: 12, backgroundColor: '#FFFFFF' }}>
+          <Text style={{ fontSize: 8.5, color: '#64748B', textAlign: 'center' }}>
+            No records found for the selected period / filters.
+          </Text>
+        </View>
+      ) : (
+        rows.map((row: any, rIdx: number) => (
+          <View
+            key={rIdx}
+            wrap={false}
+            style={{
+              flexDirection: 'row',
+              backgroundColor: rIdx % 2 === 1 ? '#F8FAFC' : '#FFFFFF',
+              borderBottom: rIdx < rows.length - 1 ? '0.5 solid #E2E8F0' : undefined,
+            }}
+          >
+            {columns.map((col: any, cIdx: number) => (
+              <View
+                key={cIdx}
+                style={{
+                  width: widths[cIdx],
+                  paddingVertical: 4.5,
+                  paddingHorizontal: 4,
+                  borderRight: cIdx < columns.length - 1 ? '0.5 solid #E2E8F0' : undefined,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize,
+                    color: '#0F172A',
+                    textAlign: col.align || 'left',
+                  }}
+                >
+                  {formatReportCell(row[col.key], col.type, sym)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ))
+      )}
+
+      {totals && (
+        <View
+          wrap={false}
+          style={{
+            flexDirection: 'row',
+            backgroundColor: primaryTint,
+            borderTop: '1 solid #94A3B8',
+          }}
+        >
+          {columns.map((col: any, idx: number) => {
+            const totalVal = idx > 0 && col.total && totals ? totals[col.key] : null;
+            return (
+              <View
+                key={idx}
+                style={{
+                  width: widths[idx],
+                  paddingVertical: 5,
+                  paddingHorizontal: 4,
+                  borderRight: idx < columns.length - 1 ? '0.5 solid #CBD5E1' : undefined,
+                }}
+              >
+                <Text
+                  style={{
+                    ...bold,
+                    fontSize,
+                    color: '#0F172A',
+                    textAlign: col.align || 'left',
+                  }}
+                >
+                  {idx === 0
+                    ? totalsLabel
+                    : totalVal !== null && totalVal !== undefined
+                      ? formatReportCell(totalVal, col.type, sym)
+                      : ''}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function GlobalCompanyHeader({
+  meta,
+  title,
+  dateRange,
+  primaryColor,
+  primaryDark,
+  bold,
+}: {
+  meta: any;
+  title: string;
+  dateRange: string;
+  primaryColor: string;
+  primaryDark: string;
+  bold: any;
+}) {
+  return (
+    <View
+      fixed
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        paddingBottom: 8,
+        marginBottom: 10,
+        borderBottom: `1.5 solid ${primaryColor}`,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '58%' }}>
+        {meta?.logoDataUri ? (
+          <Image
+            src={meta.logoDataUri}
+            style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 4 }}
+          />
+        ) : null}
+        <View>
+          <Text style={{ ...bold, fontSize: 12.5, color: primaryDark }}>
+            {meta?.appName || 'ZoloFund'}
+          </Text>
+          <Text style={{ fontSize: 7.8, color: '#475569', marginTop: 1 }}>
+            {meta?.branchName || 'All Branches'}
+            {meta?.companyPhone ? ` · ${meta.companyPhone}` : ''}
+          </Text>
+          {meta?.companyAddress ? (
+            <Text style={{ fontSize: 7.2, color: '#64748B', marginTop: 1 }}>
+              {meta.companyAddress}
+            </Text>
+          ) : null}
+          {meta?.gstin ? (
+            <Text style={{ fontSize: 7.2, color: '#334155', marginTop: 1 }}>
+              GSTIN: {meta.gstin}{meta.placeOfSupply ? ` · State: ${meta.placeOfSupply}` : ''}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={{ alignItems: 'flex-end', maxWidth: '40%' }}>
+        <Text style={{ ...bold, fontSize: 10.5, color: '#0F172A', textAlign: 'right' }}>
+          {title}
+        </Text>
+        {meta?.subtitle ? (
+          <Text style={{ fontSize: 7.5, color: '#475569', marginTop: 1, textAlign: 'right' }}>
+            {meta.subtitle}
+          </Text>
+        ) : null}
+        {dateRange ? (
+          <Text style={{ fontSize: 7.8, color: '#475569', marginTop: 2, textAlign: 'right' }}>
+            {dateRange}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function GlobalCompanyFooter({
+  appName,
+  generatedByLabel,
+  confidentialLabel,
+}: {
+  appName: string;
+  generatedByLabel: string;
+  confidentialLabel: string;
+}) {
+  return (
+    <View
+      fixed
+      style={{
+        position: 'absolute',
+        bottom: 16,
+        left: 26,
+        right: 26,
+        borderTop: '0.5 solid #CBD5E1',
+        paddingTop: 5,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+      }}
+    >
+      <Text style={{ fontSize: 7, color: '#64748B' }}>
+        {generatedByLabel} {appName} · {new Date().toLocaleString('en-IN')}
+      </Text>
+      <Text style={{ fontSize: 7, color: '#94A3B8' }}>{confidentialLabel}</Text>
+      <Text
+        style={{ fontSize: 7, color: '#475569' }}
+        render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
+      />
+    </View>
+  );
+}
+
 export function TableReportPDF({
   payload,
   dict,
@@ -414,112 +695,212 @@ export function TableReportPDF({
   const { sheet: S, bold } = createReportStyles(getPdfFontFamily(resolvedLang), hasUnicode);
   const c = REPORT_PDF_COPY[resolvedLang];
   const sym = resolveCurrencySym(payload.meta?.currencySymbol, hasUnicode);
-
-  const formatCell = (val: any, type?: string) => {
-    if (val === undefined || val === null) return '—';
-    if (val instanceof Date) return val.toISOString().slice(0, 10);
-    if (type === 'currency' && typeof val === 'number') {
-      return fmt(val, sym);
-    }
-    return String(val);
-  };
+  const primaryColor = payload.meta?.primaryColor || '#27AE60';
+  const primaryDark = payload.meta?.primaryDark || '#1E8449';
+  const primaryTint = payload.meta?.primaryTint || '#EAFAF1';
+  const titleText = getLabel(payload.title, dict).toUpperCase();
+  const dateRange =
+    payload.meta?.from && payload.meta?.to
+      ? `${payload.meta.from} ${c.toWord} ${payload.meta.to}`
+      : '';
+  const totalsLabel =
+    getLabel('reports.totals', dict) !== 'Totals' ? getLabel('reports.totals', dict) : c.totals;
 
   return (
     <Document>
-      <Page size="A4" style={S.page} orientation={payload.columns.length > 7 ? 'landscape' : 'portrait'}>
-        {/* Header */}
-        <View style={S.header}>
-          <View>
-            <Text style={S.brandName}>{payload.meta.appName || 'ZoloFund'}</Text>
-            <Text style={S.brandSub}>{payload.meta.branchName || 'All Branches'}</Text>
-          </View>
-          <View>
-            <Text style={S.reportTitle}>{getLabel(payload.title, dict).toUpperCase()}</Text>
-            <Text style={S.period}>
-              {payload.meta.from && payload.meta.to ? `${payload.meta.from} ${c.toWord} ${payload.meta.to}` : ''}
-            </Text>
-          </View>
-        </View>
+      <Page
+        size="A4"
+        style={[S.page, { paddingTop: 22, paddingBottom: 38, paddingHorizontal: 26 }]}
+        orientation={payload.columns.length > 7 ? 'landscape' : 'portrait'}
+      >
+        <GlobalCompanyHeader
+          meta={payload.meta}
+          title={titleText}
+          dateRange={dateRange}
+          primaryColor={primaryColor}
+          primaryDark={primaryDark}
+          bold={bold}
+        />
 
-        {/* KPI Grid */}
         {payload.kpis && payload.kpis.length > 0 && (
-          <View style={S.kpiGrid}>
+          <View style={[S.kpiGrid, { marginBottom: 10 }]}>
             {payload.kpis.map((k: any, idx: number) => (
-              <View key={idx} style={S.kpiBox}>
-                <Text style={S.kpiVal}>{k.value}</Text>
-                <Text style={S.kpiLbl}>{getLabel(k.label, dict)}</Text>
+              <View
+                key={idx}
+                style={{
+                  flex: 1,
+                  padding: 7,
+                  borderRadius: 4,
+                  backgroundColor: primaryTint,
+                  border: '0.75 solid #CBD5E1',
+                }}
+              >
+                <Text style={[S.kpiVal, { color: primaryDark, fontSize: 11.5 }]}>
+                  {typeof k.value === 'number' && !String(k.label).toLowerCase().includes('count') && !String(k.label).toLowerCase().includes('invoice') && !String(k.label).toLowerCase().includes('group') && !String(k.label).toLowerCase().includes('entries')
+                    ? fmt(k.value, sym)
+                    : k.value}
+                </Text>
+                <Text style={[S.kpiLbl, { color: '#475569' }]}>{getLabel(k.label, dict)}</Text>
               </View>
             ))}
           </View>
         )}
 
-        {/* Data Table */}
         <View style={S.section}>
-          <View style={[S.row, { backgroundColor: '#F3F4F6', borderBottom: '1 solid #D1D5DB' }]}>
-            {payload.columns.map((col: any, idx: number) => {
-              const widthPct = col.width ? `${col.width}%` : `${100 / payload.columns.length}%`;
-              const align = col.align || 'left';
-              return (
-                <Text key={idx} style={[S.th, { width: widthPct, textAlign: align }]}>
-                  {getLabel(col.label, dict)}
+          {renderReportTable({
+            columns: payload.columns,
+            rows: payload.rows,
+            totals: payload.totals,
+            dict,
+            sym,
+            primaryDark,
+            primaryTint,
+            bold,
+            totalsLabel,
+          })}
+        </View>
+
+        <GlobalCompanyFooter
+          appName={payload.meta?.appName || 'ZoloFund'}
+          generatedByLabel={c.generatedBy}
+          confidentialLabel={c.confidential}
+        />
+      </Page>
+    </Document>
+  );
+}
+
+/**
+ * Template 2: Dedicated Multi-Section Executive Layout for GST Returns (GSTR-1/3B)
+ * & Statutory/Financial Summaries that do not fit a single flat table.
+ */
+export function GstFilingReportPDF({
+  payload,
+  dict,
+  lang,
+}: {
+  payload: any;
+  dict?: any;
+  lang?: string;
+}) {
+  const hasUnicode = ensurePdfFonts();
+  const resolvedLang = resolvePdfLang(lang);
+  const { sheet: S, bold } = createReportStyles(getPdfFontFamily(resolvedLang), hasUnicode);
+  const c = REPORT_PDF_COPY[resolvedLang];
+  const sym = resolveCurrencySym(payload.meta?.currencySymbol, hasUnicode);
+  const primaryColor = payload.meta?.primaryColor || '#1D4ED8';
+  const primaryDark = payload.meta?.primaryDark || '#1E3A8A';
+  const primaryTint = payload.meta?.primaryTint || '#EFF6FF';
+  const titleText = getLabel(payload.title, dict).toUpperCase();
+  const dateRange =
+    payload.meta?.from && payload.meta?.to
+      ? `${payload.meta.from} ${c.toWord} ${payload.meta.to}`
+      : '';
+  const totalsLabel =
+    getLabel('reports.totals', dict) !== 'Totals' ? getLabel('reports.totals', dict) : c.totals;
+  const sections =
+    Array.isArray(payload.meta?.sections) && payload.meta.sections.length > 0
+      ? payload.meta.sections
+      : [
+          {
+            title: titleText,
+            columns: payload.columns,
+            rows: payload.rows,
+            totals: payload.totals,
+          },
+        ];
+
+  return (
+    <Document>
+      <Page
+        size="A4"
+        style={[S.page, { paddingTop: 22, paddingBottom: 38, paddingHorizontal: 26 }]}
+        orientation={payload.columns.length > 8 ? 'landscape' : 'portrait'}
+      >
+        <GlobalCompanyHeader
+          meta={payload.meta}
+          title={titleText}
+          dateRange={dateRange}
+          primaryColor={primaryColor}
+          primaryDark={primaryDark}
+          bold={bold}
+        />
+
+        {payload.kpis && payload.kpis.length > 0 && (
+          <View style={[S.kpiGrid, { marginBottom: 10 }]}>
+            {payload.kpis.map((k: any, idx: number) => (
+              <View
+                key={idx}
+                style={{
+                  flex: 1,
+                  padding: 7,
+                  borderRadius: 4,
+                  backgroundColor: primaryTint,
+                  border: '0.75 solid #BFDBFE',
+                }}
+              >
+                <Text style={[S.kpiVal, { color: primaryDark, fontSize: 11.5 }]}>
+                  {typeof k.value === 'number' && !String(k.label).toLowerCase().includes('invoice') && !String(k.label).toLowerCase().includes('count')
+                    ? fmt(k.value, sym)
+                    : k.value}
                 </Text>
-              );
+                <Text style={[S.kpiLbl, { color: '#475569' }]}>{getLabel(k.label, dict)}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {sections.map((sec: any, sIdx: number) => (
+          <View key={sIdx} style={{ marginBottom: 12 }}>
+            <View style={{ marginBottom: 4 }}>
+              <Text style={{ ...bold, fontSize: 9.2, color: primaryDark }}>{sec.title}</Text>
+              {sec.subtitle ? (
+                <Text style={{ fontSize: 7.4, color: '#64748B', marginTop: 1 }}>{sec.subtitle}</Text>
+              ) : null}
+            </View>
+            {renderReportTable({
+              columns: sec.columns,
+              rows: sec.rows,
+              totals: sec.totals,
+              dict,
+              sym,
+              primaryDark,
+              primaryTint,
+              bold,
+              totalsLabel,
             })}
           </View>
+        ))}
 
-          {payload.rows.map((row: any, rIdx: number) => (
-            <View key={rIdx} style={[S.row, { backgroundColor: rIdx % 2 === 1 ? '#F9FAFB' : '#fff' }]}>
-              {payload.columns.map((col: any, cIdx: number) => {
-                const widthPct = col.width ? `${col.width}%` : `${100 / payload.columns.length}%`;
-                const align = col.align || 'left';
-                return (
-                  <Text key={cIdx} style={[S.td, { width: widthPct, textAlign: align }]}>
-                    {formatCell(row[col.key], col.type)}
-                  </Text>
-                );
-              })}
-            </View>
-          ))}
-
-          {payload.totals && (
-            <View
-              style={[
-                S.row,
-                {
-                  backgroundColor: '#F3F4F6',
-                  borderTop: '1 solid #D1D5DB',
-                  borderBottom: '1.5 double #D1D5DB',
-                  marginTop: 4,
-                },
-              ]}
-            >
-              {payload.columns.map((col: any, idx: number) => {
-                const widthPct = col.width ? `${col.width}%` : `${100 / payload.columns.length}%`;
-                const align = col.align || 'left';
-                if (idx === 0) {
-                  return (
-                    <Text key={idx} style={[S.th, { width: widthPct, textAlign: align, ...bold }]}>
-                      {getLabel('reports.totals', dict) !== 'Totals' ? getLabel('reports.totals', dict) : c.totals}
-                    </Text>
-                  );
-                }
-                const totalVal = col.total && payload.totals ? payload.totals[col.key] : null;
-                return (
-                  <Text key={idx} style={[S.th, { width: widthPct, textAlign: align, ...bold }]}>
-                    {totalVal !== null ? formatCell(totalVal, col.type) : ''}
-                  </Text>
-                );
-              })}
-            </View>
-          )}
+        {/* Sign-Off / CA Verification Block */}
+        <View
+          wrap={false}
+          style={{
+            marginTop: 14,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <View style={{ flex: 1, padding: 8, border: '0.75 solid #CBD5E1', borderRadius: 4 }}>
+            <Text style={{ ...bold, fontSize: 7.8, color: '#334155' }}>Prepared By (Accountant)</Text>
+            <Text style={{ fontSize: 7, color: '#64748B', marginTop: 18 }}>Signature &amp; Date</Text>
+          </View>
+          <View style={{ flex: 1, padding: 8, border: '0.75 solid #CBD5E1', borderRadius: 4 }}>
+            <Text style={{ ...bold, fontSize: 7.8, color: '#334155' }}>Authorized Signatory / Foreman</Text>
+            <Text style={{ fontSize: 7, color: '#64748B', marginTop: 18 }}>Seal &amp; Signature</Text>
+          </View>
+          <View style={{ flex: 1, padding: 8, border: '0.75 solid #CBD5E1', borderRadius: 4 }}>
+            <Text style={{ ...bold, fontSize: 7.8, color: '#334155' }}>Tax / Statutory Verification</Text>
+            <Text style={{ fontSize: 7, color: '#64748B', marginTop: 18 }}>Verified for Filing</Text>
+          </View>
         </View>
 
-        {/* Footer */}
-        <View style={{ marginTop: 20, borderTop: '0.5 solid #E5E7EB', paddingTop: 8 }}>
-          <Text style={{ fontSize: 7, color: '#9CA3AF', textAlign: 'center' }}>
-            {c.generatedBy} {payload.meta.appName || 'ZoloFund'} · {new Date().toLocaleString('en-IN')} · {c.confidential}
-          </Text>
-        </View>
+        <GlobalCompanyFooter
+          appName={payload.meta?.appName || 'ZoloFund'}
+          generatedByLabel={c.generatedBy}
+          confidentialLabel={c.confidential}
+        />
       </Page>
     </Document>
   );

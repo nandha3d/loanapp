@@ -17,4 +17,13 @@ export const CHIT_REPORT_SLUGS = [
   'chit-agreement-pending-report',
   'chit-receipt-register',
   'vacant-chit-report',
+  'chit-gst-report',
+  'chit-gstr1-b2c',
+  'chit-gstr1-hsn',
+  'chit-gstr1-docs',
+  'chit-gstr3b-summary',
+  'chit-statutory-deposit-report',
+  'chit-guarantor-exposure-report',
+  'chit-overdue-aging-report',
+  'chit-foreman-pnl-report',
 ] as const;

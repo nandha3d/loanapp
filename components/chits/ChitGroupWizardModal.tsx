@@ -128,6 +128,8 @@ const DIVIDEND_POLICY_INFO: Record<string, string> = {
 const DIVIDEND_DIST_INFO: Record<string, string> = {
   ADJUST_NEXT_DUE:
     'Most common: Today’s dividend automatically lowers what each member needs to pay next cycle.',
+  ADJUST_CURRENT_DUE:
+    'Current-month adjustment: Today’s auction dividend immediately lowers unpaid subscriptions for this current cycle itself.',
   CASH_PAYOUT:
     'Members pay the full fixed amount each cycle and dividend shares are paid out separately.',
   ACCUMULATE:
@@ -380,12 +382,18 @@ export default function ChitGroupWizardModal({
     engineConfig.discountRules.strictBidMultiple ??
     (engineConfig.discountRules.bidIncrementMultiple > 1 || engineConfig.discountRules.bidIncrementMultiple === 0),
   );
+  const [bidInputMode, setBidInputMode] = useState<'PRIZE_DESCENDING' | 'DISCOUNT_ASCENDING'>(
+    engineConfig.discountRules.bidInputMode === 'DISCOUNT_ASCENDING' ? 'DISCOUNT_ASCENDING' : 'PRIZE_DESCENDING',
+  );
   const [dividendPolicy, setDividendPolicy] = useState('ALL_MEMBERS');
   const [dividendDistribution, setDividendDistribution] = useState('ADJUST_NEXT_DUE');
   const [bellEnabled, setBellEnabled] = useState(true);
   const [bellIntervalSeconds, setBellIntervalSeconds] = useState(60);
   const [bellAutoClose, setBellAutoClose] = useState(true);
   const [tableCashEnabled, setTableCashEnabled] = useState(false);
+  const [hideOtherMembersInMobile, setHideOtherMembersInMobile] = useState<boolean>(
+    Boolean(engineConfig.memberPrivacy?.hideOtherMembersInMobile),
+  );
   const [roomAdmission, setRoomAdmission] = useState<'auto' | 'approval'>('auto');
   const [winnerInterestType, setWinnerInterestType] = useState('NONE');
   const [winnerInterestValue, setWinnerInterestValue] = useState(0);
@@ -809,10 +817,14 @@ export default function ChitGroupWizardModal({
         maxDiscountPct: maxDiscountPct ? Number(maxDiscountPct) : null,
         bidIncrementMultiple: Math.max(1, Math.round(Number(bidIncrement) || 1)),
         strictBidMultiple: bidIncrement > 1 ? strictBidMultiple : false,
+        bidInputMode,
       },
       tableCash: {
         enabled: tableCashEnabled,
         allowWinnerSettleAfterAuction: true,
+      },
+      memberPrivacy: {
+        hideOtherMembersInMobile,
       },
     };
 
@@ -1456,6 +1468,7 @@ export default function ChitGroupWizardModal({
                       </label>
                       <select className="form-control" value={dividendDistribution} onChange={(e) => setDividendDistribution(e.target.value)}>
                         <option value="ADJUST_NEXT_DUE">Reduce Next Installment (Standard)</option>
+                        <option value="ADJUST_CURRENT_DUE">Reduce Current Month Installment</option>
                         <option value="CASH_PAYOUT">Pay Out Separately</option>
                         <option value="ACCUMULATE">Save Until Chit Finishes</option>
                         <option value="DEFERRED_BONUS_POOL">Deferred Maturity Bonus</option>
@@ -1572,6 +1585,25 @@ export default function ChitGroupWizardModal({
                           </label>
                         )}
                       </div>
+                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginTop: '6px' }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text)' }}>
+                          Auction Bidding Mode:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setBidInputMode('PRIZE_DESCENDING')}
+                          className={`btn btn-sm ${bidInputMode === 'PRIZE_DESCENDING' ? 'btn-primary' : 'btn-secondary'}`}
+                        >
+                          Reverse Prize (e.g. ₹9,500 ↓)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBidInputMode('DISCOUNT_ASCENDING')}
+                          className={`btn btn-sm ${bidInputMode === 'DISCOUNT_ASCENDING' ? 'btn-primary' : 'btn-secondary'}`}
+                        >
+                          Standard Discount (e.g. ₹500 ↑)
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1587,6 +1619,14 @@ export default function ChitGroupWizardModal({
                       <FieldHelpIcon
                         title="Table Cash Before Auction"
                         text="When ON, Start Live becomes Collect Cash so members settle the period installment before bidding begins (with a Start Live Anyway override, and post-auction settlement for the winner)."
+                      />
+                    </label>
+                    <label className="checkbox-label">
+                      <input type="checkbox" checked={hideOtherMembersInMobile} onChange={(e) => setHideOtherMembersInMobile(e.target.checked)} />
+                      <span>🔒 Hide Other Members &amp; Proxy Names in Mobile App</span>
+                      <FieldHelpIcon
+                        title="Mobile Member Privacy"
+                        text="When ON, members on the mobile app only see their own ticket/seat and cannot see other members or proxy names."
                       />
                     </label>
                     {!['lottery', 'fixed_rotation', 'sealed'].includes(auctionType) && (

@@ -7,13 +7,38 @@ export type ReportColumn = {
   width?: number;              // PDF/Excel column width hint
 };
 
+export type ReportSection = {
+  title: string;
+  subtitle?: string;
+  columns: ReportColumn[];
+  rows: Record<string, any>[];
+  totals?: Record<string, number>;
+};
+
 export type ReportPayload = {
   title: string;               // i18n key
   columns: ReportColumn[];
   rows: Record<string, any>[];
   totals?: Record<string, number>;   // server-computed footer
-  kpis?: { label: string; value: string | number; tone?: 'good'|'warn'|'bad' }[];
-  meta: { from?: string; to?: string; branchName?: string; appName?: string; currencySymbol: string };
+  kpis?: { label: string; value: string | number; tone?: 'good' | 'warn' | 'bad' }[];
+  meta: {
+    from?: string;
+    to?: string;
+    branchName?: string;
+    appName?: string;
+    currencySymbol: string;
+    companyAddress?: string | null;
+    companyPhone?: string | null;
+    gstin?: string | null;
+    placeOfSupply?: string | null;
+    logoDataUri?: string | null;
+    primaryColor?: string | null;
+    primaryDark?: string | null;
+    primaryTint?: string | null;
+    template?: 'table' | 'gst-filing';
+    subtitle?: string | null;
+    sections?: ReportSection[];
+  };
 };
 
 export interface ReportBuilderParams {
@@ -149,5 +174,6 @@ export function getReportLabel(key: string, dict?: any): string {
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/[-_]+/g, ' ')
     .replace(/\b\w/g, c => c.toUpperCase())
+    .replace(/\b(Gst|Gstr1|Gstr3b|B2c|B2b|Hsn|Sac|Gstin|Cgst|Sgst|Igst|Emi|Npa|Gps)\b/gi, (m) => m.toUpperCase())
     .trim();
 }

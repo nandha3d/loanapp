@@ -2,8 +2,9 @@ import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { requireMobileContext, scopedBranchWhere } from '@/lib/api/v1-auth';
-import { canAdminChits } from '@/lib/chits/access';
+import { canAdminChits, canConductChitAuction } from '@/lib/chits/access';
 import { buildGroupRoomState, normalizeRoomChatMode, postGroupRoomMessage } from '@/lib/chits/groupRoom';
+import { parseChitEngineConfig, resolveEngineTypeFromGroup } from '@/lib/chits/engineTypes';
 
 export async function GET(
   req: NextRequest,
@@ -58,16 +59,43 @@ export async function POST(
     const action = String(body?.action || 'message');
 
     if (action === 'settings') {
-      if (!canAdminChits(ctx.role)) return fail('Forbidden', 403);
-      const roomChatMode = normalizeRoomChatMode(body?.roomChatMode);
-      const pinnedAnnouncement = body?.pinnedAnnouncement
-        ? String(body.pinnedAnnouncement).trim().slice(0, 500)
-        : null;
+      const isForeman = await prisma.chitGroupForeman.findFirst({
+        where: { chitGroupId: group.id, userId: ctx.userId },
+        select: { id: true },
+      });
+      if (!canAdminChits(ctx.role) && !canConductChitAuction(ctx.role) && !isForeman) {
+        return fail('Forbidden', 403);
+      }
+      const roomChatMode =
+        body?.roomChatMode !== undefined ? normalizeRoomChatMode(body.roomChatMode) : group.roomChatMode;
+      const pinnedAnnouncement =
+        body?.pinnedAnnouncement !== undefined
+          ? body.pinnedAnnouncement
+            ? String(body.pinnedAnnouncement).trim().slice(0, 500)
+            : null
+          : group.pinnedAnnouncement;
+      let nextEngineConfig = group.engineConfig;
+      let hideOtherMembers: boolean | undefined;
+      if (body?.hideOtherMembersInMobile !== undefined) {
+        const parsedCfg = parseChitEngineConfig(group.engineConfig, resolveEngineTypeFromGroup(group));
+        hideOtherMembers = Boolean(body.hideOtherMembersInMobile);
+        nextEngineConfig = JSON.stringify({
+          ...parsedCfg,
+          memberPrivacy: {
+            ...(parsedCfg.memberPrivacy ?? {}),
+            hideOtherMembersInMobile: hideOtherMembers,
+          },
+        });
+      }
       await prisma.chitGroup.update({
         where: { id: group.id },
-        data: { roomChatMode, pinnedAnnouncement },
+        data: {
+          roomChatMode,
+          pinnedAnnouncement,
+          ...(nextEngineConfig !== group.engineConfig ? { engineConfig: nextEngineConfig } : {}),
+        },
       });
-      return ok({ roomChatMode, pinnedAnnouncement });
+      return ok({ roomChatMode, pinnedAnnouncement, hideOtherMembers });
     }
 
     const sender = await prisma.user.findUnique({

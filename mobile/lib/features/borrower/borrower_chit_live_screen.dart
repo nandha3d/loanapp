@@ -754,6 +754,13 @@ class _CustomerCenterHub extends StatelessWidget {
           const SizedBox(height: 2),
           Text('Your ticket ${state.membership.ticketNo ?? '—'}',
               style: AppTypography.tiny.copyWith(color: AppColors.onInkMuted),),
+          if (state.hideOtherMembers) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Privacy mode · Only your seat visible',
+              style: AppTypography.tiny.copyWith(color: AppColors.primaryLight),
+            ),
+          ],
         ],
       ),
     );

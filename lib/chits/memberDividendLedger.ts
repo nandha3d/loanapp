@@ -338,10 +338,11 @@ function buildLedgerFromLoadedGroup(
       // (for ADJUST_NEXT_DUE, dividend for auction P lands on P+1) or from auction P snapshot.
       const subDiv = bal.dividendAmount;
       const periodAuctionStats = earnedByPeriod.get(sub.periodNumber);
-      const dividendEarned =
-        group.dividendDistribution === 'ADJUST_NEXT_DUE'
-          ? subDiv
-          : Math.max(subDiv, periodAuctionStats?.earned ?? 0);
+      const isDueAdjusted =
+        group.dividendDistribution === 'ADJUST_NEXT_DUE' || group.dividendDistribution === 'ADJUST_CURRENT_DUE';
+      const dividendEarned = isDueAdjusted
+        ? subDiv
+        : Math.max(subDiv, periodAuctionStats?.earned ?? 0);
       const deferredDividend =
         group.dividendDistribution === 'DEFERRED_BONUS_POOL' || group.dividendDistribution === 'ACCUMULATE'
           ? Math.max(bal.deferredDividendAmount, subDiv, periodAuctionStats?.deferred ?? 0)
@@ -372,11 +373,12 @@ function buildLedgerFromLoadedGroup(
       };
     });
 
+    const isDueAdjustedGroup =
+      group.dividendDistribution === 'ADJUST_NEXT_DUE' || group.dividendDistribution === 'ADJUST_CURRENT_DUE';
     const totalGrossBaseDue = roundMoney(periods.reduce((s, p) => s + p.baseDue, 0));
-    const totalDividendAdjusted =
-      group.dividendDistribution === 'ADJUST_NEXT_DUE'
-        ? roundMoney(periods.reduce((s, p) => s + p.dividendEarned, 0))
-        : 0;
+    const totalDividendAdjusted = isDueAdjustedGroup
+      ? roundMoney(periods.reduce((s, p) => s + p.dividendEarned, 0))
+      : 0;
     const totalDividendCashPaid =
       group.dividendDistribution === 'CASH_PAYOUT'
         ? roundMoney(Array.from(earnedByPeriod.values()).reduce((s, e) => s + e.earned, 0))
@@ -386,7 +388,7 @@ function buildLedgerFromLoadedGroup(
       Array.from(earnedByPeriod.values()).reduce((s, e) => s + e.forfeited, 0),
     );
     const totalDividendEarned = roundMoney(
-      group.dividendDistribution === 'ADJUST_NEXT_DUE'
+      isDueAdjustedGroup
         ? periods.reduce((s, p) => s + p.dividendEarned, 0)
         : Math.max(
             Array.from(earnedByPeriod.values()).reduce((s, e) => s + e.earned, 0),

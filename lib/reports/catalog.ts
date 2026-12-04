@@ -27,8 +27,35 @@ const LENDING_APP_TYPES: readonly AppType[] = ALL_APP_TYPES.filter((appType) => 
 
 type DefinitionSeed = Omit<ReportDefinition, 'builder'>;
 
+const ACRONYM_MAP: Record<string, string> = {
+  gst: 'GST',
+  gstr: 'GSTR',
+  gstr1: 'GSTR-1',
+  gstr2b: 'GSTR-2B',
+  gstr3b: 'GSTR-3B',
+  b2c: 'B2C',
+  b2b: 'B2B',
+  hsn: 'HSN / SAC',
+  sac: 'SAC',
+  gstin: 'GSTIN',
+  cgst: 'CGST',
+  sgst: 'SGST',
+  igst: 'IGST',
+  pnl: 'P&L',
+  emi: 'EMI',
+  npa: 'NPA',
+  gps: 'GPS',
+};
+
 function titleCase(slug: string): string {
-  return slug.replace(/-/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase());
+  return slug
+    .split('-')
+    .map((word) => {
+      const mapped = ACRONYM_MAP[word.toLowerCase()];
+      if (mapped) return mapped;
+      return word.replace(/^\w/, (c) => c.toUpperCase());
+    })
+    .join(' ');
 }
 
 function seeds(
@@ -72,7 +99,51 @@ const moduleSeeds: DefinitionSeed[] = [
   ...seeds('Product Finance Reports', ['product-finance-register', 'product-repossession-report'], ['productfinance']),
 ];
 
-const chitSeeds: DefinitionSeed[] = seeds('Chit Fund Reports', CHIT_REPORT_SLUGS, ['chitfunds']);
+const chitSeeds: DefinitionSeed[] = [
+  ...seeds(
+    'GST & Tax Filing Reports',
+    ['chit-gst-report', 'chit-gstr1-b2c', 'chit-gstr1-hsn', 'chit-gstr1-docs', 'chit-gstr3b-summary'],
+    ['chitfunds'],
+  ),
+  ...seeds(
+    'Chit Group & Portfolio',
+    ['chit-group-report', 'chit-group-ledger', 'chit-group-portfolio', 'vacant-chit-report'],
+    ['chitfunds'],
+  ),
+  ...seeds(
+    'Subscriber, Dues & Collections',
+    [
+      'chit-subscriber-ledger',
+      'chit-subscription-due',
+      'chit-default-report',
+      'chit-overdue-aging-report',
+      'chit-receipt-register',
+    ],
+    ['chitfunds'],
+  ),
+  ...seeds(
+    'Auctions & Dividends',
+    ['chit-auction-report', 'chit-auction-register', 'chit-bid-history', 'chit-dividend-register'],
+    ['chitfunds'],
+  ),
+  ...seeds(
+    'Payouts, Security & Compliance',
+    [
+      'chit-payout-report',
+      'chit-prized-subscriber-report',
+      'chit-security-pending-report',
+      'chit-agreement-pending-report',
+      'chit-statutory-deposit-report',
+      'chit-guarantor-exposure-report',
+    ],
+    ['chitfunds'],
+  ),
+  ...seeds(
+    'Financial & Accounting',
+    ['chit-foreman-commission-report', 'chit-foreman-pnl-report', 'chit-cash-flow'],
+    ['chitfunds'],
+  ),
+];
 
 const compatibilityAliasSeeds: DefinitionSeed[] = seeds(
   'Chit Fund Reports',

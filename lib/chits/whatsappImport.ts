@@ -68,7 +68,13 @@ export interface ImportRunningChitInput {
   commissionPct?: number;
   commissionBasis?: 'BID_DISCOUNT' | 'CHIT_VALUE';
   dividendPolicy?: 'ALL_MEMBERS' | 'NON_WINNERS_ONLY' | 'NON_PRIZED_ONLY' | 'NONE';
-  dividendDistribution?: 'ADJUST_NEXT_DUE' | 'CASH_PAYOUT' | 'ACCUMULATE' | 'DEFERRED_BONUS_POOL' | 'NONE';
+  dividendDistribution?:
+    | 'ADJUST_NEXT_DUE'
+    | 'ADJUST_CURRENT_DUE'
+    | 'CASH_PAYOUT'
+    | 'ACCUMULATE'
+    | 'DEFERRED_BONUS_POOL'
+    | 'NONE';
   auctionFrequency?: string;
   startDate: string;
   pinnedAnnouncement?: string | null;

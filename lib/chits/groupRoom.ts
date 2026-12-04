@@ -360,6 +360,8 @@ export async function buildGroupRoomState(params: {
 
   const engineType = resolveEngineTypeFromGroup(group);
   const engineCfg = parseChitEngineConfig(group.engineConfig, engineType);
+  const hideOtherMembers = Boolean(engineCfg.memberPrivacy?.hideOtherMembersInMobile);
+  const maskForMemberViewer = !params.isStaff && hideOtherMembers;
   const chitValueNum = Number(group.chitValue);
   let bidBounds: ReturnType<typeof computeAutomatedBidBounds> | null = null;
   let bellState: Awaited<ReturnType<typeof buildBellState>> | null = null;
@@ -402,6 +404,7 @@ export async function buildGroupRoomState(params: {
       bidIncrement: increment,
       reserveFloorPct,
       uncapped: engineType === 'AUCTION_UNCAPPED_ENTERPRISE' || engineCfg.discountRules.uncapped,
+      bidInputMode: engineCfg.discountRules.bidInputMode,
       currentHighestDiscount: topBid ? Number(topBid.bidDiscount) : null,
       auctionType: group.auctionType,
     });
@@ -533,17 +536,20 @@ export async function buildGroupRoomState(params: {
       roomChatMode: normalizeRoomChatMode(group.roomChatMode),
       roomAdmission: group.roomAdmission,
       pinnedAnnouncement: group.pinnedAnnouncement ?? null,
+      hideOtherMembers,
     },
-    members: group.members.map((m) => ({
-      memberId: m.id,
-      ticketNo: m.ticketNo ?? String(m.memberNumber),
-      name: m.customer.name,
-      phone: params.isStaff ? m.customer.phone : null,
-      profilePhoto: m.customer.profilePhoto,
-      hasWon: m.hasWon,
-      subscriberStatus: m.subscriberStatus,
-      isMe: params.viewerCustomerId ? m.customer.id === params.viewerCustomerId : false,
-    })),
+    members: group.members
+      .filter((m) => !maskForMemberViewer || (params.viewerCustomerId ? m.customer.id === params.viewerCustomerId : false))
+      .map((m) => ({
+        memberId: m.id,
+        ticketNo: m.ticketNo ?? String(m.memberNumber),
+        name: m.customer.name,
+        phone: params.isStaff ? m.customer.phone : null,
+        profilePhoto: m.customer.profilePhoto,
+        hasWon: m.hasWon,
+        subscriberStatus: m.subscriberStatus,
+        isMe: params.viewerCustomerId ? m.customer.id === params.viewerCustomerId : false,
+      })),
     activeAuction: freshAuction
       ? {
         id: freshAuction.id,
@@ -560,8 +566,14 @@ export async function buildGroupRoomState(params: {
           ? {
             prizeAmount: Number(currentTop.bidAmount),
             bidDiscount: Number(currentTop.bidDiscount),
-            memberName: currentTop.member.customer.name,
-            ticketNo: currentTop.member.ticketNo,
+            memberName:
+              maskForMemberViewer && currentTop.member.customerId !== params.viewerCustomerId
+                ? 'Member'
+                : currentTop.member.customer.name,
+            ticketNo:
+              maskForMemberViewer && currentTop.member.customerId !== params.viewerCustomerId
+                ? null
+                : currentTop.member.ticketNo,
           }
           : null,
         bidBounds,
@@ -571,6 +583,32 @@ export async function buildGroupRoomState(params: {
       : null,
     settlements,
     mySummary,
-    messages: rawMessages.map(formatRoomMessage),
+    messages: rawMessages.map((msg) => {
+      const formatted = formatRoomMessage(msg);
+      if (!maskForMemberViewer) return formatted;
+      const myMemberIds = new Set(
+        group.members
+          .filter((m) => params.viewerCustomerId && m.customer.id === params.viewerCustomerId)
+          .map((m) => m.id),
+      );
+      const isOwnMsg = Boolean(msg.senderMemberId && myMemberIds.has(msg.senderMemberId));
+      const maskedSender =
+        msg.senderUserId || isOwnMsg ? formatted.senderName : 'Member';
+      let maskedBody = formatted.body;
+      let maskedMeta = formatted.metadata;
+      if (formatted.messageType === 'bid_event' && !isOwnMsg) {
+        maskedMeta = maskedMeta ? { ...maskedMeta, memberName: 'Member', ticketNo: null } : maskedMeta;
+        maskedBody = maskedBody.replace(/^#[^\s]+\s+[^b]+?\s+bid\s+/i, 'Member bid ');
+      } else if (formatted.messageType === 'settlement_card') {
+        maskedMeta = maskedMeta ? { ...maskedMeta, winnerName: 'Prized Member', winnerTicketNo: null } : maskedMeta;
+        maskedBody = maskedBody.replace(/Winner:\s*[^·]+/, 'Winner: Prized Member ');
+      }
+      return {
+        ...formatted,
+        senderName: maskedSender,
+        body: maskedBody,
+        metadata: maskedMeta,
+      };
+    }),
   };
 }

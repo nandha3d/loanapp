@@ -78,27 +78,32 @@ export async function buildCustomerLiveState(groupId: string, auctionId: string,
     ? bids.reduce((top, bid) => (Number(bid.bidDiscount) > Number(top.bidDiscount) ? bid : top), bids[0])
     : null;
 
+  const chitValueNum = Number(auction.chitGroup.chitValue);
+  const engineType = resolveEngineTypeFromGroup(auction.chitGroup);
+  const engineCfg = parseChitEngineConfig(auction.chitGroup.engineConfig, engineType);
+  const hideOtherMembers = Boolean(engineCfg.memberPrivacy?.hideOtherMembersInMobile);
+
   // Best bid per member this round, for the seat display — same "who's
   // leading" view every member sees sitting at a real chit auction table.
+  // When hideOtherMembersInMobile is enabled by admin/foreman, only return
+  // the viewer's own seat so other members & proxy names are never exposed.
   const bestDiscountByMember = new Map<string, number>();
   for (const bid of bids) {
     const current = bestDiscountByMember.get(bid.memberId) ?? -1;
     if (Number(bid.bidDiscount) > current) bestDiscountByMember.set(bid.memberId, Number(bid.bidDiscount));
   }
-  const seats = auction.chitGroup.members.map((m) => ({
-    memberId: m.id,
-    ticketNo: m.ticketNo,
-    name: m.customer.name,
-    profilePhoto: m.customer.profilePhoto,
-    hasWon: m.hasWon,
-    isMe: m.id === memberId,
-    isLeader: highestBid != null && highestBid.memberId === m.id,
-    latestDiscount: bestDiscountByMember.get(m.id) ?? null,
-  }));
-
-  const chitValueNum = Number(auction.chitGroup.chitValue);
-  const engineType = resolveEngineTypeFromGroup(auction.chitGroup);
-  const engineCfg = parseChitEngineConfig(auction.chitGroup.engineConfig, engineType);
+  const seats = auction.chitGroup.members
+    .filter((m) => !hideOtherMembers || m.id === memberId)
+    .map((m) => ({
+      memberId: m.id,
+      ticketNo: m.ticketNo,
+      name: m.customer.name,
+      profilePhoto: m.customer.profilePhoto,
+      hasWon: m.hasWon,
+      isMe: m.id === memberId,
+      isLeader: highestBid != null && highestBid.memberId === m.id,
+      latestDiscount: bestDiscountByMember.get(m.id) ?? null,
+    }));
   const reserveFloorPct =
     engineType === 'AUCTION_RESERVE_PRICE' && engineCfg.discountRules.reservePriceStepPct > 0
       ? calculateReserveFloor({
@@ -134,6 +139,7 @@ export async function buildCustomerLiveState(groupId: string, auctionId: string,
     uncapped: engineType === 'AUCTION_UNCAPPED_ENTERPRISE' || engineCfg.discountRules.uncapped,
     bidIncrement: increment,
     strictBidMultiple: Boolean(engineCfg.discountRules.strictBidMultiple),
+    bidInputMode: engineCfg.discountRules.bidInputMode,
     currentHighestDiscount: highestBid ? Number(highestBid.bidDiscount) : 0,
     auctionType: auction.chitGroup.auctionType,
   });
@@ -156,6 +162,8 @@ export async function buildCustomerLiveState(groupId: string, auctionId: string,
     select: {
       id: true,
       senderName: true,
+      senderMemberId: true,
+      senderUserId: true,
       visibility: true,
       messageType: true,
       body: true,
@@ -189,8 +197,13 @@ export async function buildCustomerLiveState(groupId: string, auctionId: string,
     minNextDiscount,
     bidBounds,
     currentHighestBid: highestBid
-      ? { ticketNo: highestBid.member.ticketNo, bidAmount: Number(highestBid.bidAmount), bidDiscount: Number(highestBid.bidDiscount) }
+      ? {
+        ticketNo: hideOtherMembers && highestBid.memberId !== memberId ? null : highestBid.member.ticketNo,
+        bidAmount: Number(highestBid.bidAmount),
+        bidDiscount: Number(highestBid.bidDiscount),
+      }
       : null,
+    hideOtherMembers,
     myMembership: {
       memberId,
       ticketNo: member?.ticketNo ?? null,
@@ -203,8 +216,16 @@ export async function buildCustomerLiveState(groupId: string, auctionId: string,
     seats,
     isRoomOpen: isRoomOpen(auction, now),
     winner: auction.winnerMember
-      ? { memberId: auction.winnerMemberId, ticketNo: auction.winnerMember.ticketNo, isMe: auction.winnerMemberId === memberId }
+      ? {
+        memberId: hideOtherMembers && auction.winnerMemberId !== memberId ? '' : auction.winnerMemberId,
+        ticketNo: hideOtherMembers && auction.winnerMemberId !== memberId ? null : auction.winnerMember.ticketNo,
+        isMe: auction.winnerMemberId === memberId,
+      }
       : null,
-    latestMessages: messageRows.reverse(),
+    latestMessages: messageRows.reverse().map((msg) =>
+      hideOtherMembers && !msg.senderUserId && msg.senderMemberId !== memberId
+        ? { ...msg, senderName: 'Member' }
+        : msg,
+    ),
   };
 }

@@ -26,6 +26,7 @@ const COMMISSION_BASIS: ChitCommissionBasis[] = ['BID_DISCOUNT', 'CHIT_VALUE'];
 const DIVIDEND_POLICIES: ChitDividendPolicy[] = ['ALL_MEMBERS', 'NON_WINNERS_ONLY', 'NON_PRIZED_ONLY', 'NONE'];
 const DIVIDEND_DISTRIBUTIONS: ChitDividendDistribution[] = [
   'ADJUST_NEXT_DUE',
+  'ADJUST_CURRENT_DUE',
   'CASH_PAYOUT',
   'ACCUMULATE',
   'DEFERRED_BONUS_POOL',
@@ -75,6 +76,7 @@ export type AutomatedBidTemplateOption = {
 
 export type AutomatedBidBounds = {
   direction: 'reverse_prize';
+  bidInputMode: 'PRIZE_DESCENDING' | 'DISCOUNT_ASCENDING';
   chitValue: number;
   startingDiscount: number;
   startingPrize: number;
@@ -130,9 +132,11 @@ export function computeAutomatedBidBounds(params: {
   uncapped?: boolean;
   bidIncrement?: number | null;
   strictBidMultiple?: boolean;
+  bidInputMode?: 'PRIZE_DESCENDING' | 'DISCOUNT_ASCENDING';
   currentHighestDiscount?: number | null;
   auctionType?: string | null;
 }): AutomatedBidBounds {
+  const bidInputMode = params.bidInputMode === 'DISCOUNT_ASCENDING' ? 'DISCOUNT_ASCENDING' : 'PRIZE_DESCENDING';
   const chitValue = Math.max(1, round2(params.chitValue));
   const startingDiscount = startingDiscountAmount(chitValue, {
     minDiscountPct: params.minDiscountPct,
@@ -218,6 +222,7 @@ export function computeAutomatedBidBounds(params: {
 
   return {
     direction: 'reverse_prize',
+    bidInputMode,
     chitValue,
     startingDiscount: minDiscount,
     startingPrize,

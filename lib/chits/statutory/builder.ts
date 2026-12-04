@@ -262,13 +262,22 @@ export async function buildStatutoryRegisterData(input: {
     }
     totals = [{ label: 'Auctions Recorded', value: `${group.auctions.filter((a) => Boolean(a.winnerMemberId)).length} / ${group.durationMonths}` }];
   } else if (input.registerType === 'security-deposit-register') {
-    const securities = await prisma.chitSecurity.findMany({
-      where: {
-        tenantId: input.tenantId,
-        chitGroupId: group.id,
-      },
-      orderBy: { createdAt: 'asc' },
-    });
+    const [statutoryDeposits, securities] = await Promise.all([
+      prisma.chitStatutoryDeposit.findMany({
+        where: {
+          tenantId: input.tenantId,
+          chitGroupId: group.id,
+        },
+        orderBy: [{ periodNumber: 'asc' }, { depositDate: 'asc' }],
+      }),
+      prisma.chitSecurity.findMany({
+        where: {
+          tenantId: input.tenantId,
+          chitGroupId: group.id,
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
     columns = [
       { key: 'auctionId', label: 'Cycle / Ref' },
       { key: 'winner', label: 'Prized Member' },
@@ -277,6 +286,19 @@ export async function buildStatutoryRegisterData(input: {
       { key: 'bankDetails', label: 'Approved Bank / Guarantor' },
       { key: 'status', label: 'Status' },
     ];
+    for (const dep of statutoryDeposits) {
+      const releaseInfo = dep.eligibleReleaseDate
+        ? ` · Release: ${formatDate(dep.eligibleReleaseDate)}`
+        : '';
+      rows.push({
+        auctionId: `Cycle ${dep.periodNumber} · ${dep.receiptOrFdrNo}`,
+        winner: dep.depositName,
+        securityType: `${dep.depositType} (Off-Ledger)`,
+        value: formatCurrency(Number(dep.depositAmount), sym),
+        bankDetails: `${dep.bankName}${dep.bankBranch ? `, ${dep.bankBranch}` : ''}${releaseInfo}`,
+        status: dep.status.toUpperCase(),
+      });
+    }
     for (const s of securities) {
       const winner = group.members.find((m) => m.id === s.winnerMemberId);
       const auc = group.auctions.find((a) => a.id === s.auctionId);
@@ -289,7 +311,7 @@ export async function buildStatutoryRegisterData(input: {
         status: s.status.toUpperCase(),
       });
     }
-    totals = [{ label: 'Total Security Entries', value: String(securities.length) }];
+    totals = [{ label: 'Total Security Entries', value: String(statutoryDeposits.length + securities.length) }];
   } else {
     // prior-sanction-agreement: fall back to audit verification timestamp or joinedAt
     // whenever a verified/signed member record lacks an explicit agreementSignedAt.
