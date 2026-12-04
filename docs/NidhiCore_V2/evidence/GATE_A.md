@@ -50,4 +50,19 @@ For the policy integration test, load the pre-policy schema into a separate empt
 | Next.js web workspace browser smoke | Credentials sign-in, authorized branch switch, scoped loan list, invalid `all` branch denial, private session payload, 320 px fit, sign-out and re-authentication redirect passed. The initial HTTP smoke above predates dedicated web session endpoints. |
 | Flutter workspace widget and router tests | 8 tests passed under Flutter 3.44.0. Targeted Flutter analysis found no issues. The widget renders against synthetic Dio responses. API reads and isolation are separately exercised on EnvKit MySQL. |
 | Policy review browser smoke | Maker can read the register, cannot see the approval action, and receives 403 on direct approval. The appointed checker approved an eligible future synthetic version and the refreshed register showed the persisted outcome. A cross-origin approval request received 403. |
-| Full release and device UAT | Pending. The existing full CI script references suites removed in the pre-existing working tree. |
+| Full release and device UAT | Pending. The corrected integration scripts cover retained microlending and NidhiCore. Production provisioning and signed device UAT still require release authorization. |
+
+## PR #4 merge review
+
+Tested implementation commit `c99c7e1d0f8ae0edc59961fc6226536a2d67772e` on 4 December 2026.
+
+| Command | Result |
+|---|---|
+| `npm run test:nidhi-gate-a` | Four tests passed. Ledger post, reversal, outbox and reconciliation requests returned 404 under the sandbox route gate. The ledger transaction entry point rejected both legacy and production-mode contexts. |
+| `npm run test:e2e-nidhi-gate-a` and `npm run test:e2e-nidhi-policy` | One passed in each suite on separate EnvKit MySQL 8.4.4 databases. The route suite verified scoped staff reads and zero financial writes. The policy suite verified separate reviewers, immutable decisions and concurrency. |
+| `npm run play:policy` and `npm run play:policy:check` | Regeneration retained only the microlending workspace and `portfolio.read`. The policy version and approval evidence stayed unchanged. Reviewed the Flutter 3.44.0 lockfile resolution and the generated policy. |
+| `flutter test`, `flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart`, and `flutter analyze --no-fatal-infos` | 86 Flutter tests and four Play-profile tests passed. Analysis exited zero with informational findings. |
+| `npm run test:play-staff:db` and `python tests/play_bundle_verifier_test.py` | Four passed in each suite. |
+| `E2E_BASE_URL=http://127.0.0.1:33180 npm run test:mobile-parity-api` | 38 static route contracts, 12 audit cases and three HTTP checks passed. The loopback server used a clean export of the tested commit and disposable MySQL. |
+
+Independent Developer 2 review is required before merge. The protected signed Play and real-device Nidhi rollout are separate release checks.

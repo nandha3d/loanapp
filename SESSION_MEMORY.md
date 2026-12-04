@@ -183,3 +183,9 @@
 - Added EnvKit MySQL coverage for idempotency, fault injection, exact bank matching and reversal, branch clearing, immutable SQL records, hold and period controls, outbox retry and collection contention. See `docs/NidhiCore_V2/evidence/GATE_B.md` for commands, results and scope.
 - The CA-approved chart and recognition matrix, signed rounding examples and production reconciliation adapters still require decisions and later product integration. Keep PR #4 on the feature branch for independent developer review.
 - The canonical `nidhi-care` branch advanced to `1131334f`, which includes the earlier foundation commits and removes the non-microlending modules. Integrated it into the feature branch without changing the remote base. Updated the money regression command and origination assertions to exercise the retained microlending code and Nidhi journal tests.
+
+### 2026-12-04 — Nidhi foundation merge checks and independent review
+
+- Repaired the Play generated policy and Flutter fixture for microlending-only access, reviewed the pinned Flutter lockfile, and updated the full CI and regression scripts for retained modules. The Android workflow now exercises the retained loan route test using synthetic MySQL.
+- Bound each ledger posting or reversal to an immutable maker intent. Revalidated both roles inside the transaction, required statement evidence for bank receipts, and added an additive outbox-lease migration and concurrency tests. Production-mode ledger transactions remain disabled. No product module was added.
+- Independently ran the additive migrations, Prisma checks, Gate A and B MySQL suites, retained loan tests, TypeScript, lint, Play checks, Flutter tests and mobile API smoke checks. Gate A and B evidence records results against `c99c7e1d`. Developer 2 approval is required before merging PR #4 or opening the member workstream. CA and statutory release dependencies remain open.
