@@ -194,7 +194,8 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(row['dueDate'] as String),
                       subtitle: Text(
-                          "₹${row['amount']} · ${t.x('loan.lbl_outstanding')} ₹${row['remaining']}"),
+                        "₹${row['amount']} · ${t.x('loan.lbl_outstanding')} ₹${row['remaining']}",
+                      ),
                     );
                   },
                 );
@@ -203,8 +204,9 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(t.x('common.close'))),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(t.x('common.close')),
+            ),
           ],
         ),
       ),
