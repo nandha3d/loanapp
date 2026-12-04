@@ -263,9 +263,14 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
       journal: { include: { lines: { orderBy: { lineNo: 'asc' } } } },
       cashEntry: true, reversal: { select: { id: true } },
       bankEvidence: { select: { matchedJournalLine: { select: { accountId: true } } } },
+      depositContribution: { select: { accountId: true, valueDate: true } },
     },
   });
   if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
+  if (original.depositContribution && await tx.nidhiDepositAccrual.count({
+    where: { ...scope(actor), accountId: original.depositContribution.accountId, through: { gt: original.depositContribution.valueDate },
+      event: { ...scope(actor), reversal: { is: null } } },
+  })) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   if (original.kind === 'branch_transfer_in' || (original.kind === 'branch_transfer_out' && await tx.nidhiFinancialEvent.findFirst({
     where: { tenantId: actor.tenantId, appType: actor.appType, kind: 'branch_transfer_in', branchId: original.subjectRef,
       subjectRef: actor.branchId, sourceRef: original.sourceRef, sequence: original.sequence },

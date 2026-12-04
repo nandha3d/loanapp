@@ -67,6 +67,7 @@ const mobileReads = new Set([
   '/api/v1/nidhi/deposits',
 ]);
 const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
+const recurringScheduleRead = /^\/api\/v1\/nidhi\/deposits\/[a-z0-9]{1,32}\/schedule$/;
 const webAuthReads = new Set(['/api/auth/csrf', '/api/auth/providers', '/api/auth/session']);
 const webAuthWrites = new Set(['/api/auth/callback/credentials', '/api/auth/signout']);
 
@@ -84,7 +85,7 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
 export function isNidhiSandboxRoute(path: string, method: string): boolean {
   const detail = mobileDetail.test(path) && !['/api/v1/loans/calculate', '/api/v1/loans/funding'].includes(path);
   return ((method === 'GET' || method === 'HEAD') &&
-    (mobileReads.has(path) || detail)) ||
+    (mobileReads.has(path) || detail || recurringScheduleRead.test(path))) ||
     (method === 'POST' && mobileSessionWrites.has(path)) ||
     isNidhiWebAuthRoute(path, method) || isNidhiWorkspaceRoute(path, method);
 }

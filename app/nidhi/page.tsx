@@ -14,8 +14,9 @@ type Customer = { id: string; customerCode: string; name: string; phone: string 
 type Loan = { id: string; loanCode: string; customer: { name: string }; principalDisplay: string };
 type Member = { id: string; customerCode: string; memberNumber: string; name: string; membershipStatus: string; kycStatus: string; shareCount: number };
 type Deposit = { id: string; accountNumber: string; memberNumber: string; name: string; kind: 'FD' | 'RD'; status: string; maturityDate: string; postedPrincipal: string };
+type ScheduleRow = { sequence: number; dueDate: string; amount: string; remaining: string };
 type Branches = { activeBranchId: string; branches: { id: string; name: string }[] };
-type Search = { view?: string; branch?: string; q?: string; cursor?: string };
+type Search = { view?: string; branch?: string; q?: string; cursor?: string; account?: string; schedulePage?: string };
 
 export default async function NidhiWorkspace({ searchParams }: { searchParams: Promise<Search> }) {
   const edition = getNidhiEdition();
@@ -25,7 +26,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const user = session?.user;
   if (!user?.id || !isNidhiStaffScope(edition, user)) redirect(NIDHI_LOGIN_PATH);
 
-  const { view, branch, q, cursor } = await searchParams;
+  const { view, branch, q, cursor, account, schedulePage } = await searchParams;
   const query = typeof q === 'string' ? q.trim() : '';
   const loans = view === 'loans';
   const mayReadMembers = Boolean(sandboxPolicyReviewerRole(user.id)) && user.role !== 'agent';
@@ -57,6 +58,10 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const results = branches ? await read<(Customer | Loan | Member | Deposit)[]>(url, activeBranch) : null;
   const list = results?.data ?? [];
   const nextCursor = results?.pagination?.nextCursor;
+  const scheduleId = deposits && typeof account === 'string' && /^[a-z0-9]{1,32}$/.test(account) ? account : null;
+  const schedule = scheduleId && branches ? await read<ScheduleRow[]>(
+    `/api/v1/nidhi/deposits/${scheduleId}/schedule?page=${encodeURIComponent(schedulePage ?? '1')}`, activeBranch,
+  ) : null;
   const href = (target: string, targetBranch: string | undefined, targetCursor?: string) => {
     const queryString = new URLSearchParams({ view: target });
     if (targetBranch && branches?.branches.length) queryString.set('branch', targetBranch);
@@ -67,6 +72,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const heading = loans ? dict.loansList.title : members ? dict.nidhi.members : deposits ? dict.nidhi.deposits : dict.customersList.title;
   const depositColumns = [dict.nidhi.deposits, dict.nidhi.memberNumber, dict.customersList.name,
     dict.loansList.principal, dict.nidhi.maturityDate, dict.customerProfile.status];
+  const scheduleColumns = [dict.loanDetail.date, dict.loanDetail.due, dict.loanDetail.outstanding];
   const columns = loans
     ? [dict.loansList.loanId, dict.loansList.customer, dict.loansList.principal]
     : members ? [dict.nidhi.memberNumber, dict.customersList.customerId, dict.customersList.name,
@@ -124,7 +130,10 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
                 const cells = 'loanCode' in row
                   ? [row.loanCode, row.customer.name, row.principalDisplay]
                   : 'accountNumber' in row
-                    ? [`${row.kind === 'FD' ? dict.nidhi.fixedDeposit : dict.nidhi.recurringDeposit} ${row.accountNumber}`,
+                    ? [row.kind === 'FD' ? `${dict.nidhi.fixedDeposit} ${row.accountNumber}`
+                      : <Link key={row.id} href={`${href(resource, activeBranch, cursor)}&account=${row.id}#deposit-schedule`}>
+                        {dict.nidhi.recurringDeposit} {row.accountNumber}
+                      </Link>,
                       row.memberNumber, row.name, `₹${row.postedPrincipal}`, row.maturityDate,
                       row.status === 'active' ? dict.customersList.active
                         : row.status === 'funding_pending' ? dict.nidhi.fundingPending : dict.nidhi.policyPending]
@@ -147,6 +156,26 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
           <Link className="btn btn-secondary" href={href(resource, activeBranch, nextCursor)}>{dict.nidhi.next}</Link>
         </div>}
       </section>
+      {scheduleId && <section className="card" id="deposit-schedule" aria-labelledby="deposit-schedule-title">
+        <div className="card-header"><h2 id="deposit-schedule-title">{dict.loanDetail.paymentSchedule}</h2></div>
+        {schedule?.data?.length ? <div className="table-wrapper">
+          <table className="nidhi-table">
+            <thead><tr>{scheduleColumns.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+            <tbody>{schedule.data.map((row) => <tr key={row.sequence}>
+              <td data-label={scheduleColumns[0]}>{row.dueDate}</td>
+              <td data-label={scheduleColumns[1]}>₹{row.amount}</td>
+              <td data-label={scheduleColumns[2]}>₹{row.remaining}</td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <p className={schedule ? 'nidhi-empty' : 'nidhi-error'} role={schedule ? 'status' : 'alert'}>
+          {schedule ? dict.loanDetail.noData : dict.nidhi.readError}
+        </p>}
+        {schedule?.pagination?.page && schedule.pagination.page * (schedule.pagination.pageSize ?? 0) < (schedule.pagination.total ?? 0) &&
+          <div className="nidhi-page-link"><Link className="btn btn-secondary"
+            href={`${href('deposits', activeBranch, cursor)}&account=${scheduleId}&schedulePage=${schedule.pagination.page + 1}#deposit-schedule`}>
+            {dict.nidhi.next}
+          </Link></div>}
+      </section>}
     </main>
   );
 }

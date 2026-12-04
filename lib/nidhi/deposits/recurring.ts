@@ -1,0 +1,141 @@
+import { createHash } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import prisma from '@/lib/db';
+import {
+  assertCurrentNidhiLedgerMaker, lockSandboxLedger, postNidhiSandboxEventInTx, runNidhiLedgerTransaction, sandboxLedgerBusinessDay,
+} from '@/lib/accounting/nidhiLedger';
+import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
+import { nidhiMoney, nidhiReference } from '../approvalIntent';
+import { requireNidhiDepositShareEligibility } from '../membership/members';
+import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
+import { assertNidhiDepositCapacity, contractedDepositQuote, recheckNidhiDepositApplication, scopedDepositAccount } from './accounts';
+import { DepositDecimal } from './terms';
+
+type Tx = Prisma.TransactionClient;
+type Actor = NidhiPolicyActor;
+const receiptSchema = z.object({
+  accountId: nidhiReference, requestKey: nidhiReference, valueDate: z.iso.date(), amount: nidhiMoney,
+  mode: z.literal('BRANCH_CASH'),
+}).strict();
+type Receipt = z.infer<typeof receiptSchema>;
+type Allocation = { installmentId: string; amount: string };
+
+async function remainingSchedule(tx: Tx, { tenantId, appType, branchId }: Actor, accountId: string) {
+  const scope = { tenantId, appType, branchId };
+  const [installments, allocated] = await Promise.all([
+    tx.nidhiDepositInstallment.findMany({ where: { ...scope, accountId }, orderBy: { sequence: 'asc' } }),
+    tx.nidhiDepositAllocation.groupBy({
+      by: ['installmentId'],
+      where: { ...scope, contribution: { ...scope, accountId, event: { ...scope, reversal: { is: null } } } },
+      _sum: { amount: true },
+    }),
+  ]);
+  const balances = new Map(allocated.map((row) => [row.installmentId, row._sum.amount ?? 0]));
+  return installments.map(({ id, dueDate, amount, sequence }) => ({
+    id, dueDate, sequence, amount: amount.toFixed(2), remaining: new DepositDecimal(amount).minus(balances.get(id) ?? 0),
+  }));
+}
+
+function recurringDraft(receipt: Receipt, allocation: Allocation[]) {
+  const principal = new DepositDecimal(receipt.amount).toFixed(2);
+  const digest = createHash('sha256')
+    .update(JSON.stringify([receipt.accountId, receipt.requestKey, receipt.mode, receipt.valueDate, principal,
+      allocation.map((row) => [row.installmentId, row.amount])])).digest('hex');
+  return {
+    kind: 'rd_branch_receipt', subjectRef: receipt.accountId, businessDate: receipt.valueDate, sourceRef: `rd-receipt-${digest}`,
+    sequence: 1, components: { principal },
+  } as const;
+}
+
+async function planRecurringReceipt(tx: Tx, actor: Actor, receipt: Receipt) {
+  const { tenantId, appType, branchId } = actor;
+  const { accountId, requestKey } = receipt;
+  const date = sandboxLedgerBusinessDay(receipt.valueDate);
+  const account = await scopedDepositAccount(tx, actor, accountId);
+  if (account.kind !== 'RD' || !['funding_pending', 'active'].includes(account.status) ||
+      date < account.openedOn || date >= account.maturityDate) throw new Error('NIDHI_RD_RECEIPT_STATE');
+  const existing = await tx.nidhiDepositContribution.findUnique({
+    where: { tenantId_appType_branchId_accountId_requestKey: { tenantId, appType, branchId, accountId, requestKey } },
+    include: { event: true, allocations: { orderBy: { installment: { sequence: 'asc' } } } },
+  });
+  const amount = new DepositDecimal(receipt.amount);
+  if (!amount.gt(0)) throw new Error('NIDHI_RD_RECEIPT_AMOUNT');
+  if (existing) {
+    if (!existing.amount.eq(amount) || existing.valueDate.getTime() !== date.getTime() ||
+        existing.event.kind !== 'rd_branch_receipt') {
+      throw new Error('NIDHI_RD_RECEIPT_CONFLICT');
+    }
+    const allocation = existing.allocations.map(({ installmentId, amount }) => ({ installmentId, amount: amount.toFixed(2) }));
+    return { account, allocation, existing, date, draft: recurringDraft(receipt, allocation) };
+  }
+  if (account.status === 'funding_pending') await recheckNidhiDepositApplication(tx, actor, account);
+  else await requireNidhiDepositShareEligibility(tx, actor, account.memberProfileId, 'RD');
+  const { terms } = contractedDepositQuote(account);
+  const allocation: Allocation[] = [];
+  const schedule = await remainingSchedule(tx, actor, accountId);
+  if (schedule.some((row) => row.remaining.lt(0))) throw new Error('NIDHI_RD_ALLOCATION_MISMATCH');
+  let remaining = amount;
+  for (const row of schedule) {
+    if (remaining.eq(0)) break;
+    if (row.remaining.eq(0) || (row.dueDate > date && !terms.earlyContributions) ||
+        (row.dueDate < date && !terms.lateContributions)) continue;
+    const applied = row.remaining.lt(remaining) ? row.remaining : remaining;
+    if (applied.lt(row.remaining) && !terms.partialContributions) throw new Error('NIDHI_RD_PARTIAL_DISABLED');
+    allocation.push({ installmentId: row.id, amount: applied.toFixed(2) });
+    remaining = remaining.minus(applied);
+  }
+  if (!remaining.eq(0)) throw new Error('NIDHI_RD_UNALLOCATED_AMOUNT');
+  return { account, allocation, existing, date, draft: recurringDraft(receipt, allocation) };
+}
+
+export function quoteNidhiRecurringReceipt(actor: Actor, input: z.input<typeof receiptSchema>) {
+  const receipt = receiptSchema.parse(input);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const { draft, allocation } = await planRecurringReceipt(tx, actor, receipt);
+    return { draft, allocation };
+  });
+}
+
+export function postNidhiRecurringReceipt(
+  actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof receiptSchema>, decisionId: string,
+) {
+  const receipt = receiptSchema.parse(input);
+  const { tenantId, appType, branchId } = actor;
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor);
+    const { account, draft, allocation, existing, date } = await planRecurringReceipt(tx, actor, receipt);
+    if (!existing) {
+      if (account.status === 'funding_pending') await assertCurrentNidhiLedgerMaker(tx, actor, account.makerId);
+      await assertNidhiDepositCapacity(tx, actor, matrix, new DepositDecimal(draft.components.principal));
+    }
+    const { event } = await postNidhiSandboxEventInTx(tx, actor, matrix, { ...draft, decisionId });
+    if (existing) {
+      if (existing.eventId !== event.id) throw new Error('NIDHI_RD_RECEIPT_CONFLICT');
+      return existing;
+    }
+    const contribution = await tx.nidhiDepositContribution.create({ data: {
+      tenantId, appType, branchId, accountId: account.id, requestKey: receipt.requestKey,
+      amount: draft.components.principal, valueDate: date, eventId: event.id,
+    } });
+    await tx.nidhiDepositAllocation.createMany({ data: allocation.map((row) => ({
+      ...row, tenantId, appType, branchId, contributionId: contribution.id,
+    })) });
+    if (account.status === 'funding_pending') {
+      await tx.nidhiDepositAccount.update({ where: { id: account.id, tenantId, appType, branchId }, data: { status: 'active' } });
+    }
+    return contribution;
+  });
+}
+
+export function readNidhiRecurringSchedule(actor: Actor, id: string) {
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
+    const account = await scopedDepositAccount(tx, actor, id);
+    if (account.kind !== 'RD') throw new Error('NIDHI_RD_RECEIPT_STATE');
+    return (await remainingSchedule(tx, actor, id)).map(({ remaining, ...row }) => ({
+      ...row, dueDate: row.dueDate.toISOString().slice(0, 10), remaining: remaining.toFixed(2),
+    }));
+  });
+}
