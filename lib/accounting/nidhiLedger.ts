@@ -66,7 +66,7 @@ export async function assertCurrentNidhiLedgerMaker(tx: Tx, actor: Actor, makerI
   await assertSandboxPolicyAuthority(tx, { ...scope(actor), userId: makerId, role: maker.role }, 'make');
 }
 
-async function requirePolicy(tx: Tx, actor: Actor, id: string, subjectRef: string, command: string, intentRef: string) {
+export async function requireNidhiSandboxDecision(tx: Tx, actor: Actor, id: string, subjectRef: string, command: NidhiCommand, intentRef: string) {
   const decision = await tx.nidhiPolicyDecision.findFirst({
     where: { id, ...scope(actor), subjectRef, command, decisionRef: intentRef },
     include: { financialEvent: { select: { id: true } } },
@@ -90,7 +90,7 @@ async function requirePolicy(tx: Tx, actor: Actor, id: string, subjectRef: strin
   const result = assessNidhiPolicy(command, subject, {
     ...version, status: 'APPROVED', checkerId: version.approval.checkerId,
   }, {
-    ...facts, ...subject, command: command as NidhiCommand,
+    ...facts, ...subject, command,
     rules: Object.fromEntries(Object.entries(facts.rules).filter(([rule]) => reviewed.has(rule))),
     observedAt: new Date(facts.observedAt), validUntil: new Date(facts.validUntil),
   }, now);
@@ -220,7 +220,7 @@ export async function postNidhiSandboxEventInTx(
   const hash = requestHash({ ...source, subjectRef, matrixHash, allocation: plan.allocation });
   const prior = await prepareEvent(tx, actor, source, input.kind, hash);
   if (prior) return { event: prior, replayed: true };
-  const makerId = await requirePolicy(tx, actor, source.decisionId, subjectRef, plan.command,
+  const makerId = await requireNidhiSandboxDecision(tx, actor, source.decisionId, subjectRef, plan.command,
     intentRef(actor, source, { kind: input.kind, subjectRef, matrixHash, allocation: plan.allocation }));
   if (plan.requiresBankEvidence !== !!source.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
   const date = sandboxLedgerBusinessDay(source.businessDate);
@@ -260,6 +260,7 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
   const original = await tx.nidhiFinancialEvent.findFirst({
     where: { id: input.originalId, ...scope(actor) },
     include: {
+      shareSubscription: { select: { allotment: { select: { event: { select: { reversal: { select: { id: true } } } } } } } },
       journal: { include: { lines: { orderBy: { lineNo: 'asc' } } } },
       cashEntry: true, reversal: { select: { id: true } },
       bankEvidence: { select: { matchedJournalLine: { select: { accountId: true } } } },
@@ -271,8 +272,9 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
       subjectRef: actor.branchId, sourceRef: original.sourceRef, sequence: original.sequence },
     select: { id: true },
   }))) throw new Error('NIDHI_LEDGER_TRANSFER_PAIRED');
-  const makerId = await requirePolicy(tx, actor, source.decisionId, original.subjectRef, 'correctFinancialEvent',
+  const makerId = await requireNidhiSandboxDecision(tx, actor, source.decisionId, original.subjectRef, 'correctFinancialEvent',
     nidhiReversalIntentRef(actor, input));
+  if (original.shareSubscription?.allotment?.event.reversal === null) throw new Error('NIDHI_SHARE_ALLOTMENT_MUST_REVERSE_FIRST');
   if (!!original.bankEvidenceId !== !!source.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
   const date = sandboxLedgerBusinessDay(source.businessDate);
   if (date < original.businessDate) throw new Error('NIDHI_LEDGER_REVERSAL_DATE');

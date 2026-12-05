@@ -1,5 +1,12 @@
 export const ta = {
   nidhi: {
+    members: 'உறுப்பினர்கள்',
+    memberNumber: 'உறுப்பினர் எண்',
+    shares: 'பங்குகள்',
+    membership: 'உறுப்பினர் நிலை',
+    kycVerified: 'KYC சரிபார்க்கப்பட்டது',
+    kycPending: 'KYC நிலுவையில் உள்ளது',
+    noMembers: 'உறுப்பினர்கள் கிடைக்கவில்லை.',
     workspace: 'பணியாளர் பணிப்பரப்பு', readOnlySandbox: 'பார்வைக்கு மட்டும் உள்ள சோதனைச் சூழல்',
     username: 'பயனர்பெயர்', password: 'கடவுச்சொல்', code: 'அங்கீகாரக் குறியீடு (இயக்கப்பட்டிருந்தால்)',
     signIn: 'உள்நுழைக', signOut: 'வெளியேறு', branch: 'கிளை', search: 'தேடு', next: 'அடுத்த பக்கம்',

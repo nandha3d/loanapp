@@ -10,6 +10,15 @@ import { nidhiPostingIntentRef, nidhiReversalIntentRef, postNidhiSandboxEventInT
 import { approveNidhiPeriodChange, deliverNidhiLedgerOutbox, reconcileNidhiBranchPair, reconcileNidhiLedgerDay, requestNidhiPeriodChange } from '../../lib/accounting/nidhiLedgerControls';
 import { nidhiPostingMatrixHash, type NidhiPostingMatrix } from '../../lib/accounting/nidhiPostingPlan';
 import { generateTallyXml } from '../../lib/accounting/tallyExport';
+import {
+  approveNidhiMembership, approveNidhiShareTerms, memberAdmissionIntent, proposeNidhiShareTerms,
+  requireNidhiDepositShareEligibility, shareTermsIntent, submitNidhiMembership,
+} from '../../lib/nidhi/membership/members';
+import {
+  allotNidhiShares, postNidhiShareSubscription, requestNidhiShares, shareAllotmentDraft, shareSubscriptionDraft,
+} from '../../lib/nidhi/membership/shares';
+import { nomineeRevisionIntent, proposeNidhiNominees, verifyNidhiNominees } from '../../lib/nidhi/membership/nominees';
+import { listNidhiMembers } from '../../lib/nidhi/membership/register';
 
 test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   const edition = getNidhiEdition();
@@ -386,5 +395,96 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const pairedUndo = await decision('paired-undo', 'correctFinancialEvent', south.id, { originalId: out.event.id });
     await assert.rejects(runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, pairedUndo)),
       /NIDHI_LEDGER_TRANSFER_PAIRED/);
+  });
+
+  const authorizeIntent = (command: NidhiCommand, subjectRef: string, decisionRef: string) =>
+    recordSandboxPolicyDecision(makerActor, {
+      decisionRef, command, subjectRef,
+      facts: { ...scope, ref: 'synthetic-product-facts', command, subjectId: subjectRef,
+        policyVersionId: version.id, observedAt, validUntil, existingObligation: true, rules },
+    });
+  const authorizePosting = (command: NidhiCommand, draft: Omit<Posting, 'decisionId'>) =>
+    authorizeIntent(command, draft.subjectRef, nidhiPostingIntentRef(makerActor, matrix, draft));
+
+  let qualifiedMemberId = '';
+  await t.test('Gate C: separate membership and KYC approval with exact share terms and nominee records', async () => {
+    const proposedTerms = await proposeNidhiShareTerms(makerActor, {
+      policyVersionId: version.id, nominalValue: '10', minimumFdShares: 10, minimumRdShares: 1, minimumAge: 18, evidenceHash: 'c'.repeat(64),
+    });
+    const termsDecision = await authorizeIntent('approveShareTerms', proposedTerms.id, shareTermsIntent(makerActor, proposedTerms));
+    await assert.rejects(approveNidhiShareTerms(makerActor, proposedTerms.id, termsDecision.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const terms = await approveNidhiShareTerms(checkerActor, proposedTerms.id, termsDecision.id);
+    await assert.rejects(prisma.nidhiShareTerms.update({ where: { id: terms.id }, data: { nominalValue: '0.01' } }),
+      /IMMUTABLE_NIDHI_SHARE_TERMS/);
+    const customer = await prisma.customer.create({ data: {
+      ...scope, customerCode: 'fixture-cif-001', name: 'Synthetic member', phone: '0000000228',
+    } });
+    const application = { customerId: customer.id, memberNumber: 'fixture-member-001', applicantType: 'individual' as const,
+      dateOfBirth: '1980-02-29', evidenceHash: 'd'.repeat(64) };
+    await assert.rejects(submitNidhiMembership(makerActor, { ...application, dateOfBirth: day }), /NIDHI_MEMBER_AGE/);
+    const profile = await submitNidhiMembership(makerActor, application);
+    const memberDecision = await authorizeIntent('admitMember', profile.id, memberAdmissionIntent(makerActor, profile, terms));
+    await assert.rejects(approveNidhiMembership(wrongBranchActor, profile.id, memberDecision.id), /NIDHI_MEMBER_APPROVAL_STATE/);
+    await assert.rejects(approveNidhiMembership(checkerActor, profile.id, memberDecision.id), /NIDHI_MEMBER_KYC_REQUIRED/);
+    await prisma.customer.update({ where: { id: customer.id }, data: { kycStatus: 'verified', kycVerifiedById: checker.id, kycVerifiedAt: new Date() } });
+    const admitted = await approveNidhiMembership(checkerActor, profile.id, memberDecision.id);
+    assert.equal(admitted.customerId, customer.id);
+    assert.equal(admitted.membershipStatus, 'approved');
+    qualifiedMemberId = admitted.id;
+    await assert.rejects(runNidhiLedgerTransaction((tx) => requireNidhiDepositShareEligibility(tx, checkerActor, admitted.id, 'RD')),
+      /NIDHI_DEPOSIT_SHARES_REQUIRED/);
+    const nomineeData = { revision: 'nominee-rev-1', effectiveFrom: day, evidenceHash: 'e'.repeat(64),
+      nominees: [{ nomineeRef: 'synthetic-one', relationship: 'relative', sharePct: '60.25', minor: false },
+        { nomineeRef: 'synthetic-two', relationship: 'relative', sharePct: '39.75', minor: true, guardianRef: 'synthetic-guardian' }] };
+    const nominees = await proposeNidhiNominees(makerActor, admitted.id, nomineeData);
+    const nomineeDecision = await authorizeIntent('verifyNominees', admitted.id, nomineeRevisionIntent(makerActor, admitted.id, nominees));
+    const verified = await verifyNidhiNominees(checkerActor, admitted.id, nomineeData.revision, nomineeDecision.id);
+    assert.equal(verified.length, 2);
+    assert.ok(verified.every((row) => row.checkerId === checker.id && row.verifiedAt));
+  });
+
+  await t.test('Gate C: bank-funded subscription and allotment commit once with an immutable share register', async () => {
+    const request = { memberId: qualifiedMemberId, shareCount: 10, idempotencyKey: 'synthetic-share-payment' };
+    const application = await requestNidhiShares(makerActor, request);
+    assert.equal(application.totalAmount.toFixed(2), '100.00');
+    assert.equal((await requestNidhiShares(makerActor, request)).id, application.id);
+    await assert.rejects(requestNidhiShares(makerActor, { ...request, shareCount: 11 }), /NIDHI_SHARE_REQUEST_CONFLICT/);
+    const funding = shareSubscriptionDraft(application, day);
+    const fundDecision = await authorizePosting('allotShares', funding);
+    const resolution = 'f'.repeat(64);
+    const allotmentDecision = await authorizePosting('allotShares', shareAllotmentDraft(application, day, resolution));
+    const allot = () => allotNidhiShares(checkerActor, matrix, application.id, day, resolution, allotmentDecision.id);
+    await assert.rejects(allot(), /NIDHI_SHARE_SUBSCRIPTION_REQUIRED/);
+    const settlement = await evidence(funding.sourceRef, '0', '100.00');
+    const fund = () => postNidhiShareSubscription(checkerActor, matrix, application.id, day, fundDecision.id, settlement.id);
+    const accepted = await Promise.all([fund(), fund()]);
+    assert.equal(accepted[0].id, accepted[1].id);
+    const allotted = await Promise.all([allot(), allot()]);
+    assert.equal(allotted[0].id, allotted[1].id);
+    assert.equal(allotted[0].distinctiveTo - allotted[0].distinctiveFrom + 1, 10);
+    assert.equal(await prisma.nidhiShareTransaction.count({ where: { ...scope, memberProfileId: qualifiedMemberId } }), 1);
+    assert.equal((await runNidhiLedgerTransaction((tx) => requireNidhiDepositShareEligibility(tx, checkerActor, qualifiedMemberId, 'FD'))).shares, 10);
+    await assert.rejects(prisma.nidhiShareAllotment.delete({ where: { id: allotted[0].id } }), /IMMUTABLE_NIDHI_SHARE_ALLOTMENT/);
+    const result = await listNidhiMembers(checkerActor, { query: 'fixture-cif-001', cursor: null, limit: 10 });
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0].shareCount, 10);
+    assert.equal(Object.hasOwn(result.rows[0], 'dateOfBirth'), false);
+    assert.deepEqual((await listNidhiMembers(wrongBranchActor, { query: '', cursor: null, limit: 10 })).rows, []);
+
+    const refund = await decision('allotted-share-refund', 'correctFinancialEvent', qualifiedMemberId,
+      { originalId: accepted[0].id });
+    const refundLine = await evidence(refund.sourceRef, '100.00', '0');
+    await assert.rejects(
+      runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, { ...refund, settlementLineId: refundLine.id })),
+      /NIDHI_SHARE_ALLOTMENT_MUST_REVERSE_FIRST/,
+    );
+    const pending = await prisma.journalLine.aggregate({
+      where: { accountId: chart.get(accounts.share_subscription_pending)!,
+        entry: { ...scope, nidhiEvent: { is: { subjectRef: qualifiedMemberId } } } },
+      _sum: { debit: true, credit: true },
+    });
+    assert.ok(pending._sum.credit?.eq(pending._sum.debit ?? 0));
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, reversesEventId: accepted[0].id } }), 0);
+    assert.equal((await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: refundLine.id } })).matchedJournalLineId, null);
   });
 });

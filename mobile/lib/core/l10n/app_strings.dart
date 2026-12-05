@@ -53,6 +53,38 @@ extension AppLangX on AppLang {
 ///
 /// Structure: key -> { 'en': ..., 'ta': ..., 'hi': ..., 'te': ..., 'kn': ..., 'ml': ... }
 const Map<String, Map<String, String>> kStrings = {
+  'nidhi.members': {
+    'en': 'Members',
+    'ta': 'உறுப்பினர்கள்',
+    'hi': 'सदस्य',
+    'te': 'సభ్యులు',
+    'kn': 'ಸದಸ್ಯರು',
+    'ml': 'അംഗങ്ങൾ',
+  },
+  'nidhi.shares': {
+    'en': 'Shares',
+    'ta': 'பங்குகள்',
+    'hi': 'शेयर',
+    'te': 'షేర్లు',
+    'kn': 'ಷೇರುಗಳು',
+    'ml': 'ഓഹരികൾ',
+  },
+  'nidhi.kycVerified': {
+    'en': 'KYC verified',
+    'ta': 'KYC சரிபார்க்கப்பட்டது',
+    'hi': 'केवाईसी सत्यापित',
+    'te': 'కేవైసీ ధృవీకరించబడింది',
+    'kn': 'ಕೆವೈಸಿ ಪರಿಶೀಲಿಸಲಾಗಿದೆ',
+    'ml': 'കെവൈസി പരിശോധിച്ചു',
+  },
+  'nidhi.kycPending': {
+    'en': 'KYC pending',
+    'ta': 'KYC நிலுவையில் உள்ளது',
+    'hi': 'केवाईसी लंबित',
+    'te': 'కేవైసీ పెండింగ్‌లో ఉంది',
+    'kn': 'ಕೆವೈಸಿ ಬಾಕಿ ಇದೆ',
+    'ml': 'കെവൈസി തീർപ്പായിട്ടില്ല',
+  },
   'nidhi.read_only_sandbox': {
     'en': 'Read-only sandbox',
     'ta': 'பார்வைக்கு மட்டும் உள்ள சோதனைச் சூழல்',
