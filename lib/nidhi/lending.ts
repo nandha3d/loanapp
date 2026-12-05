@@ -1,7 +1,11 @@
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { formatBusinessDate } from '@/lib/businessTime';
+import { contractedDepositQuote, scopedDepositAccount } from './deposits/accounts';
+import { depositCalendarDay } from './deposits/calculation';
+import { requireNidhiMember } from './membership/members';
 import { NIDHI_APP_TYPE } from './edition';
-import { type NidhiPolicyActor } from './policyStore';
+import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
 import { nidhiPostingIntentRef, postNidhiSandboxEventInTx } from '@/lib/accounting/nidhiLedger';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
@@ -228,39 +232,74 @@ export function validateNidhiSecuredLoanPolicy(
   };
 }
 
+export function readNidhiSecuredApplicationEvidence(
+  actor: NidhiPolicyActor,
+  input: {
+    member: { customerId: string } | { memberNumber: string };
+    deposit?: { id: string } | { accountNumber: string } | null;
+  },
+) {
+  const { tenantId, appType, branchId } = actor;
+  const scope = { tenantId, appType, branchId };
+  const today = depositCalendarDay(formatBusinessDate(new Date()));
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
+    const memberLookup = 'customerId' in input.member
+      ? { customerId: input.member.customerId }
+      : { memberNumber: input.member.memberNumber };
+    const profile = await tx.nidhiMemberProfile.findFirst({
+      where: { ...scope, ...memberLookup }, select: { id: true },
+    });
+    if (!profile) throw new Error('NIDHI_APPROVED_MEMBER_REQUIRED');
+    const member = await requireNidhiMember(tx, actor, profile.id);
+    if (input.deposit === undefined) return { memberNumber: member.memberNumber, deposit: null };
+
+    if (!input.deposit) throw new Error('NIDHI_FD_EVIDENCE_REQUIRED');
+    const depositLookup = 'id' in input.deposit ? { id: input.deposit.id } : { accountNumber: input.deposit.accountNumber };
+    const target = await tx.nidhiDepositAccount.findFirst({
+      where: { ...scope, ...depositLookup, memberProfileId: member.id, kind: 'FD', status: 'active',
+        openedOn: { lte: today }, maturityDate: { gt: today } },
+      select: { id: true },
+    });
+    if (!target) throw new Error('NIDHI_FD_EVIDENCE_REQUIRED');
+    const account = await scopedDepositAccount(tx, actor, target.id);
+    const version = account.productVersion;
+    const { quote } = contractedDepositQuote(account);
+    if (!version.approvedAt || version.tenantId !== tenantId || version.appType !== appType || version.branchId !== branchId ||
+        quote.maturityDate !== account.maturityDate.toISOString().slice(0, 10)) {
+      throw new Error('NIDHI_FD_EVIDENCE_REQUIRED');
+    }
+    const funding = await tx.nidhiDepositContribution.aggregate({
+      where: { ...scope, accountId: account.id, valueDate: { lte: today },
+        event: { ...scope, businessDate: { lte: today }, reversal: { is: null } } },
+      _sum: { amount: true },
+    });
+    if (!funding._sum.amount?.eq(account.contractedAmount)) throw new Error('NIDHI_FD_EVIDENCE_REQUIRED');
+    return {
+      memberNumber: member.memberNumber,
+      deposit: { accountNumber: account.accountNumber, maturityDate: quote.maturityDate,
+        postedPrincipal: funding._sum.amount.toFixed(2) },
+    };
+  }, { isolationLevel: 'RepeatableRead' });
+}
+
 export async function quoteNidhiSecuredLoanFromServer(
-  scope: { tenantId: string; appType: string; branchId: string },
+  actor: NidhiPolicyActor,
   input: {
     customerId: string;
-    collateralClass: string;
+    collateralClass: NidhiCollateralClass;
     collateralId?: string;
     requestedPrincipal: string;
     tenureMonths: number;
     annualRatePct: number;
     startDate?: Date;
-    fdMaturityDate?: Date | null;
-    fdAlreadyLiened?: boolean;
   },
 ) {
-  if (scope.appType !== NIDHI_APP_TYPE) {
-    throw new Error('NIDHI_INVALID_APP_SCOPE');
-  }
-  const customer = await prisma.customer.findFirst({
-    where: {
-      id: input.customerId,
-      tenantId: scope.tenantId,
-      appType: scope.appType,
-      branchId: scope.branchId,
-      deletedAt: null,
-    },
-    select: { id: true, status: true, kycStatus: true },
-  });
-  if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND_IN_SCOPE');
-
-  // KYC-verified customer is not proof of Nidhi membership. The governance
-  // sourceRegister is a citation array, not signed operating parameters.
-  // The pure calculation functions remain usable for synthetic tests.
-  throw new Error('NIDHI_MEMBER_AND_LENDING_POLICY_FACTS_REQUIRED');
+  const deposit = input.collateralClass === 'FD_LIEN'
+    ? input.collateralId ? { id: input.collateralId } : null
+    : undefined;
+  await readNidhiSecuredApplicationEvidence(actor, { member: { customerId: input.customerId }, deposit });
+  throw new Error('NIDHI_LENDING_TERMS_AND_COLLATERAL_APPROVAL_REQUIRED');
 }
 
 /**

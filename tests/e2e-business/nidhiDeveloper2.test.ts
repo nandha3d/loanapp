@@ -156,7 +156,7 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   await assert.rejects(
     () =>
       quoteNidhiSecuredLoanFromServer(
-        { tenantId, appType, branchId: south.id },
+        { ...checkerActor, branchId: south.id },
         {
           customerId: member.id,
           collateralClass: 'GOLD',
@@ -166,14 +166,14 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
           annualRatePct: 14.75,
         },
       ),
-    /NIDHI_CUSTOMER_NOT_FOUND_IN_SCOPE/,
+    /NIDHI_APPROVED_MEMBER_REQUIRED/,
   );
 
   // A source register and KYC are not membership or signed lending facts.
-  await assert.rejects(quoteNidhiSecuredLoanFromServer(scope, {
+  await assert.rejects(quoteNidhiSecuredLoanFromServer(checkerActor, {
     customerId: member.id, collateralClass: 'GOLD', collateralId: gold.id,
     requestedPrincipal: '80000.00', tenureMonths: 10, annualRatePct: 14.75,
-  }), /NIDHI_MEMBER_AND_LENDING_POLICY_FACTS_REQUIRED/);
+  }), /NIDHI_APPROVED_MEMBER_REQUIRED/);
 
   // 3. Collection quote: unverified UPI rejected; verified BankStatementLine accepted; cheque -> pendingClearingAmount
   await assert.rejects(

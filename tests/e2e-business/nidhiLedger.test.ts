@@ -19,6 +19,7 @@ import {
 } from '../../lib/nidhi/membership/shares';
 import { nomineeRevisionIntent, proposeNidhiNominees, verifyNidhiNominees } from '../../lib/nidhi/membership/nominees';
 import { listNidhiMembers } from '../../lib/nidhi/membership/register';
+import { quoteNidhiSecuredLoanFromServer, readNidhiSecuredApplicationEvidence } from '../../lib/nidhi/lending';
 import {
   approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsIntent, depositProductIntent,
   proposeNidhiDepositLimits, proposeNidhiDepositProduct, quoteNidhiDeposit,
@@ -983,6 +984,35 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(next.rows.length, 1);
     assert.notEqual(first.rows[0]?.id, next.rows[0]?.id);
     assert.ok(first.rows[0].maturityDate <= next.rows[0].maturityDate);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before);
+  });
+
+  await t.test('Gate E evidence recognizes verified membership and funded FD without allowing a quote or lien', async () => {
+    const profile = await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { ...scope, id: qualifiedMemberId } });
+    const fd = await prisma.nidhiDepositAccount.findFirstOrThrow({
+      where: { ...scope, memberProfileId: profile.id, kind: 'FD', status: 'active' },
+    });
+    const rd = await prisma.nidhiDepositAccount.findFirstOrThrow({
+      where: { ...scope, memberProfileId: profile.id, kind: 'RD', status: 'active' },
+    });
+    const input = { member: { memberNumber: profile.memberNumber },
+      deposit: { accountNumber: fd.accountNumber } };
+    const before = await prisma.nidhiFinancialEvent.count({ where: scope });
+    assert.deepEqual(await readNidhiSecuredApplicationEvidence(checkerActor, input), {
+      memberNumber: profile.memberNumber,
+      deposit: { accountNumber: fd.accountNumber, maturityDate: fd.maturityDate.toISOString().slice(0, 10), postedPrincipal: '100000.00' },
+    });
+    assert.deepEqual(await readNidhiSecuredApplicationEvidence(makerActor, { member: { customerId: profile.customerId } }),
+      { memberNumber: profile.memberNumber, deposit: null });
+    await assert.rejects(readNidhiSecuredApplicationEvidence(wrongBranchActor, input), /NIDHI_APPROVED_MEMBER_REQUIRED/);
+    await assert.rejects(readNidhiSecuredApplicationEvidence(checkerActor, { ...input, deposit: null }),
+      /NIDHI_FD_EVIDENCE_REQUIRED/);
+    await assert.rejects(readNidhiSecuredApplicationEvidence(checkerActor, { ...input, deposit: { id: rd.id } }),
+      /NIDHI_FD_EVIDENCE_REQUIRED/);
+    await assert.rejects(quoteNidhiSecuredLoanFromServer(checkerActor, {
+      customerId: profile.customerId, collateralClass: 'FD_LIEN', collateralId: fd.id,
+      requestedPrincipal: '100.00', tenureMonths: 1, annualRatePct: 10,
+    }), /NIDHI_LENDING_TERMS_AND_COLLATERAL_APPROVAL_REQUIRED/);
     assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before);
   });
 

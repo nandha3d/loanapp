@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { getDictionary } from '@/lib/i18n';
+import { nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { readNidhiSecuredApplicationEvidence } from '@/lib/nidhi/lending';
 import {
   getNidhiEdition,
   isNidhiStaffScope,
@@ -16,7 +18,9 @@ import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 import { buildNidhiComplianceSnapshotFromServer, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 import SignOutButton from '../SignOutButton';
 
-export default async function NidhiOperationsPage() {
+type Search = { memberNumber?: string | string[]; fdAccount?: string | string[] };
+
+export default async function NidhiOperationsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const edition = getNidhiEdition();
   if (!edition) notFound();
   const session = await auth();
@@ -26,6 +30,29 @@ export default async function NidhiOperationsPage() {
   const dict = await getDictionary(edition.tenantId);
   const actor = await getNidhiWebPolicyActor();
   if (!actor || actor.role !== 'superadmin' || sandboxPolicyReviewerRole(actor.userId) !== 'checker') notFound();
+  const { memberNumber, fdAccount } = await searchParams;
+  const memberValue = typeof memberNumber === 'string' ? memberNumber.trim() : '';
+  const depositValue = typeof fdAccount === 'string' ? fdAccount.trim() : '';
+  let evidence: Awaited<ReturnType<typeof readNidhiSecuredApplicationEvidence>> | null = null;
+  let evidenceMessage = '';
+  if (memberNumber !== undefined || fdAccount !== undefined) {
+    const member = nidhiReference.safeParse(memberValue);
+    const deposit = nidhiReference.optional().safeParse(depositValue || undefined);
+    if (!member.success) evidenceMessage = dict.nidhi.securedMemberMissing;
+    else if (!deposit.success) evidenceMessage = dict.nidhi.securedDepositMissing;
+    else {
+      try {
+        evidence = await readNidhiSecuredApplicationEvidence(actor, {
+          member: { memberNumber: member.data },
+          deposit: deposit.data ? { accountNumber: deposit.data } : undefined,
+        });
+      } catch (error) {
+        const code = error instanceof Error ? error.message : '';
+        evidenceMessage = code === 'NIDHI_APPROVED_MEMBER_REQUIRED' ? dict.nidhi.securedMemberMissing
+          : code === 'NIDHI_FD_EVIDENCE_REQUIRED' ? dict.nidhi.securedDepositMissing : dict.nidhi.readError;
+      }
+    }
+  }
   const asOfDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const snapshot = await buildNidhiComplianceSnapshotFromServer(
     { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
@@ -57,6 +84,47 @@ export default async function NidhiOperationsPage() {
           </Link>
         )}
       </nav>
+
+      <section className="card" aria-labelledby="nidhi-secured-evidence-title">
+        <div className="card-header">
+          <h2 id="nidhi-secured-evidence-title">{dict.nidhi.securedEvidence}</h2>
+        </div>
+        <form className="nidhi-filter" method="get" action={NIDHI_OPERATIONS_PATH}>
+          <label>
+            {dict.nidhi.memberNumber}
+            <input className="form-control" name="memberNumber" defaultValue={memberValue} maxLength={128} required />
+          </label>
+          <label>
+            {dict.nidhi.securedFdOptional}
+            <input className="form-control" name="fdAccount" defaultValue={depositValue} maxLength={128} />
+          </label>
+          <button type="submit" className="btn btn-primary">{dict.nidhi.securedVerify}</button>
+        </form>
+        {evidenceMessage && <p className="nidhi-error" role="alert">{evidenceMessage}</p>}
+        {evidence && <div className="table-wrapper">
+          <table className="nidhi-table">
+            <thead><tr>
+              <th scope="col">{dict.nidhi.memberNumber}</th>
+              {evidence.deposit && <>
+                <th scope="col">{dict.nidhi.fixedDeposit}</th>
+                <th scope="col">{dict.loansList.principal}</th>
+                <th scope="col">{dict.nidhi.maturityDate}</th>
+              </>}
+              <th scope="col">{dict.customerProfile.status}</th>
+            </tr></thead>
+            <tbody><tr>
+              <td data-label={dict.nidhi.memberNumber}>{evidence.memberNumber}</td>
+              {evidence.deposit && <>
+                <td data-label={dict.nidhi.fixedDeposit}>{evidence.deposit.accountNumber}</td>
+                <td data-label={dict.loansList.principal}>₹{evidence.deposit.postedPrincipal}</td>
+                <td data-label={dict.nidhi.maturityDate}>{evidence.deposit.maturityDate}</td>
+              </>}
+              <td data-label={dict.customerProfile.status}>{dict.nidhi.policyPending}</td>
+            </tr></tbody>
+          </table>
+        </div>}
+        <p className="nidhi-empty">{dict.nidhi.securedApprovalRequired}</p>
+      </section>
 
       <section className="card" aria-labelledby="nidhi-compliance-title">
         <div className="card-header">
