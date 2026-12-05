@@ -20,6 +20,7 @@
     "test:e2e-nidhi-ledger": "tsx --test tests/e2e-business/nidhiLedger.test.ts",
     "test:nidhi-gates": "tsx --test tests/nidhiGateA.test.ts tests/nidhiGateE.test.ts tests/nidhiGateF.test.ts tests/nidhiGateH.test.ts",
     "test:e2e-nidhi-dev2": "tsx --test tests/e2e-business/nidhiDeveloper2.test.ts",
+    "test:ci:nidhi-dev2": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-dev2",
     "test:play-staff": "tsx --test tests/playStaff.test.ts",
     "test:play-staff:db": "tsx --test tests/playStaff.integration.ts",
     "play:policy": "tsx scripts/generate-play-staff-policy.ts",

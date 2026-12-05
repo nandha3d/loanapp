@@ -106,6 +106,10 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     appliesUntil: new Date(Date.now() + 30 * 86_400_000),
   });
   await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64));
+  await assert.rejects(
+    prisma.nidhiPolicyVersion.update({ where: { id: version.id }, data: { evidenceHash: 'c'.repeat(64) } }),
+    /IMMUTABLE_NIDHI_POLICY_VERSION/,
+  );
 
   // Member + Loan + Gold Collateral in North branch
   const member = await prisma.customer.create({
