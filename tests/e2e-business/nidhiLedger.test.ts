@@ -50,6 +50,21 @@ import {
   quoteNidhiSettlement,
   settleNidhiMaturityPayout,
 } from '../../lib/nidhi/deposits/settlement';
+import {
+  approveNidhiPayoutBatch,
+  approveNidhiWithholdingPolicy,
+  confirmNidhiPayoutAttemptInTx,
+  computeEntityWithholdingInTx,
+  createNidhiPayoutBatch,
+  createNidhiPayoutRetryBatch,
+  listNidhiPayoutBatches,
+  nidhiPayoutBatchIntentRef,
+  nidhiPayoutOutcomeIntentRef,
+  previewNidhiPeriodicPayouts,
+  proposeNidhiWithholdingPolicy,
+  recordNidhiPayoutReturnInTx,
+  recordNidhiPayoutOutcome,
+} from '../../lib/nidhi/payouts/payoutEngine';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
 
@@ -1269,5 +1284,217 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
       /NIDHI_SETTLEMENT_PAYOUT_REPLAY_CONFLICT/);
     assert.equal((await prisma.nidhiDepositAccount.findUniqueOrThrow({ where: { id: fd2.id } })).status, 'closed');
     assert.ok((await listNidhiSettlements(checkerActor, fd2.id)).length >= 1);
+  });
+
+  await t.test('04_PAYOUTS_WITHHOLDING: periodic MIS payout preview, entity withholding, batch approval, bank confirmation and return', async () => {
+    const todayStr = startOfBusinessDayUtc().toISOString().slice(0, 10);
+    const twoMonthsAgo = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 2, date.getUTCDate()));
+    const openedOn = twoMonthsAgo.toISOString().slice(0, 10);
+    const firstPayoutDate = new Date(Date.UTC(twoMonthsAgo.getUTCFullYear(), twoMonthsAgo.getUTCMonth() + 1, twoMonthsAgo.getUTCDate())).toISOString().slice(0, 10);
+
+    const pKey = openedOn.slice(0, 7);
+    const p1Date = new Date(Date.UTC(twoMonthsAgo.getUTCFullYear(), twoMonthsAgo.getUTCMonth() + 1, 1));
+    const p1Key = firstPayoutDate.slice(0, 7);
+    for (const [k, d] of [[pKey, twoMonthsAgo], [p1Key, p1Date]] as const) {
+      await prisma.accountingPeriod.upsert({
+        where: { tenantId_appType_periodKey: { tenantId, appType, periodKey: k } },
+        update: {},
+        create: {
+          tenantId, appType, periodKey: k, fiscalYear: String(d.getUTCFullYear()),
+          periodFrom: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)),
+          periodTo: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)),
+          status: 'open',
+        },
+      });
+    }
+    const stmt2 = await prisma.bankStatement.create({
+      data: {
+        bankAccountId: statement.bankAccountId, fileName: 'mis-open.csv', fileFormat: 'csv',
+        statementFrom: twoMonthsAgo, statementTo: date, openingBalance: 0, closingBalance: 100000, importedById: maker.id,
+      },
+    });
+
+    const misProd = await quoteNidhiDeposit(makerActor, 'settle-mis-fd', { openedOn, tenureMonths: 12, amount: '100000' });
+    const misFd = await applyNidhiDepositAccount(makerActor, {
+      openedOn, tenureMonths: 12, amount: '100000', memberId: qualifiedMemberId, productCode: 'settle-mis-fd',
+      requestKey: 'mis-payout-fd-1', quoteHash: misProd.quoteHash, evidenceHash: '3'.repeat(64),
+    });
+    const adm = await authorizeIntent('openDeposit', misFd.id, depositAccountAdmissionIntent(makerActor, misFd));
+    await approveNidhiDepositAccount(checkerActor, misFd.id, adm.id);
+    const fDraft = fixedDepositFundingDraft(misFd);
+    const fDec = await authorizePosting('openDeposit', fDraft);
+    const fLine = await prisma.bankStatementLine.create({
+      data: { statementId: stmt2.id, postingDate: twoMonthsAgo, reference: fDraft.sourceRef, description: 'MIS FD', debit: '0.00', credit: '100000.00' },
+    });
+    await fundNidhiFixedDeposit(checkerActor, matrix, misFd.id, fDec.id, fLine.id);
+
+    const accountMember = await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { ...scope, id: qualifiedMemberId } });
+    await prisma.customer.update({ where: { id: accountMember.customerId }, data: { pan: 'ABCDE1234F' } });
+    const withoutAccrual = await previewNidhiPeriodicPayouts(makerActor, { cutoffDate: firstPayoutDate });
+    assert.ok(withoutAccrual.blocked.some((row) => row.accountId === misFd.id && row.reason === 'NIDHI_PAYOUT_ACCRUED_LIABILITY_REQUIRED'));
+    for (const due of misProd.quote.payouts.filter(({ date: dueDate }) => dueDate <= todayStr)) {
+      const draft = await quoteNidhiDepositAccrual(makerActor, misFd.id, due.date);
+      assert.ok(draft);
+      const approval = await authorizePosting('payInterest', draft);
+      await postNidhiDepositAccrual(checkerActor, matrix, misFd.id, due.date, approval.id);
+    }
+
+    // Without approved withholding policy -> preview blocks account
+    const blockedPreview = await previewNidhiPeriodicPayouts(makerActor, { cutoffDate: firstPayoutDate });
+    assert.ok(blockedPreview.blocked.some((b) => b.accountId === misFd.id && b.reason === 'NIDHI_WITHHOLDING_POLICY_REQUIRED'));
+
+    // Approve synthetic withholding policy (10% above 0.00 threshold -> ₹85.42 on ₹854.17)
+    const whPolicy = await proposeNidhiWithholdingPolicy(makerActor, {
+      policyCode: 'synth-tds-10',
+      legislationRef: 'Synthetic CA Test Rule',
+      residencyType: 'RESIDENT',
+      thresholdAmount: '0.00',
+      ratePct: '10.000000',
+      missingPanRatePct: '20.000000',
+      appliesFrom: openedOn,
+      appliesUntil: new Date(Date.UTC(date.getUTCFullYear() + 2, 0, 1)).toISOString().slice(0, 10),
+      evidenceHash: '4'.repeat(64),
+    });
+    await assert.rejects(approveNidhiWithholdingPolicy(makerActor, whPolicy.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await approveNidhiWithholdingPolicy(checkerActor, whPolicy.id);
+
+    // The fixture's next accounting year is outside the live batch window. The
+    // linked CIF's 1.00 withholding belongs to this April 1, the March 31 row does not.
+    const crossBranch = { ...scope, branchId: south.id };
+    const linked = await prisma.customer.create({ data: {
+      ...crossBranch, customerCode: 'TAX-ENTITY-LINK', name: 'Synthetic linked taxpayer', phone: '9000000077', pan: 'ABCDE1234F',
+    } });
+    const linkedProfile = await prisma.nidhiMemberProfile.create({ data: {
+      ...crossBranch, memberNumber: 'tax-entity-link', membershipStatus: 'approved', customerId: linked.id,
+      dateOfBirth: new Date('1980-01-01'), evidenceHash: 'e'.repeat(64), makerId: maker.id, checkerId: checker.id,
+    } });
+    const nextYear = date.getUTCFullYear() + 1;
+    const accountingYearStart = new Date(Date.UTC(nextYear, 3, 1));
+    const priorYearEnd = new Date(Date.UTC(nextYear, 2, 31));
+    const taxFixture = {
+      ...crossBranch, sourceType: 'DEPOSIT_PERIOD', memberProfileId: linkedProfile.id, contractVersionId: misFd.productVersionId,
+      withholdingPolicyId: whPolicy.id, previouslyWithheld: '0.00', beneficiarySnapshot: {}, status: 'SETTLED',
+    };
+    await prisma.nidhiPayoutObligation.createMany({ data: [
+      { ...taxFixture, sourceId: 'prior-tax-year', periodCutoff: priorYearEnd, grossAmount: '500.00', taxAmount: '0.00', netAmount: '500.00' },
+      { ...taxFixture, sourceId: 'current-tax-year', periodCutoff: accountingYearStart, grossAmount: '100.00', taxAmount: '1.00', netAmount: '99.00' },
+    ] });
+    const withholding = await runNidhiLedgerTransaction(async (tx) => {
+      const pending = new Map();
+      const inputs = { memberProfileId: qualifiedMemberId, asOfDate: accountingYearStart, rounding: 'HALF_UP' as const };
+      return [
+        await computeEntityWithholdingInTx(tx, checkerActor, { ...inputs, grossAmount: '50.00' }, pending),
+        await computeEntityWithholdingInTx(tx, checkerActor, { ...inputs, grossAmount: '100.00' }, pending),
+      ];
+    });
+    assert.deepEqual(withholding.map(({ taxAmount, previouslyWithheld }) => [taxAmount, previouslyWithheld]),
+      [['14.00', '1.00'], ['10.00', '1.00']]);
+
+    const preview = await previewNidhiPeriodicPayouts(makerActor, { cutoffDate: firstPayoutDate });
+    const row = preview.eligible.find((e) => e.accountId === misFd.id);
+    assert.ok(row);
+    assert.equal(row.grossAmount, '854.17');
+    assert.equal(new Prisma.Decimal(row.taxAmount).plus(row.netAmount).toFixed(2), '854.17');
+
+    // Create & approve batch; tamper rejected
+    const batch = await createNidhiPayoutBatch(makerActor, {
+      batchKey: 'mis-batch-001', businessDate: todayStr, cutoffDate: firstPayoutDate,
+    });
+    assert.equal(batch.attempts.length >= 1, true);
+    const batchDec = await authorizeIntent('payInterest', batch.id, nidhiPayoutBatchIntentRef(makerActor, batch));
+    await assert.rejects(
+      approveNidhiPayoutBatch(checkerActor, batch.id, '5'.repeat(64), batchDec.id),
+      /NIDHI_PAYOUT_BATCH_TAMPERED/,
+    );
+    const approvedBatch = await approveNidhiPayoutBatch(checkerActor, batch.id, batch.payloadHash, batchDec.id);
+    assert.equal(approvedBatch.status, 'APPROVED');
+
+    // Confirm attempt with bank evidence
+    const first = approvedBatch.attempts.find((a) => a.netAmount.gt(0))!;
+    // Simulate a completed export in this payout-only branch. Banking export joins the stack in the next PR.
+    await prisma.nidhiPayoutAttempt.update({ where: { id: first.id }, data: { status: 'EXPORTED' } });
+    await prisma.nidhiPayoutBatch.update({ where: { id: batch.id }, data: { status: 'EXPORTED' } });
+    const retry = { failedAttemptId: first.id, batchKey: 'mis-retry-001', businessDate: todayStr };
+    const unknown = { attemptId: first.id, result: 'UNKNOWN' as const, observedOn: todayStr, evidenceHash: 'a'.repeat(64) };
+    const unknownDecision = await authorizeIntent('payInterest', first.id, nidhiPayoutOutcomeIntentRef(makerActor, unknown));
+    const unknownInput = { ...unknown, decisionId: unknownDecision.id };
+    await assert.rejects(recordNidhiPayoutOutcome(makerActor, unknownInput), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const [observed, outcomeReplay] = await Promise.all([
+      recordNidhiPayoutOutcome(checkerActor, unknownInput), recordNidhiPayoutOutcome(checkerActor, unknownInput),
+    ]);
+    assert.equal(observed.id, outcomeReplay.id);
+    assert.equal(observed.makerId, maker.id);
+    assert.equal(observed.checkerId, checker.id);
+    assert.equal((await prisma.nidhiPayoutAttempt.findUniqueOrThrow({ where: { id: first.id } })).activeObligationId, first.obligationId);
+    await assert.rejects(createNidhiPayoutRetryBatch(makerActor, retry), /NIDHI_PAYOUT_RETRY_NOT_AVAILABLE/);
+    await assert.rejects(recordNidhiPayoutOutcome(checkerActor, { ...unknownInput, evidenceHash: 'b'.repeat(64) }),
+      /NIDHI_PAYOUT_OUTCOME_CONFLICT/);
+
+    const failed = { ...unknown, result: 'FAILED' as const, evidenceHash: 'c'.repeat(64) };
+    const failedDecision = await authorizeIntent('payInterest', first.id, nidhiPayoutOutcomeIntentRef(makerActor, failed));
+    await assert.rejects(recordNidhiPayoutOutcome(checkerActor, { ...failed, decisionId: unknownDecision.id }),
+      /NIDHI_LEDGER_POLICY_REQUIRED/);
+    const rejected = await recordNidhiPayoutOutcome(checkerActor, { ...failed, decisionId: failedDecision.id });
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'FAILED');
+    await assert.rejects(prisma.nidhiPayoutAttemptOutcome.delete({ where: { id: rejected.id } }), /IMMUTABLE_NIDHI_PAYOUT_OUTCOME/);
+    const [retryBatch, retryReplay] = await Promise.all([
+      createNidhiPayoutRetryBatch(makerActor, retry), createNidhiPayoutRetryBatch(makerActor, retry),
+    ]);
+    assert.equal(retryBatch.id, retryReplay.id);
+    await assert.rejects(createNidhiPayoutRetryBatch(makerActor, { ...retry, batchKey: 'mis-retry-other' }),
+      /NIDHI_PAYOUT_RETRY_NOT_AVAILABLE/);
+    const retryDecision = await authorizeIntent('payInterest', retryBatch.id, nidhiPayoutBatchIntentRef(makerActor, retryBatch));
+    const retryApproved = await approveNidhiPayoutBatch(checkerActor, retryBatch.id, retryBatch.payloadHash, retryDecision.id);
+    const [att] = retryApproved.attempts;
+    assert.equal(att.attemptNo, 2);
+    assert.equal(att.obligationId, first.obligationId);
+    const obl = await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: att.obligationId } });
+    const payDraft = {
+      kind: 'interest_paid' as const,
+      subjectRef: obl.accountId ?? obl.sourceId,
+      sourceRef: `payout-att-${att.id}`.slice(0, 128),
+      sequence: att.attemptNo,
+      businessDate: firstPayoutDate,
+      components: {
+        net: att.netAmount.toFixed(2),
+        ...(att.taxAmount.gt(0) ? { withholding: att.taxAmount.toFixed(2) } : {}),
+      },
+    };
+    const payDec = await authorizePosting('payInterest', payDraft);
+    const payLine = await prisma.bankStatementLine.create({
+      data: { statementId: stmt2.id, postingDate: new Date(`${firstPayoutDate}T00:00:00.000Z`), reference: payDraft.sourceRef, description: 'MIS payout', debit: att.netAmount.toFixed(2), credit: '0.00' },
+    });
+    const confirm = () => runNidhiLedgerTransaction((tx) => confirmNidhiPayoutAttemptInTx(tx, checkerActor, matrix, {
+      attemptId: att.id, businessDate: firstPayoutDate, decisionId: payDec.id, settlementLineId: payLine.id,
+    }));
+    const cif = await prisma.customer.findUniqueOrThrow({ where: { id: accountMember.customerId } });
+    await prisma.customer.update({ where: { id: cif.id }, data: { name: 'Synthetic changed beneficiary' } });
+    await assert.rejects(confirm(), /NIDHI_PAYOUT_BENEFICIARY_CHANGED/);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: payDraft.sourceRef } }), 0);
+    await prisma.customer.update({ where: { id: cif.id }, data: { name: cif.name } });
+    const [confirmed, confirmedReplay] = await Promise.all([confirm(), confirm()]);
+    assert.equal(confirmed.id, confirmedReplay.id);
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: retryBatch.id } })).status, 'SETTLED');
+    assert.equal(confirmed.status, 'CONFIRMED');
+    assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'SETTLED');
+
+    // Bank return reinstates obligation
+    const retDraft = {
+      sourceRef: `payout-ret-${att.id}`.slice(0, 128),
+      sequence: att.attemptNo,
+      businessDate: firstPayoutDate,
+      originalId: confirmed.financialEventId!,
+    };
+    const retDec = await authorizeIntent('correctFinancialEvent', obl.accountId ?? obl.sourceId, nidhiReversalIntentRef(makerActor, retDraft));
+    const retLine = await prisma.bankStatementLine.create({
+      data: { statementId: stmt2.id, postingDate: new Date(`${firstPayoutDate}T00:00:00.000Z`), reference: retDraft.sourceRef, description: 'MIS return', debit: '0.00', credit: att.netAmount.toFixed(2) },
+    });
+    const returned = await runNidhiLedgerTransaction((tx) => recordNidhiPayoutReturnInTx(tx, checkerActor, {
+      attemptId: att.id, businessDate: firstPayoutDate, decisionId: retDec.id, settlementLineId: retLine.id, reason: 'Account closed at beneficiary bank',
+    }));
+    assert.equal(returned.status, 'RETURNED');
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: retryBatch.id } })).status, 'RECONCILIATION_REQUIRED');
+    assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'RETURNED');
+    assert.ok((await listNidhiPayoutBatches(checkerActor)).length >= 1);
   });
 });

@@ -261,6 +261,13 @@
 - Preserved PR #9's `listNidhiMaturities` (`lib/nidhi/deposits/maturities.ts`) while including Step A1 `NidhiDepositAccrualRevision` deltas in `recognizedGrossAccrual`.
 - Added scoped `GET /api/v1/nidhi/settlements`, `/nidhi?view=settlements` (`app/nidhi/page.tsx`), all 6 locales, `NIDHI-16` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_SETTLEMENT.md`.
 - Verified 9-migration SQL apply with zero drift and `test:e2e-nidhi-ledger` (16/16) on `nidhi_sandbox_ci`. Production financial execution remains disabled.
+
+### 2026-12-05 — Developer 1 Step A3: Interest Payout Obligations, Withholding & Batch Processing (`feature/nidhi-interest-payouts`)
+
+- Added migration `prisma/migrations/20261205120000_nidhi_payouts_withholding/migration.sql` (`NidhiWithholdingPolicy`, `NidhiPayoutBatch`, `NidhiPayoutObligation`, `NidhiPayoutAttempt` with immutability triggers and `active_obligation_id` uniqueness) and `tds_remitted` in `lib/accounting/nidhiPostingPlan.ts`.
+- Implemented `lib/nidhi/payouts/payoutEngine.ts` (`proposeNidhiWithholdingPolicy`, `approveNidhiWithholdingPolicy`, `computeEntityWithholdingInTx`, `previewNidhiPeriodicPayouts`, `createNidhiPayoutBatch`, `approveNidhiPayoutBatch`, `confirmNidhiPayoutAttemptInTx`, `recordNidhiPayoutReturnInTx`, `listNidhiPayoutBatches`).
+- Added scoped `GET /api/v1/nidhi/payouts`, `/nidhi?view=payouts`, all 6 locales, `NIDHI-17` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_PAYOUTS.md`.
+- Verified 10-migration SQL apply with zero drift and `test:e2e-nidhi-ledger` (17/17) on `nidhi_sandbox_ci`. Production financial execution remains disabled.
 ### 2026-12-05 — Synchronize V3 accrual corrections with the integration base
 
 - Resolved PR #12 against upstream nidhi-care b1a11a61. Preserved maturity and correction registers, both SQL test runner modes, and Developer 2 secured-lending evidence and tests.

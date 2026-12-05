@@ -63,6 +63,11 @@ export const te = {
     grossInterest: 'స్థూల వడ్డీ',
     netPayable: 'నికర చెల్లింపు',
     noSettlements: 'సెటిల్మెంట్ అభ్యర్థనలు ఏవీ నమోదు కాలేదు.',
+    payouts: 'వడ్డీ చెల్లింపులు',
+    payoutBatchKey: 'బ్యాచ్ కీ',
+    itemCount: 'అంశాలు',
+    withholdingTax: 'పన్ను మినహాయింపు',
+    noPayoutBatches: 'చెల్లింపు బ్యాచ్‌లు ఏవీ నమోదు కాలేదు.',
   },
   playStaff: {
     "organisation": "సంస్థ ఐడీ",
