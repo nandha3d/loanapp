@@ -1,29 +1,33 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync, rmSync, rmdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const baseline = '0c1a856961597d55fd136bc0b8cdef707f36ddd5';
-const migrations = [
-  '20261203170000_nidhi_policy_governance',
-  '20261204110000_nidhi_financial_ledger',
-  '20261204120000_nidhi_outbox_claims',
-  '20261204130000_nidhi_members_shares',
-  '20261204140000_nidhi_deposit_products',
-  '20261204150000_nidhi_deposit_accounts',
-  '20261204160000_nidhi_recurring_installments',
-];
+const firstMigration = '20261203170000_nidhi_policy_governance';
+const migrations = readdirSync('prisma/migrations', { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && /^\d{14}_nidhi_[a-z0-9_]+$/.test(entry.name) && entry.name >= firstMigration)
+  .map((entry) => entry.name)
+  .sort();
 const schema = 'prisma/schema.prisma';
 const require = createRequire(import.meta.url);
 
 async function main() {
-  const url = new URL(process.env.NIDHI_LEDGER_TEST_DATABASE_URL ?? '');
+  const suite = process.argv[2] ?? 'test:e2e-nidhi-ledger';
+  if (suite !== 'test:e2e-nidhi-ledger' && suite !== 'test:e2e-nidhi-dev2') {
+    throw new Error('Use a registered Nidhi integration suite.');
+  }
+  if (migrations[0] !== firstMigration) throw new Error('The Nidhi governance migration is required.');
+  const databaseUrl = suite === 'test:e2e-nidhi-dev2'
+    ? process.env.NIDHI_DEV2_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
+    : process.env.NIDHI_LEDGER_TEST_DATABASE_URL;
+  const url = new URL(databaseUrl ?? '');
   if (url.protocol !== 'mysql:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
       !/^\/nidhi_sandbox_[a-z0-9_]+$/.test(url.pathname) || process.env.NODE_ENV === 'production') {
     throw new Error('Use a fresh loopback nidhi_sandbox_* MySQL database for NIDHI_LEDGER_TEST_DATABASE_URL.');
   }
-  if (!process.env.npm_execpath) throw new Error('Run this integration gate with npm run test:ci:nidhi.');
+  if (!process.env.npm_execpath) throw new Error('Start the Nidhi integration gate from its npm script.');
   process.env.DATABASE_URL = url.href;
   const prismaCli = require.resolve('prisma');
   const runPrisma = (...args: string[]) => execFileSync(process.execPath, [prismaCli, ...args], { stdio: 'inherit' });
@@ -40,10 +44,14 @@ async function main() {
 
   const priorSchema = execFileSync('git', ['show', `${baseline}:${schema}`], { encoding: 'utf8' });
   const folder = mkdtempSync(join(tmpdir(), 'nidhi-ledger-ci-'));
-  const scratch = join(folder, 'schema.prisma');
+  const baselineSchema = join(folder, 'schema.prisma');
+  const baselineSql = join(folder, 'baseline.sql');
   try {
-    writeFileSync(scratch, priorSchema, 'utf8');
-    runPrisma('db', 'push', '--schema', scratch, '--skip-generate');
+    writeFileSync(baselineSchema, priorSchema, 'utf8');
+    const ddl = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty',
+      '--to-schema-datamodel', baselineSchema, '--script'], { encoding: 'utf8' });
+    writeFileSync(baselineSql, ddl, 'utf8');
+    runPrisma('db', 'execute', '--schema', schema, '--file', baselineSql);
     for (const migration of migrations) {
       console.log(`Applying ${migration}`);
       const file = `prisma/migrations/${migration}/migration.sql`;
@@ -52,7 +60,7 @@ async function main() {
     }
     runPrisma('migrate', 'diff', '--from-schema-datasource', schema, '--to-schema-datamodel', schema, '--exit-code');
     runPrisma('validate', '--schema', schema);
-    execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'test:e2e-nidhi-ledger'], {
+    execFileSync(process.execPath, [process.env.npm_execpath, 'run', suite], {
       stdio: 'inherit',
       env: {
         ...process.env, NODE_ENV: 'test', DEPLOYMENT_EDITION: 'NIDHI_CORE', NIDHI_ENVIRONMENT: 'sandbox',
@@ -60,7 +68,8 @@ async function main() {
       },
     });
   } finally {
-    unlinkSync(scratch);
+    rmSync(baselineSql, { force: true });
+    rmSync(baselineSchema, { force: true });
     rmdirSync(folder);
   }
 }

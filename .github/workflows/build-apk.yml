@@ -145,14 +145,17 @@ jobs:
           npx prisma db push --skip-generate
           npm run test:play-staff:db
           npm run test:e2e-loans
-      - name: Test Nidhi ledger migrations and posting on an empty schema
+      - name: Test Developer 1 and Developer 2 on migrated MySQL
         env:
           DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
           NIDHI_LEDGER_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_ci_ledger
+          NIDHI_DEV2_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_dev2_test
         run: |
           git fetch --no-tags --depth=1 origin 0c1a856961597d55fd136bc0b8cdef707f36ddd5
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_ci_ledger;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          printf '%s\n' 'CREATE DATABASE nidhi_sandbox_dev2_test;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           npm run test:ci:nidhi
+          npm run test:ci:nidhi-dev2
       - name: Flutter checks
         working-directory: mobile
         run: |

@@ -158,3 +158,16 @@ test('origination bars are distinct from review for existing obligations', () =>
   }
   assert.equal(assessNidhiPolicy('toString', scope, policy, facts, asOf).reason, 'UNKNOWN_COMMAND');
 });
+
+
+test('member and deposit reads coexist with sandbox previews and default-deny posting', () => {
+  for (const path of ['/api/v1/nidhi/members', '/api/v1/nidhi/deposits', '/api/v1/nidhi/deposits/example/schedule']) {
+    assert.equal(isNidhiSandboxRoute(path, 'GET'), true);
+    assert.equal(isNidhiSandboxRoute(path, 'POST'), false);
+  }
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/loans/quote', 'POST'), true);
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/loans/disburse', 'POST'), false);
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/collections/post', 'POST'), false);
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/members/example/approve', 'POST'), false);
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/shares/applications', 'POST'), false);
+});
