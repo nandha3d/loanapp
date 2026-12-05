@@ -51,6 +51,13 @@ export const ml = {
     reportBasis: 'അടിസ്ഥാനം',
     reportScope: 'പരിധി',
     reportSignoff: 'CA/CS അംഗീകാരം',
+    accrualCorrections: 'പലിശ തിരുത്തലുകൾ',
+    affectedIntervals: 'ബാധിച്ച കാലയളവുകൾ',
+    priorAccrued: 'മുമ്പത്തെ പലിശ',
+    recomputedAccrued: 'പുനഃപരിശോധിച്ച പലിശ',
+    netDelta: 'ആകെ വ്യത്യാസം',
+    correctionReason: 'കാരണവും അവലോകകനും',
+    noAccrualCorrections: 'പലിശ തിരുത്തലുകൾ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.',
   },
   playStaff: {
     "organisation": "സ്ഥാപന ഐഡി",

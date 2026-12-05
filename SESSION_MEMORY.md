@@ -245,3 +245,16 @@
 
 - Started feature/nidhi-secured-lending on Developer 2 integration PR #10. Its read-only staff form and guarded preview use requireNidhiMember, scopedDepositAccount and the approved deposit snapshot. The FD must belong to the member, have funded principal from effective ledger events and be active before maturity. An FD read does not reserve a lien or authorize a quote.
 - Both migrated MySQL suites, 16 gate tests, 185 calculation cases, typecheck, security, targeted lint and localization passed. Logged-in Edge smoke verified the posted principal, approval hold and invalid account error at 390 px. Gate E evidence records implementation 7482cf12. Sanction, debt servicing, collateral release, signed approvals and the remaining operational workflows are pending. No Prisma migrations, production activation or Flutter development.
+
+### 2026-12-05 — Developer 1 Step A1: Compensating Accrual Correction Engine (`feature/nidhi-accrual-corrections`)
+
+- Reviewed PR #9 (`b08b4cc8`, `feature/nidhi-maturity-mis` read-only `listNidhiMaturities` forecast) and preserved it without duplication.
+- Added migration `prisma/migrations/20261205100000_nidhi_accrual_corrections/migration.sql` (`NidhiDepositAccrualCorrection`, `NidhiDepositAccrualRevision` with `BEFORE UPDATE`/`BEFORE DELETE` immutability triggers) and `interest_accrual_reduction` in `lib/accounting/nidhiPostingPlan.ts`.
+- Implemented `lib/nidhi/deposits/accrualCorrections.ts` (`quoteNidhiAccrualCorrection`, `nidhiAccrualCorrectionIntentRef`, `executeNidhiAccrualCorrectionInTx`, `executeNidhiAccrualCorrection`, `listNidhiAccrualCorrections`) and updated `lib/nidhi/deposits/accrual.ts` (`effectiveAccrualsByCutoff`), `lib/nidhi/deposits/recurring.ts`, and `lib/accounting/nidhiLedger.ts` while preserving existing `NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED` guards.
+- Added scoped `GET /api/v1/nidhi/accrual-corrections`, `/nidhi?view=accrual-corrections` (`app/nidhi/page.tsx`), all 6 locales (`i18n/{en,ta,hi,te,kn,ml}.ts`), `NIDHI-15` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_ACCRUAL_CORRECTIONS.md`.
+- Verified `prisma validate`, 8-migration SQL apply with zero drift on `nidhi_sandbox_ci`, `typecheck`, `i18n:check`, targeted ESLint, `test:nidhi-gate-a` (4/4), `test:nidhi-journal` (6/6), and `test:e2e-nidhi-ledger` (14/14). Production financial execution remains disabled; signed CA/client interest & paid-interest adjustment policy remains an open blocker.
+
+### 2026-12-05 — Synchronize V3 accrual corrections with the integration base
+
+- Resolved PR #12 against upstream nidhi-care b1a11a61. Preserved maturity and correction registers, both SQL test runner modes, and Developer 2 secured-lending evidence and tests.
+- The synced five-branch baseline passed 20 ledger tests and the Developer 2 scenario on two schemas with 12 migrations and zero drift. PR #12 hosted verification found an ambiguous prefix search in the maturity fixture. The assertion now selects the exact product code. Financial execution stays disabled.

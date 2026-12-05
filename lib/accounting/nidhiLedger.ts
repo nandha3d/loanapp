@@ -98,7 +98,7 @@ export async function requireNidhiSandboxDecision(tx: Tx, actor: Actor, id: stri
   return decision.actorId;
 }
 
-async function openPeriod(tx: Tx, actor: Actor, date: Date) {
+export async function openSandboxLedgerPeriod(tx: Tx, actor: Actor, date: Date) {
   const periodKey = date.toISOString().slice(0, 7);
   const rows = await tx.$queryRaw<{ id: string; status: string }[]>`SELECT id, status FROM accounting_periods
     WHERE tenant_id = ${actor.tenantId} AND app_type = ${actor.appType} AND period_key = ${periodKey}
@@ -224,7 +224,7 @@ export async function postNidhiSandboxEventInTx(
     intentRef(actor, source, { kind: input.kind, subjectRef, matrixHash, allocation: plan.allocation }));
   if (plan.requiresBankEvidence !== !!source.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
   const date = sandboxLedgerBusinessDay(source.businessDate);
-  const periodKey = await openPeriod(tx, actor, date);
+  const periodKey = await openSandboxLedgerPeriod(tx, actor, date);
   if (input.kind === 'branch_transfer_out' || input.kind === 'branch_transfer_in') {
     if (subjectRef === actor.branchId) throw new Error('NIDHI_LEDGER_TRANSFER_SCOPE');
     await assertSandboxPolicyAuthority(tx, { ...actor, branchId: subjectRef }, 'check');
@@ -250,7 +250,9 @@ export async function postNidhiSandboxEventInTx(
   return { event, replayed: false };
 }
 
-export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: Reversal) {
+export async function reverseNidhiSandboxEventInTx(
+  tx: Tx, actor: Actor, input: Reversal, options?: { allowDepositAccrualCorrection?: boolean },
+) {
   await lockSandboxLedger(tx, actor);
   const source = sourceSchema.parse(input);
   const kind = 'reversal';
@@ -268,10 +270,16 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
     },
   });
   if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
-  if (original.depositContribution && await tx.nidhiDepositAccrual.count({
-    where: { ...scope(actor), accountId: original.depositContribution.accountId, through: { gt: original.depositContribution.valueDate },
-      event: { ...scope(actor), reversal: { is: null } } },
-  })) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
+  if (!options?.allowDepositAccrualCorrection && original.depositContribution && (
+    await tx.nidhiDepositAccrual.count({
+      where: { ...scope(actor), accountId: original.depositContribution.accountId, through: { gt: original.depositContribution.valueDate },
+        event: { ...scope(actor), reversal: { is: null } } },
+    }) > 0 ||
+    await tx.nidhiDepositAccrualRevision.count({
+      where: { ...scope(actor), accountId: original.depositContribution.accountId, through: { gt: original.depositContribution.valueDate },
+        event: { ...scope(actor), reversal: { is: null } } },
+    }) > 0
+  )) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   if (original.kind === 'branch_transfer_in' || (original.kind === 'branch_transfer_out' && await tx.nidhiFinancialEvent.findFirst({
     where: { tenantId: actor.tenantId, appType: actor.appType, kind: 'branch_transfer_in', branchId: original.subjectRef,
       subjectRef: actor.branchId, sourceRef: original.sourceRef, sequence: original.sequence },
@@ -283,7 +291,7 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
   if (!!original.bankEvidenceId !== !!source.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
   const date = sandboxLedgerBusinessDay(source.businessDate);
   if (date < original.businessDate) throw new Error('NIDHI_LEDGER_REVERSAL_DATE');
-  const periodKey = await openPeriod(tx, actor, date);
+  const periodKey = await openSandboxLedgerPeriod(tx, actor, date);
   const journal = prepareDecimalJournalReversal(scope(actor), original.journal);
   const cash = original.cashEntry;
   const event = await persistEvent(tx, actor, source, journal, cash ? {

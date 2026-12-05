@@ -51,6 +51,13 @@ export const en = {
     reportBasis: 'Basis',
     reportScope: 'Scope',
     reportSignoff: 'CA/CS Sign-off',
+    accrualCorrections: 'Accrual corrections',
+    affectedIntervals: 'Affected intervals',
+    priorAccrued: 'Prior accrued',
+    recomputedAccrued: 'Recomputed accrued',
+    netDelta: 'Net delta',
+    correctionReason: 'Reason & reviewer',
+    noAccrualCorrections: 'No accrual corrections recorded.',
   },
   playStaff: {
     "organisation": "Organisation ID",

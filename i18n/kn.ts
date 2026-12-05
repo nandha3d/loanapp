@@ -51,6 +51,13 @@ export const kn = {
     reportBasis: 'ಆಧಾರ',
     reportScope: 'ವ್ಯಾಪ್ತಿ',
     reportSignoff: 'CA/CS ಅನುಮೋದನೆ',
+    accrualCorrections: 'ಬಡ್ಡಿ ತಿದ್ದುಪಡಿಗಳು',
+    affectedIntervals: 'ಪ್ರಭಾವಿತ ಅವಧಿಗಳು',
+    priorAccrued: 'ಹಿಂದಿನ ಬಡ್ಡಿ',
+    recomputedAccrued: 'ಮರುಲೆಕ್ಕಾಚಾರದ ಬಡ್ಡಿ',
+    netDelta: 'ನಿವ್ವಳ ವ್ಯತ್ಯಾಸ',
+    correctionReason: 'ಕಾರಣ ಮತ್ತು ಪರಿಶೀಲಕರು',
+    noAccrualCorrections: 'ಯಾವುದೇ ಬಡ್ಡಿ ತಿದ್ದುಪಡಿಗಳು ದಾಖಲಾಗಿಲ್ಲ.',
   },
   playStaff: {
     "organisation": "ಸಂಸ್ಥೆಯ ಐಡಿ",

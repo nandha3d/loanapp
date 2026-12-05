@@ -29,7 +29,7 @@ export function listNidhiMaturities(actor: NidhiPolicyActor, input: z.input<type
   const event: Prisma.NidhiFinancialEventWhereInput = {
     ...scope,
     businessDate: { lte: date },
-    NOT: { reversal: { is: { ...scope, businessDate: { lte: date } } } },
+    OR: [{ reversal: { is: null } }, { reversal: { is: { ...scope, businessDate: { gt: date } } } }],
   };
   const funding = { ...scope, valueDate: { lte: date }, event };
   return prisma.$transaction(async (tx) => {
@@ -59,12 +59,24 @@ export function listNidhiMaturities(actor: NidhiPolicyActor, input: z.input<type
       },
     });
     const page = accounts.slice(0, limit);
-    const accruals = await tx.nidhiDepositAccrual.groupBy({
-      by: ['accountId'],
-      where: { ...scope, accountId: { in: page.map(({ id }) => id) }, through: { lte: date }, event },
-      _sum: { amount: true },
-    });
-    const accrued = new Map(accruals.map((item) => [item.accountId, item._sum.amount?.toFixed(2) ?? '0.00']));
+    const [accruals, revisions] = await Promise.all([
+      tx.nidhiDepositAccrual.groupBy({
+        by: ['accountId'],
+        where: { ...scope, accountId: { in: page.map(({ id }) => id) }, through: { lte: date }, event },
+        _sum: { amount: true },
+      }),
+      tx.nidhiDepositAccrualRevision.groupBy({
+        by: ['accountId'],
+        where: { ...scope, accountId: { in: page.map(({ id }) => id) }, through: { lte: date }, event },
+        _sum: { deltaAmount: true },
+      }),
+    ]);
+    const baseMap = new Map(accruals.map((item) => [item.accountId, new DepositDecimal(item._sum.amount ?? 0)]));
+    const revMap = new Map(revisions.map((item) => [item.accountId, new DepositDecimal(item._sum.deltaAmount ?? 0)]));
+    const accrued = new Map(page.map(({ id }) => [
+      id,
+      (baseMap.get(id) ?? new DepositDecimal(0)).plus(revMap.get(id) ?? 0).toFixed(2),
+    ]));
     const rows = page.map((account) => {
       const { product, branchId: versionBranch, tenantId: versionTenant, appType: versionApp } = account.productVersion;
       if (!account.productVersion.approvedAt || versionBranch !== branchId || versionTenant !== tenantId || versionApp !== appType ||

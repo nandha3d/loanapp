@@ -29,6 +29,7 @@ const rules = {
     deposit: ['agent_cash', 'rd_liability'], principal: ['agent_cash', 'loan_receivable'], interest: ['agent_cash', 'loan_interest_receivable'],
   }, cash: ['agent_cash', 'receipt', 'cash'] },
   interest_accrued: { command: 'payInterest', components: { interest: ['deposit_interest_expense', 'interest_payable'] } },
+  interest_accrual_reduction: { command: 'correctFinancialEvent', components: { interest: ['interest_payable', 'deposit_interest_expense'] } },
   interest_capitalized: { command: 'renewDeposit', components: { interest: ['interest_payable', 'fd_liability'] } },
   interest_paid: { command: 'payInterest', components: {
     net: ['interest_payable', 'bank_account'], withholding: ['interest_payable', 'tds_payable'],
