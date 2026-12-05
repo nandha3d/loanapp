@@ -590,7 +590,7 @@ export function createNidhiPayoutRetryBatch(actor: Actor, input: z.input<typeof 
   });
 }
 
-async function refreshNidhiPayoutBatch(tx: Tx, scope: { tenantId: string; appType: string; branchId: string }, id: string) {
+export async function refreshNidhiPayoutBatch(tx: Tx, scope: { tenantId: string; appType: string; branchId: string }, id: string) {
   const attempts = await tx.nidhiPayoutAttempt.findMany({ where: { ...scope, batchId: id }, select: { status: true } });
   let status = 'PARTIALLY_SETTLED';
   if (attempts.every((attempt) => attempt.status === 'CONFIRMED')) status = 'SETTLED';
@@ -599,7 +599,7 @@ async function refreshNidhiPayoutBatch(tx: Tx, scope: { tenantId: string; appTyp
   await tx.nidhiPayoutBatch.update({ where: { ...scope, id }, data: { status } });
 }
 
-async function requirePayoutAttemptBacking(
+export async function requirePayoutAttemptBacking(
   tx: Tx,
   actor: Actor,
   attempt: { grossAmount: Prisma.Decimal; obligation: { accountId: string | null; sourceType: string; periodCutoff: Date; beneficiarySnapshot: Prisma.JsonValue } },

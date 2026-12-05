@@ -251,7 +251,7 @@ export async function postNidhiSandboxEventInTx(
 }
 
 export async function reverseNidhiSandboxEventInTx(
-  tx: Tx, actor: Actor, input: Reversal, options?: { allowDepositAccrualCorrection?: boolean },
+  tx: Tx, actor: Actor, input: Reversal, options?: { allowDepositAccrualCorrection?: boolean; allowPayoutSplitReversal?: boolean },
 ) {
   await lockSandboxLedger(tx, actor);
   const source = sourceSchema.parse(input);
@@ -267,9 +267,11 @@ export async function reverseNidhiSandboxEventInTx(
       cashEntry: true, reversal: { select: { id: true } },
       bankEvidence: { select: { matchedJournalLine: { select: { accountId: true } } } },
       depositContribution: { select: { accountId: true, valueDate: true } },
+      splitPayoutAttempts: { take: 1, select: { id: true } },
     },
   });
   if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
+  if (original.splitPayoutAttempts.length && !options?.allowPayoutSplitReversal) throw new Error('NIDHI_BANK_SPLIT_RETURN_REQUIRED');
   if (!options?.allowDepositAccrualCorrection && original.depositContribution && (
     await tx.nidhiDepositAccrual.count({
       where: { ...scope(actor), accountId: original.depositContribution.accountId, through: { gt: original.depositContribution.valueDate },
