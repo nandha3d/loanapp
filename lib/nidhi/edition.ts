@@ -3,6 +3,7 @@ export const NIDHI_PRODUCT_NAME = 'NidhiCore Finance';
 export const NIDHI_WORKSPACE_PATH = '/nidhi';
 export const NIDHI_LOGIN_PATH = '/nidhi/login';
 export const NIDHI_POLICY_PATH = '/nidhi/policy';
+export const NIDHI_OPERATIONS_PATH = '/nidhi/operations';
 export const NIDHI_POLICY_APPROVAL_PATH = '/api/nidhi/policy/approve';
 
 type NidhiEdition = Readonly<{
@@ -65,10 +66,12 @@ const mobileReads = new Set([
   '/api/v1/auth/me', '/api/v1/auth/me/branches', '/api/v1/customers', '/api/v1/loans',
   '/api/v1/nidhi/members',
   '/api/v1/nidhi/deposits',
+  '/api/v1/nidhi/maturities',
   '/api/v1/nidhi/accrual-corrections',
 ]);
 const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
 const recurringScheduleRead = /^\/api\/v1\/nidhi\/deposits\/[a-z0-9]{1,32}\/schedule$/;
+const nidhiPreview = /^\/api\/v1\/nidhi\/(loans\/quote|collections\/quote|teller\/day-close-preview|compliance\/snapshot|approvals\/evaluate)$/;
 const webAuthReads = new Set(['/api/auth/csrf', '/api/auth/providers', '/api/auth/session']);
 const webAuthWrites = new Set(['/api/auth/callback/credentials', '/api/auth/signout']);
 
@@ -78,7 +81,7 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
   return ((method === 'GET' || method === 'HEAD') &&
-    [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH].includes(path)) ||
+    [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH, NIDHI_OPERATIONS_PATH].includes(path)) ||
     (method === 'POST' && path === NIDHI_POLICY_APPROVAL_PATH);
 }
 
@@ -87,7 +90,7 @@ export function isNidhiSandboxRoute(path: string, method: string): boolean {
   const detail = mobileDetail.test(path) && !['/api/v1/loans/calculate', '/api/v1/loans/funding'].includes(path);
   return ((method === 'GET' || method === 'HEAD') &&
     (mobileReads.has(path) || detail || recurringScheduleRead.test(path))) ||
-    (method === 'POST' && mobileSessionWrites.has(path)) ||
+    (method === 'POST' && (mobileSessionWrites.has(path) || nidhiPreview.test(path))) ||
     isNidhiWebAuthRoute(path, method) || isNidhiWorkspaceRoute(path, method);
 }
 
