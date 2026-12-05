@@ -14,11 +14,11 @@ import { DepositDecimal } from './terms';
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
-const receiptSchema = z.object({
+export const recurringReceiptSchema = z.object({
   accountId: nidhiReference, requestKey: nidhiReference, valueDate: z.iso.date(), amount: nidhiMoney,
   mode: z.literal('BRANCH_CASH'),
 }).strict();
-type Receipt = z.infer<typeof receiptSchema>;
+type Receipt = z.infer<typeof recurringReceiptSchema>;
 type Allocation = { installmentId: string; amount: string };
 
 async function remainingSchedule(tx: Tx, { tenantId, appType, branchId }: Actor, accountId: string) {
@@ -48,7 +48,9 @@ function recurringDraft(receipt: Receipt, allocation: Allocation[]) {
   } as const;
 }
 
-async function planRecurringReceipt(tx: Tx, actor: Actor, receipt: Receipt) {
+export async function planRecurringReceipt(
+  tx: Tx, actor: Actor, receipt: Receipt, options?: { allowAccrualCorrection?: boolean },
+) {
   const { tenantId, appType, branchId } = actor;
   const { accountId, requestKey } = receipt;
   const date = sandboxLedgerBusinessDay(receipt.valueDate);
@@ -69,10 +71,16 @@ async function planRecurringReceipt(tx: Tx, actor: Actor, receipt: Receipt) {
     const allocation = existing.allocations.map(({ installmentId, amount }) => ({ installmentId, amount: amount.toFixed(2) }));
     return { account, allocation, existing, date, draft: recurringDraft(receipt, allocation) };
   }
-  if (await tx.nidhiDepositAccrual.count({
-    where: { tenantId, appType, branchId, accountId, through: { gt: date },
-      event: { tenantId, appType, branchId, reversal: { is: null } } },
-  })) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
+  if (!options?.allowAccrualCorrection && (
+    await tx.nidhiDepositAccrual.count({
+      where: { tenantId, appType, branchId, accountId, through: { gt: date },
+        event: { tenantId, appType, branchId, reversal: { is: null } } },
+    }) > 0 ||
+    await tx.nidhiDepositAccrualRevision.count({
+      where: { tenantId, appType, branchId, accountId, through: { gt: date },
+        event: { tenantId, appType, branchId, reversal: { is: null } } },
+    }) > 0
+  )) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   if (account.status === 'funding_pending') await recheckNidhiDepositApplication(tx, actor, account);
   else await requireNidhiDepositShareEligibility(tx, actor, account.memberProfileId, 'RD');
   const { terms } = contractedDepositQuote(account);
@@ -93,8 +101,8 @@ async function planRecurringReceipt(tx: Tx, actor: Actor, receipt: Receipt) {
   return { account, allocation, existing, date, draft: recurringDraft(receipt, allocation) };
 }
 
-export function quoteNidhiRecurringReceipt(actor: Actor, input: z.input<typeof receiptSchema>) {
-  const receipt = receiptSchema.parse(input);
+export function quoteNidhiRecurringReceipt(actor: Actor, input: z.input<typeof recurringReceiptSchema>) {
+  const receipt = recurringReceiptSchema.parse(input);
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const { draft, allocation } = await planRecurringReceipt(tx, actor, receipt);
@@ -103,12 +111,13 @@ export function quoteNidhiRecurringReceipt(actor: Actor, input: z.input<typeof r
 }
 
 export async function postNidhiRecurringReceiptInTx(
-  tx: Tx, actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof receiptSchema>, decisionId: string,
+  tx: Tx, actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof recurringReceiptSchema>, decisionId: string,
+  options?: { allowAccrualCorrection?: boolean },
 ) {
-  const receipt = receiptSchema.parse(input);
+  const receipt = recurringReceiptSchema.parse(input);
   const { tenantId, appType, branchId } = actor;
   await lockSandboxLedger(tx, actor);
-  const { account, draft, allocation, existing, date } = await planRecurringReceipt(tx, actor, receipt);
+  const { account, draft, allocation, existing, date } = await planRecurringReceipt(tx, actor, receipt, options);
   if (!existing) {
     if (account.status === 'funding_pending') await assertCurrentNidhiLedgerMaker(tx, actor, account.makerId);
     await assertNidhiDepositCapacity(tx, actor, matrix, new DepositDecimal(draft.components.principal));
@@ -132,7 +141,7 @@ export async function postNidhiRecurringReceiptInTx(
 }
 
 export function postNidhiRecurringReceipt(
-  actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof receiptSchema>, decisionId: string,
+  actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof recurringReceiptSchema>, decisionId: string,
 ) {
   return runNidhiLedgerTransaction((tx) => postNidhiRecurringReceiptInTx(tx, actor, matrix, input, decisionId));
 }

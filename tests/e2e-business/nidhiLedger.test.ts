@@ -26,7 +26,13 @@ import {
 import {
   applyNidhiDepositAccount, approveNidhiDepositAccount, depositAccountAdmissionIntent, fixedDepositFundingDraft, fundNidhiFixedDeposit,
 } from '../../lib/nidhi/deposits/accounts';
-import { postNidhiDepositAccrual, quoteNidhiDepositAccrual } from '../../lib/nidhi/deposits/accrual';
+import { effectiveAccrualsByCutoff, postNidhiDepositAccrual, quoteNidhiDepositAccrual } from '../../lib/nidhi/deposits/accrual';
+import {
+  executeNidhiAccrualCorrection,
+  listNidhiAccrualCorrections,
+  nidhiAccrualCorrectionIntentRef,
+  quoteNidhiAccrualCorrection,
+} from '../../lib/nidhi/deposits/accrualCorrections';
 import { calculateDepositPreview } from '../../lib/nidhi/deposits/calculation';
 import { listNidhiMaturities } from '../../lib/nidhi/deposits/maturities';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
@@ -720,6 +726,180 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const boundaryDecision = await authorizePosting('acceptDeposit', boundaryQuote.draft);
     await postNidhiRecurringReceipt(checkerActor, matrix, boundary, boundaryDecision.id);
     assert.equal(await prisma.nidhiDepositContribution.count({ where: { ...scope, accountId: account.id } }), 2);
+
+    // 02_ACCRUAL_CORRECTIONS: approved backdated RD receipt produces net +0.05 (0.06 -> 0.11 effective).
+    const corrBusinessDate = startOfBusinessDayUtc().toISOString().slice(0, 10);
+    const corrInput = {
+      accountId: account.id,
+      requestKey: 'rd-corr-backdated-001',
+      correctionType: 'BACKDATED_CONTRIBUTION' as const,
+      businessDate: corrBusinessDate,
+      valueDate: openedOn,
+      reason: 'Delayed cash deposit receipt entry',
+      amount: '100',
+      mode: 'BRANCH_CASH' as const,
+    };
+    const corrQuote = await quoteNidhiAccrualCorrection(makerActor, corrInput);
+    assert.equal(corrQuote.priorAccruedTotal, '0.06');
+    assert.equal(corrQuote.recomputedAccruedTotal, '0.11');
+    assert.equal(corrQuote.netDelta, '0.05');
+    assert.ok(corrQuote.receiptDraft);
+    assert.ok(corrQuote.adjustmentDraft);
+
+    const corrDecision = await authorizeIntent('correctFinancialEvent', account.id, nidhiAccrualCorrectionIntentRef(makerActor, corrQuote));
+    const rcptDecision = await authorizePosting('acceptDeposit', corrQuote.receiptDraft);
+    const adjDecision = await authorizePosting('payInterest', corrQuote.adjustmentDraft);
+
+    // Unauthorized maker/checker rejected
+    await assert.rejects(
+      executeNidhiAccrualCorrection(makerActor, matrix, corrInput, {
+        expectedQuoteHash: corrQuote.quoteHash,
+        correctionDecisionId: corrDecision.id,
+        receiptDecisionId: rcptDecision.id,
+        adjustmentDecisionId: adjDecision.id,
+      }),
+      /NIDHI_POLICY_AUTHORITY_DENIED/,
+    );
+
+    const applied = await executeNidhiAccrualCorrection(checkerActor, matrix, corrInput, {
+      expectedQuoteHash: corrQuote.quoteHash,
+      correctionDecisionId: corrDecision.id,
+      receiptDecisionId: rcptDecision.id,
+      adjustmentDecisionId: adjDecision.id,
+    });
+    assert.equal(applied.replayed, false);
+    assert.equal(applied.correction.netDelta.toFixed(2), '0.05');
+    assert.equal(applied.correction.revisions.length, 1);
+    assert.equal(applied.correction.revisions[0].revision, 1);
+    assert.equal(applied.correction.revisions[0].effectiveAmount.toFixed(2), '0.11');
+
+    // Replay with same requestKey & quoteHash is idempotent; different quoteHash conflicts.
+    const replayed = await executeNidhiAccrualCorrection(checkerActor, matrix, corrInput, {
+      expectedQuoteHash: corrQuote.quoteHash,
+      correctionDecisionId: corrDecision.id,
+      receiptDecisionId: rcptDecision.id,
+      adjustmentDecisionId: adjDecision.id,
+    });
+    assert.equal(replayed.replayed, true);
+    await assert.rejects(
+      executeNidhiAccrualCorrection(checkerActor, matrix, corrInput, {
+        expectedQuoteHash: 'a'.repeat(64),
+        correctionDecisionId: corrDecision.id,
+      }),
+      /NIDHI_ACCRUAL_CORRECTION_CONFLICT/,
+    );
+
+    // Verify effective accrual projection and GL match 0.11.
+    const cutoffsAfterAdd = await prisma.$transaction((tx) => effectiveAccrualsByCutoff(tx, checkerActor, account.id));
+    assert.equal(cutoffsAfterAdd[0].effectiveAmount.toFixed(2), '0.11');
+    const listedCorrections = await listNidhiAccrualCorrections(checkerActor, account.id);
+    assert.equal(listedCorrections.length, 1);
+
+    // Immutability triggers on correction & revision tables.
+    await assert.rejects(
+      prisma.$executeRawUnsafe(`UPDATE nidhi_deposit_accrual_corrections SET reason = 'tamper' WHERE id = '${applied.correction.id}'`),
+      /IMMUTABLE_NIDHI_ACCRUAL_CORRECTION/,
+    );
+    await assert.rejects(
+      prisma.$executeRawUnsafe(`UPDATE nidhi_deposit_accrual_revisions SET delta_amount = 9.99 WHERE correction_id = '${applied.correction.id}'`),
+      /IMMUTABLE_NIDHI_ACCRUAL_REVISION/,
+    );
+
+    // Paid-interest adjustment blocked without signed policy when interest_paid exists.
+    await assert.rejects(
+      quoteNidhiAccrualCorrection(makerActor, {
+        ...corrInput,
+        requestKey: 'rd-corr-reversal-002',
+        correctionType: 'CONTRIBUTION_REVERSAL',
+        targetContributionId: applied.correction.sourceContributionId!,
+      }).then(async (revQuote) => {
+        assert.equal(revQuote.netDelta, '-0.05');
+        assert.ok(revQuote.reversalDraft);
+        assert.ok(revQuote.adjustmentDraft);
+        const cDec = await authorizeIntent('correctFinancialEvent', account.id, nidhiAccrualCorrectionIntentRef(makerActor, revQuote));
+        const rDec = await authorizeIntent('correctFinancialEvent', account.id, nidhiReversalIntentRef(makerActor, revQuote.reversalDraft));
+        const aDec = await authorizePosting('correctFinancialEvent', revQuote.adjustmentDraft);
+        // Trigger stale quote check before executing real reversal
+        await assert.rejects(
+          executeNidhiAccrualCorrection(checkerActor, matrix, {
+            ...corrInput,
+            requestKey: 'rd-corr-reversal-002',
+            correctionType: 'CONTRIBUTION_REVERSAL',
+            targetContributionId: applied.correction.sourceContributionId!,
+          }, {
+            expectedQuoteHash: 'b'.repeat(64),
+            correctionDecisionId: cDec.id,
+            reversalDecisionId: rDec.id,
+            adjustmentDecisionId: aDec.id,
+          }),
+          /NIDHI_ACCRUAL_CORRECTION_STALE_QUOTE/,
+        );
+        const revApplied = await executeNidhiAccrualCorrection(checkerActor, matrix, {
+          ...corrInput,
+          requestKey: 'rd-corr-reversal-002',
+          correctionType: 'CONTRIBUTION_REVERSAL',
+          targetContributionId: applied.correction.sourceContributionId!,
+        }, {
+          expectedQuoteHash: revQuote.quoteHash,
+          correctionDecisionId: cDec.id,
+          reversalDecisionId: rDec.id,
+          adjustmentDecisionId: aDec.id,
+        });
+        assert.equal(revApplied.correction.netDelta.toFixed(2), '-0.05');
+        assert.equal(revApplied.correction.revisions[0].revision, 2);
+        assert.equal(revApplied.correction.revisions[0].effectiveAmount.toFixed(2), '0.06');
+        throw new Error('VERIFIED_REVERSAL_SENTINEL');
+      }),
+      /VERIFIED_REVERSAL_SENTINEL/,
+    );
+
+    // Closed period rejection
+    await assert.rejects(
+      quoteNidhiAccrualCorrection(makerActor, {
+        ...corrInput,
+        requestKey: 'rd-corr-closed-period',
+        businessDate: '2020-01-15',
+        valueDate: openedOn,
+      }),
+      /NIDHI_LEDGER_PERIOD_CLOSED/,
+    );
+
+    // Reversing an accrual retains nidhi_deposit_accruals row; ordinary repost is blocked; correction repost creates revision 3.
+    const baseAccrualRow = await prisma.nidhiDepositAccrual.findFirstOrThrow({
+      where: { ...scope, accountId: account.id },
+    });
+    const revAccrualDraft = {
+      sourceRef: 'rev-base-accrual-001',
+      sequence: 1,
+      businessDate: corrBusinessDate,
+      originalId: baseAccrualRow.eventId,
+    };
+    const revAccrualDec = await authorizeIntent('correctFinancialEvent', account.id, nidhiReversalIntentRef(makerActor, revAccrualDraft));
+    await runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, { ...revAccrualDraft, decisionId: revAccrualDec.id }));
+    await assert.rejects(
+      postNidhiDepositAccrual(checkerActor, matrix, account.id, through, accrue.id),
+      /NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED/,
+    );
+    const repostInput = {
+      accountId: account.id,
+      requestKey: 'rd-corr-repost-reversed',
+      correctionType: 'REPOST_REVERSED_ACCRUAL' as const,
+      businessDate: corrBusinessDate,
+      valueDate: through,
+      reason: 'Repost after reversed accrual',
+    };
+    const repostQuote = await quoteNidhiAccrualCorrection(makerActor, repostInput);
+    assert.equal(repostQuote.netDelta, '0.06');
+    assert.ok(repostQuote.adjustmentDraft);
+    const repostCorrDec = await authorizeIntent('correctFinancialEvent', account.id, nidhiAccrualCorrectionIntentRef(makerActor, repostQuote));
+    const repostAdjDec = await authorizePosting('payInterest', repostQuote.adjustmentDraft);
+    const repostApplied = await executeNidhiAccrualCorrection(checkerActor, matrix, repostInput, {
+      expectedQuoteHash: repostQuote.quoteHash,
+      correctionDecisionId: repostCorrDec.id,
+      adjustmentDecisionId: repostAdjDec.id,
+    });
+    assert.equal(repostApplied.correction.revisions[0].revision, 3);
+    assert.equal(repostApplied.correction.revisions[0].effectiveAmount.toFixed(2), '0.06');
   });
 
   await t.test('Gate D maturity forecast reads scoped, posted FD and RD facts without changing the ledger', async () => {

@@ -45,6 +45,13 @@ export const hi = {
     reportBasis: 'आधार',
     reportScope: 'दायरा',
     reportSignoff: 'CA/CS अनुमोदन',
+    accrualCorrections: 'ब्याज संशोधन',
+    affectedIntervals: 'प्रभावित अंतराल',
+    priorAccrued: 'पूर्व अर्जित ब्याज',
+    recomputedAccrued: 'पुनर्गणित ब्याज',
+    netDelta: 'शुद्ध अंतर',
+    correctionReason: 'कारण और समीक्षक',
+    noAccrualCorrections: 'कोई ब्याज संशोधन दर्ज नहीं है।',
   },
   playStaff: {
     "organisation": "संगठन आईडी",

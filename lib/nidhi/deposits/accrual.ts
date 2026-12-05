@@ -16,14 +16,75 @@ function depositAccrualDraft(id: string, through: string, amount: string) {
   };
 }
 
+export async function effectiveAccrualsByCutoff(tx: Tx, actor: Pick<Actor, 'tenantId' | 'appType' | 'branchId'>, accountId: string) {
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, accountId };
+  const [baseRows, revisionRows] = await Promise.all([
+    tx.nidhiDepositAccrual.findMany({
+      where: scope,
+      include: { event: { select: { id: true, reversal: { select: { id: true } } } } },
+      orderBy: { through: 'asc' },
+    }),
+    tx.nidhiDepositAccrualRevision.findMany({
+      where: scope,
+      include: { event: { select: { id: true, reversal: { select: { id: true } } } } },
+      orderBy: [{ through: 'asc' }, { revision: 'asc' }],
+    }),
+  ]);
+  const map = new Map<string, {
+    through: string;
+    effectiveAmount: InstanceType<typeof DepositDecimal>;
+    hasBaseRow: boolean;
+    baseReversed: boolean;
+    latestRevision: number;
+    latestEventId: string | null;
+  }>();
+  for (const row of baseRows) {
+    const key = row.through.toISOString().slice(0, 10);
+    const reversed = Boolean(row.event.reversal);
+    map.set(key, {
+      through: key,
+      effectiveAmount: reversed ? new DepositDecimal(0) : new DepositDecimal(row.amount),
+      hasBaseRow: true,
+      baseReversed: reversed,
+      latestRevision: 0,
+      latestEventId: reversed ? null : row.eventId,
+    });
+  }
+  for (const rev of revisionRows) {
+    const key = rev.through.toISOString().slice(0, 10);
+    const reversed = Boolean(rev.event.reversal);
+    const entry = map.get(key) ?? {
+      through: key,
+      effectiveAmount: new DepositDecimal(0),
+      hasBaseRow: false,
+      baseReversed: false,
+      latestRevision: 0,
+      latestEventId: null,
+    };
+    entry.latestRevision = Math.max(entry.latestRevision, rev.revision);
+    if (!reversed) {
+      entry.effectiveAmount = entry.effectiveAmount.plus(rev.deltaAmount);
+      entry.latestEventId = rev.eventId;
+    }
+    map.set(key, entry);
+  }
+  return [...map.values()].sort((a, b) => a.through.localeCompare(b.through));
+}
+
 async function accrualForDate(tx: Tx, actor: Actor, id: string, through: string) {
   const { tenantId, appType, branchId } = actor;
   const date = sandboxLedgerBusinessDay(through);
   const scope = { tenantId, appType, branchId, accountId: id };
-  const prior = await tx.nidhiDepositAccrual.findUnique({ where: {
-    tenantId_appType_branchId_accountId_through: { ...scope, through: date },
-  } });
-  if (prior) return { prior, date, draft: depositAccrualDraft(id, through, prior.amount.toFixed(2)) };
+  const prior = await tx.nidhiDepositAccrual.findUnique({
+    where: { tenantId_appType_branchId_accountId_through: { ...scope, through: date } },
+    include: { event: { select: { reversal: { select: { id: true } } } } },
+  });
+  const revisionCount = await tx.nidhiDepositAccrualRevision.count({ where: { ...scope, through: date } });
+  if (prior) {
+    if (prior.event.reversal || revisionCount > 0) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
+    return { prior, date, draft: depositAccrualDraft(id, through, prior.amount.toFixed(2)) };
+  }
+  if (revisionCount > 0) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   const account = await scopedDepositAccount(tx, actor, id);
   if (account.status !== 'active' || date <= account.openedOn || date > account.maturityDate) {
     throw new Error('NIDHI_DEPOSIT_ACCRUAL_STATE');
@@ -34,11 +95,11 @@ async function accrualForDate(tx: Tx, actor: Actor, id: string, through: string)
   });
   if (!contributions.length) throw new Error('NIDHI_DEPOSIT_ACCRUAL_UNFUNDED');
   const { terms, quote } = contractedDepositQuote(account);
-  const posted = await tx.nidhiDepositAccrual.aggregate({
-    where: { ...scope, event: { tenantId, appType, branchId, reversal: { is: null } } },
-    _max: { through: true }, _sum: { amount: true },
-  });
-  if (posted._max.through && posted._max.through >= date) throw new Error('NIDHI_DEPOSIT_ACCRUAL_OUT_OF_ORDER');
+  const cutoffs = await effectiveAccrualsByCutoff(tx, actor, id);
+  const activeCutoffs = cutoffs.filter((c) => c.latestEventId !== null);
+  const maxThrough = activeCutoffs.at(-1)?.through;
+  if (maxThrough && maxThrough >= through) throw new Error('NIDHI_DEPOSIT_ACCRUAL_OUT_OF_ORDER');
+  const postedTotal = activeCutoffs.reduce((sum, c) => sum.plus(c.effectiveAmount), new DepositDecimal(0));
   const payoutThrough = through === quote.maturityDate ? quote.maturityPayoutDate : through;
   if (terms.calculation === 'SIMPLE_EQUAL_MONTHS' && !quote.payouts.some((payout) => payout.date === payoutThrough)) {
     throw new Error('NIDHI_DEPOSIT_ACCRUAL_BOUNDARY');
@@ -49,7 +110,7 @@ async function accrualForDate(tx: Tx, actor: Actor, id: string, through: string)
     : actualDepositInterest(contributions.map((row) => ({
       amount: row.amount.toFixed(2), valueDate: row.valueDate.toISOString().slice(0, 10),
     })), through, quote.annualRate, terms.rounding);
-  const delta = cumulative.minus(posted._sum.amount ?? 0);
+  const delta = cumulative.minus(postedTotal);
   if (delta.lt(0)) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   return { prior, date, draft: delta.eq(0) ? null : depositAccrualDraft(id, through, delta.toFixed(2)) };
 }

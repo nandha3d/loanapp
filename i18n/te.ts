@@ -45,6 +45,13 @@ export const te = {
     reportBasis: 'ఆధారం',
     reportScope: 'పరిధి',
     reportSignoff: 'CA/CS ఆమోదం',
+    accrualCorrections: 'వడ్డీ సవరణలు',
+    affectedIntervals: 'ప్రభావిత వ్యవధులు',
+    priorAccrued: 'మునుపటి వడ్డీ',
+    recomputedAccrued: 'పునఃలెక్కించిన వడ్డీ',
+    netDelta: 'నికర మార్పు',
+    correctionReason: 'కారణం మరియు సమీక్షకుడు',
+    noAccrualCorrections: 'వడ్డీ సవరణలు ఏవీ నమోదు కాలేదు.',
   },
   playStaff: {
     "organisation": "సంస్థ ఐడీ",
