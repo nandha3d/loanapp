@@ -621,6 +621,13 @@ export function stopBidVoicePlayback(): void {
     }
     activeHtmlAudio = null;
   }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore speechSynthesis cancel errors
+    }
+  }
 }
 
 async function probeServerTts(): Promise<{ configured: boolean; provider: string | null }> {
@@ -655,6 +662,13 @@ async function probeServerTts(): Promise<{ configured: boolean; provider: string
 
 export async function warmUpBidVoiceEngine(): Promise<{ configured: boolean; provider: string | null }> {
   getOrCreateAudioContext();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.getVoices();
+    } catch {
+      // ignore speechSynthesis voice preload errors
+    }
+  }
   cachedTtsConfig = null;
   ttsProbePromise = null;
   return probeServerTts();
@@ -718,6 +732,32 @@ export function clampBidVoiceSpeed(raw?: number | string | null): number {
   return Math.round(Math.min(1.2, Math.max(0.65, num)) * 100) / 100;
 }
 
+function speakViaWebSpeech(
+  text: string,
+  langCode: BidVoiceLanguageCode,
+  speakingRate?: number,
+): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const bcp47 = voiceLanguageBcp47(langCode);
+    utter.lang = bcp47;
+    utter.rate = clampBidVoiceSpeed(speakingRate ?? DEFAULT_BID_VOICE_SPEED);
+    const voices = synth.getVoices();
+    const exactVoice = voices.find((v) => v.lang.toLowerCase() === bcp47.toLowerCase());
+    const langPrefixVoice = voices.find((v) => v.lang.toLowerCase().startsWith(langCode));
+    if (exactVoice || langPrefixVoice) {
+      utter.voice = exactVoice ?? langPrefixVoice ?? null;
+    }
+    synth.speak(utter);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function speakText(
   text: string,
   langCode: BidVoiceLanguageCode,
@@ -729,7 +769,10 @@ async function speakText(
 
   const seq = ++speakRequestSeq;
   const tts = await probeServerTts();
-  if (!tts.configured || seq !== speakRequestSeq) return false;
+  if (seq !== speakRequestSeq) return false;
+  if (!tts.configured) {
+    return speakViaWebSpeech(text, langCode, overrides?.speakingRate);
+  }
 
   try {
     const res = await fetch('/api/chits/tts', {
@@ -742,10 +785,16 @@ async function speakText(
         ...(overrides?.voiceProfile ? { voiceProfile: normalizeBidVoiceProfile(overrides.voiceProfile) } : {}),
       }),
     });
-    if (!res.ok || seq !== speakRequestSeq) return false;
+    if (seq !== speakRequestSeq) return false;
+    if (!res.ok) {
+      return speakViaWebSpeech(text, langCode, overrides?.speakingRate);
+    }
 
     const arrayBuf = await res.arrayBuffer();
-    if (seq !== speakRequestSeq || arrayBuf.byteLength === 0) return false;
+    if (seq !== speakRequestSeq) return false;
+    if (arrayBuf.byteLength === 0) {
+      return speakViaWebSpeech(text, langCode, overrides?.speakingRate);
+    }
 
     const playedWebAudio = await playAudioBufferViaWebAudio(arrayBuf);
     if (playedWebAudio) return true;
@@ -759,7 +808,8 @@ async function speakText(
     await audio.play();
     return true;
   } catch {
-    return false;
+    if (seq !== speakRequestSeq) return false;
+    return speakViaWebSpeech(text, langCode, overrides?.speakingRate);
   }
 }
 

@@ -179,3 +179,8 @@
 - **Indian Currency Formatting:** Created `components/ui/IndianCurrencyInput.tsx` (auto Indian comma grouping `en-IN` + `₹` prefix) and wired into `chitValue` and `monthlyContrib` in `ChitGroupWizardModal.tsx` and `ChitGroupForm.tsx`.
 - **Interactive 6-Language Activation Guide:** Created `components/chits/ChitActivationGuideModal.tsx` (`en`, `ta`, `hi`, `te`, `kn`, `ml`) with clickable missing items, inline statutory/registration quick-fix form (`updateChitGroup`), one-click ticket auto-assign, and retry activation, wired into `app/(dashboard)/[module]/chits/[id]/ChitGroupDetailClient.tsx`.
 - **Verification:** `npx.cmd prisma generate`, `npm.cmd run typecheck`, `npm.cmd run i18n:check`, `npm.cmd run test:chits` (all 15 suites), and `npm.cmd run test:calc-run` (185/185) passed.
+
+### 2026-12-05 — Fix `ChitGroup.approvedBankName` Select & Bidding Voice Fallback/Unlock (`merged-all-branches`)
+- **Statutory Deposit Prisma Field Fix:** Replaced `approvedBank` with `approvedBankName` in `lib/chits/statutoryDeposit.ts` (`select` and `group.approvedBankName` fallback).
+- **Bidding Voice Playback Fix:** Added `speakViaWebSpeech()` (`window.speechSynthesis`) fallback in `lib/chits/bidVoiceAnnouncer.ts` when `/api/chits/tts` is unconfigured (`!GOOGLE_TTS_API_KEY`) or fails, cancelled `speechSynthesis` in `stopBidVoicePlayback()`, preloaded voices in `warmUpBidVoiceEngine()`, and added a one-time `pointerdown`/`keydown` gesture unlock in `app/(dashboard)/[module]/chits/[id]/auctions/[auctionId]/AuctionDetailClient.tsx`.
+- **Verification:** `npx.cmd tsc --noEmit` and all 15 `npm.cmd run test:chits` suites passed.

@@ -405,6 +405,25 @@ export default function AuctionDetailClient({
       return () => clearTimeout(t);
     }, [locked, spinInModalActive]);
 
+    // Unlock AudioContext / Web Speech voices on first user gesture in the room
+    useEffect(() => {
+      if (!voiceEnabled || typeof window === 'undefined') return;
+      let unlocked = false;
+      const unlock = () => {
+        if (unlocked) return;
+        unlocked = true;
+        void warmUpBidVoiceEngine();
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+      };
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('keydown', unlock, { passive: true });
+      return () => {
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+      };
+    }, [voiceEnabled]);
+
     // Live spoken voice announcement when a new highest bid lands ("48 thousand by Oviya")
     useEffect(() => {
       if (locked || spinInModalActive || thirdBellModalOpen || Boolean(auction.winnerMemberId) || !voiceEnabled || isSealed || !live?.highestBid) return;

@@ -123,7 +123,7 @@ export async function recordChitStatutoryDeposit(
       name: true,
       chitValue: true,
       registrarOffice: true,
-      approvedBank: true,
+      approvedBankName: true,
       endDate: true,
     },
   });
@@ -138,7 +138,7 @@ export async function recordChitStatutoryDeposit(
   if (!receiptOrFdrNo) {
     throw new Error('FDR / Deposit receipt number is required');
   }
-  const bankName = (input.bankName || group.approvedBank || '').trim();
+  const bankName = (input.bankName || group.approvedBankName || '').trim();
   if (!bankName) {
     throw new Error('Approved bank / treasury name is required');
   }
