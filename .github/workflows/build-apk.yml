@@ -1,6 +1,12 @@
 name: Build Android APK
 
 on:
+  workflow_call:
+    inputs:
+      integration_checks:
+        description: Run the verification jobs for the integration branch
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       api_base_url:
@@ -38,7 +44,7 @@ on:
 
 jobs:
   build-apk:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.integration_checks
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -96,7 +102,7 @@ jobs:
           retention-days: 30
 
   play-checks:
-    if: github.event_name == 'pull_request' || inputs.play_bundle
+    if: github.event_name == 'pull_request' || inputs.play_bundle || inputs.integration_checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -156,7 +162,7 @@ jobs:
           flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart
 
   play-bundle:
-    if: github.event_name == 'workflow_dispatch' && inputs.play_bundle
+    if: github.event_name == 'workflow_dispatch' && inputs.play_bundle && !inputs.integration_checks
     needs: play-checks
     runs-on: ubuntu-latest
     timeout-minutes: 45
