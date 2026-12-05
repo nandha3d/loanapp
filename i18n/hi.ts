@@ -1,5 +1,16 @@
 export const hi = {
   nidhi: {
+    maturityForecast: 'परिपक्वता पूर्वानुमान',
+    maturitySearch: 'खाता, सदस्य या उत्पाद कोड',
+    forecastAsOf: 'शेष की तारीख',
+    forecastThrough: 'इस तारीख तक परिपक्वता',
+    depositType: 'जमा का प्रकार',
+    scheduledPayoutDate: 'निर्धारित भुगतान तिथि',
+    postedPrincipal: 'दर्ज मूलधन',
+    recognizedGrossAccrual: 'दर्ज सकल उपार्जित ब्याज',
+    maturityGrossInterest: 'अनुमानित सकल ब्याज',
+    monthlyIncomeScheme: 'मासिक आय योजना',
+    maturityForecastNote: 'वर्तमान में खुले खातों का पूर्वानुमान चुनी गई तारीख तक दर्ज अंशदान पर आधारित है। अनुमानित सकल ब्याज में भविष्य का अंशदान शामिल नहीं है। निपटान, कर कटौती और ग्रहणाधिकार की जाँच अलग से होती है।',
     deposits: 'जमा',
     fixedDeposit: 'सावधि जमा',
     recurringDeposit: 'आवर्ती जमा',

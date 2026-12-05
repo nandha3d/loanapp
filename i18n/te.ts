@@ -1,5 +1,16 @@
 export const te = {
   nidhi: {
+    maturityForecast: 'మెచ్యూరిటీ అంచనా',
+    maturitySearch: 'ఖాతా, సభ్యుడు లేదా ఉత్పత్తి కోడ్',
+    forecastAsOf: 'నిల్వల తేదీ',
+    forecastThrough: 'మెచ్యూరిటీ గడువు తేదీ',
+    depositType: 'డిపాజిట్ రకం',
+    scheduledPayoutDate: 'నిర్దేశిత చెల్లింపు తేదీ',
+    postedPrincipal: 'నమోదైన అసలు',
+    recognizedGrossAccrual: 'నమోదైన స్థూల వడ్డీ',
+    maturityGrossInterest: 'అంచనా స్థూల వడ్డీ',
+    monthlyIncomeScheme: 'నెలవారీ ఆదాయ పథకం',
+    maturityForecastNote: 'ప్రస్తుతం తెరిచి ఉన్న ఖాతాల అంచనా ఎంచుకున్న తేదీ వరకు నమోదైన డిపాజిట్ చెల్లింపులపై ఆధారపడుతుంది. భవిష్యత్తు చెల్లింపులు అంచనా వడ్డీలో చేరవు. సెటిల్‌మెంట్, పన్ను మినహాయింపు, లియన్ తనిఖీలు వేరుగా ఉంటాయి.',
     deposits: 'డిపాజిట్లు',
     fixedDeposit: 'స్థిర డిపాజిట్',
     recurringDeposit: 'ఆవర్తన డిపాజిట్',

@@ -1,5 +1,16 @@
 export const ml = {
   nidhi: {
+    maturityForecast: 'കാലാവധി പ്രവചനം',
+    maturitySearch: 'അക്കൗണ്ട്, അംഗം അല്ലെങ്കിൽ ഉൽപ്പന്ന കോഡ്',
+    forecastAsOf: 'നീക്കിയിരിപ്പ് തീയതി',
+    forecastThrough: 'ഈ തീയതി വരെയുള്ള കാലാവധി',
+    depositType: 'നിക്ഷേപത്തിന്റെ തരം',
+    scheduledPayoutDate: 'നിശ്ചയിച്ച പണമടയ്ക്കൽ തീയതി',
+    postedPrincipal: 'രേഖപ്പെടുത്തിയ മുതൽ',
+    recognizedGrossAccrual: 'രേഖപ്പെടുത്തിയ മൊത്ത പലിശ',
+    maturityGrossInterest: 'പ്രതീക്ഷിക്കുന്ന മൊത്ത പലിശ',
+    monthlyIncomeScheme: 'പ്രതിമാസ വരുമാന പദ്ധതി',
+    maturityForecastNote: 'നിലവിൽ തുറന്നിരിക്കുന്ന അക്കൗണ്ടുകളുടെ പ്രവചനം തിരഞ്ഞെടുത്ത തീയതി വരെ രേഖപ്പെടുത്തിയ നിക്ഷേപ തുകകളെ അടിസ്ഥാനമാക്കുന്നു. ഭാവി നിക്ഷേപങ്ങൾ പലിശ പ്രവചനത്തിൽ ഉൾപ്പെടില്ല. തീർപ്പാക്കൽ, നികുതി പിടിക്കൽ, ഈടവകാശ പരിശോധന എന്നിവ വേറെയാണ്.',
     deposits: 'നിക്ഷേപങ്ങൾ',
     fixedDeposit: 'സ്ഥിര നിക്ഷേപം',
     recurringDeposit: 'ആവർത്തന നിക്ഷേപം',

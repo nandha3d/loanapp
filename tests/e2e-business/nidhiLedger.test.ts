@@ -28,6 +28,7 @@ import {
 } from '../../lib/nidhi/deposits/accounts';
 import { postNidhiDepositAccrual, quoteNidhiDepositAccrual } from '../../lib/nidhi/deposits/accrual';
 import { calculateDepositPreview } from '../../lib/nidhi/deposits/calculation';
+import { listNidhiMaturities } from '../../lib/nidhi/deposits/maturities';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
 
@@ -719,5 +720,50 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const boundaryDecision = await authorizePosting('acceptDeposit', boundaryQuote.draft);
     await postNidhiRecurringReceipt(checkerActor, matrix, boundary, boundaryDecision.id);
     assert.equal(await prisma.nidhiDepositContribution.count({ where: { ...scope, accountId: account.id } }), 2);
+  });
+
+  await t.test('Gate D maturity forecast reads scoped, posted FD and RD facts without changing the ledger', async () => {
+    const input = { openedOn: day, tenureMonths: 12, amount: '100000.00' };
+    const quoted = await quoteNidhiDeposit(makerActor, productFixture.code, input);
+    const account = await applyNidhiDepositAccount(makerActor, {
+      ...input, memberId: qualifiedMemberId, productCode: productFixture.code, quoteHash: quoted.quoteHash,
+      requestKey: 'mis-forecast-opening', evidenceHash: 'b'.repeat(64),
+    });
+    const admission = await authorizeIntent('openDeposit', account.id, depositAccountAdmissionIntent(makerActor, account));
+    await approveNidhiDepositAccount(checkerActor, account.id, admission.id);
+    const filters = { asOf: day, through: quoted.quote.maturityDate, query: account.accountNumber, cursor: null, limit: 20 };
+    assert.deepEqual((await listNidhiMaturities(checkerActor, filters)).rows, []);
+    const draft = fixedDepositFundingDraft(account);
+    const decision = await authorizePosting('openDeposit', draft);
+    const bankLine = await evidence(draft.sourceRef, '0.00', '100000.00');
+    await fundNidhiFixedDeposit(checkerActor, matrix, account.id, decision.id, bankLine.id);
+
+    const before = await prisma.nidhiFinancialEvent.count({ where: scope });
+    const [mis] = (await listNidhiMaturities(makerActor, filters)).rows;
+    assert.equal(mis?.id, account.id);
+    assert.equal(mis?.payoutFrequency, 'MONTHLY');
+    assert.equal(mis?.postedPrincipal, '100000.00');
+    assert.equal(mis?.recognizedGrossAccrual, '0.00');
+    assert.equal(mis?.maturityGrossInterest, '10250.00');
+    assert.deepEqual((await listNidhiMaturities(wrongBranchActor, filters)).rows, []);
+    assert.deepEqual((await listNidhiMaturities(checkerActor, { ...filters, through: day })).rows, []);
+    assert.deepEqual((await listNidhiMaturities(checkerActor, { ...filters, kind: 'RD' })).rows, []);
+    await assert.rejects(listNidhiMaturities({ ...makerActor, branchId: south.id }, filters), /NIDHI_POLICY_AUTHORITY_DENIED/);
+
+    const [rd] = (await listNidhiMaturities(checkerActor, { ...filters, query: 'synthetic-rd', kind: 'RD' })).rows;
+    assert.equal(rd?.postedPrincipal, '160.00');
+    assert.equal(rd?.recognizedGrossAccrual, '0.00');
+    assert.ok(new Prisma.Decimal(rd?.maturityGrossInterest ?? 0).gt(0));
+    const [accrued] = (await listNidhiMaturities(checkerActor, { ...filters, query: 'backdated-rd' })).rows;
+    assert.equal(accrued?.recognizedGrossAccrual, '0.06');
+
+    const all = { ...filters, query: '', limit: 1 };
+    const first = await listNidhiMaturities(checkerActor, all);
+    assert.ok(first.nextCursor);
+    const next = await listNidhiMaturities(checkerActor, { ...all, cursor: first.nextCursor });
+    assert.equal(next.rows.length, 1);
+    assert.notEqual(first.rows[0]?.id, next.rows[0]?.id);
+    assert.ok(first.rows[0].maturityDate <= next.rows[0].maturityDate);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before);
   });
 });
