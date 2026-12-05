@@ -54,6 +54,7 @@ import {
   approveNidhiPayoutBatch,
   approveNidhiWithholdingPolicy,
   confirmNidhiPayoutAttemptInTx,
+  computeEntityWithholdingInTx,
   createNidhiPayoutBatch,
   createNidhiPayoutRetryBatch,
   listNidhiPayoutBatches,
@@ -1356,6 +1357,38 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     });
     await assert.rejects(approveNidhiWithholdingPolicy(makerActor, whPolicy.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
     await approveNidhiWithholdingPolicy(checkerActor, whPolicy.id);
+
+    // The fixture's next accounting year is outside the live batch window. The
+    // linked CIF's 1.00 withholding belongs to this April 1, the March 31 row does not.
+    const crossBranch = { ...scope, branchId: south.id };
+    const linked = await prisma.customer.create({ data: {
+      ...crossBranch, customerCode: 'TAX-ENTITY-LINK', name: 'Synthetic linked taxpayer', phone: '9000000077', pan: 'ABCDE1234F',
+    } });
+    const linkedProfile = await prisma.nidhiMemberProfile.create({ data: {
+      ...crossBranch, memberNumber: 'tax-entity-link', membershipStatus: 'approved', customerId: linked.id,
+      dateOfBirth: new Date('1980-01-01'), evidenceHash: 'e'.repeat(64), makerId: maker.id, checkerId: checker.id,
+    } });
+    const nextYear = date.getUTCFullYear() + 1;
+    const accountingYearStart = new Date(Date.UTC(nextYear, 3, 1));
+    const priorYearEnd = new Date(Date.UTC(nextYear, 2, 31));
+    const taxFixture = {
+      ...crossBranch, sourceType: 'DEPOSIT_PERIOD', memberProfileId: linkedProfile.id, contractVersionId: misFd.productVersionId,
+      withholdingPolicyId: whPolicy.id, previouslyWithheld: '0.00', beneficiarySnapshot: {}, status: 'SETTLED',
+    };
+    await prisma.nidhiPayoutObligation.createMany({ data: [
+      { ...taxFixture, sourceId: 'prior-tax-year', periodCutoff: priorYearEnd, grossAmount: '500.00', taxAmount: '0.00', netAmount: '500.00' },
+      { ...taxFixture, sourceId: 'current-tax-year', periodCutoff: accountingYearStart, grossAmount: '100.00', taxAmount: '1.00', netAmount: '99.00' },
+    ] });
+    const withholding = await runNidhiLedgerTransaction(async (tx) => {
+      const pending = new Map();
+      const inputs = { memberProfileId: qualifiedMemberId, asOfDate: accountingYearStart, rounding: 'HALF_UP' as const };
+      return [
+        await computeEntityWithholdingInTx(tx, checkerActor, { ...inputs, grossAmount: '50.00' }, pending),
+        await computeEntityWithholdingInTx(tx, checkerActor, { ...inputs, grossAmount: '100.00' }, pending),
+      ];
+    });
+    assert.deepEqual(withholding.map(({ taxAmount, previouslyWithheld }) => [taxAmount, previouslyWithheld]),
+      [['14.00', '1.00'], ['10.00', '1.00']]);
 
     const preview = await previewNidhiPeriodicPayouts(makerActor, { cutoffDate: firstPayoutDate });
     const row = preview.eligible.find((e) => e.accountId === misFd.id);
