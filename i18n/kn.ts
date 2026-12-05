@@ -1,5 +1,11 @@
 export const kn = {
   nidhi: {
+    securedEvidence: 'ಭದ್ರ ಸಾಲದ ಸಾಕ್ಷ್ಯ',
+    securedVerify: 'ಸಾಕ್ಷ್ಯ ಪರಿಶೀಲಿಸಿ',
+    securedMemberMissing: 'ಪರಿಶೀಲಿಸಿದ KYC ಹೊಂದಿದ ಅನುಮೋದಿತ ಸದಸ್ಯರು ಬೇಕು.',
+    securedDepositMissing: 'ಈ ಸದಸ್ಯರಿಗೆ ಸೇರಿದ, ಹಣ ಜಮೆಯಾದ ಮತ್ತು ಅವಧಿ ಮುಗಿಯದ ಸ್ಥಿರ ಠೇವಣಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.',
+    securedApprovalRequired: 'ಸಾಲದ ಅಂದಾಜು ನೀಡುವ ಮೊದಲು ಅನುಮೋದಿತ ಸಾಲದ ಷರತ್ತುಗಳು ಮತ್ತು ಮೇಲಾಧಾರದ ಪರಿಶೀಲನೆ ಅಗತ್ಯ.',
+    securedFdOptional: 'ಸ್ಥಿರ ಠೇವಣಿ ಖಾತೆ ಸಂಖ್ಯೆ (ಐಚ್ಛಿಕ)',
     deposits: 'ಠೇವಣಿಗಳು',
     fixedDeposit: 'ಸ್ಥಿರ ಠೇವಣಿ',
     recurringDeposit: 'ಆವರ್ತಕ ಠೇವಣಿ',

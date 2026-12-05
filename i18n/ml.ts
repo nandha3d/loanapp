@@ -1,5 +1,11 @@
 export const ml = {
   nidhi: {
+    securedEvidence: 'ഈടുള്ള വായ്പയ്ക്കുള്ള തെളിവ്',
+    securedVerify: 'തെളിവ് പരിശോധിക്കുക',
+    securedMemberMissing: 'പരിശോധിച്ച KYC ഉള്ള അംഗീകൃത അംഗം ആവശ്യമാണ്.',
+    securedDepositMissing: 'ഈ അംഗത്തിന്റെ തുക അടച്ചതും കാലാവധി കഴിയാത്തതുമായ സ്ഥിര നിക്ഷേപം തിരഞ്ഞെടുക്കുക.',
+    securedApprovalRequired: 'വായ്പാ ക്വോട്ട് നൽകുന്നതിന് മുമ്പ് അംഗീകൃത വായ്പാ വ്യവസ്ഥകളും ഈട് പരിശോധനയും ആവശ്യമാണ്.',
+    securedFdOptional: 'സ്ഥിര നിക്ഷേപ അക്കൗണ്ട് നമ്പർ (ഐച്ഛികം)',
     deposits: 'നിക്ഷേപങ്ങൾ',
     fixedDeposit: 'സ്ഥിര നിക്ഷേപം',
     recurringDeposit: 'ആവർത്തന നിക്ഷേപം',
