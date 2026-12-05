@@ -11,5 +11,7 @@ Branch `feature/nidhi-share-lifecycle` implements specification `Developer_1/06_
 
 ## Verification
 
+The [corrective review](./V3_DEVELOPER_1_CORRECTIVE_REVIEW.md) records the latest acceptance status and signed dependencies.
+
 - Verified `npm run typecheck`, `npm run i18n:check`, and 12-migration SQL apply with zero drift + `test:e2e-nidhi-ledger` (19/19) on `nidhi_sandbox_ci`.
 - **Open blockers**: Production financial execution remains disabled; CS/CA approved share forms, Rule 8 transfer applicability, exit/transmission legal forms, and board dividend declarations are required before live activation.

@@ -286,3 +286,10 @@
 
 - Resolved PR #12 against upstream nidhi-care b1a11a61. Preserved maturity and correction registers, both SQL test runner modes, and Developer 2 secured-lending evidence and tests.
 - The synced five-branch baseline passed 20 ledger tests and the Developer 2 scenario on two schemas with 12 migrations and zero drift. PR #12 hosted verification found an ambiguous prefix search in the maturity fixture. The assertion now selects the exact product code. Financial execution stays disabled.
+
+### 2026-12-06 — Developer 1 V3 corrective review and integration
+
+- Merged PR #12 as `43f9f85e` after run `47553261073` passed. Post-merge run `47553870922` passed. Retargeted PR #13 to `nidhi-care` and synchronized #14–16 through share lifecycle while preserving Developer 2 secured lending from `b1a11a61`.
+- Hardened settlement authority and replay, payout withholding and retries, bank split posting and return, the scoped Tally manifest, and share exit and dividend declarations. Added SQL migrations for immutable payout outcomes, aggregate bank payment linkage, and immutable dividend entitlement evidence.
+- `0f1f0892` passed both migrated MySQL suites, 20/20 ledger and 1/1 Developer 2, with 15 additive SQL migrations and zero Prisma drift on each. Security, localization, calculation, and journal evidence is recorded in `docs/NidhiCore_V2/evidence/V3_DEVELOPER_1_CORRECTIVE_REVIEW.md`.
+- PRs #13–16 remain open for acceptance. The review records unresolved signed settlement rules, beneficiary banking and Tally formats, share redemption and dividend payment, and operational web workflows. Production posting remains disabled and Flutter is unchanged.

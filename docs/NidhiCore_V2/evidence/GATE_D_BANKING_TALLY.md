@@ -10,5 +10,7 @@ Branch `feature/nidhi-accounting-banking` implements specification `Developer_1/
 
 ## Verification
 
+The [corrective review](./V3_DEVELOPER_1_CORRECTIVE_REVIEW.md) records the latest acceptance status and signed dependencies.
+
 - Verified `npm run typecheck`, `npm run i18n:check`, and 11-migration SQL apply with zero drift + `test:e2e-nidhi-ledger` (18/18) on `nidhi_sandbox_ci`.
 - **Open blockers**: Live corporate bank file format, bank SFTP/API credentials, and customer Tally sandbox import verification remain blocked pending client/CA/bank signoff; live adapters remain disabled.

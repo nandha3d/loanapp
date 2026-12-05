@@ -12,5 +12,7 @@ Branch `feature/nidhi-settlement-closure` implements specification `Developer_1/
 
 ## Verification
 
+The [corrective review](./V3_DEVELOPER_1_CORRECTIVE_REVIEW.md) records the latest acceptance status and signed dependencies.
+
 - Verified `npm run test:ci:nidhi` on fresh `nidhi_sandbox_ci` (9 SQL migrations, zero Prisma drift, all ledger/maturity/settlement/renewal/lien tests passing).
 - **Open blockers**: Production financial execution remains disabled; signed CA/CS/client early-closure, deceased-claim, and tax withholding rules are required before live activation.

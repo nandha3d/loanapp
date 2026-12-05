@@ -11,5 +11,7 @@ Branch `feature/nidhi-interest-payouts` implements specification `Developer_1/04
 
 ## Verification
 
+The [corrective review](./V3_DEVELOPER_1_CORRECTIVE_REVIEW.md) records the latest acceptance status and signed dependencies.
+
 - Verified `npm run typecheck`, `npm run i18n:check`, and 10-migration SQL apply with zero drift + `test:e2e-nidhi-ledger` (17/17) on `nidhi_sandbox_ci`.
 - **Open blockers**: Production financial execution remains disabled; signed CA withholding rules and real corporate banking formats (05) are required before live activation.
