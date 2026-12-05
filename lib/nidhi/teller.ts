@@ -3,7 +3,11 @@ import prisma from '@/lib/db';
 import { startOfBusinessDate, startOfBusinessDayUtc } from '@/lib/businessTime';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
-import { nidhiPostingIntentRef, postNidhiSandboxEventInTx } from '@/lib/accounting/nidhiLedger';
+import {
+  nidhiPostingIntentRef,
+  postNidhiSandboxEventInTx,
+  sandboxLedgerBusinessDay,
+} from '@/lib/accounting/nidhiLedger';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
 export type NidhiBusinessDayStatus = 'OPEN' | 'CLOSING' | 'EXCEPTION_REVIEW' | 'CLOSED';
@@ -288,4 +292,86 @@ export async function previewNidhiDayCloseFromServer(
     nextBusinessDayStatus: 'EXCEPTION_REVIEW' as const,
     blockers: [...summary.blockers, 'TELLER_SUBLEDGER_EVIDENCE_REQUIRED', ...(ledgerDay?.held ? ['LEDGER_DAY_HELD'] : [])],
   };
+}
+
+/**
+ * 08 Part A — Teller session & business-day write lock.
+ * Integrated with all cash writers (09 collections, payouts, day-end) using compatible lock order.
+ */
+export async function requireOpenTellerSessionInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  businessDate: string,
+) {
+  const { tenantId, appType, branchId } = actor;
+  if (appType !== NIDHI_APP_TYPE || !branchId) throw new Error('NIDHI_INVALID_TELLER_SCOPE');
+  const day = sandboxLedgerBusinessDay(businessDate);
+  const periodKey = businessDate.slice(0, 7);
+
+  const periods = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM accounting_periods
+    WHERE tenant_id = ${tenantId} AND app_type = ${appType} AND period_key = ${periodKey}
+      AND period_from <= ${day} AND period_to >= ${day} FOR UPDATE`;
+  if (periods[0]?.status !== 'open') throw new Error('NIDHI_LEDGER_PERIOD_CLOSED');
+
+  const ledgerDay = await tx.nidhiLedgerDay.findUnique({
+    where: { tenantId_appType_branchId_businessDate: { tenantId, appType, branchId, businessDate: day } },
+    select: { held: true },
+  });
+  if (ledgerDay?.held) throw new Error('NIDHI_LEDGER_RECONCILIATION_HOLD');
+
+  const closedLog = await tx.dayClosingLog.findFirst({
+    where: { tenantId, appType, branchId, businessDate: day },
+    select: { id: true },
+  });
+  if (closedLog) throw new Error('NIDHI_BUSINESS_DAY_ALREADY_CLOSED');
+
+  const cashAccount = await tx.branchCashAccount.findFirst({
+    where: { tenantId, appType, branchId },
+    select: { id: true, balance: true },
+  });
+  if (!cashAccount) throw new Error('NIDHI_TELLER_SESSION_NOT_OPEN');
+  await tx.$queryRaw`SELECT id FROM branch_cash_accounts WHERE id = ${cashAccount.id} FOR UPDATE`;
+
+  return { businessDay: day, cashAccount };
+}
+
+/**
+ * 08 Part A — Caller-owned teller drawer movement bound to canonical NidhiFinancialEvent.
+ * Never posts a second receipt journal; updates physical drawer custody only.
+ */
+export async function recordNidhiTellerMovementInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  input: {
+    businessDate: string;
+    eventId: string;
+    direction: 'IN' | 'OUT';
+    amount: string;
+  },
+) {
+  const { businessDay, cashAccount } = await requireOpenTellerSessionInTx(tx, actor, input.businessDate);
+  const amountPaise = parsePaise(input.amount, 'amount');
+  if (amountPaise <= BigInt(0)) throw new Error('NIDHI_TELLER_MOVEMENT_MUST_BE_POSITIVE');
+
+  const event = await tx.nidhiFinancialEvent.findFirst({
+    where: {
+      id: input.eventId,
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      branchId: actor.branchId,
+      businessDate: businessDay,
+    },
+    select: { id: true, reversal: { select: { id: true } } },
+  });
+  if (!event || event.reversal) throw new Error('NIDHI_TELLER_EVENT_REQUIRED');
+
+  const currentPaise = parsePaise(cashAccount.balance.toFixed(2), 'balance');
+  const nextPaise = input.direction === 'IN' ? currentPaise + amountPaise : currentPaise - amountPaise;
+  if (nextPaise < BigInt(0)) throw new Error('NIDHI_INSUFFICIENT_DRAWER_CASH');
+
+  const updated = await tx.branchCashAccount.update({
+    where: { id: cashAccount.id },
+    data: { balance: formatPaise(nextPaise) },
+  });
+  return { cashAccount: updated, eventId: event.id, balance: formatPaise(nextPaise) };
 }
