@@ -12,6 +12,7 @@ import {
   NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 import { buildNidhiComplianceSnapshotFromServer, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 import SignOutButton from '../SignOutButton';
 
@@ -23,9 +24,11 @@ export default async function NidhiOperationsPage() {
   if (!user?.id || !isNidhiStaffScope(edition, user) || !user.branchId) redirect(NIDHI_LOGIN_PATH);
 
   const dict = await getDictionary(edition.tenantId);
-  const asOfDate = new Date().toISOString().slice(0, 10);
+  const actor = await getNidhiWebPolicyActor();
+  if (!actor || actor.role !== 'superadmin' || sandboxPolicyReviewerRole(actor.userId) !== 'checker') notFound();
+  const asOfDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const snapshot = await buildNidhiComplianceSnapshotFromServer(
-    { tenantId: user.tenantId, appType: user.appType, branchId: user.branchId },
+    { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
     asOfDate,
   );
 
@@ -74,8 +77,8 @@ export default async function NidhiOperationsPage() {
               <tr>
                 <td data-label={dict.nidhi.complianceStatus}>{snapshot.overallStatus}</td>
                 <td data-label={dict.nidhi.rule14ReferenceDate}>{snapshot.expectedRule14ReferenceDate}</td>
-                <td data-label={dict.nidhi.depositCap}>{snapshot.metrics.depositCap}</td>
-                <td data-label={dict.nidhi.requiredReserve}>{snapshot.metrics.requiredRule14Reserve}</td>
+                <td data-label={dict.nidhi.depositCap}>{snapshot.dataAvailable ? snapshot.metrics.depositCap : dict.nidhi.policyPending}</td>
+                <td data-label={dict.nidhi.requiredReserve}>{snapshot.reserveEvidenceAvailable ? snapshot.metrics.requiredRule14Reserve : dict.nidhi.policyPending}</td>
                 <td data-label={dict.nidhi.reviewReasons}>
                   {snapshot.reviewReasons.length ? snapshot.reviewReasons.join(', ') : 'NONE'}
                 </td>

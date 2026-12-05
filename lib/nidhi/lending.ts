@@ -245,9 +245,6 @@ export async function quoteNidhiSecuredLoanFromServer(
   if (scope.appType !== NIDHI_APP_TYPE) {
     throw new Error('NIDHI_INVALID_APP_SCOPE');
   }
-  const now = new Date();
-  const startDate = input.startDate ?? now;
-
   const customer = await prisma.customer.findFirst({
     where: {
       id: input.customerId,
@@ -260,130 +257,10 @@ export async function quoteNidhiSecuredLoanFromServer(
   });
   if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND_IN_SCOPE');
 
-  const memberStatus =
-    customer.status === 'active' && customer.kycStatus === 'verified' ? 'ACTIVE' : 'INACTIVE';
-
-  const policyVersion = await prisma.nidhiPolicyVersion.findFirst({
-    where: {
-      tenantId: scope.tenantId,
-      appType: scope.appType,
-      appliesFrom: { lte: now },
-      appliesUntil: { gt: now },
-      approval: { isNot: null },
-    },
-    orderBy: { appliesFrom: 'desc' },
-    select: { id: true, versionCode: true, sourceRegister: true },
-  });
-  if (!policyVersion) {
-    throw new Error('NIDHI_APPROVED_POLICY_VERSION_REQUIRED');
-  }
-
-  const params = (policyVersion.sourceRegister ?? {}) as Record<string, unknown>;
-  const memberExposureCap =
-    typeof params.memberExposureCap === 'string' && /^\d+(\.\d{1,2})?$/.test(params.memberExposureCap)
-      ? params.memberExposureCap
-      : null;
-  const highestDepositRatePct =
-    typeof params.highestDepositRatePct === 'number' && Number.isFinite(params.highestDepositRatePct)
-      ? params.highestDepositRatePct
-      : null;
-  if (!memberExposureCap || highestDepositRatePct === null) {
-    throw new Error('NIDHI_POLICY_LENDING_PARAMETERS_MISSING');
-  }
-
-  const activeLoans = await prisma.loan.findMany({
-    where: {
-      tenantId: scope.tenantId,
-      appType: scope.appType,
-      customerId: customer.id,
-      status: { in: ['active', 'overdue', 'pending_review'] },
-      deletedAt: null,
-    },
-    select: { principal: true },
-  });
-  const existingExposureDecimal = activeLoans.reduce(
-    (sum, loan) => sum.plus(loan.principal),
-    new Prisma.Decimal(0),
-  );
-
-  let assessedValue: string | null = null;
-  let valuationAgeDays = 0;
-
-  if (input.collateralClass === 'GOLD') {
-    if (!input.collateralId) throw new Error('NIDHI_COLLATERAL_RECORD_REQUIRED');
-    const gold = await prisma.goldLoanCollateral.findFirst({
-      where: {
-        id: input.collateralId,
-        tenantId: scope.tenantId,
-        customerId: customer.id,
-        loan: { appType: scope.appType, branchId: scope.branchId },
-      },
-      select: { assessedValue: true, valuationDate: true },
-    });
-    if (!gold || !gold.assessedValue) throw new Error('NIDHI_GOLD_COLLATERAL_NOT_FOUND');
-    assessedValue = gold.assessedValue.toFixed(2);
-    valuationAgeDays = gold.valuationDate
-      ? Math.floor((now.getTime() - gold.valuationDate.getTime()) / 86_400_000)
-      : 999;
-  } else if (input.collateralClass === 'PROPERTY') {
-    if (!input.collateralId) throw new Error('NIDHI_COLLATERAL_RECORD_REQUIRED');
-    const prop = await prisma.propertyCollateral.findFirst({
-      where: {
-        id: input.collateralId,
-        tenantId: scope.tenantId,
-        customerId: customer.id,
-        loan: { appType: scope.appType, branchId: scope.branchId },
-      },
-      select: { marketValue: true, valuationDate: true },
-    });
-    if (!prop || !prop.marketValue) throw new Error('NIDHI_PROPERTY_COLLATERAL_NOT_FOUND');
-    assessedValue = prop.marketValue.toFixed(2);
-    valuationAgeDays = prop.valuationDate
-      ? Math.floor((now.getTime() - prop.valuationDate.getTime()) / 86_400_000)
-      : 999;
-  } else {
-    throw new Error('NIDHI_COLLATERAL_AUTHORITATIVE_LOOKUP_REQUIRED');
-  }
-
-  const loanMaturityDate = new Date(Date.UTC(
-    startDate.getUTCFullYear(),
-    startDate.getUTCMonth() + input.tenureMonths,
-    startDate.getUTCDate(),
-  ));
-
-  const policyCheck = validateNidhiSecuredLoanPolicy({
-    tenantId: scope.tenantId,
-    appType: scope.appType,
-    branchId: scope.branchId,
-    memberStatus,
-    isFirstNamedJointHolder: true,
-    collateralClass: input.collateralClass,
-    assessedValue,
-    requestedPrincipal: input.requestedPrincipal,
-    tenureMonths: input.tenureMonths,
-    annualRatePct: input.annualRatePct,
-    highestDepositRatePct,
-    existingMemberExposure: existingExposureDecimal.toFixed(2),
-    memberExposureCap,
-    valuationAgeDays,
-    fdMaturityDate: input.fdMaturityDate ?? null,
-    loanMaturityDate,
-    fdAlreadyLiened: input.fdAlreadyLiened,
-  });
-
-  const schedule = buildNidhiReducingBalanceSchedule({
-    principal: input.requestedPrincipal,
-    annualRatePct: input.annualRatePct,
-    tenureMonths: input.tenureMonths,
-    startDate,
-  });
-
-  return {
-    policyVersionCode: policyVersion.versionCode,
-    policyCheck,
-    schedule,
-    executionAllowed: false as const,
-  };
+  // KYC-verified customer is not proof of Nidhi membership. The governance
+  // sourceRegister is a citation array, not signed operating parameters.
+  // The pure calculation functions remain usable for synthetic tests.
+  throw new Error('NIDHI_MEMBER_AND_LENDING_POLICY_FACTS_REQUIRED');
 }
 
 /**

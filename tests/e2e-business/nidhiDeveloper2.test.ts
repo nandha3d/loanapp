@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import prisma from '../../lib/db';
 import { startOfBusinessDayUtc } from '../../lib/businessTime';
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
+import type { NidhiCommand } from '../../lib/nidhi/policy';
 import {
   approveSandboxPolicyVersion,
   proposeSandboxPolicyVersion,
@@ -97,18 +98,9 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   // Approved policy version with server lending & compliance parameters
   const version = await proposeSandboxPolicyVersion(makerActor, {
     versionCode: 'D2-POL-V1',
-    legalEntityRef: 'NidhiCore Ltd',
+    legalEntityRef: 'nidhicore-synthetic',
     legalRegime: 'NIDHI_RULES_2014',
-    sourceRegister: {
-      memberExposureCap: '200000.00',
-      highestDepositRatePct: 8.0,
-      allowFieldDepositCollection: false,
-      signedPaidUpEquity: '2000000.00',
-      signedNetOwnedFunds: '2500000.00',
-      signedDepositsOutstanding: '10000000.00',
-      signedUnencumberedReserve: '1200000.00',
-      signedCaInputsPresent: true,
-    },
+    sourceRegister: Array.from({ length: 13 }, (_, i) => ({ ruleId: `N${String(i + 1).padStart(2, '0')}`, url: 'https://example.invalid/synthetic', section: 'Synthetic rule evidence' })),
     evidenceHash: 'a'.repeat(64),
     appliesFrom: new Date(Date.now() - 86_400_000),
     appliesUntil: new Date(Date.now() + 30 * 86_400_000),
@@ -137,9 +129,9 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       loanCode: 'NL-D2-001',
       principal: '80000.00',
       interestRate: '14.75',
-      interestType: 'reducing',
-      tenure: 10,
-      status: 'active',
+      deduction: '0.00', disbursed: '80000.00', frequency: 'monthly', startDate: date,
+      perInstalment: '8000.00', penaltyRate: '0.00', totalInstalments: 10,
+      tenure: 10, status: 'active',
     },
   });
   const gold = await prisma.goldLoanCollateral.create({
@@ -173,17 +165,11 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_CUSTOMER_NOT_FOUND_IN_SCOPE/,
   );
 
-  // 2. Server-authoritative loan quote succeeds for North branch
-  const loanQuote = await quoteNidhiSecuredLoanFromServer(scope, {
-    customerId: member.id,
-    collateralClass: 'GOLD',
-    collateralId: gold.id,
-    requestedPrincipal: '80000.00',
-    tenureMonths: 10,
-    annualRatePct: 14.75,
-  });
-  assert.equal(loanQuote.executionAllowed, false);
-  assert.equal(loanQuote.policyVersionCode, 'D2-POL-V1');
+  // A source register and KYC are not membership or signed lending facts.
+  await assert.rejects(quoteNidhiSecuredLoanFromServer(scope, {
+    customerId: member.id, collateralClass: 'GOLD', collateralId: gold.id,
+    requestedPrincipal: '80000.00', tenureMonths: 10, annualRatePct: 14.75,
+  }), /NIDHI_MEMBER_AND_LENDING_POLICY_FACTS_REQUIRED/);
 
   // 3. Collection quote: unverified UPI rejected; verified BankStatementLine accepted; cheque -> pendingClearingAmount
   await assert.rejects(
@@ -203,7 +189,7 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   );
 
   const bankAcct = await prisma.bankAccount.create({
-    data: { tenantId, appType, accountName: 'Nidhi Bank', bankName: 'SBI', accountNumber: '123456', ifscCode: 'SBIN0001' },
+    data: { ...scope, name: 'Nidhi Bank', bankName: 'Synthetic bank', accountNo: '123456', ledgerAccountId: chart.get(accounts.bank_account)!, openingAsOf: date },
   });
   const stmt = await prisma.bankStatement.create({
     data: {
@@ -253,6 +239,14 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   );
   assert.equal(upiQuote.verifiedDigitalAmount, '1229.17');
   assert.equal(upiQuote.pendingClearingAmount, '0.00');
+  await assert.rejects(quoteNidhiCollectionFromServer({ ...scope, userId: maker.id }, {
+    customerId: member.id, requestId: 'mismatch', collectionDate: day, paymentMode: 'verified_upi', upiReference: 'REAL-UTR-1',
+    allocations: [{ targetType: 'loan', targetId: loan.id, amount: '1229.18' }],
+  }), /NIDHI_UNVERIFIED_UPI_PROHIBITED/);
+  await assert.rejects(quoteNidhiCollectionFromServer({ ...scope, userId: maker.id }, {
+    customerId: member.id, requestId: 'unsupported', collectionDate: day, paymentMode: 'cash',
+    allocations: [{ targetType: 'rd_installment', targetId: 'fake-rd', amount: '100.00' }],
+  }), /NIDHI_COLLECTION_TARGET_NOT_IMPLEMENTED/);
 
   const chqQuote = await quoteNidhiCollectionFromServer(
     { ...scope, userId: maker.id },
@@ -288,23 +282,20 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     { approvalRequestId: aprReq.id, action: 'APPROVE' },
   );
   assert.equal(aprOk.nextStatus, 'APPROVED');
+  assert.equal(aprOk.executionAllowed, false);
+  assert.equal(aprOk.intentBound, false);
+  await assert.rejects(evaluateNidhiApprovalFromServer({ ...scope, branchId: south.id, userId: checker.id }, { approvalRequestId: aprReq.id, action: 'APPROVE' }), /NIDHI_APPROVAL_REQUEST_NOT_FOUND/);
 
   // 5. Atomic Ledger posting (loan_funded + loan_repaid + cash_handover), duplicate conflict, reversal & reconciliation
-  const makeDecision = async (subjectRef: string, command: string, intentRef: string) => {
-    const facts = {
-      ref: subjectRef,
-      policyVersionId: version.id,
-      observedAt: new Date(Date.now() - 1000).toISOString(),
-      validUntil: new Date(Date.now() + 3600_000).toISOString(),
-      existingObligation: false,
-      rules: { [command]: 'PASS' as const },
-    };
+  const makeDecision = async (subjectRef: string, command: NidhiCommand, intentRef: string) => {
     return recordSandboxPolicyDecision(makerActor, {
-      subjectRef,
-      decisionRef: intentRef,
-      command,
-      evaluation: { status: 'ALLOW', executionAllowed: false, policyVersionId: version.id, rules: [command], facts },
-      evaluatedAt: new Date(),
+      subjectRef, decisionRef: intentRef, command,
+      facts: { tenantId, appType, branchId: scope.branchId, subjectId: subjectRef, command,
+        ref: subjectRef, policyVersionId: version.id,
+        observedAt: new Date(Date.now() - 1000), validUntil: new Date(Date.now() + 3600_000),
+        existingObligation: true,
+        rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i+1).padStart(2, '0')}`, 'PASS' as const])),
+      },
     });
   };
 
@@ -422,4 +413,5 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   // Compliance snapshot reflects server state (no fake green)
   const compliance = await buildNidhiComplianceSnapshotFromServer(scope, day);
   assert.equal(compliance.overallStatus, 'REVIEW_REQUIRED');
+  assert.equal(compliance.dataAvailable, false);
 });

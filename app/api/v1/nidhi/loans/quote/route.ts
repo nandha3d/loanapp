@@ -13,8 +13,6 @@ const quoteSchema = z.object({
   tenureMonths: z.number().int().positive(),
   annualRatePct: z.number().nonnegative(),
   startDate: z.string().optional(),
-  fdMaturityDate: z.string().optional().nullable(),
-  fdAlreadyLiened: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -23,7 +21,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
   const ctx = auth.context;
-  if (!isNidhiStaffScope(edition, ctx) || !ctx.branchId) return fail('Forbidden', 403);
+  if (!isNidhiStaffScope(edition, ctx) || !ctx.branchId || !['admin', 'superadmin'].includes(ctx.role)) return fail('Forbidden', 403);
 
   const parsed = quoteSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail('Invalid loan quote request', 400);
@@ -37,7 +35,6 @@ export async function POST(req: NextRequest) {
       {
         ...parsed.data,
         startDate,
-        fdMaturityDate: parsed.data.fdMaturityDate ? new Date(parsed.data.fdMaturityDate) : null,
       },
     );
     return ok(result);

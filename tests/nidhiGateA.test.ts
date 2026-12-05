@@ -156,3 +156,11 @@ test('origination bars are distinct from review for existing obligations', () =>
   }
   assert.equal(assessNidhiPolicy('toString', scope, policy, facts, asOf).reason, 'UNKNOWN_COMMAND');
 });
+
+
+test('unimplemented member and share routes remain outside the sandbox allowlist', () => {
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/members', 'POST'), false);
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/members', 'GET'), false);
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/members/example/approve', 'POST'), false);
+  assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/shares/applications', 'POST'), false);
+});

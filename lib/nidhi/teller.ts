@@ -284,5 +284,8 @@ export async function previewNidhiDayCloseFromServer(
     ...summary,
     businessDate: input.businessDate,
     ledgerDayHeld: Boolean(ledgerDay?.held),
+    // Existing branch records do not constitute a complete teller drawer book.
+    nextBusinessDayStatus: 'EXCEPTION_REVIEW' as const,
+    blockers: [...summary.blockers, 'TELLER_SUBLEDGER_EVIDENCE_REQUIRED', ...(ledgerDay?.held ? ['LEDGER_DAY_HELD'] : [])],
   };
 }

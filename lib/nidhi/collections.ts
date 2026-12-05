@@ -97,7 +97,9 @@ export function quoteCollection(input: NidhiCollectionQuoteInput): NidhiConsolid
   ) {
     throw new Error('NIDHI_COLLECTION_SCOPE_REQUIRED');
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.collectionDate)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.collectionDate) ||
+    Number.isNaN(Date.parse(input.collectionDate)) ||
+    new Date(input.collectionDate).toISOString().slice(0, 10) !== input.collectionDate) {
     throw new Error('NIDHI_INVALID_COLLECTION_DATE');
   }
   if (!Array.isArray(input.allocations) || input.allocations.length === 0) {
@@ -113,6 +115,7 @@ export function quoteCollection(input: NidhiCollectionQuoteInput): NidhiConsolid
 
   const zero = BigInt(0);
   let totalPaise = zero;
+  const targets = new Set<string>();
   const normalizedAllocations = input.allocations.map((item, idx) => {
     if (
       (item.targetType === 'rd_installment' || item.targetType === 'fd_installment') &&
@@ -121,6 +124,9 @@ export function quoteCollection(input: NidhiCollectionQuoteInput): NidhiConsolid
       throw new Error('NIDHI_FIELD_DEPOSIT_COLLECTION_DISABLED');
     }
 
+    const targetKey = `${item.targetType}:${item.targetId}`;
+    if (targets.has(targetKey)) throw new Error('NIDHI_DUPLICATE_COLLECTION_TARGET');
+    targets.add(targetKey);
     const amountPaise = parsePaise(item.amount, `allocations[${idx}].amount`);
     if (amountPaise <= zero) {
       throw new Error('NIDHI_COLLECTION_AMOUNT_MUST_BE_POSITIVE');
@@ -146,7 +152,7 @@ export function quoteCollection(input: NidhiCollectionQuoteInput): NidhiConsolid
       interestAmt: formatPaise(iPaise),
       penaltyAmt: formatPaise(penPaise),
     };
-  });
+  }).sort((a, b) => `${a.targetType}:${a.targetId}`.localeCompare(`${b.targetType}:${b.targetId}`));
 
   const totalAmount = formatPaise(totalPaise);
 
@@ -169,6 +175,7 @@ export function quoteCollection(input: NidhiCollectionQuoteInput): NidhiConsolid
     requestId: input.requestId.trim(),
     collectionDate: input.collectionDate,
     paymentMode: input.paymentMode,
+    settlementReference: input.upiReference?.trim() || null,
     totalAmount,
     allocations: normalizedAllocations,
   };
@@ -209,7 +216,7 @@ export function quoteCollection(input: NidhiCollectionQuoteInput): NidhiConsolid
  * Authoritative server-side collection quote:
  * - Verifies scoped Customer and Loan records in DB
  * - Checks BankStatementLine for UPI/bank_transfer verification (never trusts client boolean)
- * - Checks approved NidhiPolicyVersion for field deposit authorization
+ * - Rejects unsupported account targets until authoritative product records exist
  */
 export async function quoteNidhiCollectionFromServer(
   scope: { tenantId: string; appType: string; branchId: string; userId: string },
@@ -234,8 +241,6 @@ export async function quoteNidhiCollectionFromServer(
   if (scope.appType !== NIDHI_APP_TYPE) {
     throw new Error('NIDHI_INVALID_APP_SCOPE');
   }
-  const now = new Date();
-
   const customer = await prisma.customer.findFirst({
     where: {
       id: input.customerId,
@@ -249,37 +254,35 @@ export async function quoteNidhiCollectionFromServer(
   });
   if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND_IN_SCOPE');
 
-  const policyVersion = await prisma.nidhiPolicyVersion.findFirst({
-    where: {
-      tenantId: scope.tenantId,
-      appType: scope.appType,
-      appliesFrom: { lte: now },
-      appliesUntil: { gt: now },
-      approval: { isNot: null },
-    },
-    orderBy: { appliesFrom: 'desc' },
-    select: { sourceRegister: true },
-  });
-  const params = (policyVersion?.sourceRegister ?? {}) as Record<string, unknown>;
-  const serverAllowFieldDepositCollection = params.allowFieldDepositCollection === true;
-
+  // No persisted deposit/fee accounts or approved operating parameters exist yet.
+  // A regulatory citation register cannot authorize an unlinked account target.
+  if (input.allocations.some(item => item.targetType !== 'loan')) {
+    throw new Error('NIDHI_COLLECTION_TARGET_NOT_IMPLEMENTED');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.collectionDate) ||
+      Number.isNaN(Date.parse(input.collectionDate)) ||
+      new Date(input.collectionDate).toISOString().slice(0, 10) !== input.collectionDate) {
+    throw new Error('NIDHI_INVALID_COLLECTION_DATE');
+  }
+  const requestedPaise = input.allocations.reduce(
+    (total, item, idx) => total + parsePaise(item.amount, `allocations[${idx}].amount`), BigInt(0),
+  );
   let serverVerifiedDigitalSettlement = false;
-  if (input.paymentMode === 'verified_upi' || input.paymentMode === 'bank_transfer') {
-    if (input.upiReference?.trim()) {
-      const bankLine = await prisma.bankStatementLine.findFirst({
-        where: {
-          reference: input.upiReference.trim(),
-          status: 'unmatched',
-          statement: {
-            bankAccount: {
-              tenantId: scope.tenantId,
-            },
-          },
-        },
-        select: { id: true },
-      });
-      serverVerifiedDigitalSettlement = Boolean(bankLine);
-    }
+  if ((input.paymentMode === 'verified_upi' || input.paymentMode === 'bank_transfer') &&
+      input.upiReference?.trim() && requestedPaise > BigInt(0)) {
+    // Unique exact unused credit in the selected scope. Preview only; no reservation.
+    const bankLines = await prisma.bankStatementLine.findMany({
+      where: {
+        reference: input.upiReference.trim(),
+        postingDate: new Date(input.collectionDate + 'T00:00:00.000Z'),
+        status: 'unmatched', matchedJournalLineId: null, nidhiEvent: { is: null },
+        debit: new Prisma.Decimal('0.00'), credit: new Prisma.Decimal(formatPaise(requestedPaise)),
+        statement: { bankAccount: {
+          tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, isActive: true,
+        } },
+      }, select: { id: true }, take: 2,
+    });
+    serverVerifiedDigitalSettlement = bankLines.length === 1;
   }
 
   const resolvedAllocations: NidhiCollectionAllocationInput[] = [];
@@ -320,7 +323,7 @@ export async function quoteNidhiCollectionFromServer(
     paymentMode: input.paymentMode,
     upiReference: input.upiReference,
     serverVerifiedDigitalSettlement,
-    serverAllowFieldDepositCollection,
+    serverAllowFieldDepositCollection: false,
     isOfflineQueue: input.isOfflineQueue,
     offlineException: input.offlineException,
     allocations: resolvedAllocations,

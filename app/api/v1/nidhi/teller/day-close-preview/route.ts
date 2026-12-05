@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
   const ctx = auth.context;
-  if (!isNidhiStaffScope(edition, ctx) || !ctx.branchId) return fail('Forbidden', 403);
+  if (!isNidhiStaffScope(edition, ctx) || !ctx.branchId || !['admin', 'superadmin'].includes(ctx.role)) return fail('Forbidden', 403);
 
   const parsed = previewSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail('Invalid day-close preview request', 400);

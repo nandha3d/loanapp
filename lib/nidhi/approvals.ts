@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { assertSandboxPolicyAuthority, sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 
 export type NidhiApprovalResourceType =
   | 'MEMBERSHIP'
@@ -186,15 +187,18 @@ export async function evaluateNidhiApprovalFromServer(
     },
     select: { id: true, role: true },
   });
-  if (!checker) {
+  if (!checker || !['admin', 'superadmin'].includes(checker.role)) {
     throw new Error('NIDHI_CHECKER_ROLE_REVOKED');
   }
+  await prisma.$transaction(tx => assertSandboxPolicyAuthority(tx, { ...scope, role: checker.role }, 'evaluate'));
 
   const reqRecord = await prisma.approvalRequest.findFirst({
     where: {
       id: input.approvalRequestId,
       tenantId: scope.tenantId,
       appType: scope.appType,
+      requestType: 'loan_sanction', entityType: 'loan',
+      requestedBy: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'active', deletedAt: null },
     },
     select: {
       id: true,
@@ -209,6 +213,13 @@ export async function evaluateNidhiApprovalFromServer(
   if (!reqRecord) {
     throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
   }
+
+  const subject = await prisma.loan.findFirst({ where: {
+    id: reqRecord.entityId, tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, deletedAt: null,
+  }, select: { id: true } });
+  if (!subject) throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
+  if (reqRecord.requestedById === checker.id) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+  if (sandboxPolicyReviewerRole(checker.id) !== 'checker') throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
 
   let payloadObj: Record<string, unknown> = {};
   try {
@@ -230,7 +241,7 @@ export async function evaluateNidhiApprovalFromServer(
           ? 'REJECTED'
           : 'EXPIRED';
 
-  return evaluateApprovalAction({
+  const preview = evaluateApprovalAction({
     request: {
       id: reqRecord.id,
       tenantId: reqRecord.tenantId,
@@ -247,4 +258,6 @@ export async function evaluateNidhiApprovalFromServer(
     action: input.action,
     currentPayload: payloadObj,
   });
+  // The legacy request lacks a separately bound immutable approval intent.
+  return { ...preview, executionAllowed: false as const, intentBound: false as const, reviewRequired: true as const };
 }

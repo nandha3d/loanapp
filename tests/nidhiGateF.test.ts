@@ -265,3 +265,18 @@ test('Cheque lifecycle, Developer 1 ledger posting plans, and Gate F sandbox rou
   assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/collections/quote', 'POST'), true);
   assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/teller/day-close-preview', 'POST'), true);
 });
+
+
+test('collection intent binds reference, ignores selection order and rejects duplicate targets and impossible dates', () => {
+  const input = { tenantId: 't1', branchId: 'b1', customerId: 'm1', collectorId: 'agent-1',
+    requestId: 'stable', collectionDate: '2026-12-04', paymentMode: 'bank_transfer' as const,
+    upiReference: 'REF-1', allocations: [
+      { targetType: 'loan' as const, targetId: 'a', targetCode: 'A', amount: '100.00' },
+      { targetType: 'loan' as const, targetId: 'b', targetCode: 'B', amount: '200.00' },
+    ] };
+  const original = quoteCollection(input);
+  assert.equal(quoteCollection({ ...input, allocations: [...input.allocations].reverse() }).intentHash, original.intentHash);
+  assert.notEqual(quoteCollection({ ...input, upiReference: 'REF-2' }).intentHash, original.intentHash);
+  assert.throws(() => quoteCollection({ ...input, allocations: [input.allocations[0], input.allocations[0]] }), /NIDHI_DUPLICATE_COLLECTION_TARGET/);
+  assert.throws(() => quoteCollection({ ...input, collectionDate: '2026-02-30' }), /NIDHI_INVALID_COLLECTION_DATE/);
+});

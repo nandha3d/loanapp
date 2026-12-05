@@ -49,6 +49,8 @@ test('Compliance snapshot never returns fake green on missing/stale evidence and
     currentDepositsOutstanding: '10000000.00',
     eligibleUnencumberedReserve: '1200000.00',
     reserveReferenceDate: '2026-10-31',
+    approvedReserveReferenceDate: '2026-10-31',
+    referenceDepositsOutstanding: '9000000.00',
     npaGrossAmount: '50000.00',
     npaProvisionHeld: '10000.00',
     signedCaInputsPresent: true,
@@ -58,7 +60,7 @@ test('Compliance snapshot never returns fake green on missing/stale evidence and
   assert.equal(compliant.overallStatus, 'COMPLIANT');
   assert.equal(compliant.metrics.depositCap, '50000000.00');
   assert.equal(compliant.metrics.remainingDepositCapacity, '40000000.00');
-  assert.equal(compliant.metrics.requiredRule14Reserve, '1000000.00');
+  assert.equal(compliant.metrics.requiredRule14Reserve, '900000.00');
   assert.equal(compliant.metrics.reserveShortfall, '0.00');
 
   // Branch staff denied company scope
