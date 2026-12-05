@@ -34,6 +34,8 @@ const rules = {
   interest_paid: { command: 'payInterest', components: {
     net: ['interest_payable', 'bank_account'], withholding: ['interest_payable', 'tds_payable'],
   }, cash: ['bank_account', 'payment', 'bank'] },
+  tds_remitted: { command: 'payInterest', components: { amount: ['tds_payable', 'bank_account'] },
+    cash: ['bank_account', 'payment', 'bank'] },
   fd_matured: { command: 'closeDeposit', components: {
     principal: ['fd_liability', 'matured_payable'], interest: ['interest_payable', 'matured_payable'],
   } },

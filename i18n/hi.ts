@@ -57,6 +57,11 @@ export const hi = {
     grossInterest: 'सकल ब्याज',
     netPayable: 'शुद्ध देय राशि',
     noSettlements: 'कोई निपटान अनुरोध दर्ज नहीं है।',
+    payouts: 'ब्याज भुगतान',
+    payoutBatchKey: 'बैच कुंजी',
+    itemCount: 'मदें',
+    withholdingTax: 'स्रोत पर कर कटौती',
+    noPayoutBatches: 'कोई भुगतान बैच दर्ज नहीं है।',
   },
   playStaff: {
     "organisation": "संगठन आईडी",

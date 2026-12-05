@@ -57,6 +57,11 @@ export const ta = {
     grossInterest: 'மொத்த வட்டி',
     netPayable: 'நிகர செலுத்த வேண்டிய தொகை',
     noSettlements: 'தீர்வு கோரிக்கைகள் எதுவும் பதிவு செய்யப்படவில்லை.',
+    payouts: 'வட்டி பட்டுவாடா',
+    payoutBatchKey: 'தொகுப்பு எண்',
+    itemCount: 'எண்ணிக்கை',
+    withholdingTax: 'பிடித்த வரி',
+    noPayoutBatches: 'பட்டுவாடா தொகுப்புகள் எதுவும் இல்லை.',
   },
   playStaff: {
     "organisation": "நிறுவன அடையாளம்",

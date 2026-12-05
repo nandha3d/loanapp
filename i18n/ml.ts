@@ -57,6 +57,11 @@ export const ml = {
     grossInterest: 'മൊത്തം പലിശ',
     netPayable: 'അറ്റ തുക',
     noSettlements: 'സെറ്റിൽമെന്റ് അഭ്യർത്ഥനകൾ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.',
+    payouts: 'പലിശ പേഔട്ടുകൾ',
+    payoutBatchKey: 'ബാച്ച് കീ',
+    itemCount: 'ഇനങ്ങൾ',
+    withholdingTax: 'നികുതി കിഴിവ്',
+    noPayoutBatches: 'പേഔട്ട് ബാച്ചുകൾ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.',
   },
   playStaff: {
     "organisation": "സ്ഥാപന ഐഡി",

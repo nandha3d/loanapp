@@ -57,6 +57,11 @@ export const en = {
     grossInterest: 'Gross interest',
     netPayable: 'Net payable',
     noSettlements: 'No settlement requests recorded.',
+    payouts: 'Interest payouts',
+    payoutBatchKey: 'Batch key',
+    itemCount: 'Items',
+    withholdingTax: 'Withholding tax',
+    noPayoutBatches: 'No payout batches recorded.',
   },
   playStaff: {
     "organisation": "Organisation ID",

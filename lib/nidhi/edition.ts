@@ -69,6 +69,7 @@ const mobileReads = new Set([
   '/api/v1/nidhi/maturities',
   '/api/v1/nidhi/accrual-corrections',
   '/api/v1/nidhi/settlements',
+  '/api/v1/nidhi/payouts',
 ]);
 const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
 const recurringScheduleRead = /^\/api\/v1\/nidhi\/deposits\/[a-z0-9]{1,32}\/schedule$/;
