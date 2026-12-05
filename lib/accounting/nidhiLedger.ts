@@ -263,6 +263,7 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
       journal: { include: { lines: { orderBy: { lineNo: 'asc' } } } },
       cashEntry: true, reversal: { select: { id: true } },
       bankEvidence: { select: { matchedJournalLine: { select: { accountId: true } } } },
+      shareSubscription: { select: { allotment: { select: { event: { select: { reversal: { select: { id: true } } } } } } } },
     },
   });
   if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
@@ -273,6 +274,7 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
   }))) throw new Error('NIDHI_LEDGER_TRANSFER_PAIRED');
   const makerId = await requireNidhiSandboxDecision(tx, actor, source.decisionId, original.subjectRef, 'correctFinancialEvent',
     nidhiReversalIntentRef(actor, input));
+  if (original.shareSubscription?.allotment?.event.reversal === null) throw new Error('NIDHI_SHARE_ALLOTMENT_MUST_REVERSE_FIRST');
   if (!!original.bankEvidenceId !== !!source.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
   const date = sandboxLedgerBusinessDay(source.businessDate);
   if (date < original.businessDate) throw new Error('NIDHI_LEDGER_REVERSAL_DATE');
