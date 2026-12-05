@@ -58,6 +58,11 @@ export const kn = {
     netDelta: 'ನಿವ್ವಳ ವ್ಯತ್ಯಾಸ',
     correctionReason: 'ಕಾರಣ ಮತ್ತು ಪರಿಶೀಲಕರು',
     noAccrualCorrections: 'ಯಾವುದೇ ಬಡ್ಡಿ ತಿದ್ದುಪಡಿಗಳು ದಾಖಲಾಗಿಲ್ಲ.',
+    settlements: 'ಇತ್ಯರ್ಥ ಮತ್ತು ನವೀಕರಣ',
+    settlementType: 'ಇತ್ಯರ್ಥದ ಪ್ರಕಾರ',
+    grossInterest: 'ಒಟ್ಟು ಬಡ್ಡಿ',
+    netPayable: 'ನಿವ್ವಳ ಪಾವತಿ',
+    noSettlements: 'ಯಾವುದೇ ಇತ್ಯರ್ಥ ವಿನಂತಿಗಳು ದಾಖಲಾಗಿಲ್ಲ.',
   },
   playStaff: {
     "organisation": "ಸಂಸ್ಥೆಯ ಐಡಿ",

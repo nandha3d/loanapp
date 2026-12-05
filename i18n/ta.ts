@@ -58,6 +58,11 @@ export const ta = {
     netDelta: 'நிகர மாற்றம்',
     correctionReason: 'காரணம் மற்றும் மதிப்பாய்வாளர்',
     noAccrualCorrections: 'வட்டி திருத்தங்கள் எதுவும் பதிவு செய்யப்படவில்லை.',
+    settlements: 'தீர்வு மற்றும் புதுப்பித்தல்',
+    settlementType: 'தீர்வு வகை',
+    grossInterest: 'மொத்த வட்டி',
+    netPayable: 'நிகர செலுத்த வேண்டிய தொகை',
+    noSettlements: 'தீர்வு கோரிக்கைகள் எதுவும் பதிவு செய்யப்படவில்லை.',
   },
   playStaff: {
     "organisation": "நிறுவன அடையாளம்",

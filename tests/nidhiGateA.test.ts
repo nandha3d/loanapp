@@ -55,6 +55,8 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/maturities', 'POST'), false);
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/accrual-corrections', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/accrual-corrections', 'POST'), false);
+    assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/settlements', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/settlements', 'POST'), false);
     assert.equal(isNidhiSandboxRoute('/nidhi', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/nidhi/policy', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/api/nidhi/policy/approve', 'POST'), true);

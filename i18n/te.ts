@@ -58,6 +58,11 @@ export const te = {
     netDelta: 'నికర మార్పు',
     correctionReason: 'కారణం మరియు సమీక్షకుడు',
     noAccrualCorrections: 'వడ్డీ సవరణలు ఏవీ నమోదు కాలేదు.',
+    settlements: 'సెటిల్మెంట్ & పునరుద్ధరణ',
+    settlementType: 'సెటిల్మెంట్ రకం',
+    grossInterest: 'స్థూల వడ్డీ',
+    netPayable: 'నికర చెల్లింపు',
+    noSettlements: 'సెటిల్మెంట్ అభ్యర్థనలు ఏవీ నమోదు కాలేదు.',
   },
   playStaff: {
     "organisation": "సంస్థ ఐడీ",
