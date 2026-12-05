@@ -29,7 +29,7 @@ export function listNidhiMaturities(actor: NidhiPolicyActor, input: z.input<type
   const event: Prisma.NidhiFinancialEventWhereInput = {
     ...scope,
     businessDate: { lte: date },
-    NOT: { reversal: { is: { ...scope, businessDate: { lte: date } } } },
+    OR: [{ reversal: { is: null } }, { reversal: { is: { ...scope, businessDate: { gt: date } } } }],
   };
   const funding = { ...scope, valueDate: { lte: date }, event };
   return prisma.$transaction(async (tx) => {
