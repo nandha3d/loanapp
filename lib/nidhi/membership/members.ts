@@ -175,11 +175,22 @@ export async function requireNidhiMember(tx: Tx, actor: Actor, id: string) {
 }
 
 export async function nidhiMemberShareCount(tx: Tx, { tenantId, appType, branchId }: Actor, memberProfileId: string) {
-  const totals = await tx.nidhiShareTransaction.aggregate({
-    where: { tenantId, appType, branchId, memberProfileId, event: { tenantId, appType, branchId, reversal: { is: null } } },
-    _sum: { shareCount: true },
-  });
-  return totals._sum.shareCount ?? 0;
+  const scope = { tenantId, appType, branchId };
+  const [totals, transfersIn, transfersOut] = await Promise.all([
+    tx.nidhiShareTransaction.aggregate({
+      where: { ...scope, memberProfileId, event: { ...scope, reversal: { is: null } } },
+      _sum: { shareCount: true },
+    }),
+    tx.nidhiShareTransfer.aggregate({
+      where: { ...scope, toMemberId: memberProfileId, status: 'EXECUTED' },
+      _sum: { shares: true },
+    }),
+    tx.nidhiShareTransfer.aggregate({
+      where: { ...scope, fromMemberId: memberProfileId, status: 'EXECUTED' },
+      _sum: { shares: true },
+    }),
+  ]);
+  return (totals._sum.shareCount ?? 0) + (transfersIn._sum.shares ?? 0) - (transfersOut._sum.shares ?? 0);
 }
 
 export async function requireNidhiDepositShareEligibility(tx: Tx, actor: Actor, memberId: string, kind: 'FD' | 'RD') {

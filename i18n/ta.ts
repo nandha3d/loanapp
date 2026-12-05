@@ -71,6 +71,8 @@ export const ta = {
     bankingAndTally: 'வங்கி & Tally',
     fileChecksum: 'கோப்பு SHA-256',
     noBankingManifests: 'வங்கி ஏற்றுமதிகள் அல்லது Tally பட்டியல்கள் இல்லை.',
+    shareLifecycle: 'பங்கு சான்றிதழ் & ஈவுத்தொகை',
+    noShareLifecycle: 'பங்கு சான்றிதழ்கள், மாற்றங்கள் அல்லது ஈவுத்தொகைகள் இல்லை.',
   },
   playStaff: {
     "organisation": "நிறுவன அடையாளம்",

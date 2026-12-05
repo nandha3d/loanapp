@@ -71,6 +71,16 @@ import {
   listNidhiBankAndTallySummaries,
 } from '../../lib/nidhi/banking/bankReconciliation';
 import { quoteNidhiBankSplit, returnNidhiBankSplit, settleNidhiBankSplit } from '../../lib/nidhi/banking/bankSplitSettlement';
+import {
+  declareNidhiDividend,
+  executeNidhiMemberExit,
+  memberExitIntentRef,
+  executeNidhiShareTransfer,
+  issueOrReprintNidhiShareCertificate,
+  listNidhiShareLifecycle,
+  quoteNidhiDividend,
+  shareTransferIntentRef,
+} from '../../lib/nidhi/membership/shareLifecycle';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
 
@@ -117,6 +127,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     share_subscription_pending: 'fixture-subscription',
     tds_payable: 'fixture-withholding', interbranch_clearing: 'fixture-clearing',
     matured_payable: 'fixture-matured', unclaimed_payable: 'fixture-unclaimed',
+    dividend_payable: 'fixture-dividend-payable', retained_earnings: 'fixture-retained-earnings',
   };
   const chart = new Map<string, string>();
   for (const code of Object.values(accounts)) {
@@ -1619,5 +1630,170 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const summary = await listNidhiBankAndTallySummaries(checkerActor);
     assert.ok(summary.bankExports.length >= 1);
     assert.ok(summary.tallyManifests.length >= 1);
+  });
+
+  await t.test('06_SHARE_LIFECYCLE: controlled certificate, share transfer, exit obligation block, and dividend declaration', async () => {
+    const todayStr = startOfBusinessDayUtc().toISOString().slice(0, 10);
+    const allotment = await prisma.nidhiShareAllotment.findFirstOrThrow({
+      where: { ...scope, memberProfileId: qualifiedMemberId },
+    });
+
+    // 1. Controlled certificate issue & reprint (supersedes original without creating shares)
+    const cert1 = await issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0001', templateVersion: 'v1',
+    });
+    assert.equal(cert1.status, 'ACTIVE');
+    const cert2 = await issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0002', templateVersion: 'v1', supersedesId: cert1.id,
+    });
+    assert.equal(cert2.status, 'ACTIVE');
+    assert.equal((await prisma.nidhiShareCertificate.findUniqueOrThrow({ where: { id: cert1.id } })).status, 'SUPERSEDED');
+
+    assert.equal((await issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0002', templateVersion: 'v1', supersedesId: cert1.id,
+    })).id, cert2.id);
+    await assert.rejects(issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0002', templateVersion: 'v2', supersedesId: cert1.id,
+    }), /NIDHI_SHARE_CERTIFICATE_REQUEST_CONFLICT/);
+    await assert.rejects(issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0003', templateVersion: 'v1',
+    }), /NIDHI_SHARE_CERTIFICATE_ALREADY_ACTIVE/);
+
+    const qualified = await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { ...scope, id: qualifiedMemberId } });
+    await prisma.customer.update({ where: { id: qualified.customerId }, data: { pan: 'ABCDE1234F' } });
+    const blockedExit = {
+      memberProfileId: qualifiedMemberId, requestKey: 'exit-blocked-001', exitType: 'VOLUNTARY_EXIT' as const,
+      evidenceHash: '7'.repeat(64),
+    };
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...blockedExit, decisionId: 'exit-dec-1' }),
+      /NIDHI_LEDGER_POLICY_REQUIRED/);
+    const blockedDecision = await authorizeIntent('exitMembership', qualifiedMemberId, memberExitIntentRef(makerActor, blockedExit));
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...blockedExit, decisionId: blockedDecision.id }),
+      /NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_DEPOSITS/);
+
+    // 3. Share transfer between qualifiedMemberId and second approved member
+    const activeTerms = await prisma.nidhiShareTerms.findFirstOrThrow({
+      where: { tenantId, appType, approvedAt: { not: null } },
+      orderBy: { approvedAt: 'desc' },
+    });
+    const admit = async (suffix: '2' | '3', pan: string) => {
+      const cif = await prisma.customer.create({ data: {
+        ...scope, customerCode: `NC-MEM${suffix}`, name: `Synthetic member ${suffix}`,
+        phone: `900000009${suffix}`, pan, kycStatus: 'verified', kycVerifiedAt: new Date(), kycVerifiedById: checker.id,
+      } });
+      await prisma.kycDocument.create({ data: {
+        customerId: cif.id, docType: 'aadhaar', fileName: 'kyc.pdf', filePath: 'synthetic/kyc.pdf',
+      } });
+      const member = await submitNidhiMembership(makerActor, {
+        customerId: cif.id, memberNumber: `nm-000${suffix}`, applicantType: 'individual',
+        dateOfBirth: '1990-01-01', evidenceHash: '8'.repeat(64),
+      });
+      const decision = await authorizeIntent('admitMember', member.id, memberAdmissionIntent(makerActor, member, activeTerms));
+      return approveNidhiMembership(checkerActor, member.id, decision.id);
+    };
+    const m2 = await admit('2', 'BBCDE1234F');
+    const m3 = await admit('3', 'CBCDE1234F');
+
+    const xferInput = {
+      requestKey: 'xfer-001',
+      fromMemberId: qualifiedMemberId,
+      toMemberId: m2.id,
+      shares: 1,
+      reason: 'Voluntary partial transfer',
+    };
+    const xferDec = await authorizeIntent('transferShares', qualifiedMemberId, shareTransferIntentRef(makerActor, xferInput));
+    await assert.rejects(
+      executeNidhiShareTransfer(checkerActor, { ...xferInput, decisionId: xferDec.id }),
+      /NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED/,
+    );
+
+    const exit = {
+      memberProfileId: m2.id, requestKey: 'exit-clear-001', exitType: 'VOLUNTARY_EXIT' as const,
+      evidenceHash: '9'.repeat(64),
+    };
+    const exitDecision = await authorizeIntent('exitMembership', m2.id, memberExitIntentRef(makerActor, exit));
+    await assert.rejects(executeNidhiMemberExit(makerActor, { ...exit, decisionId: exitDecision.id }), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const crossBranchCif = await prisma.customer.create({ data: {
+      tenantId, appType, branchId: south.id, customerCode: 'OTHER-BRANCH-EXIT', name: 'Synthetic linked CIF',
+      phone: '9000000055', pan: 'BBCDE1234F', kycStatus: 'verified', kycVerifiedAt: new Date(), kycVerifiedById: checker.id,
+    } });
+    const crossBranchLoan = await prisma.loan.create({ data: {
+      tenantId, appType, branchId: south.id, customerId: crossBranchCif.id, loanCode: 'EXIT-OTHER-BRANCH',
+      principal: '100.00', totalPayable: '100.00', interestRate: 0,
+      deduction: '0.00', disbursed: '100.00', frequency: 'monthly', startDate: date,
+      perInstalment: '100.00', penaltyRate: '0.00', totalInstalments: 1, tenure: 1, status: 'active',
+    } });
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...exit, decisionId: exitDecision.id }),
+      /NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_LOANS/);
+    assert.equal((await prisma.nidhiMemberProfile.findUniqueOrThrow({ where: { id: m2.id } })).membershipStatus, 'approved');
+    await prisma.loan.update({ where: { id: crossBranchLoan.id }, data: { status: 'closed' } });
+
+    const supplemental = await requestNidhiShares(makerActor, {
+      memberId: qualifiedMemberId, shareCount: 1, idempotencyKey: 'supplemental-dividend-share',
+    });
+    const funding = shareSubscriptionDraft(supplemental, todayStr);
+    const fundingDecision = await authorizePosting('allotShares', funding);
+    const fundingLine = await evidence(funding.sourceRef, '0.00', supplemental.totalAmount.toFixed(2));
+    await postNidhiShareSubscription(checkerActor, matrix, supplemental.id, todayStr, fundingDecision.id, fundingLine.id);
+    const resolution = 'b'.repeat(64);
+    const allotmentDecision = await authorizePosting('allotShares', shareAllotmentDraft(supplemental, todayStr, resolution));
+    await allotNidhiShares(checkerActor, matrix, supplemental.id, todayStr, resolution, allotmentDecision.id);
+    const transfer = await executeNidhiShareTransfer(checkerActor, { ...xferInput, decisionId: xferDec.id });
+    assert.equal(transfer.makerId, maker.id);
+    assert.equal((await executeNidhiShareTransfer(checkerActor, { ...xferInput, decisionId: xferDec.id })).id, transfer.id);
+    await assert.rejects(executeNidhiShareTransfer(checkerActor, { ...xferInput, shares: 2, decisionId: xferDec.id }),
+      /NIDHI_SHARE_TRANSFER_REQUEST_CONFLICT/);
+
+    const fyCode = `FY${date.getUTCFullYear()}-${String((date.getUTCFullYear() + 1) % 100).padStart(2, '0')}`;
+    const dividendTerms = { fyCode, resolutionRef: 'br-2026-01', recordDate: todayStr, businessDate: todayStr,
+      distributableProfit: '1000.00', dividendRatePct: '10.000000', statutoryCapPct: '25.000000',
+      faceValue: '10.00', evidenceHash: 'c'.repeat(64) };
+    await assert.rejects(quoteNidhiDividend(makerActor, { ...dividendTerms, dividendRatePct: '30.000000' }),
+      /NIDHI_DIVIDEND_CAP_EXCEEDED/);
+    const dividend = await quoteNidhiDividend(makerActor, dividendTerms);
+    assert.deepEqual(new Map(dividend.entitlements.map((row) => [row.memberProfileId, row.grossAmount])),
+      new Map([[qualifiedMemberId, '10.00'], [m2.id, '1.00']]));
+    const termsDecision = await authorizeIntent('payDividend', dividendTerms.resolutionRef, dividend.intentRef);
+    const posting = await authorizePosting('payDividend', {
+      kind: 'dividend_declared', subjectRef: dividendTerms.resolutionRef,
+      sourceRef: `div-decl-${fyCode.toLowerCase()}-${dividendTerms.resolutionRef}`, sequence: 1,
+      businessDate: todayStr, components: { gross: dividend.totalGross },
+    });
+    const declaration = { ...dividendTerms, termsDecisionId: termsDecision.id, decisionId: posting.id };
+    await assert.rejects(declareNidhiDividend(checkerActor, matrix, { ...declaration, distributableProfit: '999.00' }),
+      /NIDHI_LEDGER_POLICY_REQUIRED/);
+    const [declared, dividendReplay] = await Promise.all([
+      declareNidhiDividend(checkerActor, matrix, declaration), declareNidhiDividend(checkerActor, matrix, declaration),
+    ]);
+    assert.equal(declared.id, dividendReplay.id);
+    assert.equal(declared.makerId, maker.id);
+    assert.equal(declared.checkerId, checker.id);
+    assert.equal(declared.totalGross.toFixed(2), '11.00');
+    assert.deepEqual(declared.entitlements, dividend.entitlements);
+    await assert.rejects(prisma.nidhiDividendDeclaration.update({ where: { id: declared.id }, data: { totalGross: '1.00' } }),
+      /IMMUTABLE_NIDHI_DIVIDEND_DECLARATION/);
+
+    const returning = { ...xferInput, requestKey: 'xfer-return-001', fromMemberId: m2.id, toMemberId: qualifiedMemberId };
+    const returningDecision = await authorizeIntent('transferShares', m2.id, shareTransferIntentRef(makerActor, returning));
+    await executeNidhiShareTransfer(checkerActor, { ...returning, decisionId: returningDecision.id });
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...exit, decisionId: exitDecision.id }),
+      /NIDHI_MEMBER_EXIT_BLOCKED_PENDING_DIVIDEND/);
+    const clearExit = { ...exit, memberProfileId: m3.id };
+    const clearDecision = await authorizeIntent('exitMembership', m3.id, memberExitIntentRef(makerActor, clearExit));
+    const [exited, replay] = await Promise.all([
+      executeNidhiMemberExit(checkerActor, { ...clearExit, decisionId: clearDecision.id }),
+      executeNidhiMemberExit(checkerActor, { ...clearExit, decisionId: clearDecision.id }),
+    ]);
+    assert.equal(exited.id, replay.id);
+    assert.equal(exited.makerId, maker.id);
+    assert.equal(exited.checkerId, checker.id);
+    assert.equal((await prisma.nidhiMemberProfile.findUniqueOrThrow({ where: { id: m3.id } })).membershipStatus, 'exited');
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...clearExit, decisionId: clearDecision.id, evidenceHash: 'a'.repeat(64) }),
+      /NIDHI_MEMBER_EXIT_REQUEST_CONFLICT/);
+
+    const lifecycle = await listNidhiShareLifecycle(checkerActor);
+    assert.ok(lifecycle.certificates.length >= 2);
+    assert.ok(lifecycle.transfers.length >= 1);
+    assert.ok(lifecycle.dividends.length >= 1);
   });
 });

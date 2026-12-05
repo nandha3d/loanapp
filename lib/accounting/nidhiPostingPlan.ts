@@ -49,6 +49,10 @@ const rules = {
   cash_handover: { command: 'transferBranchCash', components: { amount: ['branch_cash', 'agent_cash'] } },
   branch_transfer_out: { command: 'transferBranchCash', components: { amount: ['interbranch_clearing', 'branch_cash'] } },
   branch_transfer_in: { command: 'transferBranchCash', components: { amount: ['branch_cash', 'interbranch_clearing'] } },
+  dividend_declared: { command: 'payDividend', components: { gross: ['retained_earnings', 'dividend_payable'] } },
+  dividend_paid: { command: 'payDividend', components: {
+    net: ['dividend_payable', 'bank_account'], withholding: ['dividend_payable', 'tds_payable'],
+  }, cash: ['bank_account', 'payment', 'bank'] },
 } as const satisfies Record<string, Rule>;
 
 export type NidhiPostingKind = keyof typeof rules;

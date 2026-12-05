@@ -275,7 +275,21 @@
 - Implemented `lib/nidhi/banking/bankReconciliation.ts` (`exportNidhiBankPayoutFile`, `recordNidhiBankSplitMapping`, `exportNidhiTallyManifest` reusing `generateTallyXml`, `listNidhiBankAndTallySummaries`).
 - Added scoped `GET /api/v1/nidhi/banking`, `/nidhi?view=banking`, all 6 locales, `NIDHI-18` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_BANKING_TALLY.md`.
 - Verified 11-migration SQL apply with zero drift and `test:e2e-nidhi-ledger` (18/18) on `nidhi_sandbox_ci`. Live corporate banking and Tally sandbox import remain blocked pending client/CA/bank signoff.
+
+### 2026-12-05 — Developer 1 Step A5: Share Certificates, Transfers, Exit & Dividends (`feature/nidhi-share-lifecycle`)
+
+- Added migration `prisma/migrations/20261205140000_nidhi_share_lifecycle/migration.sql` (`NidhiShareCertificate`, `NidhiShareTransfer`, `NidhiMemberExit`, `NidhiDividendDeclaration` with immutability triggers), `dividend_payable`/`retained_earnings` in `lib/accounting/postingKeys.ts`, and `dividend_declared`/`dividend_paid` in `lib/accounting/nidhiPostingPlan.ts`.
+- Implemented `lib/nidhi/membership/shareLifecycle.ts` (`issueOrReprintNidhiShareCertificate`, `executeNidhiShareTransfer`, `executeNidhiMemberExit`, `declareNidhiDividend`, `listNidhiShareLifecycle`) and updated `nidhiMemberShareCount` (`lib/nidhi/membership/members.ts`) while preserving `NIDHI_SHARE_ALLOTMENT_MUST_REVERSE_FIRST`.
+- Added scoped `GET /api/v1/nidhi/share-lifecycle`, `/nidhi?view=share-lifecycle`, all 6 locales, `NIDHI-19` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_SHARE_LIFECYCLE.md`.
+- Verified 12-migration SQL apply with zero drift, `test:e2e-nidhi-ledger` (19/19), `typecheck`, `i18n:check`, `test:security`, and `test:calc-run` (185/185). Production financial execution remains disabled; CS/CA/legal/banking approvals remain explicit blockers.
 ### 2026-12-05 — Synchronize V3 accrual corrections with the integration base
 
 - Resolved PR #12 against upstream nidhi-care b1a11a61. Preserved maturity and correction registers, both SQL test runner modes, and Developer 2 secured-lending evidence and tests.
 - The synced five-branch baseline passed 20 ledger tests and the Developer 2 scenario on two schemas with 12 migrations and zero drift. PR #12 hosted verification found an ambiguous prefix search in the maturity fixture. The assertion now selects the exact product code. Financial execution stays disabled.
+
+### 2026-12-06 — Developer 1 V3 corrective review and integration
+
+- Merged PR #12 as `43f9f85e` after run `47553261073` passed. Post-merge run `47553870922` passed. Retargeted PR #13 to `nidhi-care` and synchronized #14–16 through share lifecycle while preserving Developer 2 secured lending from `b1a11a61`.
+- Hardened settlement authority and replay, payout withholding and retries, bank split posting and return, the scoped Tally manifest, and share exit and dividend declarations. Added SQL migrations for immutable payout outcomes, aggregate bank payment linkage, and immutable dividend entitlement evidence.
+- `0f1f0892` passed both migrated MySQL suites, 20/20 ledger and 1/1 Developer 2, with 15 additive SQL migrations and zero Prisma drift on each. Security, localization, calculation, and journal evidence is recorded in `docs/NidhiCore_V2/evidence/V3_DEVELOPER_1_CORRECTIVE_REVIEW.md`.
+- PRs #13–16 remain open for acceptance. The review records unresolved signed settlement rules, beneficiary banking and Tally formats, share redemption and dividend payment, and operational web workflows. Production posting remains disabled and Flutter is unchanged.

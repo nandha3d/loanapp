@@ -71,6 +71,8 @@ export const en = {
     bankingAndTally: 'Bank & Tally',
     fileChecksum: 'File SHA-256',
     noBankingManifests: 'No bank exports or Tally manifests recorded.',
+    shareLifecycle: 'Share lifecycle & dividends',
+    noShareLifecycle: 'No share certificates, transfers or dividends recorded.',
   },
   playStaff: {
     "organisation": "Organisation ID",
