@@ -362,10 +362,15 @@ export async function executeNidhiSettlementInTx(
     if (!prior || settlement.quoteHash !== parsed.expectedQuoteHash || Boolean(parsed.unclaimed) !== (settlement.status === 'UNCLAIMED')) {
       throw new Error('NIDHI_SETTLEMENT_REPLAY_CONFLICT');
     }
+    if (parsed.unclaimed && !await tx.nidhiFinancialEvent.findFirst({ where: {
+      ...scope, sourceRef: `settle-unclaimed-${settlement.id}`.slice(0, 128), kind: 'maturity_unclaimed',
+      subjectRef: settlement.accountId, policyDecisionId: parsed.unclaimedDecisionId ?? '',
+    }, select: { id: true } })) throw new Error('NIDHI_SETTLEMENT_REPLAY_CONFLICT');
     return { settlement, replayed: true };
   }
   if (settlement.status !== 'QUOTED') throw new Error('NIDHI_SETTLEMENT_STATE');
   if (settlement.settlementType === 'RENEWAL') throw new Error('NIDHI_SETTLEMENT_USE_RENEWAL');
+  if (parsed.unclaimed && settlement.settlementType !== 'MATURITY') throw new Error('NIDHI_SETTLEMENT_UNCLAIMED_REQUIRES_MATURITY');
   if (settlement.quoteHash !== parsed.expectedQuoteHash) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
 
   if (sandboxLedgerBusinessDay(parsed.businessDate).getTime() !== settlement.businessDate.getTime()) {
@@ -476,11 +481,24 @@ export async function settleNidhiMaturityPayoutInTx(
     where: { id: parsed.settlementId, ...scope },
   });
   if (settlement.status === 'PAID' || settlement.status === 'CLOSED') {
+    const prior = await tx.nidhiFinancialEvent.findFirst({ where: {
+      ...scope, id: settlement.payoutEventId ?? '', kind: 'maturity_paid',
+      policyDecisionId: parsed.decisionId, bankEvidenceId: parsed.settlementLineId,
+      businessDate: sandboxLedgerBusinessDay(parsed.businessDate),
+    }, select: { id: true } });
+    if (!prior) throw new Error('NIDHI_SETTLEMENT_PAYOUT_REPLAY_CONFLICT');
     return { settlement, replayed: true };
   }
   if (settlement.status !== 'PAYMENT_PENDING') throw new Error('NIDHI_SETTLEMENT_STATE');
 
   await lockNidhiMemberAndDeposits(tx, scope, (await scopedDepositAccount(tx, actor, settlement.accountId)).memberProfileId, [settlement.accountId]);
+  const reservation = await getActiveDepositReservation(tx, scope, settlement.accountId);
+  const liability = await tx.nidhiFinancialEvent.findFirst({ where: {
+    ...scope, id: settlement.liabilityEventId ?? '', subjectRef: settlement.accountId, reversal: { is: null },
+    businessDate: { lte: sandboxLedgerBusinessDay(parsed.businessDate) },
+  }, select: { id: true } });
+  if (!liability || reservation?.reservationType !== 'SETTLEMENT' || reservation.referenceId !== settlement.id ||
+      !reservation.amount.eq(settlement.netPayable)) throw new Error('NIDHI_SETTLEMENT_LIABILITY_REQUIRED');
 
   const { event: payoutEvent } = await postNidhiSandboxEventInTx(tx, actor, matrix, {
     kind: 'maturity_paid',
@@ -560,6 +578,19 @@ export async function executeNidhiDepositRenewalInTx(
     where: { id: parsed.settlementId, ...scope },
   });
   if (settlement.status === 'CLOSED' && settlement.renewedAccountId) {
+    const date = sandboxLedgerBusinessDay(parsed.businessDate);
+    const [renewed, liability, transfer] = await Promise.all([
+      tx.nidhiDepositAccount.findFirst({ where: { ...scope, id: settlement.renewedAccountId, openedOn: date,
+        tenureMonths: parsed.tenureMonths, evidenceHash: parsed.newEvidenceHash,
+        productVersion: { product: { ...scope, code: parsed.newProductCode } },
+      }, select: { id: true } }),
+      tx.nidhiFinancialEvent.findFirst({ where: { ...scope, id: settlement.liabilityEventId ?? '',
+        businessDate: date, policyDecisionId: parsed.liabilityDecisionId }, select: { id: true } }),
+      tx.nidhiFinancialEvent.findFirst({ where: { ...scope, id: settlement.payoutEventId ?? '',
+        businessDate: date, policyDecisionId: parsed.renewalDecisionId }, select: { id: true } }),
+    ]);
+    if (settlement.quoteHash !== parsed.expectedQuoteHash || settlement.approvalDecisionId !== parsed.approvalDecisionId ||
+        !renewed || !liability || !transfer) throw new Error('NIDHI_SETTLEMENT_RENEWAL_REPLAY_CONFLICT');
     return { settlement, renewedAccountId: settlement.renewedAccountId, replayed: true };
   }
   if (settlement.settlementType !== 'RENEWAL' || settlement.status !== 'QUOTED') {
