@@ -65,6 +65,8 @@ export const kn = {
     bankingAndTally: 'ಬ್ಯಾಂಕ್ ಮತ್ತು Tally',
     fileChecksum: 'ಫೈಲ್ SHA-256',
     noBankingManifests: 'ಯಾವುದೇ ಬ್ಯಾಂಕ್ ರಫ್ತು ಅಥವಾ Tally ಮ್ಯಾನಿಫೆಸ್ಟ್ ದಾಖಲಾಗಿಲ್ಲ.',
+    shareLifecycle: 'ಷೇರು ಪ್ರಮಾಣಪತ್ರ ಮತ್ತು ಲಾಭಾಂಶ',
+    noShareLifecycle: 'ಯಾವುದೇ ಷೇರು ಪ್ರಮಾಣಪತ್ರಗಳು, ವರ್ಗಾವಣೆಗಳು ಅಥವಾ ಲಾಭಾಂಶಗಳಿಲ್ಲ.',
   },
   playStaff: {
     "organisation": "ಸಂಸ್ಥೆಯ ಐಡಿ",

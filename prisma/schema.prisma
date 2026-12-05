@@ -3623,6 +3623,7 @@ model NidhiFinancialEvent {
   settlementPayout    NidhiDepositSettlement?        @relation("NidhiSettlementPayoutEvent")
   payoutAttempt       NidhiPayoutAttempt?            @relation("NidhiPayoutAttemptEvent")
   payoutReversal      NidhiPayoutAttempt?            @relation("NidhiPayoutAttemptReversal")
+  dividendDeclaration NidhiDividendDeclaration?      @relation("NidhiDividendDeclarationEvent")
 
   @@unique([tenantId, appType, kind, sourceRef, sequence], map: "nidhi_event_source_key")
   @@index([tenantId, appType, branchId, businessDate], map: "nidhi_event_branch_day_idx")
@@ -4267,6 +4268,98 @@ model NidhiTallyExportManifest {
 
   @@unique([tenantId, appType, branchId, periodFrom, periodTo, fileHash], map: "nidhi_tally_manifest_key")
   @@map("nidhi_tally_export_manifests")
+}
+
+model NidhiShareCertificate {
+  id              String   @id @default(cuid()) @db.VarChar(128)
+  tenantId        String   @map("tenant_id")
+  appType         String   @map("app_type") @db.VarChar(32)
+  branchId        String   @map("branch_id")
+  memberProfileId String   @map("member_profile_id") @db.VarChar(128)
+  allotmentId     String   @map("allotment_id") @db.VarChar(128)
+  serialNumber    String   @map("serial_number") @db.VarChar(64)
+  distinctiveFrom Int      @map("distinctive_from")
+  distinctiveTo   Int      @map("distinctive_to")
+  shareCount      Int      @map("share_count")
+  templateVersion String   @map("template_version") @db.VarChar(64)
+  artifactHash    String   @map("artifact_hash") @db.Char(64)
+  supersedesId    String?  @unique @map("supersedes_id") @db.VarChar(128)
+  status          String   @db.VarChar(32)
+  issuedBy        String   @map("issued_by")
+  issuedAt        DateTime @default(now()) @map("issued_at")
+
+  @@unique([tenantId, appType, serialNumber], map: "nidhi_share_certificate_serial_key")
+  @@index([tenantId, appType, branchId, memberProfileId], map: "nidhi_share_certificate_member_idx")
+  @@map("nidhi_share_certificates")
+}
+
+model NidhiShareTransfer {
+  id                 String   @id @default(cuid()) @db.VarChar(128)
+  tenantId           String   @map("tenant_id")
+  appType            String   @map("app_type") @db.VarChar(32)
+  branchId           String   @map("branch_id")
+  requestKey         String   @map("request_key") @db.VarChar(128)
+  fromMemberId       String   @map("from_member_id") @db.VarChar(128)
+  toMemberId         String   @map("to_member_id") @db.VarChar(128)
+  shares             Int
+  status             String   @db.VarChar(32)
+  reason             String   @db.VarChar(255)
+  makerId            String   @map("maker_id")
+  checkerId          String   @map("checker_id")
+  approvalDecisionId String   @unique @map("approval_decision_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, branchId, requestKey], map: "nidhi_share_transfer_request_key")
+  @@index([tenantId, appType, branchId, fromMemberId], map: "nidhi_share_transfer_from_idx")
+  @@map("nidhi_share_transfers")
+}
+
+model NidhiMemberExit {
+  id                 String   @id @default(cuid()) @db.VarChar(128)
+  tenantId           String   @map("tenant_id")
+  appType            String   @map("app_type") @db.VarChar(32)
+  branchId           String   @map("branch_id")
+  memberProfileId    String   @map("member_profile_id") @db.VarChar(128)
+  requestKey         String   @map("request_key") @db.VarChar(128)
+  exitType           String   @map("exit_type") @db.VarChar(32)
+  status             String   @db.VarChar(32)
+  blockerReason      String?  @map("blocker_reason") @db.VarChar(255)
+  claimantName       String?  @map("claimant_name") @db.VarChar(191)
+  evidenceHash       String   @map("evidence_hash") @db.Char(64)
+  makerId            String   @map("maker_id")
+  checkerId          String   @map("checker_id")
+  approvalDecisionId String   @unique @map("approval_decision_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, branchId, memberProfileId, requestKey], map: "nidhi_member_exit_request_key")
+  @@map("nidhi_member_exits")
+}
+
+model NidhiDividendDeclaration {
+  id                  String   @id @default(cuid()) @db.VarChar(128)
+  tenantId            String   @map("tenant_id")
+  appType             String   @map("app_type") @db.VarChar(32)
+  branchId            String   @map("branch_id")
+  fyCode              String   @map("fy_code") @db.VarChar(16)
+  resolutionRef       String   @map("resolution_ref") @db.VarChar(128)
+  recordDate          DateTime @map("record_date") @db.Date
+  distributableProfit Decimal  @map("distributable_profit") @db.Decimal(18, 2)
+  dividendRatePct     Decimal  @map("dividend_rate_pct") @db.Decimal(9, 6)
+  statutoryCapPct     Decimal  @map("statutory_cap_pct") @db.Decimal(9, 6)
+  eligibleShares      Int      @map("eligible_shares")
+  faceValue           Decimal  @map("face_value") @db.Decimal(18, 2)
+  totalGross          Decimal  @map("total_gross") @db.Decimal(18, 2)
+  status              String   @db.VarChar(32)
+  makerId             String   @map("maker_id")
+  checkerId           String   @map("checker_id")
+  approvalDecisionId  String   @unique @map("approval_decision_id")
+  declarationEventId  String?  @unique @map("declaration_event_id")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  declarationEvent NidhiFinancialEvent? @relation("NidhiDividendDeclarationEvent", fields: [declarationEventId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, fyCode, resolutionRef], map: "nidhi_dividend_declaration_key")
+  @@map("nidhi_dividend_declarations")
 }
 
 model NidhiDepositInstallment {

@@ -269,3 +269,10 @@
 - Implemented `lib/nidhi/banking/bankReconciliation.ts` (`exportNidhiBankPayoutFile`, `recordNidhiBankSplitMapping`, `exportNidhiTallyManifest` reusing `generateTallyXml`, `listNidhiBankAndTallySummaries`).
 - Added scoped `GET /api/v1/nidhi/banking`, `/nidhi?view=banking`, all 6 locales, `NIDHI-18` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_BANKING_TALLY.md`.
 - Verified 11-migration SQL apply with zero drift and `test:e2e-nidhi-ledger` (18/18) on `nidhi_sandbox_ci`. Live corporate banking and Tally sandbox import remain blocked pending client/CA/bank signoff.
+
+### 2026-12-05 — Developer 1 Step A5: Share Certificates, Transfers, Exit & Dividends (`feature/nidhi-share-lifecycle`)
+
+- Added migration `prisma/migrations/20261205140000_nidhi_share_lifecycle/migration.sql` (`NidhiShareCertificate`, `NidhiShareTransfer`, `NidhiMemberExit`, `NidhiDividendDeclaration` with immutability triggers), `dividend_payable`/`retained_earnings` in `lib/accounting/postingKeys.ts`, and `dividend_declared`/`dividend_paid` in `lib/accounting/nidhiPostingPlan.ts`.
+- Implemented `lib/nidhi/membership/shareLifecycle.ts` (`issueOrReprintNidhiShareCertificate`, `executeNidhiShareTransfer`, `executeNidhiMemberExit`, `declareNidhiDividend`, `listNidhiShareLifecycle`) and updated `nidhiMemberShareCount` (`lib/nidhi/membership/members.ts`) while preserving `NIDHI_SHARE_ALLOTMENT_MUST_REVERSE_FIRST`.
+- Added scoped `GET /api/v1/nidhi/share-lifecycle`, `/nidhi?view=share-lifecycle`, all 6 locales, `NIDHI-19` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_SHARE_LIFECYCLE.md`.
+- Verified 12-migration SQL apply with zero drift, `test:e2e-nidhi-ledger` (19/19), `typecheck`, `i18n:check`, `test:security`, and `test:calc-run` (185/185). Production financial execution remains disabled; CS/CA/legal/banking approvals remain explicit blockers.

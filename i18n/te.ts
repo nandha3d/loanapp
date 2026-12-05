@@ -65,6 +65,8 @@ export const te = {
     bankingAndTally: 'బ్యాంక్ & Tally',
     fileChecksum: 'ఫైల్ SHA-256',
     noBankingManifests: 'బ్యాంక్ ఎగుమతులు లేదా Tally మానిఫెస్ట్‌లు ఏవీ నమోదు కాలేదు.',
+    shareLifecycle: 'షేర్ సర్టిఫికెట్లు & డివిడెండ్లు',
+    noShareLifecycle: 'షేర్ సర్టిఫికెట్లు, బదిలీలు లేదా డివిడెండ్లు ఏవీ నమోదు కాలేదు.',
   },
   playStaff: {
     "organisation": "సంస్థ ఐడీ",

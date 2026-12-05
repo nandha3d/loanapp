@@ -65,6 +65,8 @@ export const ml = {
     bankingAndTally: 'ബാങ്കും Tally-യും',
     fileChecksum: 'ഫയൽ SHA-256',
     noBankingManifests: 'ബാങ്ക് എക്‌സ്‌പോർട്ടുകളോ Tally മാനിഫെസ്റ്റുകളോ രേഖപ്പെടുത്തിയിട്ടില്ല.',
+    shareLifecycle: 'ഷെയർ സർട്ടിഫിക്കറ്റും ഡിവിഡൻഡും',
+    noShareLifecycle: 'ഷെയർ സർട്ടിഫിക്കറ്റുകളോ കൈമാറ്റങ്ങളോ ഡിവിഡൻഡുകളോ രേഖപ്പെടുത്തിയിട്ടില്ല.',
   },
   playStaff: {
     "organisation": "സ്ഥാപന ഐഡി",
