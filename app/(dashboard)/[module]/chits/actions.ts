@@ -639,6 +639,64 @@ export async function activateChitGroup(groupId: string): Promise<{ ok: boolean;
   }
 }
 
+export async function saveChitGroupStatutoryDetailsAction(
+  groupId: string,
+  input: {
+    registrationNo?: string;
+    registrationDate?: string;
+    registrarOffice?: string;
+    bylawNo?: string;
+    commencementCertificate?: string;
+    approvedBankName?: string;
+    foremanName?: string;
+  },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { scope, group } = await loadScopedGroup(groupId);
+    assertChitCapability(canAdminChits(scope.role, scope.staffPermissions));
+    if (['completed', 'cancelled'].includes(group.status)) {
+      return { ok: false, error: `Cannot edit a ${group.status} chit group.` };
+    }
+    const parsedDate = input.registrationDate?.trim()
+      ? new Date(`${input.registrationDate.trim()}T00:00:00.000Z`)
+      : group.registrationDate;
+    if (parsedDate && Number.isNaN(parsedDate.getTime())) {
+      return { ok: false, error: 'Invalid registration date' };
+    }
+
+    const updatedData = {
+      registrationNo: input.registrationNo?.trim() || null,
+      registrationDate: parsedDate ?? null,
+      registrarOffice: input.registrarOffice?.trim() || null,
+      bylawNo: input.bylawNo?.trim() || null,
+      commencementCertificate: input.commencementCertificate?.trim() || null,
+      approvedBankName: input.approvedBankName?.trim() || null,
+      foremanName: input.foremanName?.trim() || null,
+    };
+
+    await prisma.$transaction(async (tx) => {
+      await tx.chitGroup.update({ where: { id: group.id }, data: updatedData });
+      await createChitAudit(tx, {
+        tenantId: scope.tenantId,
+        userId: scope.userId,
+        action: 'update',
+        entityType: 'chit_group',
+        entityId: group.id,
+        newValue: updatedData,
+      });
+    });
+
+    revalidatePath(modulePath(scope.appType, '/chits'));
+    revalidatePath(modulePath(scope.appType, `/chits/${group.id}`));
+    if (group.groupCode) {
+      revalidatePath(modulePath(scope.appType, `/chits/${group.groupCode}`));
+    }
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'Failed to save statutory details' };
+  }
+}
+
 export async function updateChitMemberDetails(memberId: string, formData: FormData) {
   const scope = await getWebChitScope();
   assertChitRole(scope.role, ['admin', 'superadmin', 'developer']);

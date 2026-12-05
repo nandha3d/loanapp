@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import {
   activateChitGroup,
   autoAssignChitTicketNumbers,
-  updateChitGroup,
+  saveChitGroupStatutoryDetailsAction,
 } from '@/app/(dashboard)/[module]/chits/actions';
 
 type LocaleKey = 'en' | 'ta' | 'hi' | 'te' | 'kn' | 'ml';
@@ -238,10 +238,11 @@ export default function ChitActivationGuideModal({
 
   if (!open) return null;
 
-  const rawList = errorText.includes('Missing/invalid:')
-    ? errorText.split('Missing/invalid:')[1].split(',').map((s) => s.trim()).filter(Boolean)
-    : errorText
-      ? [errorText]
+  const activeError = localError || errorText;
+  const rawList = activeError.includes('Missing/invalid:')
+    ? activeError.split('Missing/invalid:')[1].split(',').map((s) => s.trim()).filter(Boolean)
+    : activeError
+      ? [activeError]
       : [];
 
   const isStatutoryItem = (item: string) =>
@@ -256,20 +257,24 @@ export default function ChitActivationGuideModal({
     setBusy(true);
     setLocalError('');
     try {
-      const fd = new FormData();
-      fd.set('name', group.name);
-      fd.set('registrationNo', registrationNo.trim());
-      fd.set('registrationDate', registrationDate);
-      fd.set('registrarOffice', registrarOffice.trim());
-      fd.set('bylawNo', bylawNo.trim());
-      fd.set('commencementCertificate', commencementCertificate.trim());
-      fd.set('approvedBankName', approvedBankName.trim());
-      fd.set('foremanName', foremanName.trim());
-      await updateChitGroup(group.id, fd);
+      const saveRes = await saveChitGroupStatutoryDetailsAction(group.id, {
+        registrationNo,
+        registrationDate,
+        registrarOffice,
+        bylawNo,
+        commencementCertificate,
+        approvedBankName,
+        foremanName,
+      });
+      if (!saveRes.ok) {
+        setLocalError(saveRes.error || 'Failed to save statutory details');
+        return;
+      }
 
       const res = await activateChitGroup(group.id);
       if (!res.ok) {
         setLocalError(res.error || 'Activation still needs remaining items');
+        setShowRegForm(false);
       } else {
         onSuccess();
       }
