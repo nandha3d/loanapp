@@ -1287,6 +1287,17 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     });
     await fundNidhiFixedDeposit(checkerActor, matrix, misFd.id, fDec.id, fLine.id);
 
+    const accountMember = await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { ...scope, id: qualifiedMemberId } });
+    await prisma.customer.update({ where: { id: accountMember.customerId }, data: { pan: 'ABCDE1234F' } });
+    const withoutAccrual = await previewNidhiPeriodicPayouts(makerActor, { cutoffDate: firstPayoutDate });
+    assert.ok(withoutAccrual.blocked.some((row) => row.accountId === misFd.id && row.reason === 'NIDHI_PAYOUT_ACCRUED_LIABILITY_REQUIRED'));
+    for (const due of misProd.quote.payouts.filter(({ date: dueDate }) => dueDate <= todayStr)) {
+      const draft = await quoteNidhiDepositAccrual(makerActor, misFd.id, due.date);
+      assert.ok(draft);
+      const approval = await authorizePosting('payInterest', draft);
+      await postNidhiDepositAccrual(checkerActor, matrix, misFd.id, due.date, approval.id);
+    }
+
     // Without approved withholding policy -> preview blocks account
     const blockedPreview = await previewNidhiPeriodicPayouts(makerActor, { cutoffDate: firstPayoutDate });
     assert.ok(blockedPreview.blocked.some((b) => b.accountId === misFd.id && b.reason === 'NIDHI_WITHHOLDING_POLICY_REQUIRED'));
@@ -1343,9 +1354,17 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const payLine = await prisma.bankStatementLine.create({
       data: { statementId: stmt2.id, postingDate: new Date(`${firstPayoutDate}T00:00:00.000Z`), reference: payDraft.sourceRef, description: 'MIS payout', debit: att.netAmount.toFixed(2), credit: '0.00' },
     });
-    const confirmed = await runNidhiLedgerTransaction((tx) => confirmNidhiPayoutAttemptInTx(tx, checkerActor, matrix, {
+    const confirm = () => runNidhiLedgerTransaction((tx) => confirmNidhiPayoutAttemptInTx(tx, checkerActor, matrix, {
       attemptId: att.id, businessDate: firstPayoutDate, decisionId: payDec.id, settlementLineId: payLine.id,
     }));
+    const cif = await prisma.customer.findUniqueOrThrow({ where: { id: accountMember.customerId } });
+    await prisma.customer.update({ where: { id: cif.id }, data: { name: 'Synthetic changed beneficiary' } });
+    await assert.rejects(confirm(), /NIDHI_PAYOUT_BENEFICIARY_CHANGED/);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: payDraft.sourceRef } }), 0);
+    await prisma.customer.update({ where: { id: cif.id }, data: { name: cif.name } });
+    const [confirmed, confirmedReplay] = await Promise.all([confirm(), confirm()]);
+    assert.equal(confirmed.id, confirmedReplay.id);
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'SETTLED');
     assert.equal(confirmed.status, 'CONFIRMED');
     assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'SETTLED');
 
@@ -1364,6 +1383,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
       attemptId: att.id, businessDate: firstPayoutDate, decisionId: retDec.id, settlementLineId: retLine.id, reason: 'Account closed at beneficiary bank',
     }));
     assert.equal(returned.status, 'RETURNED');
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'RECONCILIATION_REQUIRED');
     assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'RETURNED');
     assert.ok((await listNidhiPayoutBatches(checkerActor)).length >= 1);
   });
