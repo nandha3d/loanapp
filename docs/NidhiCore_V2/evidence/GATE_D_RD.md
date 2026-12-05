@@ -20,3 +20,7 @@ On 5 December 2026, the original stack accepted a backdated ₹100 RD contributi
 Use `postNidhiRecurringReceiptInTx(tx, actor, matrix, input, decisionId)` when combining branch-cash RD posting with teller and receipt records. The service locks and checks scope, current authority, the immutable allocation intent and the entity ceiling inside the caller's transaction. Use `postNidhiRecurringReceipt` for a standalone posting. Both paths share the same implementation. Neither grants a new payment mode or exposes a financial HTTP write.
 
 The fresh EnvKit MySQL 8.4.4 run applied seven migrations with zero drift and passed all 14 tests. The regression simulates a teller rollback after the RD write and verifies that the contribution, journal event and allocation roll back. Another regression confirms that an approval made before posting the accrual cannot subsequently authorize the backdated receipt.
+
+## Synchronized stack verification
+
+The RD implementation tree at `be8732ae` includes both foundation `ff39da5b` and the membership fix `1054f508` in its ancestry. On 5 December 2026, `npm run test:full-regression` passed on this tree with seven real SQL migrations, zero Prisma drift and 14 of 14 MySQL tests. The same run exercised denial of a refund while the related shares stand allotted, denied a backdated receipt that would invalidate a posted accrual, and verified the caller-owned RD receipt rollback. All 185 calculation cases passed. Optional live HTTP cases were skipped because `E2E_BASE_URL` was unset.
