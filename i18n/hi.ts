@@ -68,6 +68,9 @@ export const hi = {
     itemCount: 'मदें',
     withholdingTax: 'स्रोत पर कर कटौती',
     noPayoutBatches: 'कोई भुगतान बैच दर्ज नहीं है।',
+    bankingAndTally: 'बैंक एवं Tally',
+    fileChecksum: 'फ़ाइल SHA-256',
+    noBankingManifests: 'कोई बैंक निर्यात या Tally मैनिफेस्ट दर्ज नहीं है।',
   },
   playStaff: {
     "organisation": "संगठन आईडी",

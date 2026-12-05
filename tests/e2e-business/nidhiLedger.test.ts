@@ -65,6 +65,12 @@ import {
   recordNidhiPayoutReturnInTx,
   recordNidhiPayoutOutcome,
 } from '../../lib/nidhi/payouts/payoutEngine';
+import {
+  exportNidhiBankPayoutFile,
+  exportNidhiTallyManifest,
+  listNidhiBankAndTallySummaries,
+} from '../../lib/nidhi/banking/bankReconciliation';
+import { quoteNidhiBankSplit, returnNidhiBankSplit, settleNidhiBankSplit } from '../../lib/nidhi/banking/bankSplitSettlement';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
 
@@ -1496,5 +1502,122 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: retryBatch.id } })).status, 'RECONCILIATION_REQUIRED');
     assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'RETURNED');
     assert.ok((await listNidhiPayoutBatches(checkerActor)).length >= 1);
+  });
+
+  await t.test('05_BANK_EXPORT_RECONCILIATION_TALLY: idempotent bank export, split mismatch rejection, and Tally manifest', async () => {
+    const todayStr = startOfBusinessDayUtc().toISOString().slice(0, 10);
+
+    const firstAccount = await prisma.nidhiDepositAccount.findFirstOrThrow({ where: { ...scope, requestKey: 'mis-payout-fd-1' } });
+    const openedOn = firstAccount.openedOn.toISOString().slice(0, 10);
+    const splitProduct = { ...productFixture, code: 'bank-split-mis-fd', effectiveFrom: openedOn };
+    const splitVersion = await proposeNidhiDepositProduct(makerActor, splitProduct);
+    const publication = await authorizeIntent('publishDepositProduct', splitVersion.id,
+      depositProductIntent(makerActor, splitVersion, splitProduct.code, splitProduct.kind));
+    await approveNidhiDepositProduct(checkerActor, splitVersion.id, publication.id);
+    const secondTerms = { openedOn, tenureMonths: firstAccount.tenureMonths, amount: '1000.00' };
+    const secondQuote = await quoteNidhiDeposit(makerActor, splitProduct.code, secondTerms);
+    const secondAccount = await applyNidhiDepositAccount(makerActor, {
+      ...secondTerms, memberId: qualifiedMemberId, productCode: splitProduct.code,
+      requestKey: 'mis-payout-fd-split', quoteHash: secondQuote.quoteHash, evidenceHash: 'c'.repeat(64),
+    });
+    const secondApproval = await authorizeIntent('openDeposit', secondAccount.id, depositAccountAdmissionIntent(makerActor, secondAccount));
+    await approveNidhiDepositAccount(checkerActor, secondAccount.id, secondApproval.id);
+    const funding = fixedDepositFundingDraft(secondAccount);
+    const fundingDecision = await authorizePosting('openDeposit', funding);
+    const fundingStatement = await prisma.bankStatement.findFirstOrThrow({ where: { fileName: 'mis-open.csv', bankAccountId: statement.bankAccountId } });
+    const fundingLine = await prisma.bankStatementLine.create({ data: {
+      statementId: fundingStatement.id, postingDate: firstAccount.openedOn, reference: funding.sourceRef,
+      description: 'Synthetic split fixture funding', debit: 0, credit: secondTerms.amount,
+    } });
+    await fundNidhiFixedDeposit(checkerActor, matrix, secondAccount.id, fundingDecision.id, fundingLine.id);
+    for (const due of secondQuote.quote.payouts.filter(({ date: dueDate }) => dueDate <= todayStr)) {
+      const draft = await quoteNidhiDepositAccrual(makerActor, secondAccount.id, due.date);
+      assert.ok(draft);
+      await postNidhiDepositAccrual(checkerActor, matrix, secondAccount.id, due.date, (await authorizePosting('payInterest', draft)).id);
+    }
+
+    // Use the second monthly payout cutoff (todayStr) for the existing MIS FD from 04_PAYOUTS_WITHHOLDING
+    const expBatch = await createNidhiPayoutBatch(makerActor, {
+      batchKey: 'mis-export-batch-002', businessDate: todayStr, cutoffDate: todayStr,
+    });
+    // Cannot export DRAFT batch
+    await assert.rejects(exportNidhiBankPayoutFile(checkerActor, expBatch.id), /NIDHI_BANK_EXPORT_BATCH_NOT_APPROVED/);
+
+    const expDec = await authorizeIntent('payInterest', expBatch.id, nidhiPayoutBatchIntentRef(makerActor, expBatch));
+    await approveNidhiPayoutBatch(checkerActor, expBatch.id, expBatch.payloadHash, expDec.id);
+
+    const exported1 = await exportNidhiBankPayoutFile(checkerActor, expBatch.id);
+    const exported2 = await exportNidhiBankPayoutFile(checkerActor, expBatch.id);
+    assert.equal(exported1.id, exported2.id);
+    assert.equal(exported1.fileHash, exported2.fileHash);
+    assert.match(exported1.artifactBody, /NOT_FOR_BANK_UPLOAD_SYNTHETIC_SANDBOX_ONLY/);
+
+    // Split mismatch rejected
+    const attemptIds = expBatch.attempts.map(({ id }) => id);
+    assert.ok(attemptIds.length > 1);
+    const wrongLine = await evidence('split-mismatch-ref', '1.00', '0.00');
+    await assert.rejects(quoteNidhiBankSplit(makerActor, { bankLineId: wrongLine.id, attemptIds }), /NIDHI_BANK_SPLIT_MISMATCH/);
+    const exactLine = await evidence('split-exact-ref', expBatch.totalNet.toFixed(2), '0.00');
+    const splitInput = { bankLineId: exactLine.id, attemptIds };
+    const quote = await quoteNidhiBankSplit(makerActor, splitInput);
+    const makerReview = await authorizeIntent('payInterest', quote.draft.subjectRef, quote.intentRef);
+    const posting = await authorizePosting('payInterest', quote.draft);
+    const execution = { ...splitInput, approvalDecisionId: makerReview.id, decisionId: posting.id };
+    await assert.rejects(settleNidhiBankSplit(checkerActor, matrix, { ...execution, decisionId: makerReview.id }), /NIDHI_LEDGER_POLICY_REQUIRED/);
+    assert.equal((await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: exactLine.id } })).matchedJournalLineId, null);
+    assert.equal(await prisma.nidhiBankSplitMapping.count({ where: { ...scope, bankLineId: exactLine.id } }), 0);
+    const [split, replay] = await Promise.all([
+      settleNidhiBankSplit(checkerActor, matrix, execution),
+      settleNidhiBankSplit(checkerActor, matrix, { ...execution, attemptIds: [...attemptIds].reverse() }),
+    ]);
+    assert.equal(split.eventId, replay.eventId);
+    assert.equal(await prisma.nidhiBankSplitMapping.count({ where: { ...scope, bankLineId: exactLine.id } }), attemptIds.length);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, bankEvidenceId: exactLine.id } }), 1);
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: expBatch.id } })).status, 'SETTLED');
+    await assert.rejects(settleNidhiBankSplit(checkerActor, matrix, { ...execution, decisionId: makerReview.id }), /NIDHI_BANK_SPLIT_REPLAY_CONFLICT/);
+    await assert.rejects(quoteNidhiAccrualCorrection(makerActor, {
+      accountId: secondAccount.id, requestKey: 'paid-split-repost', correctionType: 'REPOST_REVERSED_ACCRUAL',
+      businessDate: todayStr, valueDate: openedOn, reason: 'Synthetic paid split guard',
+    }), /NIDHI_ACCRUAL_PAID_ADJUSTMENT_BLOCKED/);
+
+    const reversal = { originalId: split.eventId, sourceRef: `payout-split-return-${split.eventId}`, sequence: 1, businessDate: todayStr };
+    const returnDecision = await authorizeIntent('correctFinancialEvent', quote.draft.subjectRef, nidhiReversalIntentRef(makerActor, reversal));
+    const returnLine = await evidence(reversal.sourceRef, '0.00', expBatch.totalNet.toFixed(2));
+    await assert.rejects(runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, {
+      ...reversal, decisionId: returnDecision.id, settlementLineId: returnLine.id,
+    })), /NIDHI_BANK_SPLIT_RETURN_REQUIRED/);
+    const returned = await returnNidhiBankSplit(checkerActor, {
+      eventId: split.eventId, businessDate: todayStr, settlementLineId: returnLine.id, decisionId: returnDecision.id,
+    });
+    assert.equal((await prisma.nidhiFinancialEvent.findUniqueOrThrow({ where: { id: returned.eventId } })).reversesEventId, split.eventId);
+    assert.equal(await prisma.nidhiPayoutAttempt.count({ where: { ...scope, splitSettlementEventId: split.eventId, status: 'RETURNED' } }), attemptIds.length);
+
+    // Tally export manifest (scoped to last month's payout date to avoid today's 10^16 overflow test fixture)
+    const tallyDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, date.getUTCDate())).toISOString().slice(0, 10);
+    const legacyVoucher = await prisma.journalEntry.create({ data: {
+      ...scope, entryDate: new Date(tallyDate), sourceType: 'manual', createdById: maker.id,
+      narration: 'Legacy voucher outside the Nidhi export',
+      totalDebit: '1.00', totalCredit: '1.00',
+      lines: { create: [
+        { accountId: chart.get(accounts.branch_cash)!, debit: '1.00', lineNo: 1 },
+        { accountId: chart.get(accounts.fd_liability)!, credit: '1.00', lineNo: 2 },
+      ] },
+    } });
+    const manifest = await exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate });
+    assert.equal((manifest.xmlPayload.match(/<VOUCHER /g) ?? []).length, manifest.voucherCount);
+    assert.equal((manifest.voucherIdsJson as string[]).length, manifest.voucherCount);
+    assert.equal((manifest.sourceEventIdsJson as string[]).length, manifest.voucherCount);
+    assert.ok(!(manifest.voucherIdsJson as string[]).includes(legacyVoucher.id));
+    assert.doesNotMatch(manifest.xmlPayload, /Legacy voucher outside the Nidhi export/);
+    await assert.rejects(exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate, ledgerVersion: 'unexpected-version' }),
+      /NIDHI_TALLY_LEDGER_VERSION_CONFLICT/);
+    assert.equal(manifest.totalDebit.toFixed(2), manifest.totalCredit.toFixed(2));
+    assert.ok(manifest.voucherCount > 0);
+    const manifestReplay = await exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate });
+    assert.equal(manifestReplay.id, manifest.id);
+
+    const summary = await listNidhiBankAndTallySummaries(checkerActor);
+    assert.ok(summary.bankExports.length >= 1);
+    assert.ok(summary.tallyManifests.length >= 1);
   });
 });

@@ -68,6 +68,9 @@ export const kn = {
     itemCount: 'ಐಟಂಗಳು',
     withholdingTax: 'ತೆರಿಗೆ ಕಡಿತ',
     noPayoutBatches: 'ಯಾವುದೇ ಪಾವತಿ ಬ್ಯಾಚ್‌ಗಳು ದಾಖಲಾಗಿಲ್ಲ.',
+    bankingAndTally: 'ಬ್ಯಾಂಕ್ ಮತ್ತು Tally',
+    fileChecksum: 'ಫೈಲ್ SHA-256',
+    noBankingManifests: 'ಯಾವುದೇ ಬ್ಯಾಂಕ್ ರಫ್ತು ಅಥವಾ Tally ಮ್ಯಾನಿಫೆಸ್ಟ್ ದಾಖಲಾಗಿಲ್ಲ.',
   },
   playStaff: {
     "organisation": "ಸಂಸ್ಥೆಯ ಐಡಿ",
