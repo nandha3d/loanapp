@@ -41,8 +41,8 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const code = err instanceof Error ? err.message : '';
     if (code === 'NIDHI_POLICY_AUTHORITY_DENIED') return fail(code, 403);
-    if (code === 'NIDHI_APPROVED_MEMBER_REQUIRED' || code === 'NIDHI_FD_EVIDENCE_REQUIRED' ||
-        code === 'NIDHI_LENDING_TERMS_AND_COLLATERAL_APPROVAL_REQUIRED') return fail(code, 422);
+    if (code === 'NIDHI_APPROVED_MEMBER_REQUIRED' || code === 'NIDHI_FD_EVIDENCE_REQUIRED') return fail(code, 404);
+    if (code === 'NIDHI_LENDING_TERMS_AND_COLLATERAL_APPROVAL_REQUIRED') return fail(code, 422);
     return fail('NIDHI_LOAN_QUOTE_FAILED', 500);
   }
 }

@@ -25,5 +25,6 @@ Implementation 7482cf126bd7c027ce86b076815845fc3be764d2 is based on Developer 2 
 - The new MySQL test checks approved membership, exact funded FD evidence, wrong-branch denial, RD rejection as collateral evidence, the quote hold and zero new financial events. Existing immutability and RD/share regression tests passed.
 - The 16 gate tests, security tests, 185 calculation cases, typecheck, targeted ESLint and six-language localization passed. The optional live HTTP checks skipped without E2E_BASE_URL.
 - Playwright in Edge verified the checker workbench at 390 px. It showed the synthetic FD's ₹100,000.00 posted principal with the awaiting-approval status. An unknown FD displayed the localized evidence error.
+- A live loopback smoke test authenticated the synthetic staff bearer. The exact FD remained blocked at 422 pending approved terms, wrong-branch and unknown FD requests returned 404, and an anonymous request returned 401.
 
 This slice makes no schema changes. Signed loan and collateral terms, persisted lien and valuation controls, sanctioned terms, authorized funding, servicing, NPA, closure and collateral release remain outstanding. Production financial execution stays disabled.
