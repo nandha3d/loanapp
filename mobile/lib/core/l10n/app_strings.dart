@@ -53,6 +53,46 @@ extension AppLangX on AppLang {
 ///
 /// Structure: key -> { 'en': ..., 'ta': ..., 'hi': ..., 'te': ..., 'kn': ..., 'ml': ... }
 const Map<String, Map<String, String>> kStrings = {
+  'nidhi.deposits': {
+    'en': 'Deposits',
+    'ta': 'வைப்புகள்',
+    'hi': 'जमा',
+    'te': 'డిపాజిట్లు',
+    'kn': 'ಠೇವಣಿಗಳು',
+    'ml': 'നിക്ഷേപങ്ങൾ',
+  },
+  'nidhi.fixedDeposit': {
+    'en': 'Fixed deposit',
+    'ta': 'நிலையான வைப்பு',
+    'hi': 'सावधि जमा',
+    'te': 'స్థిర డిపాజిట్',
+    'kn': 'ಸ್ಥಿರ ಠೇವಣಿ',
+    'ml': 'സ്ഥിര നിക്ഷേപം',
+  },
+  'nidhi.recurringDeposit': {
+    'en': 'Recurring deposit',
+    'ta': 'தொடர் வைப்பு',
+    'hi': 'आवर्ती जमा',
+    'te': 'ఆవర్తన డిపాజిట్',
+    'kn': 'ಆವರ್ತಕ ಠೇವಣಿ',
+    'ml': 'ആവർത്തന നിക്ഷേപം',
+  },
+  'nidhi.fundingPending': {
+    'en': 'Funding pending',
+    'ta': 'நிதியளிப்பு நிலுவையில் உள்ளது',
+    'hi': 'जमा राशि लंबित',
+    'te': 'నిధులు పెండింగ్‌లో ఉన్నాయి',
+    'kn': 'ಹಣ ಪಾವತಿ ಬಾಕಿಯಿದೆ',
+    'ml': 'തുക ലഭിക്കാനുണ്ട്',
+  },
+  'nidhi.maturityDate': {
+    'en': 'Maturity date',
+    'ta': 'முதிர்வு தேதி',
+    'hi': 'परिपक्वता तिथि',
+    'te': 'మెచ్యూరిటీ తేదీ',
+    'kn': 'ಮುಕ್ತಾಯ ದಿನಾಂಕ',
+    'ml': 'കാലാവധി തീയതി',
+  },
   'nidhi.members': {
     'en': 'Members',
     'ta': 'உறுப்பினர்கள்',

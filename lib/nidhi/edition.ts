@@ -64,6 +64,7 @@ const mobileSessionWrites = new Set([
 const mobileReads = new Set([
   '/api/v1/auth/me', '/api/v1/auth/me/branches', '/api/v1/customers', '/api/v1/loans',
   '/api/v1/nidhi/members',
+  '/api/v1/nidhi/deposits',
 ]);
 const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
 const webAuthReads = new Set(['/api/auth/csrf', '/api/auth/providers', '/api/auth/session']);
@@ -109,8 +110,8 @@ export function nidhiSandboxAccess(membersRead = false) {
   return {
     edition: 'NIDHI_CORE',
     productName: NIDHI_PRODUCT_NAME,
-    enabledModules: membersRead ? ['customers', 'loans', 'nidhi-members'] : ['customers', 'loans'],
-    capabilities: { ...capabilities, membersRead },
+    enabledModules: membersRead ? ['customers', 'loans', 'nidhi-members', 'nidhi-deposits'] : ['customers', 'loans'],
+    capabilities: { ...capabilities, membersRead, depositsRead: membersRead },
     gpsTrackingEnabled: false,
     npaEnabled: false,
     kycEnabled: false,

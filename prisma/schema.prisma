@@ -3614,6 +3614,8 @@ model NidhiFinancialEvent {
   shareSubscription NidhiShareApplication? @relation("NidhiShareSubscription")
   shareAllotment    NidhiShareAllotment? @relation("NidhiShareAllotment")
   shareRegister     NidhiShareTransaction? @relation("NidhiShareTransaction")
+  depositContribution NidhiDepositContribution?
+  depositAccrual      NidhiDepositAccrual?
 
   @@unique([tenantId, appType, kind, sourceRef, sequence], map: "nidhi_event_source_key")
   @@index([tenantId, appType, branchId, businessDate], map: "nidhi_event_branch_day_idx")
@@ -3674,6 +3676,7 @@ model NidhiMemberProfile {
   applications NidhiShareApplication[]
   allotments   NidhiShareAllotment[]
   shareEntries NidhiShareTransaction[]
+  deposits     NidhiDepositAccount[]
 
   @@unique([tenantId, appType, memberNumber], map: "nidhi_member_number_key")
   @@unique([tenantId, appType, legacyMemberId], map: "nidhi_member_legacy_key")
@@ -3854,8 +3857,87 @@ model NidhiDepositProductVersion {
 
   product NidhiDepositProduct @relation(fields: [tenantId, appType, branchId, productId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
   limits  NidhiDepositLimits  @relation(fields: [limitsId], references: [id], onDelete: Restrict)
+  accounts NidhiDepositAccount[]
 
   @@unique([tenantId, appType, branchId, productId, versionCode], map: "nidhi_deposit_version_code_key")
   @@index([tenantId, appType, branchId, productId, effectiveFrom, effectiveTo], map: "nidhi_deposit_effective_idx")
   @@map("nidhi_deposit_product_versions")
+}
+
+model NidhiDepositAccount {
+  id                 String    @id @default(cuid()) @db.VarChar(128)
+  tenantId           String    @map("tenant_id")
+  appType            String    @map("app_type") @db.VarChar(32)
+  branchId           String    @map("branch_id")
+  memberProfileId    String    @map("member_profile_id") @db.VarChar(128)
+  productVersionId   String    @map("product_version_id") @db.VarChar(128)
+  shareTermsId       String    @map("share_terms_id") @db.VarChar(128)
+  eligibleShareCount Int      @map("eligible_share_count")
+  accountNumber      String    @map("account_number") @db.VarChar(128)
+  requestKey         String    @map("request_key") @db.VarChar(128)
+  kind               String    @db.VarChar(2)
+  status             String
+  openedOn           DateTime  @map("opened_on") @db.Date
+  maturityDate       DateTime  @map("maturity_date") @db.Date
+  tenureMonths       Int       @map("tenure_months")
+  contractedAmount   Decimal   @map("contracted_amount") @db.Decimal(18, 2)
+  annualRate         Decimal   @map("annual_rate") @db.Decimal(9, 6)
+  quoteHash          String    @map("quote_hash") @db.Char(64)
+  evidenceHash       String    @map("evidence_hash") @db.Char(64)
+  nomineeRevision    String    @map("nominee_revision")
+  makerId            String    @map("maker_id")
+  checkerId          String?   @map("checker_id")
+  approvalDecisionId String?   @unique @map("approval_decision_id")
+  approvedAt         DateTime? @map("approved_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  memberProfile NidhiMemberProfile @relation(fields: [tenantId, appType, branchId, memberProfileId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+  productVersion NidhiDepositProductVersion @relation(fields: [productVersionId], references: [id], onDelete: Restrict)
+  contributions NidhiDepositContribution[]
+  accruals      NidhiDepositAccrual[]
+
+  @@unique([tenantId, appType, accountNumber], map: "nidhi_deposit_account_number_key")
+  @@unique([tenantId, appType, branchId, requestKey], map: "nidhi_deposit_account_request_key")
+  @@unique([tenantId, appType, branchId, id], map: "nidhi_deposit_account_scope_key")
+  @@index([tenantId, appType, branchId, maturityDate, id], map: "nidhi_deposit_maturity_idx")
+  @@index([tenantId, appType, branchId, memberProfileId, id], map: "nidhi_deposit_member_idx")
+  @@map("nidhi_deposit_accounts")
+}
+
+model NidhiDepositContribution {
+  id          String   @id @default(cuid()) @db.VarChar(128)
+  tenantId    String   @map("tenant_id")
+  appType     String   @map("app_type") @db.VarChar(32)
+  branchId    String   @map("branch_id")
+  accountId   String   @map("account_id") @db.VarChar(128)
+  requestKey  String   @map("request_key") @db.VarChar(128)
+  amount      Decimal  @db.Decimal(18, 2)
+  valueDate   DateTime @map("value_date") @db.Date
+  eventId     String   @unique @map("event_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  account NidhiDepositAccount @relation(fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+  event   NidhiFinancialEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, accountId, requestKey], map: "nidhi_deposit_contribution_request_key")
+  @@index([tenantId, appType, branchId, accountId, valueDate], map: "nidhi_deposit_contribution_day_idx")
+  @@map("nidhi_deposit_contributions")
+}
+
+model NidhiDepositAccrual {
+  id         String   @id @default(cuid()) @db.VarChar(128)
+  tenantId   String   @map("tenant_id")
+  appType    String   @map("app_type") @db.VarChar(32)
+  branchId   String   @map("branch_id")
+  accountId  String   @map("account_id") @db.VarChar(128)
+  through    DateTime @db.Date
+  amount     Decimal  @db.Decimal(18, 2)
+  eventId    String   @unique @map("event_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account NidhiDepositAccount @relation(fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+  event   NidhiFinancialEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, accountId, through], map: "nidhi_deposit_accrual_day_key")
+  @@map("nidhi_deposit_accruals")
 }

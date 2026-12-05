@@ -13,6 +13,7 @@ import SignOutButton from './SignOutButton';
 type Customer = { id: string; customerCode: string; name: string; phone: string };
 type Loan = { id: string; loanCode: string; customer: { name: string }; principalDisplay: string };
 type Member = { id: string; customerCode: string; memberNumber: string; name: string; membershipStatus: string; kycStatus: string; shareCount: number };
+type Deposit = { id: string; accountNumber: string; memberNumber: string; name: string; kind: 'FD' | 'RD'; status: string; maturityDate: string; postedPrincipal: string };
 type Branches = { activeBranchId: string; branches: { id: string; name: string }[] };
 type Search = { view?: string; branch?: string; q?: string; cursor?: string };
 
@@ -28,9 +29,10 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const query = typeof q === 'string' ? q.trim() : '';
   const loans = view === 'loans';
   const mayReadMembers = Boolean(sandboxPolicyReviewerRole(user.id)) && user.role !== 'agent';
-  if (view === 'members' && !mayReadMembers) notFound();
+  if ((view === 'members' || view === 'deposits') && !mayReadMembers) notFound();
   const members = view === 'members';
-  const resource = loans ? 'loans' : members ? 'members' : 'customers';
+  const deposits = view === 'deposits';
+  const resource = loans ? 'loans' : members ? 'members' : deposits ? 'deposits' : 'customers';
   const dict = await getDictionary(edition.tenantId);
   const token = await issueMobileToken({
     userId: user.id, tenantId: user.tenantId, appType: user.appType, role: user.role, branchId: user.branchId,
@@ -51,8 +53,8 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const filters = new URLSearchParams();
   if (query) filters.set('q', query);
   if (typeof cursor === 'string') filters.set('cursor', cursor);
-  const url = `/api/v1/${members ? 'nidhi/' : ''}${resource}?${filters.toString()}`;
-  const results = branches ? await read<(Customer | Loan | Member)[]>(url, activeBranch) : null;
+  const url = `/api/v1/${members || deposits ? 'nidhi/' : ''}${resource}?${filters.toString()}`;
+  const results = branches ? await read<(Customer | Loan | Member | Deposit)[]>(url, activeBranch) : null;
   const list = results?.data ?? [];
   const nextCursor = results?.pagination?.nextCursor;
   const href = (target: string, targetBranch: string | undefined, targetCursor?: string) => {
@@ -62,12 +64,14 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
     if (targetCursor) queryString.set('cursor', targetCursor);
     return `${NIDHI_WORKSPACE_PATH}?${queryString}`;
   };
-  const heading = loans ? dict.loansList.title : members ? dict.nidhi.members : dict.customersList.title;
+  const heading = loans ? dict.loansList.title : members ? dict.nidhi.members : deposits ? dict.nidhi.deposits : dict.customersList.title;
+  const depositColumns = [dict.nidhi.deposits, dict.nidhi.memberNumber, dict.customersList.name,
+    dict.loansList.principal, dict.nidhi.maturityDate, dict.customerProfile.status];
   const columns = loans
     ? [dict.loansList.loanId, dict.loansList.customer, dict.loansList.principal]
     : members ? [dict.nidhi.memberNumber, dict.customersList.customerId, dict.customersList.name,
       dict.nidhi.membership, dict.customerProfile.kycStatus, dict.nidhi.shares]
-      : [dict.customersList.customerId, dict.customersList.name, dict.customersList.phone];
+      : deposits ? depositColumns : [dict.customersList.customerId, dict.customersList.name, dict.customersList.phone];
 
   return (
     <main className="nidhi-workspace app-layout--microlending">
@@ -84,6 +88,9 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
         </Link>
         {mayReadMembers && <Link className="btn btn-secondary" href={href('members', activeBranch)} aria-current={members ? 'page' : undefined}>
           {dict.nidhi.members}
+        </Link>}
+        {mayReadMembers && <Link className="btn btn-secondary" href={href('deposits', activeBranch)} aria-current={deposits ? 'page' : undefined}>
+          {dict.nidhi.deposits}
         </Link>}
         <Link className="btn btn-secondary" href={href('loans', activeBranch)} aria-current={loans ? 'page' : undefined}>
           {dict.loansList.title}
@@ -105,7 +112,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
           <label className="nidhi-search">
             {dict.nidhi.search}
             <input className="form-control" name="q" type="search" defaultValue={query}
-              placeholder={loans ? dict.loansList.searchPlaceholder : members ? dict.nidhi.search : dict.customersList.searchPlaceholder} />
+              placeholder={loans ? dict.loansList.searchPlaceholder : members || deposits ? dict.nidhi.search : dict.customersList.searchPlaceholder} />
           </label>
           <button type="submit" className="btn btn-primary">{dict.customersList.filter}</button>
         </form>
@@ -116,6 +123,11 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
               {list.map((row) => {
                 const cells = 'loanCode' in row
                   ? [row.loanCode, row.customer.name, row.principalDisplay]
+                  : 'accountNumber' in row
+                    ? [`${row.kind === 'FD' ? dict.nidhi.fixedDeposit : dict.nidhi.recurringDeposit} ${row.accountNumber}`,
+                      row.memberNumber, row.name, `₹${row.postedPrincipal}`, row.maturityDate,
+                      row.status === 'active' ? dict.customersList.active
+                        : row.status === 'funding_pending' ? dict.nidhi.fundingPending : dict.nidhi.policyPending]
                   : 'memberNumber' in row
                     ? [row.memberNumber, row.customerCode, row.name,
                       row.membershipStatus === 'approved' ? dict.nidhi.policyApproved : dict.nidhi.policyPending,
@@ -129,7 +141,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
           </table>
         </div>
         {!list.length && <p className={results ? 'nidhi-empty' : 'nidhi-error'} role={results ? 'status' : 'alert'}>
-          {results ? (loans ? dict.loansList.noLoans : members ? dict.nidhi.noMembers : dict.customersList.noCustomers) : dict.nidhi.readError}
+          {results ? (loans ? dict.loansList.noLoans : members ? dict.nidhi.noMembers : deposits ? dict.nidhi.noDeposits : dict.customersList.noCustomers) : dict.nidhi.readError}
         </p>}
         {nextCursor && <div className="nidhi-page-link">
           <Link className="btn btn-secondary" href={href(resource, activeBranch, nextCursor)}>{dict.nidhi.next}</Link>

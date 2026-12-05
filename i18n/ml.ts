@@ -1,5 +1,11 @@
 export const ml = {
   nidhi: {
+    deposits: 'നിക്ഷേപങ്ങൾ',
+    fixedDeposit: 'സ്ഥിര നിക്ഷേപം',
+    recurringDeposit: 'ആവർത്തന നിക്ഷേപം',
+    fundingPending: 'തുക ലഭിക്കാനുണ്ട്',
+    noDeposits: 'നിക്ഷേപ അക്കൗണ്ടുകൾ കണ്ടെത്തിയില്ല.',
+    maturityDate: 'കാലാവധി തീയതി',
     members: 'അംഗങ്ങൾ',
     memberNumber: 'അംഗത്വ നമ്പർ',
     shares: 'ഓഹരികൾ',

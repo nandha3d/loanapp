@@ -23,6 +23,10 @@ import {
   approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsIntent, depositProductIntent,
   proposeNidhiDepositLimits, proposeNidhiDepositProduct, quoteNidhiDeposit,
 } from '../../lib/nidhi/deposits/products';
+import {
+  applyNidhiDepositAccount, approveNidhiDepositAccount, depositAccountAdmissionIntent, fixedDepositFundingDraft, fundNidhiFixedDeposit,
+} from '../../lib/nidhi/deposits/accounts';
+import { postNidhiDepositAccrual, quoteNidhiDepositAccrual } from '../../lib/nidhi/deposits/accrual';
 
 test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   const edition = getNidhiEdition();
@@ -437,7 +441,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     qualifiedMemberId = admitted.id;
     await assert.rejects(runNidhiLedgerTransaction((tx) => requireNidhiDepositShareEligibility(tx, checkerActor, admitted.id, 'RD')),
       /NIDHI_DEPOSIT_SHARES_REQUIRED/);
-    const nomineeData = { revision: 'nominee-rev-1', effectiveFrom: day, evidenceHash: 'e'.repeat(64),
+    const nomineeData = { revision: 'nominee-rev-1', effectiveFrom: '2020-01-01', evidenceHash: 'e'.repeat(64),
       nominees: [{ nomineeRef: 'synthetic-one', relationship: 'relative', sharePct: '60.25', minor: false },
         { nomineeRef: 'synthetic-two', relationship: 'relative', sharePct: '39.75', minor: true, guardianRef: 'synthetic-guardian' }] };
     const nominees = await proposeNidhiNominees(makerActor, admitted.id, nomineeData);
@@ -546,5 +550,57 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await assert.rejects(approveNidhiDepositProduct(checkerActor, overlap.id, overlapDecision.id), /NIDHI_DEPOSIT_VERSION_OVERLAP/);
     await assert.rejects(prisma.nidhiDepositProductVersion.update({ where: { id: proposed.id }, data: { evidenceHash: '0'.repeat(64) } }),
       /IMMUTABLE_NIDHI_DEPOSIT_VERSION/);
+  });
+
+  await t.test('Gate D FD: account approval, matched lump-sum funding, and exact accrual are atomic and replay safe', async () => {
+    const opening = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 10));
+    const openedOn = opening.toISOString().slice(0, 10);
+    const nextDay = new Date(Date.UTC(opening.getUTCFullYear(), opening.getUTCMonth(), 11));
+    const accruedThrough = nextDay.toISOString().slice(0, 10);
+    await prisma.accountingPeriod.create({ data: {
+      tenantId, appType, periodKey: openedOn.slice(0, 7),
+      periodFrom: new Date(Date.UTC(opening.getUTCFullYear(), opening.getUTCMonth(), 1)),
+      periodTo: new Date(Date.UTC(opening.getUTCFullYear(), opening.getUTCMonth() + 1, 0)), fiscalYear: 'synthetic',
+    } });
+    const fixture = { ...productFixture, code: 'synthetic-accrual-fd', effectiveFrom: openedOn,
+      terms: { ...productFixture.terms, calculation: 'SIMPLE_ACTUAL_365' as const } };
+    const version = await proposeNidhiDepositProduct(makerActor, fixture);
+    const publication = await authorizeIntent('publishDepositProduct', version.id,
+      depositProductIntent(makerActor, version, fixture.code, fixture.kind));
+    await approveNidhiDepositProduct(checkerActor, version.id, publication.id);
+    const input = { openedOn, tenureMonths: 12, amount: '100000.00' };
+    const quoted = await quoteNidhiDeposit(makerActor, fixture.code, input);
+    const requested = { ...input, memberId: qualifiedMemberId, productCode: fixture.code, quoteHash: quoted.quoteHash,
+      requestKey: 'fd-opening-one', evidenceHash: 'b'.repeat(64) };
+    await assert.rejects(applyNidhiDepositAccount(makerActor, { ...requested, amount: '100001' }), /NIDHI_DEPOSIT_REQUOTE/);
+    const account = await applyNidhiDepositAccount(makerActor, requested);
+    assert.equal((await applyNidhiDepositAccount(makerActor, requested)).id, account.id);
+    const admission = await authorizeIntent('openDeposit', account.id, depositAccountAdmissionIntent(makerActor, account));
+    await assert.rejects(approveNidhiDepositAccount(makerActor, account.id, admission.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const approved = await approveNidhiDepositAccount(checkerActor, account.id, admission.id);
+    assert.equal(approved.status, 'funding_pending');
+    assert.equal(await prisma.nidhiDepositContribution.count({ where: { ...scope, accountId: account.id } }), 0);
+    const draft = fixedDepositFundingDraft(account);
+    const funding = await authorizePosting('openDeposit', draft);
+    const openingStatement = await prisma.bankStatement.create({ data: {
+      bankAccountId: bank.id, fileName: 'synthetic-historical-fd.csv', fileFormat: 'csv',
+      statementFrom: opening, statementTo: opening, openingBalance: 0, closingBalance: 100000, importedById: maker.id,
+    } });
+    const bankLine = await prisma.bankStatementLine.create({ data: {
+      statementId: openingStatement.id, postingDate: opening, reference: draft.sourceRef,
+      description: 'Synthetic FD opening', debit: '0', credit: '100000',
+    } });
+    const fund = () => fundNidhiFixedDeposit(checkerActor, matrix, account.id, funding.id, bankLine.id);
+    const [first, replay] = await Promise.all([fund(), fund()]);
+    assert.equal(first.id, replay.id);
+    assert.equal(first.amount.toFixed(2), '100000.00');
+    const accrual = await quoteNidhiDepositAccrual(makerActor, account.id, accruedThrough);
+    assert.equal(accrual?.components.interest, '28.08');
+    assert.ok(accrual);
+    const approval = await authorizePosting('payInterest', accrual);
+    const post = () => postNidhiDepositAccrual(checkerActor, matrix, account.id, accruedThrough, approval.id);
+    const [record, retried] = await Promise.all([post(), post()]);
+    assert.equal(record.id, retried.id);
+    assert.equal(record.amount.toFixed(2), '28.08');
   });
 });
