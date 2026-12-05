@@ -461,9 +461,9 @@ export function approveNidhiPayoutBatch(actor: Actor, batchId: string, expectedP
       where: { id: batchId, ...scope },
       include: { attempts: true },
     });
+    if (batch.payloadHash !== expectedPayloadHash) throw new Error('NIDHI_PAYOUT_BATCH_TAMPERED');
     if (batch.status === 'APPROVED' && batch.approvalDecisionId === decisionId) return batch;
     if (batch.status !== 'DRAFT') throw new Error('NIDHI_PAYOUT_BATCH_STATE');
-    if (batch.payloadHash !== expectedPayloadHash) throw new Error('NIDHI_PAYOUT_BATCH_TAMPERED');
 
     await requireNidhiSandboxDecision(
       tx,
@@ -486,6 +486,132 @@ export function approveNidhiPayoutBatch(actor: Actor, batchId: string, expectedP
       include: { attempts: true },
     });
   });
+}
+
+const payoutOutcomeSchema = z.object({
+  attemptId: nidhiReference,
+  result: z.enum(['UNKNOWN', 'FAILED']),
+  observedOn: z.iso.date(),
+  evidenceHash: nidhiEvidenceHash,
+  decisionId: nidhiReference,
+}).strict();
+
+export function nidhiPayoutOutcomeIntentRef(actor: Actor, outcome: Omit<z.infer<typeof payoutOutcomeSchema>, 'decisionId'>) {
+  return nidhiApprovalIntentRef(actor, 'payInterest', outcome.attemptId, [outcome.result, outcome.observedOn, outcome.evidenceHash]);
+}
+
+export function recordNidhiPayoutOutcome(actor: Actor, input: z.input<typeof payoutOutcomeSchema>) {
+  const outcome = payoutOutcomeSchema.parse(input);
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor);
+    const attempt = await tx.nidhiPayoutAttempt.findFirstOrThrow({
+      where: { ...scope, id: outcome.attemptId }, include: { batch: true, obligation: true },
+    });
+    const observedOn = sandboxLedgerBusinessDay(outcome.observedOn);
+    const existing = await tx.nidhiPayoutAttemptOutcome.findUnique({
+      where: { attemptId_result: { attemptId: attempt.id, result: outcome.result } },
+    });
+    if (existing) {
+      if (existing.decisionId !== outcome.decisionId || existing.observedOn.getTime() !== observedOn.getTime() ||
+          existing.evidenceHash !== outcome.evidenceHash) throw new Error('NIDHI_PAYOUT_OUTCOME_CONFLICT');
+      return existing;
+    }
+    const allowed = attempt.status === 'EXPORTED' || (attempt.status === 'UNKNOWN' && outcome.result === 'FAILED');
+    if (!allowed || attempt.activeObligationId !== attempt.obligationId || observedOn < attempt.batch.businessDate ||
+        attempt.financialEventId || attempt.bankLineId ||
+        !['APPROVED', 'UNKNOWN'].includes(attempt.obligation.status)) throw new Error('NIDHI_PAYOUT_OUTCOME_STATE');
+    if (attempt.status === 'UNKNOWN' && await tx.nidhiPayoutAttemptOutcome.findFirst({
+      where: { attemptId: attempt.id, result: 'UNKNOWN', observedOn: { gt: observedOn } }, select: { id: true },
+    })) throw new Error('NIDHI_PAYOUT_OUTCOME_STATE');
+    const makerId = await requireNidhiSandboxDecision(tx, actor, outcome.decisionId, attempt.id,
+      'payInterest', nidhiPayoutOutcomeIntentRef(actor, outcome));
+    const result = await tx.nidhiPayoutAttemptOutcome.create({ data: {
+      ...scope, attemptId: attempt.id, result: outcome.result, observedOn, evidenceHash: outcome.evidenceHash,
+      decisionId: outcome.decisionId, makerId, checkerId: actor.userId,
+    } });
+    await tx.nidhiPayoutAttempt.update({
+      where: { id: attempt.id },
+      data: { status: outcome.result, activeObligationId: outcome.result === 'UNKNOWN' ? attempt.obligationId : null },
+    });
+    await tx.nidhiPayoutObligation.update({
+      where: { id: attempt.obligationId }, data: { status: outcome.result === 'UNKNOWN' ? 'UNKNOWN' : 'APPROVED' },
+    });
+    await refreshNidhiPayoutBatch(tx, scope, attempt.batchId);
+    return result;
+  });
+}
+
+const payoutRetrySchema = z.object({
+  failedAttemptId: nidhiReference,
+  batchKey: nidhiReference,
+  businessDate: z.iso.date(),
+}).strict();
+
+export function createNidhiPayoutRetryBatch(actor: Actor, input: z.input<typeof payoutRetrySchema>) {
+  const request = payoutRetrySchema.parse(input);
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const date = sandboxLedgerBusinessDay(request.businessDate);
+    const failed = await tx.nidhiPayoutAttempt.findFirstOrThrow({
+      where: { ...scope, id: request.failedAttemptId }, include: { obligation: true },
+    });
+    const failure = await tx.nidhiPayoutAttemptOutcome.findUnique({
+      where: { attemptId_result: { attemptId: failed.id, result: 'FAILED' } },
+    });
+    if (!failure || failed.status !== 'FAILED' || date < failure.observedOn) throw new Error('NIDHI_PAYOUT_RETRY_NOT_AVAILABLE');
+    const nextAttemptNo = failed.attemptNo + 1;
+    const payloadHash = createHash('sha256').update(JSON.stringify([scope, request, failed.obligationId, nextAttemptNo,
+      failed.grossAmount.toFixed(2), failed.taxAmount.toFixed(2), failed.netAmount.toFixed(2), failure.id])).digest('hex');
+    const existing = await tx.nidhiPayoutBatch.findUnique({
+      where: { tenantId_appType_branchId_batchKey: { ...scope, batchKey: request.batchKey } }, include: { attempts: true },
+    });
+    if (existing) {
+      if (existing.payloadHash !== payloadHash) throw new Error('NIDHI_PAYOUT_BATCH_CONFLICT');
+      return existing;
+    }
+    if (failed.obligation.status !== 'APPROVED' || await tx.nidhiPayoutAttempt.findFirst({
+      where: { ...scope, obligationId: failed.obligationId, attemptNo: { gte: nextAttemptNo } }, select: { id: true },
+    })) throw new Error('NIDHI_PAYOUT_RETRY_NOT_AVAILABLE');
+    await requirePayoutAttemptBacking(tx, actor, failed, date);
+    return tx.nidhiPayoutBatch.create({
+      data: {
+        ...scope, batchKey: request.batchKey, payoutType: 'PERIODIC_INTEREST', businessDate: date, status: 'DRAFT',
+        totalGross: failed.grossAmount, totalTax: failed.taxAmount, totalNet: failed.netAmount, itemCount: 1,
+        payloadHash, makerId: actor.userId,
+        attempts: { create: {
+          ...scope, obligationId: failed.obligationId, activeObligationId: failed.obligationId, attemptNo: nextAttemptNo,
+          grossAmount: failed.grossAmount, taxAmount: failed.taxAmount, netAmount: failed.netAmount, status: 'CREATED',
+        } },
+      },
+      include: { attempts: true },
+    });
+  });
+}
+
+async function refreshNidhiPayoutBatch(tx: Tx, scope: { tenantId: string; appType: string; branchId: string }, id: string) {
+  const attempts = await tx.nidhiPayoutAttempt.findMany({ where: { ...scope, batchId: id }, select: { status: true } });
+  let status = 'PARTIALLY_SETTLED';
+  if (attempts.every((attempt) => attempt.status === 'CONFIRMED')) status = 'SETTLED';
+  else if (attempts.every((attempt) => attempt.status === 'FAILED')) status = 'FAILED';
+  else if (attempts.some((attempt) => ['UNKNOWN', 'FAILED', 'RETURNED'].includes(attempt.status))) status = 'RECONCILIATION_REQUIRED';
+  await tx.nidhiPayoutBatch.update({ where: { ...scope, id }, data: { status } });
+}
+
+async function requirePayoutAttemptBacking(
+  tx: Tx,
+  actor: Actor,
+  attempt: { grossAmount: Prisma.Decimal; obligation: { accountId: string | null; sourceType: string; periodCutoff: Date; beneficiarySnapshot: Prisma.JsonValue } },
+  date: Date,
+) {
+  if (attempt.obligation.sourceType !== 'DEPOSIT_PERIOD' || !attempt.obligation.accountId || attempt.obligation.periodCutoff > date) {
+    throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
+  }
+  const verified = await requirePeriodicPayoutBacking(tx, actor, attempt.obligation.accountId,
+    attempt.obligation.periodCutoff.toISOString().slice(0, 10), attempt.grossAmount.toFixed(2), date);
+  const snapshot = attempt.obligation.beneficiarySnapshot as Record<string, unknown>;
+  if (Object.entries(verified).some(([key, value]) => snapshot[key] !== value)) throw new Error('NIDHI_PAYOUT_BENEFICIARY_CHANGED');
 }
 
 export async function confirmNidhiPayoutAttemptInTx(
@@ -515,24 +641,18 @@ export async function confirmNidhiPayoutAttemptInTx(
     if (!prior) throw new Error('NIDHI_PAYOUT_ATTEMPT_REPLAY_CONFLICT');
     return attempt;
   }
-  if (!['CREATED', 'EXPORTED'].includes(attempt.status)) throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
-  if (!['APPROVED', 'EXPORTED', 'PARTIALLY_SETTLED'].includes(attempt.batch.status)) {
+  if (!['CREATED', 'EXPORTED', 'UNKNOWN'].includes(attempt.status) || attempt.activeObligationId !== attempt.obligationId) {
+    throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
+  }
+  if (!['APPROVED', 'EXPORTED', 'PARTIALLY_SETTLED', 'RECONCILIATION_REQUIRED'].includes(attempt.batch.status)) {
     throw new Error('NIDHI_PAYOUT_BATCH_STATE');
   }
 
   const bDate = sandboxLedgerBusinessDay(input.businessDate);
   await openSandboxLedgerPeriod(tx, actor, bDate);
 
-  if (attempt.obligation.sourceType !== 'DEPOSIT_PERIOD' || !attempt.obligation.accountId ||
-      attempt.obligation.status !== 'APPROVED' || attempt.obligation.periodCutoff > bDate) {
-    throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
-  }
-  const verified = await requirePeriodicPayoutBacking(tx, actor, attempt.obligation.accountId,
-    attempt.obligation.periodCutoff.toISOString().slice(0, 10), attempt.grossAmount.toFixed(2), bDate);
-  const snapshot = attempt.obligation.beneficiarySnapshot as Record<string, unknown>;
-  if (Object.entries(verified).some(([key, value]) => snapshot[key] !== value)) {
-    throw new Error('NIDHI_PAYOUT_BENEFICIARY_CHANGED');
-  }
+  if (!['APPROVED', 'UNKNOWN'].includes(attempt.obligation.status)) throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
+  await requirePayoutAttemptBacking(tx, actor, attempt, bDate);
 
   const components: Record<string, string> = { net: attempt.netAmount.toFixed(2) };
   if (attempt.taxAmount.gt(0)) components.withholding = attempt.taxAmount.toFixed(2);
@@ -562,11 +682,7 @@ export async function confirmNidhiPayoutAttemptInTx(
       financialEventId: event.id,
     },
   });
-  const outstanding = await tx.nidhiPayoutAttempt.count({ where: { ...scope, batchId: attempt.batchId, status: { not: 'CONFIRMED' } } });
-  await tx.nidhiPayoutBatch.update({
-    where: { ...scope, id: attempt.batchId },
-    data: { status: outstanding > 0 ? 'PARTIALLY_SETTLED' : 'SETTLED' },
-  });
+  await refreshNidhiPayoutBatch(tx, scope, attempt.batchId);
   return updated;
 }
 
@@ -588,7 +704,15 @@ export async function recordNidhiPayoutReturnInTx(
     where: { id: input.attemptId, ...scope },
     include: { obligation: true },
   });
-  if (attempt.status === 'RETURNED') return attempt;
+  if (attempt.status === 'RETURNED') {
+    const reversal = await tx.nidhiFinancialEvent.findFirst({
+      where: { ...scope, id: attempt.reversalEventId ?? '', policyDecisionId: input.decisionId,
+        bankEvidenceId: input.settlementLineId, businessDate: sandboxLedgerBusinessDay(input.businessDate) },
+      select: { id: true },
+    });
+    if (!reversal || attempt.failureReason !== input.reason) throw new Error('NIDHI_PAYOUT_RETURN_REPLAY_CONFLICT');
+    return attempt;
+  }
   if (attempt.status !== 'CONFIRMED' || !attempt.financialEventId) {
     throw new Error('NIDHI_PAYOUT_ATTEMPT_NOT_RETURNABLE');
   }

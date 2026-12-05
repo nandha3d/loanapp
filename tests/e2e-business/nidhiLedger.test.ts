@@ -55,11 +55,14 @@ import {
   approveNidhiWithholdingPolicy,
   confirmNidhiPayoutAttemptInTx,
   createNidhiPayoutBatch,
+  createNidhiPayoutRetryBatch,
   listNidhiPayoutBatches,
   nidhiPayoutBatchIntentRef,
+  nidhiPayoutOutcomeIntentRef,
   previewNidhiPeriodicPayouts,
   proposeNidhiWithholdingPolicy,
   recordNidhiPayoutReturnInTx,
+  recordNidhiPayoutOutcome,
 } from '../../lib/nidhi/payouts/payoutEngine';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
@@ -1361,7 +1364,44 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(approvedBatch.status, 'APPROVED');
 
     // Confirm attempt with bank evidence
-    const att = approvedBatch.attempts.find((a) => a.netAmount.gt(0))!;
+    const first = approvedBatch.attempts.find((a) => a.netAmount.gt(0))!;
+    // Simulate a completed export in this payout-only branch. Banking export joins the stack in the next PR.
+    await prisma.nidhiPayoutAttempt.update({ where: { id: first.id }, data: { status: 'EXPORTED' } });
+    await prisma.nidhiPayoutBatch.update({ where: { id: batch.id }, data: { status: 'EXPORTED' } });
+    const retry = { failedAttemptId: first.id, batchKey: 'mis-retry-001', businessDate: todayStr };
+    const unknown = { attemptId: first.id, result: 'UNKNOWN' as const, observedOn: todayStr, evidenceHash: 'a'.repeat(64) };
+    const unknownDecision = await authorizeIntent('payInterest', first.id, nidhiPayoutOutcomeIntentRef(makerActor, unknown));
+    const unknownInput = { ...unknown, decisionId: unknownDecision.id };
+    await assert.rejects(recordNidhiPayoutOutcome(makerActor, unknownInput), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const [observed, outcomeReplay] = await Promise.all([
+      recordNidhiPayoutOutcome(checkerActor, unknownInput), recordNidhiPayoutOutcome(checkerActor, unknownInput),
+    ]);
+    assert.equal(observed.id, outcomeReplay.id);
+    assert.equal(observed.makerId, maker.id);
+    assert.equal(observed.checkerId, checker.id);
+    assert.equal((await prisma.nidhiPayoutAttempt.findUniqueOrThrow({ where: { id: first.id } })).activeObligationId, first.obligationId);
+    await assert.rejects(createNidhiPayoutRetryBatch(makerActor, retry), /NIDHI_PAYOUT_RETRY_NOT_AVAILABLE/);
+    await assert.rejects(recordNidhiPayoutOutcome(checkerActor, { ...unknownInput, evidenceHash: 'b'.repeat(64) }),
+      /NIDHI_PAYOUT_OUTCOME_CONFLICT/);
+
+    const failed = { ...unknown, result: 'FAILED' as const, evidenceHash: 'c'.repeat(64) };
+    const failedDecision = await authorizeIntent('payInterest', first.id, nidhiPayoutOutcomeIntentRef(makerActor, failed));
+    await assert.rejects(recordNidhiPayoutOutcome(checkerActor, { ...failed, decisionId: unknownDecision.id }),
+      /NIDHI_LEDGER_POLICY_REQUIRED/);
+    const rejected = await recordNidhiPayoutOutcome(checkerActor, { ...failed, decisionId: failedDecision.id });
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'FAILED');
+    await assert.rejects(prisma.nidhiPayoutAttemptOutcome.delete({ where: { id: rejected.id } }), /IMMUTABLE_NIDHI_PAYOUT_OUTCOME/);
+    const [retryBatch, retryReplay] = await Promise.all([
+      createNidhiPayoutRetryBatch(makerActor, retry), createNidhiPayoutRetryBatch(makerActor, retry),
+    ]);
+    assert.equal(retryBatch.id, retryReplay.id);
+    await assert.rejects(createNidhiPayoutRetryBatch(makerActor, { ...retry, batchKey: 'mis-retry-other' }),
+      /NIDHI_PAYOUT_RETRY_NOT_AVAILABLE/);
+    const retryDecision = await authorizeIntent('payInterest', retryBatch.id, nidhiPayoutBatchIntentRef(makerActor, retryBatch));
+    const retryApproved = await approveNidhiPayoutBatch(checkerActor, retryBatch.id, retryBatch.payloadHash, retryDecision.id);
+    const [att] = retryApproved.attempts;
+    assert.equal(att.attemptNo, 2);
+    assert.equal(att.obligationId, first.obligationId);
     const obl = await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: att.obligationId } });
     const payDraft = {
       kind: 'interest_paid' as const,
@@ -1388,7 +1428,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await prisma.customer.update({ where: { id: cif.id }, data: { name: cif.name } });
     const [confirmed, confirmedReplay] = await Promise.all([confirm(), confirm()]);
     assert.equal(confirmed.id, confirmedReplay.id);
-    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'SETTLED');
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: retryBatch.id } })).status, 'SETTLED');
     assert.equal(confirmed.status, 'CONFIRMED');
     assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'SETTLED');
 
@@ -1407,7 +1447,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
       attemptId: att.id, businessDate: firstPayoutDate, decisionId: retDec.id, settlementLineId: retLine.id, reason: 'Account closed at beneficiary bank',
     }));
     assert.equal(returned.status, 'RETURNED');
-    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'RECONCILIATION_REQUIRED');
+    assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: retryBatch.id } })).status, 'RECONCILIATION_REQUIRED');
     assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'RETURNED');
     assert.ok((await listNidhiPayoutBatches(checkerActor)).length >= 1);
   });

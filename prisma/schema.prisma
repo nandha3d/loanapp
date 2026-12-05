@@ -4200,10 +4200,30 @@ model NidhiPayoutAttempt {
   batch          NidhiPayoutBatch      @relation(fields: [batchId], references: [id], onDelete: Restrict)
   financialEvent NidhiFinancialEvent?  @relation("NidhiPayoutAttemptEvent", fields: [financialEventId], references: [id], onDelete: Restrict)
   reversalEvent  NidhiFinancialEvent?  @relation("NidhiPayoutAttemptReversal", fields: [reversalEventId], references: [id], onDelete: Restrict)
+  outcomes       NidhiPayoutAttemptOutcome[]
 
   @@unique([obligationId, attemptNo], map: "nidhi_payout_attempt_seq_key")
   @@index([tenantId, appType, branchId, batchId, status], map: "nidhi_payout_attempt_batch_idx")
   @@map("nidhi_payout_attempts")
+}
+
+model NidhiPayoutAttemptOutcome {
+  id           String   @id @default(cuid()) @db.VarChar(128)
+  tenantId     String   @map("tenant_id")
+  appType      String   @map("app_type") @db.VarChar(32)
+  branchId     String   @map("branch_id")
+  attemptId    String   @map("attempt_id") @db.VarChar(128)
+  result       String   @db.VarChar(32)
+  evidenceHash String   @map("evidence_hash") @db.Char(64)
+  observedOn   DateTime @map("observed_on") @db.Date
+  decisionId   String   @unique(map: "nidhi_payout_outcome_decision_key") @map("decision_id")
+  makerId      String   @map("maker_id")
+  checkerId    String   @map("checker_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  attempt      NidhiPayoutAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict, map: "nidhi_payout_outcome_attempt_fkey")
+
+  @@unique([attemptId, result], map: "nidhi_payout_outcome_result_key")
+  @@map("nidhi_payout_attempt_outcomes")
 }
 
 model NidhiDepositInstallment {
