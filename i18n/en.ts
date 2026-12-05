@@ -62,6 +62,9 @@ export const en = {
     itemCount: 'Items',
     withholdingTax: 'Withholding tax',
     noPayoutBatches: 'No payout batches recorded.',
+    bankingAndTally: 'Bank & Tally',
+    fileChecksum: 'File SHA-256',
+    noBankingManifests: 'No bank exports or Tally manifests recorded.',
   },
   playStaff: {
     "organisation": "Organisation ID",

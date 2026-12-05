@@ -262,3 +262,10 @@
 - Implemented `lib/nidhi/payouts/payoutEngine.ts` (`proposeNidhiWithholdingPolicy`, `approveNidhiWithholdingPolicy`, `computeEntityWithholdingInTx`, `previewNidhiPeriodicPayouts`, `createNidhiPayoutBatch`, `approveNidhiPayoutBatch`, `confirmNidhiPayoutAttemptInTx`, `recordNidhiPayoutReturnInTx`, `listNidhiPayoutBatches`).
 - Added scoped `GET /api/v1/nidhi/payouts`, `/nidhi?view=payouts`, all 6 locales, `NIDHI-17` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_PAYOUTS.md`.
 - Verified 10-migration SQL apply with zero drift and `test:e2e-nidhi-ledger` (17/17) on `nidhi_sandbox_ci`. Production financial execution remains disabled.
+
+### 2026-12-05 — Developer 1 Step A4: Corporate Bank Export, Split Mapping & Tally Manifest (`feature/nidhi-accounting-banking`)
+
+- Added migration `prisma/migrations/20261205130000_nidhi_banking_tally/migration.sql` (`NidhiBankExportBatch`, `NidhiBankSplitMapping`, `NidhiTallyExportManifest` with immutability triggers).
+- Implemented `lib/nidhi/banking/bankReconciliation.ts` (`exportNidhiBankPayoutFile`, `recordNidhiBankSplitMapping`, `exportNidhiTallyManifest` reusing `generateTallyXml`, `listNidhiBankAndTallySummaries`).
+- Added scoped `GET /api/v1/nidhi/banking`, `/nidhi?view=banking`, all 6 locales, `NIDHI-18` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_BANKING_TALLY.md`.
+- Verified 11-migration SQL apply with zero drift and `test:e2e-nidhi-ledger` (18/18) on `nidhi_sandbox_ci`. Live corporate banking and Tally sandbox import remain blocked pending client/CA/bank signoff.

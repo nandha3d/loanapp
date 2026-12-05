@@ -59,6 +59,12 @@ import {
   proposeNidhiWithholdingPolicy,
   recordNidhiPayoutReturnInTx,
 } from '../../lib/nidhi/payouts/payoutEngine';
+import {
+  exportNidhiBankPayoutFile,
+  exportNidhiTallyManifest,
+  listNidhiBankAndTallySummaries,
+  recordNidhiBankSplitMapping,
+} from '../../lib/nidhi/banking/bankReconciliation';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
 
@@ -1336,5 +1342,55 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(returned.status, 'RETURNED');
     assert.equal((await prisma.nidhiPayoutObligation.findUniqueOrThrow({ where: { id: obl.id } })).status, 'RETURNED');
     assert.ok((await listNidhiPayoutBatches(checkerActor)).length >= 1);
+  });
+
+  await t.test('05_BANK_EXPORT_RECONCILIATION_TALLY: idempotent bank export, split mismatch rejection, and Tally manifest', async () => {
+    const todayStr = startOfBusinessDayUtc().toISOString().slice(0, 10);
+
+    // Use the second monthly payout cutoff (todayStr) for the existing MIS FD from 04_PAYOUTS_WITHHOLDING
+    const expBatch = await createNidhiPayoutBatch(makerActor, {
+      batchKey: 'mis-export-batch-002', businessDate: todayStr, cutoffDate: todayStr,
+    });
+    // Cannot export DRAFT batch
+    await assert.rejects(exportNidhiBankPayoutFile(checkerActor, expBatch.id), /NIDHI_BANK_EXPORT_BATCH_NOT_APPROVED/);
+
+    const expDec = await authorizeIntent('payInterest', expBatch.id, nidhiPayoutBatchIntentRef(makerActor, expBatch));
+    await approveNidhiPayoutBatch(checkerActor, expBatch.id, expBatch.payloadHash, expDec.id);
+
+    const exported1 = await exportNidhiBankPayoutFile(checkerActor, expBatch.id);
+    const exported2 = await exportNidhiBankPayoutFile(checkerActor, expBatch.id);
+    assert.equal(exported1.id, exported2.id);
+    assert.equal(exported1.fileHash, exported2.fileHash);
+    assert.match(exported1.artifactBody, /NOT_FOR_BANK_UPLOAD_SYNTHETIC_SANDBOX_ONLY/);
+
+    // Split mismatch rejected
+    const wrongLine = await evidence('split-mismatch-ref', '1.00', '0.00');
+    await assert.rejects(
+      recordNidhiBankSplitMapping(checkerActor, {
+        bankLineId: wrongLine.id,
+        attemptIds: [expBatch.attempts[0].id],
+      }),
+      /NIDHI_BANK_SPLIT_MISMATCH/,
+    );
+
+    // Exact split mapping accepted
+    const exactLine = await evidence('split-exact-ref', expBatch.attempts[0].netAmount.toFixed(2), '0.00');
+    const splits = await recordNidhiBankSplitMapping(checkerActor, {
+      bankLineId: exactLine.id,
+      attemptIds: [expBatch.attempts[0].id],
+    });
+    assert.equal(splits.length, 1);
+
+    // Tally export manifest (scoped to last month's payout date to avoid today's 10^16 overflow test fixture)
+    const tallyDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, date.getUTCDate())).toISOString().slice(0, 10);
+    const manifest = await exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate });
+    assert.equal(manifest.totalDebit.toFixed(2), manifest.totalCredit.toFixed(2));
+    assert.ok(manifest.voucherCount > 0);
+    const manifestReplay = await exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate });
+    assert.equal(manifestReplay.id, manifest.id);
+
+    const summary = await listNidhiBankAndTallySummaries(checkerActor);
+    assert.ok(summary.bankExports.length >= 1);
+    assert.ok(summary.tallyManifests.length >= 1);
   });
 });

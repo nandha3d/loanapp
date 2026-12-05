@@ -4137,7 +4137,8 @@ model NidhiPayoutBatch {
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  attempts NidhiPayoutAttempt[]
+  attempts   NidhiPayoutAttempt[]
+  bankExport NidhiBankExportBatch?
 
   @@unique([tenantId, appType, branchId, batchKey], map: "nidhi_payout_batch_key")
   @@index([tenantId, appType, branchId, status, businessDate], map: "nidhi_payout_batch_status_idx")
@@ -4200,10 +4201,72 @@ model NidhiPayoutAttempt {
   batch          NidhiPayoutBatch      @relation(fields: [batchId], references: [id], onDelete: Restrict)
   financialEvent NidhiFinancialEvent?  @relation("NidhiPayoutAttemptEvent", fields: [financialEventId], references: [id], onDelete: Restrict)
   reversalEvent  NidhiFinancialEvent?  @relation("NidhiPayoutAttemptReversal", fields: [reversalEventId], references: [id], onDelete: Restrict)
+  splitMapping   NidhiBankSplitMapping?
 
   @@unique([obligationId, attemptNo], map: "nidhi_payout_attempt_seq_key")
   @@index([tenantId, appType, branchId, batchId, status], map: "nidhi_payout_attempt_batch_idx")
   @@map("nidhi_payout_attempts")
+}
+
+model NidhiBankExportBatch {
+  id             String   @id @default(cuid()) @db.VarChar(128)
+  tenantId       String   @map("tenant_id")
+  appType        String   @map("app_type") @db.VarChar(32)
+  branchId       String   @map("branch_id")
+  payoutBatchId  String   @unique @map("payout_batch_id") @db.VarChar(128)
+  adapterVersion String   @map("adapter_version") @db.VarChar(32)
+  fileFormat     String   @map("file_format") @db.VarChar(32)
+  fileHash       String   @map("file_hash") @db.Char(64)
+  controlCount   Int      @map("control_count")
+  controlSum     Decimal  @map("control_sum") @db.Decimal(18, 2)
+  artifactBody   String   @map("artifact_body") @db.Text
+  exportedBy     String   @map("exported_by")
+  exportedAt     DateTime @default(now()) @map("exported_at")
+
+  payoutBatch NidhiPayoutBatch @relation(fields: [payoutBatchId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, appType, branchId, exportedAt], map: "nidhi_bank_export_scope_idx")
+  @@map("nidhi_bank_export_batches")
+}
+
+model NidhiBankSplitMapping {
+  id              String   @id @default(cuid()) @db.VarChar(128)
+  tenantId        String   @map("tenant_id")
+  appType         String   @map("app_type") @db.VarChar(32)
+  branchId        String   @map("branch_id")
+  bankLineId      String   @map("bank_line_id")
+  payoutAttemptId String   @unique @map("payout_attempt_id") @db.VarChar(128)
+  amount          Decimal  @db.Decimal(18, 2)
+  makerId         String   @map("maker_id")
+  checkerId       String   @map("checker_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  payoutAttempt NidhiPayoutAttempt @relation(fields: [payoutAttemptId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, appType, branchId, bankLineId], map: "nidhi_bank_split_line_idx")
+  @@map("nidhi_bank_split_mappings")
+}
+
+model NidhiTallyExportManifest {
+  id                 String   @id @default(cuid()) @db.VarChar(128)
+  tenantId           String   @map("tenant_id")
+  appType            String   @map("app_type") @db.VarChar(32)
+  branchId           String   @map("branch_id")
+  periodFrom         DateTime @map("period_from") @db.Date
+  periodTo           DateTime @map("period_to") @db.Date
+  ledgerVersion      String   @map("ledger_version") @db.VarChar(64)
+  voucherCount       Int      @map("voucher_count")
+  totalDebit         Decimal  @map("total_debit") @db.Decimal(18, 2)
+  totalCredit        Decimal  @map("total_credit") @db.Decimal(18, 2)
+  fileHash           String   @map("file_hash") @db.Char(64)
+  voucherIdsJson     Json     @map("voucher_ids_json")
+  sourceEventIdsJson Json     @map("source_event_ids_json")
+  xmlPayload         String   @map("xml_payload") @db.Text
+  exportedBy         String   @map("exported_by")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, branchId, periodFrom, periodTo, fileHash], map: "nidhi_tally_manifest_key")
+  @@map("nidhi_tally_export_manifests")
 }
 
 model NidhiDepositInstallment {

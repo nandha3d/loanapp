@@ -62,6 +62,9 @@ export const ta = {
     itemCount: 'எண்ணிக்கை',
     withholdingTax: 'பிடித்த வரி',
     noPayoutBatches: 'பட்டுவாடா தொகுப்புகள் எதுவும் இல்லை.',
+    bankingAndTally: 'வங்கி & Tally',
+    fileChecksum: 'கோப்பு SHA-256',
+    noBankingManifests: 'வங்கி ஏற்றுமதிகள் அல்லது Tally பட்டியல்கள் இல்லை.',
   },
   playStaff: {
     "organisation": "நிறுவன அடையாளம்",
