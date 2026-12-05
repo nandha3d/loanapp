@@ -42,8 +42,14 @@ assert.deepEqual(
 
 assert.deepEqual(
   validateAgentModuleSelection(['chitfunds'], JSON.stringify(['microlending'])),
-  { ok: false, error: 'Modules not enabled for this branch: chitfunds' },
-  'agent modules must be enabled on the target branch',
+  { ok: false, error: 'Select at least one module before saving an agent.' },
+  'removed modules do not count as a valid assignment',
+);
+
+assert.deepEqual(
+  validateAgentModuleSelection(['microlending'], '[]'),
+  { ok: false, error: 'The selected branch has no enabled modules.' },
+  'the retained module must be enabled on the target branch',
 );
 
 assert.deepEqual(

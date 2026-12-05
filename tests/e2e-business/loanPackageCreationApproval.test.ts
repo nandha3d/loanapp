@@ -17,6 +17,10 @@ import {
 } from './helpers/seedZoloFund';
 import { APP_TYPE, disconnectTestDb, getPrisma, getRunId } from './helpers/testDb';
 
+type InstalmentResponse = { instalmentNo: number; dueAmount: string | number };
+type LoanResponse = { id: string; status: string; instalments: InstalmentResponse[] };
+type LoanDetail = { totalPayable: string | number; principal: string | number };
+
 let scenario: ZoloFundScenario;
 let adminToken = '';
 let agentToken = '';
@@ -51,7 +55,7 @@ function loanBody(customerId: string, key: string, extra: Record<string, unknown
 
 async function createPendingAgentLoan(key: string, phoneOffset: number) {
   const customer = await createCustomerFixture(scenario, { key: `loan-${key}`, phoneOffset });
-  const response = await routeRequest<Envelope<any>>({
+  const response = await routeRequest<Envelope<LoanResponse>>({
     importPath: routes.loans,
     method: 'POST',
     path: '/api/v1/loans',
@@ -61,11 +65,11 @@ async function createPendingAgentLoan(key: string, phoneOffset: number) {
     appType: APP_TYPE,
     body: loanBody(customer.id, key),
   });
-  return expectOk<any>(response, `create pending agent loan ${key}`);
+  return expectOk(response, `create pending agent loan ${key}`);
 }
 
 test('LOAN-001 loan package fixture is visible through actual supported v1 packages route', async () => {
-  const response = await routeRequest<Envelope<any[]>>({
+  const response = await routeRequest<Envelope<{ id: string }[]>>({
     importPath: routes.packages,
     method: 'GET',
     path: '/api/v1/packages',
@@ -79,7 +83,7 @@ test('LOAN-001 loan package fixture is visible through actual supported v1 packa
 });
 
 test('LOAN-003 calculate repayment schedule is deterministic', async () => {
-  const response = await routeRequest<Envelope<any>>({
+  const response = await routeRequest<Envelope<{ schedule: InstalmentResponse[] }>>({
     importPath: routes.loanCalculate,
     method: 'POST',
     path: '/api/v1/loans/calculate',
@@ -96,15 +100,15 @@ test('LOAN-003 calculate repayment schedule is deterministic', async () => {
       startDate: '2026-01-01',
     },
   });
-  const preview = expectOk<any>(response, 'loan calculate');
+  const preview = expectOk(response, 'loan calculate');
   assert.equal(preview.schedule.length, 3);
-  assert.deepEqual(preview.schedule.map((row: any) => money(row.dueAmount)), [333, 333, 335]);
+  assert.deepEqual(preview.schedule.map((row) => money(row.dueAmount)), [333, 333, 335]);
   assertInstalmentSum(preview.schedule, 1001, 'calculated schedule sums to total payable');
 });
 
 test('LOAN-006 admin creates active loan for approved customer and instalments are generated', async () => {
   const customer = await createCustomerFixture(scenario, { key: 'admin-active-loan', phoneOffset: 301 });
-  const response = await routeRequest<Envelope<any>>({
+  const response = await routeRequest<Envelope<LoanResponse>>({
     importPath: routes.loans,
     method: 'POST',
     path: '/api/v1/loans',
@@ -114,7 +118,7 @@ test('LOAN-006 admin creates active loan for approved customer and instalments a
     appType: APP_TYPE,
     body: loanBody(customer.id, 'admin-active'),
   });
-  const loan = expectOk<any>(response, 'admin loan create');
+  const loan = expectOk(response, 'admin loan create');
   assert.equal(loan.status, 'active');
   assert.equal(loan.instalments.length, 9);
 
@@ -125,6 +129,12 @@ test('LOAN-006 admin creates active loan for approved customer and instalments a
   assert.equal(dbLoan?.status, 'active');
   assert.equal(dbLoan?.instalments.length, 9);
   assertInstalmentSum(dbLoan?.instalments ?? [], dbLoan?.totalPayable ?? 0, 'DB instalments sum to total payable');
+  const journal = await getPrisma().journalEntry.findMany({
+    where: { tenantId: scenario.tenantA.id, appType: APP_TYPE, branchId: scenario.branchA1.id, sourceType: 'loan_disburse', sourceId: loan.id },
+  });
+  assert.equal(journal.length, 1, 'active origination posts one scoped journal');
+  assert.equal(journal[0].totalDebit.toFixed(2), '9000.00');
+  assert.equal(journal[0].totalCredit.toFixed(2), '9000.00');
 });
 
 test('LOAN-008 agent-created loan goes to pending_review', async () => {
@@ -180,7 +190,7 @@ test('LOAN-010 admin rejects pending agent loan', async () => {
 
 test('LOAN-011 loan detail totals match DB and statement route is available when QA schema supports it', async () => {
   const customer = await createCustomerFixture(scenario, { key: 'loan-detail', phoneOffset: 305 });
-  const created = await routeRequest<Envelope<any>>({
+  const created = await routeRequest<Envelope<LoanResponse>>({
     importPath: routes.loans,
     method: 'POST',
     path: '/api/v1/loans',
@@ -190,9 +200,9 @@ test('LOAN-011 loan detail totals match DB and statement route is available when
     appType: APP_TYPE,
     body: loanBody(customer.id, 'detail'),
   });
-  const loan = expectOk<any>(created, 'loan for detail totals');
+  const loan = expectOk(created, 'loan for detail totals');
 
-  const detail = await routeRequest<Envelope<any>>({
+  const detail = await routeRequest<Envelope<LoanDetail>>({
     importPath: routes.loanById,
     method: 'GET',
     path: `/api/v1/loans/${loan.id}`,
@@ -202,7 +212,7 @@ test('LOAN-011 loan detail totals match DB and statement route is available when
     appType: APP_TYPE,
     params: { id: loan.id },
   });
-  const apiLoan = expectOk<any>(detail, 'loan detail');
+  const apiLoan = expectOk(detail, 'loan detail');
 
   const dbLoan = await getPrisma().loan.findUnique({
     where: { id: loan.id },
@@ -232,7 +242,7 @@ test('LOAN-011 loan detail totals match DB and statement route is available when
 
 test('LOAN-012 instalments route returns generated instalments in order', async () => {
   const customer = await createCustomerFixture(scenario, { key: 'instalments', phoneOffset: 306 });
-  const created = await routeRequest<Envelope<any>>({
+  const created = await routeRequest<Envelope<LoanResponse>>({
     importPath: routes.loans,
     method: 'POST',
     path: '/api/v1/loans',
@@ -242,9 +252,9 @@ test('LOAN-012 instalments route returns generated instalments in order', async 
     appType: APP_TYPE,
     body: loanBody(customer.id, 'instalments', { tenure: 5, principal: 5000 }),
   });
-  const loan = expectOk<any>(created, 'loan for instalments route');
+  const loan = expectOk(created, 'loan for instalments route');
 
-  const instalments = await routeRequest<Envelope<any[]>>({
+  const instalments = await routeRequest<Envelope<InstalmentResponse[]>>({
     importPath: routes.loanInstalments,
     method: 'GET',
     path: `/api/v1/loans/${loan.id}/instalments`,
@@ -292,6 +302,8 @@ async function main() {
   const runId = getRunId();
   try {
     scenario = await seedZoloFundScenario(runId);
+    const { seedDefaultCoA } = await import('../../lib/accounting/seedDefaultCoA');
+    await seedDefaultCoA(scenario.tenantA.id);
     adminToken = (await loginMobile({
       username: scenario.users.adminA1.username,
       password: scenario.password,

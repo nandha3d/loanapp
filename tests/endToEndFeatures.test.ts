@@ -37,10 +37,7 @@ assert.ok(
   MODULE_ROUTES.microlending.includes('/agent-dashboard'),
   'microlending module should allow /agent-dashboard route'
 );
-assert.ok(
-  MODULE_ROUTES.autofinance.includes('/agent-dashboard'),
-  'autofinance module should allow /agent-dashboard route'
-);
+assert.equal(Object.hasOwn(MODULE_ROUTES, 'autofinance'), false);
 console.log('✓ Dynamic routing configurations verified successfully.');
 
 // ── Test 3: i18n Translation Dictionary Checks ───────────────────────────────
@@ -79,20 +76,7 @@ console.log('4. Testing event notification rendering templates...');
 // Load MESSAGES templates dynamically from the file to avoid loading Prisma DB client during isolated unit test.
 const eventsContent = readFileSync(join(root, 'lib', 'notify', 'events.ts'), 'utf8');
 
-// A simple template renderer parser/stub to test the string template functions in isolation.
-const testEventData = {
-  name: 'John Doe',
-  amount: '5000',
-  loanCode: 'LN009',
-  date: '2026-05-24',
-  balance: '25000',
-  firstDue: '2026-06-01',
-  days: '5',
-  penalty: '250',
-  orgName: 'FinanceCo',
-};
-
-// Check that templates rendered with test data contain the expected placeholders.
+// Check that templates retain the expected notification placeholders.
 assert.match(
   eventsContent,
   /Hi \$\{d\.name\}, ₹\$\{d\.amount\} received/,

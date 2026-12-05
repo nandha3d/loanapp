@@ -170,3 +170,27 @@
 ### 2026-12-03 — NidhiCore Gate B journal precision
 
 - Added exact journal and scoped reversal preparation in `lib/accounting/journalInput.ts`, with synthetic tests in `tests/nidhiJournal.test.ts` and `tests/e2e-business/nidhiJournal.test.ts`. EnvKit MySQL verified exact paise storage, contention on the existing journal key, transaction rollback and reversal preparation from stored lines. Existing accounting paths are unchanged. `docs/NidhiCore_V2/evidence/GATE_B.md` records the remaining CA posting matrix, transaction, reversal persistence and reconciliation checks. Production financial activation remains disabled.
+
+### 2026-12-04 — NidhiCore feature branch and review workflow
+
+- The canonical Nidhi repository is `nandha3d/loanapp`, named `upstream` in this checkout. Its integration branch is `nidhi-care`. The earlier direct pushes reached a different repository. Created the missing canonical integration branch at the original baseline `736dcf9b` and moved the seven existing Nidhi commits onto `feature/nidhi-financial-foundation` in a clean worktree.
+- For each Nidhi feature, fast-forward from canonical `nidhi-care`, create the assigned `feature/nidhi-...` branch, commit tested changes, push that branch to `nandha3d/loanapp`, and open a pull request targeting `nidhi-care`. Wait for the other developer to review before merging or starting the next feature from the updated base. Use no direct feature commits or force-pushes on the integration branch.
+- Developer 1 coordinates the Prisma schema and migrations, accounting, deposits, and membership. Developer 2 coordinates compliance, lending, collections, teller, app configuration, global UI, and mobile. The existing foundation includes mobile work from the earlier assignment. Coordinate localization and approve API contracts jointly. Gate B remains open for accounting sign-off and transaction safeguards.
+
+### 2026-12-04 — NidhiCore Gate B offline ledger and accounting controls
+
+- Continued in `feature/nidhi-financial-foundation` for PR #4 in `nandha3d/loanapp`. Added the guarded ledger, posting matrix, reconciliation and period controls under `lib/accounting/`, plus the additive `20261204110000_nidhi_financial_ledger` migration. Reused the shared journal, balance, cash book, approval and bank match models. The posting APIs and production activation remain disabled.
+- Added EnvKit MySQL coverage for idempotency, fault injection, exact bank matching and reversal, branch clearing, immutable SQL records, hold and period controls, outbox retry and collection contention. See `docs/NidhiCore_V2/evidence/GATE_B.md` for commands, results and scope.
+- The CA-approved chart and recognition matrix, signed rounding examples and production reconciliation adapters still require decisions and later product integration. Keep PR #4 on the feature branch for independent developer review.
+- The canonical `nidhi-care` branch advanced to `1131334f`, which includes the earlier foundation commits and removes the non-microlending modules. Integrated it into the feature branch without changing the remote base. Updated the money regression command and origination assertions to exercise the retained microlending code and Nidhi journal tests.
+
+### 2026-12-04 — Nidhi foundation merge checks and independent review
+
+- Repaired the Play generated policy and Flutter fixture for microlending-only access, reviewed the pinned Flutter lockfile, and updated the full CI and regression scripts for retained modules. The Android workflow now exercises the retained loan route test using synthetic MySQL.
+- Bound each ledger posting or reversal to an immutable maker intent. Revalidated both roles inside the transaction, required statement evidence for bank receipts, and added an additive outbox-lease migration and concurrency tests. Production-mode ledger transactions remain disabled. No product module was added.
+- Independently ran the additive migrations, Prisma checks, Gate A and B MySQL suites, retained loan tests, TypeScript, lint, Play checks, Flutter tests and mobile API smoke checks. Gate A and B evidence records results against `c99c7e1d`. Developer 2 approval is required before merging PR #4 or opening the member workstream. CA and statutory release dependencies remain open.
+
+### 2026-12-04 — Nidhi foundation automated review follow-up
+
+- PR #4 now requires independently reconciled payable movements for accounting-period closure and rechecks the maker's current authority before close or reopen. The Android PR workflow and full regression run the same freshly migrated MySQL ledger suite. Full regression, eight ledger tests, 185 calculation cases, typecheck and targeted lint passed. Gate B records the tested implementation commit and remaining approvals. Live posting remains disabled.
+- Reviewed the 13 Developer 2 model proposals. Reuse the five member and share models in the next reviewed migration. Developer 1 sequences shared Prisma changes. The Developer 2 branch's fixture failed at policy validation before adapter execution. The schema review records the separate sandbox and policy-shape corrections. Obtain Developer 2 approval on PR #4 before merging or branching from the updated `nidhi-care`.

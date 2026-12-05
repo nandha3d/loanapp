@@ -10,7 +10,7 @@ import 'package:zolofund/features/play_staff/play_staff_prefs.dart';
 
 void main() {
   test('server cannot add a module capability to the reviewed ceiling', () {
-    expect(playStaffKnownModules.length, 6);
+    expect(playStaffKnownModules, {'microlending'});
     expect(
       PlayWorkspace.fromJson({
         'appType': 'microlending',
@@ -23,6 +23,15 @@ void main() {
     expect(
       PlayWorkspace.fromJson({
         'appType': 'property',
+        'branchId': 'branch-1',
+        'branchName': 'Branch 1',
+        'capabilities': ['portfolio.read'],
+      }),
+      isNull,
+    );
+    expect(
+      PlayWorkspace.fromJson({
+        'appType': 'microlending',
         'branchId': 'branch-1',
         'branchName': 'Branch 1',
         'capabilities': ['billing.purchase'],
@@ -120,15 +129,15 @@ void main() {
     await tester.pumpWidget(PlayStaffApp(controller: controller));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Property Loan'));
+    await tester.tap(find.text('Branch A'));
     await tester.pumpAndSettle();
-    expect(find.text('Contract property'), findsOneWidget);
+    expect(find.text('Contract branch-a'), findsOneWidget);
     await tester.tap(find.text(kStrings['portal.modules']!['en']!));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Product Finance'));
+    await tester.tap(find.text('Branch B'));
     await tester.pumpAndSettle();
-    expect(find.text('Contract productfinance'), findsOneWidget);
-    expect(find.text('Contract property'), findsNothing);
+    expect(find.text('Contract branch-b'), findsOneWidget);
+    expect(find.text('Contract branch-a'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -144,7 +153,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(AppLang.ta.nativeName));
     await tester.pumpAndSettle();
-    expect(find.text(kStrings['staff.module.property']!['ta']!), findsOneWidget);
+    expect(find.text(kStrings['staff.module.microlending']!['ta']!), findsNWidgets(2));
 
     await tester.tap(find.byIcon(Icons.dark_mode_outlined));
     await tester.pumpAndSettle();
@@ -156,7 +165,7 @@ void main() {
     addTearDown(second.dispose);
     await tester.pumpWidget(PlayStaffApp(controller: second, prefsStore: store));
     await tester.pumpAndSettle();
-    expect(find.text(kStrings['staff.module.property']!['ta']!), findsOneWidget);
+    expect(find.text(kStrings['staff.module.microlending']!['ta']!), findsNWidgets(2));
     expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
   });
 }
@@ -185,8 +194,8 @@ class _ApprovedWorkspaceFixture extends PlayStaffController {
   _ApprovedWorkspaceFixture() {
     organisation = 'Synthetic organisation';
     workspaces = const [
-      PlayWorkspace('property', 'branch-a', 'Branch A'),
-      PlayWorkspace('productfinance', 'branch-b', 'Branch B'),
+      PlayWorkspace('microlending', 'branch-a', 'Branch A'),
+      PlayWorkspace('microlending', 'branch-b', 'Branch B'),
     ];
   }
 
@@ -202,7 +211,7 @@ class _ApprovedWorkspaceFixture extends PlayStaffController {
   @override
   Future<PlayJson> portfolio({String? record, String? before}) async => {
         'records': [
-          {'id': 'loan-1', 'loanCode': 'Contract ${active!.module}'},
+          {'id': 'loan-1', 'loanCode': 'Contract ${active!.branchId}'},
         ],
       };
 }

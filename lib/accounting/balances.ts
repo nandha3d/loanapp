@@ -12,8 +12,9 @@ export async function bumpAccountBalance(
   entryDate: Date,
   debit: Prisma.Decimal | number,
   credit: Prisma.Decimal | number,
+  businessPeriod?: string,
 ) {
-  const periodKey = `${entryDate.getFullYear()}-${String(entryDate.getMonth() + 1).padStart(2, '0')}`;
+  const periodKey = businessPeriod ?? `${entryDate.getFullYear()}-${String(entryDate.getMonth() + 1).padStart(2, '0')}`;
   const dr = typeof debit === 'number' ? new Prisma.Decimal(debit) : debit;
   const cr = typeof credit === 'number' ? new Prisma.Decimal(credit) : credit;
 

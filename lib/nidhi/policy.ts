@@ -7,6 +7,7 @@ const commandRules = {
   openDeposit: ['N01', 'N02', 'N03', 'N04', 'N05', 'N07', 'N13'],
   acceptDeposit: ['N01', 'N02', 'N04', 'N07', 'N13'],
   collectFieldDeposit: ['N01', 'N02', 'N04', 'N07', 'N11', 'N13'],
+  collectMixedReceipt: ['N01', 'N02', 'N04', 'N07', 'N11', 'N13'],
   renewDeposit: ['N01', 'N02', 'N03', 'N04', 'N05', 'N07', 'N13'],
   sanctionSecuredLoan: ['N01', 'N02', 'N03', 'N08', 'N09', 'N10'],
   fundSecuredLoan: ['N01', 'N02', 'N03', 'N08', 'N09', 'N10', 'N13'],
@@ -15,6 +16,8 @@ const commandRules = {
   payInterest: ['N13'],
   payDividend: ['N12', 'N13'],
   recoverLoan: ['N09', 'N13'],
+  transferBranchCash: ['N13'],
+  correctFinancialEvent: ['N13'],
   activateImport: ['N01', 'N02', 'N03', 'N04', 'N05', 'N06', 'N07', 'N08', 'N09', 'N10', 'N11', 'N12', 'N13'],
 } as const;
 
@@ -58,7 +61,7 @@ type Reason = 'POLICY_SATISFIED' | 'PROHIBITED_COMMAND' | 'UNKNOWN_COMMAND' | 'S
   'APPROVAL_REQUIRED' | 'FACTS_REQUIRED' | 'RULE_FAILED' | 'RULE_UNRESOLVED' | 'OBLIGATION_UNVERIFIED';
 
 const existingObligationCommands = new Set<NidhiCommand>([
-  'repayLoan', 'closeDeposit', 'payInterest', 'recoverLoan',
+  'repayLoan', 'closeDeposit', 'payInterest', 'recoverLoan', 'collectMixedReceipt', 'correctFinancialEvent',
 ]);
 
 /**

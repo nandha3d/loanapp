@@ -1,6 +1,12 @@
 name: Build Android APK
 
 on:
+  workflow_call:
+    inputs:
+      integration_checks:
+        description: Run the verification jobs for the integration branch
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       api_base_url:
@@ -20,10 +26,14 @@ on:
       - "mobile/**"
       - "config/play-staff-policy.json"
       - "lib/playStaff/**"
+      - "lib/accounting/**"
+      - "lib/nidhi/**"
+      - "types/modules.ts"
       - "app/api/**/play*/**"
       - "prisma/**"
       - "scripts/*play*"
-      - "tests/*play*"
+      - "scripts/test-nidhi-migrated-ledger.ts"
+      - "tests/**"
       - "package*.json"
       - ".github/workflows/build-apk.yml"
   push:
@@ -34,7 +44,7 @@ on:
 
 jobs:
   build-apk:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.integration_checks
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -92,7 +102,7 @@ jobs:
           retention-days: 30
 
   play-checks:
-    if: github.event_name == 'pull_request' || inputs.play_bundle
+    if: github.event_name == 'pull_request' || inputs.play_bundle || inputs.integration_checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -130,9 +140,19 @@ jobs:
       - name: Test scoped staff operations on synthetic MySQL
         env:
           DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
+          TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
         run: |
           npx prisma db push --skip-generate
           npm run test:play-staff:db
+          npm run test:e2e-loans
+      - name: Test Nidhi ledger migrations and posting on an empty schema
+        env:
+          DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
+          NIDHI_LEDGER_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_ci_ledger
+        run: |
+          git fetch --no-tags --depth=1 origin 0c1a856961597d55fd136bc0b8cdef707f36ddd5
+          printf '%s\n' 'CREATE DATABASE nidhi_sandbox_ci_ledger;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          npm run test:ci:nidhi
       - name: Flutter checks
         working-directory: mobile
         run: |
@@ -142,7 +162,7 @@ jobs:
           flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart
 
   play-bundle:
-    if: github.event_name == 'workflow_dispatch' && inputs.play_bundle
+    if: github.event_name == 'workflow_dispatch' && inputs.play_bundle && !inputs.integration_checks
     needs: play-checks
     runs-on: ubuntu-latest
     timeout-minutes: 45

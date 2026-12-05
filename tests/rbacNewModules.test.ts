@@ -9,8 +9,6 @@ const guardedPages = [
   ['reports page', 'app/(dashboard)/[module]/reports/page.tsx', ['agent', 'redirect']],
   ['analytics page', 'app/(dashboard)/[module]/analytics/page.tsx', ['agent', 'redirect']],
   ['kyc review page', 'app/(dashboard)/[module]/kyc-review/page.tsx', ['agent', 'redirect']],
-  ['vehicles page', 'app/(dashboard)/[module]/vehicles/page.tsx', ['agent', 'redirect']],
-  ['chits page', 'app/(dashboard)/[module]/chits/page.tsx', ['agent', 'redirect']],
 ] as const;
 
 for (const [label, route, tokens] of guardedPages) {

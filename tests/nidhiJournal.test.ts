@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import { prepareDecimalJournal, prepareDecimalJournalReversal } from '../lib/accounting/journalInput';
+import { planNidhiPosting } from '../lib/accounting/nidhiPostingPlan';
 
 const debit = (amount: string) => ({ accountId: 'cash-fixture', debit: amount, credit: '0' });
 const credit = (accountId: string, amount: string) => ({ accountId, debit: '0', credit: amount });
@@ -66,4 +67,20 @@ test('a reversal rejects cross-scope, previously reversed and inconsistent sourc
   }
   const inconsistent = { ...original, totalDebit: new Prisma.Decimal('1000.02') };
   assert.throws(() => prepareDecimalJournalReversal(scope, inconsistent), /JOURNAL_SOURCE_TOTAL_MISMATCH/);
+});
+
+test('synthetic membership, maturity, and annual payout journal vectors retain every paise', () => {
+  const subscription = planNidhiPosting('share_subscription', { subscription: '1000.00' });
+  const allotment = planNidhiPosting('share_allotment', { allotment: '1000.00' });
+  assert.deepEqual(subscription.allocation.map(({ debitKey, creditKey }) => [debitKey, creditKey]),
+    [['bank_account', 'share_subscription_pending']]);
+  assert.deepEqual(allotment.allocation.map(({ debitKey, creditKey }) => [debitKey, creditKey]),
+    [['share_subscription_pending', 'share_capital']]);
+  assert.equal(allotment.cash, null);
+  const matured = planNidhiPosting('fd_matured', { principal: '100000.00', interest: '10250.00' });
+  assert.equal(matured.totalCredit.toFixed(2), '110250.00');
+  const amounts = [...Array<string>(11).fill('854.17'), '854.13'];
+  const effectiveTotal = amounts.reduce((total, net) =>
+    total.plus(planNidhiPosting('interest_paid', { net }).totalDebit), new Prisma.Decimal(0));
+  assert.equal(effectiveTotal.toFixed(2), '10250.00');
 });
