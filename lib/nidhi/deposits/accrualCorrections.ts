@@ -39,7 +39,6 @@ export const accrualCorrectionInputSchema = z.object({
   amount: nidhiMoney.optional(),
   mode: z.literal('BRANCH_CASH').optional(),
   targetContributionId: nidhiReference.optional(),
-  paidAdjustmentApproved: z.boolean().optional(),
 }).strict();
 
 export type NidhiAccrualCorrectionInput = z.input<typeof accrualCorrectionInputSchema>;
@@ -75,12 +74,15 @@ async function computeCorrectionPlan(tx: Tx, actor: Actor, input: ParsedInput) {
   const paidOrClosedEvents = await tx.nidhiFinancialEvent.count({
     where: {
       ...scope,
-      subjectRef: input.accountId,
       kind: { in: ['interest_paid', 'interest_capitalized', 'fd_matured', 'rd_matured', 'maturity_paid'] },
       reversal: { is: null },
+      OR: [
+        { subjectRef: input.accountId },
+        { splitPayoutAttempts: { some: { ...scope, obligation: { ...scope, accountId: input.accountId } } } },
+      ],
     },
   });
-  if (paidOrClosedEvents > 0 && !input.paidAdjustmentApproved) {
+  if (paidOrClosedEvents > 0) {
     throw new Error('NIDHI_ACCRUAL_PAID_ADJUSTMENT_BLOCKED');
   }
 
