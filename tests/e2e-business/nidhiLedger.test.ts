@@ -1218,14 +1218,15 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const renewalTerms = { businessDate: todayStr, newProductCode: renewProdFixture.code, tenureMonths: 12, newEvidenceHash: 'a'.repeat(64) };
     const renewalApproval = await authorizeIntent('renewDeposit', fd.id,
       nidhiRenewalApprovalIntentRef(makerActor, renewQuote, renewalTerms, rProd.id));
-    const renewed = await executeNidhiDepositRenewal(checkerActor, matrix, {
+    const renewalExecution = {
       settlementId: renewQuote.id,
       expectedQuoteHash: renewQuote.quoteHash,
       ...renewalTerms,
       approvalDecisionId: renewalApproval.id,
       liabilityDecisionId: liabDec.id,
       renewalDecisionId: xferDec.id,
-    });
+    };
+    const renewed = await executeNidhiDepositRenewal(checkerActor, matrix, renewalExecution);
     assert.equal(renewed.settlement.status, 'CLOSED');
     assert.ok(renewed.renewedAccountId);
     const oldFd = await prisma.nidhiDepositAccount.findUniqueOrThrow({ where: { id: fd.id } });
@@ -1233,6 +1234,9 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(oldFd.status, 'closed');
     assert.equal(newFd.status, 'active');
     assert.notEqual(oldFd.accountNumber, newFd.accountNumber);
+    assert.equal((await executeNidhiDepositRenewal(checkerActor, matrix, renewalExecution)).renewedAccountId, newFd.id);
+    await assert.rejects(executeNidhiDepositRenewal(checkerActor, matrix, { ...renewalExecution, tenureMonths: 24 }),
+      /NIDHI_SETTLEMENT_RENEWAL_REPLAY_CONFLICT/);
 
     // 5. Also test maturity payout settlement on a second matured FD (bank-matched maturity_paid)
     const fd2 = await applyNidhiDepositAccount(makerActor, {
@@ -1270,6 +1274,11 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(await prisma.nidhiDepositReservation.count({ where: { ...scope, accountId: fd2.id } }), 0);
     const execSettle = await executeNidhiSettlement(checkerActor, matrix, execution);
     assert.equal(execSettle.settlement.status, 'PAYMENT_PENDING');
+    const reversal = { originalId: execSettle.settlement.liabilityEventId!, sourceRef: 'reverse-settlement-liability', sequence: 1, businessDate: todayStr };
+    const reversalDecision = await authorizeIntent('correctFinancialEvent', fd2.id, nidhiReversalIntentRef(makerActor, reversal));
+    await assert.rejects(runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, {
+      ...reversal, decisionId: reversalDecision.id,
+    })), /NIDHI_SETTLEMENT_REVERSAL_REVIEW_REQUIRED/);
 
     const payDraft = {
       kind: 'maturity_paid' as const,
@@ -1281,10 +1290,14 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     };
     const payDec = await authorizePosting('closeDeposit', payDraft);
     const payLine = await evidence(payDraft.sourceRef, '110250.00', '0.00');
-    const paidSettle = await settleNidhiMaturityPayout(checkerActor, matrix, {
+    const payout = {
       settlementId: matQuote.id, businessDate: todayStr, decisionId: payDec.id, settlementLineId: payLine.id,
-    });
+    };
+    const paidSettle = await settleNidhiMaturityPayout(checkerActor, matrix, payout);
     assert.equal(paidSettle.settlement.status, 'PAID');
+    assert.equal((await settleNidhiMaturityPayout(checkerActor, matrix, payout)).settlement.id, paidSettle.settlement.id);
+    await assert.rejects(settleNidhiMaturityPayout(checkerActor, matrix, { ...payout, settlementLineId: fund2Line.id }),
+      /NIDHI_SETTLEMENT_PAYOUT_REPLAY_CONFLICT/);
     assert.equal((await prisma.nidhiDepositAccount.findUniqueOrThrow({ where: { id: fd2.id } })).status, 'closed');
     assert.ok((await listNidhiSettlements(checkerActor, fd2.id)).length >= 1);
   });
@@ -1474,7 +1487,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
 
     const firstAccount = await prisma.nidhiDepositAccount.findFirstOrThrow({ where: { ...scope, requestKey: 'mis-payout-fd-1' } });
     const openedOn = firstAccount.openedOn.toISOString().slice(0, 10);
-    const secondTerms = { openedOn, tenureMonths: 12, amount: '1000' };
+    const secondTerms = { openedOn, tenureMonths: firstAccount.tenureMonths, amount: firstAccount.contractedAmount.toFixed(2) };
     const secondQuote = await quoteNidhiDeposit(makerActor, 'settle-mis-fd', secondTerms);
     const secondAccount = await applyNidhiDepositAccount(makerActor, {
       ...secondTerms, memberId: qualifiedMemberId, productCode: 'settle-mis-fd',
@@ -1487,7 +1500,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const fundingStatement = await prisma.bankStatement.findFirstOrThrow({ where: { fileName: 'mis-open.csv', bankAccountId: statement.bankAccountId } });
     const fundingLine = await prisma.bankStatementLine.create({ data: {
       statementId: fundingStatement.id, postingDate: firstAccount.openedOn, reference: funding.sourceRef,
-      description: 'Synthetic split fixture funding', debit: 0, credit: '1000.00',
+      description: 'Synthetic split fixture funding', debit: 0, credit: secondTerms.amount,
     } });
     await fundNidhiFixedDeposit(checkerActor, matrix, secondAccount.id, fundingDecision.id, fundingLine.id);
     for (const due of secondQuote.quote.payouts.filter(({ date: dueDate }) => dueDate <= todayStr)) {
