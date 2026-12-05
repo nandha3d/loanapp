@@ -1,5 +1,11 @@
 export const ta = {
   nidhi: {
+    securedEvidence: 'பிணையக் கடன் ஆதாரம்',
+    securedVerify: 'ஆதாரத்தைச் சரிபார்',
+    securedMemberMissing: 'சரிபார்க்கப்பட்ட KYC உடன் அங்கீகரிக்கப்பட்ட உறுப்பினர் தேவை.',
+    securedDepositMissing: 'இந்த உறுப்பினருக்குச் சொந்தமான, நிதி செலுத்தப்பட்ட, முதிர்வடையாத நிலையான வைப்பைத் தேர்ந்தெடுக்கவும்.',
+    securedApprovalRequired: 'கடன் கணக்கீட்டிற்கு அங்கீகரிக்கப்பட்ட கடன் விதிமுறைகளும் பிணையச் சரிபார்ப்புகளும் தேவை.',
+    securedFdOptional: 'நிலையான வைப்புக் கணக்கு எண் (விருப்பம்)',
     deposits: 'வைப்புகள்',
     fixedDeposit: 'நிலையான வைப்பு',
     recurringDeposit: 'தொடர் வைப்பு',

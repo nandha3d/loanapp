@@ -703,6 +703,12 @@ RBI IRACP asset classification. Runs nightly per tenant via `/api/cron/npa-class
 
 ---
 
+### 10.11 Nidhi secured lending evidence
+
+- **NIDHI-LEND-1** — The sandbox secured-lending evidence read resolves the member through the authoritative membership service using current tenant, app, branch and staff appointment. For an FD it also requires the same member's active, unexpired, fully funded account, validates the approved contract snapshot and derives principal from effective unreversed ledger events. The evidence read makes no collateral reservation. A quote remains blocked until approved loan terms and authoritative collateral and lien controls are available.
+
+---
+
 ## 11. Background jobs
 
 Endpoints under `app/api/cron/`: `accrue-penalties`, `dunning`, `npa-classify`, `nach-present`, `send-reminders`, `send-reports`, `reports`, `recompute-balances`, `subscription-reminders`, `trial-expiry`, `chit-auction-reminders`, `gps-purge`, `affiliate-sync`. Triggered by GitHub Actions (`.github/workflows/daily-cron.yml`, 18:30 UTC = midnight IST) and/or host cron.

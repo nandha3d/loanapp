@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await quoteNidhiSecuredLoanFromServer(
-      { tenantId: ctx.tenantId, appType: ctx.appType, branchId: ctx.branchId },
+      { ...ctx, branchId: ctx.branchId },
       {
         ...parsed.data,
         startDate,
@@ -39,6 +39,10 @@ export async function POST(req: NextRequest) {
     );
     return ok(result);
   } catch (err) {
-    return fail(err instanceof Error ? err.message : 'Loan quote rejected', 422);
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'NIDHI_POLICY_AUTHORITY_DENIED') return fail(code, 403);
+    if (code === 'NIDHI_APPROVED_MEMBER_REQUIRED' || code === 'NIDHI_FD_EVIDENCE_REQUIRED' ||
+        code === 'NIDHI_LENDING_TERMS_AND_COLLATERAL_APPROVAL_REQUIRED') return fail(code, 422);
+    return fail('NIDHI_LOAN_QUOTE_FAILED', 500);
   }
 }

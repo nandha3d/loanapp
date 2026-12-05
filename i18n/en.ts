@@ -1,5 +1,11 @@
 export const en = {
   nidhi: {
+    securedEvidence: 'Secured lending evidence',
+    securedVerify: 'Check evidence',
+    securedMemberMissing: 'An approved member with verified KYC is required.',
+    securedDepositMissing: 'Choose a funded, unexpired FD owned by this member.',
+    securedApprovalRequired: 'Approved lending terms and collateral checks are required before quoting.',
+    securedFdOptional: 'FD account number (optional)',
     deposits: 'Deposits',
     fixedDeposit: 'Fixed deposit',
     recurringDeposit: 'Recurring deposit',

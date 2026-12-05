@@ -1,5 +1,11 @@
 export const hi = {
   nidhi: {
+    securedEvidence: 'सुरक्षित ऋण का साक्ष्य',
+    securedVerify: 'साक्ष्य जाँचें',
+    securedMemberMissing: 'सत्यापित KYC वाला अनुमोदित सदस्य आवश्यक है।',
+    securedDepositMissing: 'इस सदस्य की पूरी तरह जमा और अपरिपक्व सावधि जमा चुनें।',
+    securedApprovalRequired: 'ऋण का कोट देने से पहले अनुमोदित शर्तें और संपार्श्विक की जाँच आवश्यक हैं।',
+    securedFdOptional: 'सावधि जमा खाता संख्या (वैकल्पिक)',
     deposits: 'जमा',
     fixedDeposit: 'सावधि जमा',
     recurringDeposit: 'आवर्ती जमा',

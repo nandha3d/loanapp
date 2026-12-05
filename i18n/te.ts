@@ -1,5 +1,11 @@
 export const te = {
   nidhi: {
+    securedEvidence: 'తాకట్టు రుణ ఆధారం',
+    securedVerify: 'ఆధారం తనిఖీ చేయండి',
+    securedMemberMissing: 'ధృవీకరించిన KYC ఉన్న ఆమోదిత సభ్యుడు అవసరం.',
+    securedDepositMissing: 'ఈ సభ్యునికి చెందిన, నిధులు జమై గడువు ముగియని స్థిర డిపాజిట్‌ను ఎంచుకోండి.',
+    securedApprovalRequired: 'రుణ అంచనాకు ముందు ఆమోదిత రుణ నిబంధనలు, తాకట్టు తనిఖీలు అవసరం.',
+    securedFdOptional: 'స్థిర డిపాజిట్ ఖాతా సంఖ్య (ఐచ్ఛికం)',
     deposits: 'డిపాజిట్లు',
     fixedDeposit: 'స్థిర డిపాజిట్',
     recurringDeposit: 'ఆవర్తన డిపాజిట్',
