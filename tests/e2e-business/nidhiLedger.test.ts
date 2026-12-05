@@ -1413,7 +1413,23 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
 
     // Tally export manifest (scoped to last month's payout date to avoid today's 10^16 overflow test fixture)
     const tallyDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, date.getUTCDate())).toISOString().slice(0, 10);
+    const legacyVoucher = await prisma.journalEntry.create({ data: {
+      ...scope, entryDate: new Date(tallyDate), sourceType: 'manual', createdById: maker.id,
+      narration: 'Legacy voucher outside the Nidhi export',
+      totalDebit: '1.00', totalCredit: '1.00',
+      lines: { create: [
+        { accountId: chart.get(accounts.branch_cash)!, debit: '1.00', lineNo: 1 },
+        { accountId: chart.get(accounts.fd_liability)!, credit: '1.00', lineNo: 2 },
+      ] },
+    } });
     const manifest = await exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate });
+    assert.equal((manifest.xmlPayload.match(/<VOUCHER /g) ?? []).length, manifest.voucherCount);
+    assert.equal((manifest.voucherIdsJson as string[]).length, manifest.voucherCount);
+    assert.equal((manifest.sourceEventIdsJson as string[]).length, manifest.voucherCount);
+    assert.ok(!(manifest.voucherIdsJson as string[]).includes(legacyVoucher.id));
+    assert.doesNotMatch(manifest.xmlPayload, /Legacy voucher outside the Nidhi export/);
+    await assert.rejects(exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate, ledgerVersion: 'unexpected-version' }),
+      /NIDHI_TALLY_LEDGER_VERSION_CONFLICT/);
     assert.equal(manifest.totalDebit.toFixed(2), manifest.totalCredit.toFixed(2));
     assert.ok(manifest.voucherCount > 0);
     const manifestReplay = await exportNidhiTallyManifest(checkerActor, { from: tallyDate, to: tallyDate });

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { lockSandboxLedger, runNidhiLedgerTransaction, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
-import { generateTallyXml } from '@/lib/accounting/tallyExport';
+import { assertTallyVoucherLimit, renderTallyVoucherXml, resolveTallyVoucherLimit } from '@/lib/accounting/tallyExport';
 import { NIDHI_JOURNAL_SOURCE } from '@/lib/accounting/postingKeys';
 import { nidhiReference } from '../approvalIntent';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
@@ -130,37 +130,34 @@ export function exportNidhiTallyManifest(actor: Actor, input: z.input<typeof tal
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'check');
+    const [settings, limit] = await Promise.all([
+      tx.accountingSettings.findUnique({ where: { tenantId: scope.tenantId }, select: { tallyCompanyName: true } }),
+      tx.appSetting.findUnique({ where: { tenantId_key: { tenantId: scope.tenantId, key: 'tally_export_max_vouchers' } } }),
+    ]);
+    const maxVouchers = resolveTallyVoucherLimit(limit?.value);
     const events = await tx.nidhiFinancialEvent.findMany({
       where: {
         ...scope,
         businessDate: { gte: fromDate, lte: toDate },
+        journal: { ...scope, sourceType: NIDHI_JOURNAL_SOURCE, status: 'posted' },
       },
       include: {
         journal: {
           include: {
-            lines: {
-              include: { account: { select: { name: true, code: true } } },
-              orderBy: { lineNo: 'asc' },
-            },
+            lines: { include: { account: { select: { name: true } } }, orderBy: { lineNo: 'asc' } },
           },
         },
       },
-      orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ businessDate: 'asc' }, { id: 'asc' }],
+      take: maxVouchers + 1,
     });
-
-    const entries = events.map((e) => e.journal).filter((j) => j.sourceType === NIDHI_JOURNAL_SOURCE && j.status === 'posted');
-    const tally = await generateTallyXml({
-      tenantId: actor.tenantId,
-      appType: actor.appType,
-      branchId: actor.branchId,
-      fromDate,
-      toDate,
-      status: 'posted',
-    });
+    assertTallyVoucherLimit(events.length, maxVouchers);
+    const entries = events.map(({ journal }) => journal);
+    const xml = renderTallyVoucherXml(entries, settings?.tallyCompanyName?.trim() || '##SVCurrentCompany');
 
     const totalDebit = entries.reduce((s, j) => s.plus(j.totalDebit), new DepositDecimal(0)).toFixed(2);
     const totalCredit = entries.reduce((s, j) => s.plus(j.totalCredit), new DepositDecimal(0)).toFixed(2);
-    const fileHash = createHash('sha256').update(tally.xml).digest('hex');
+    const fileHash = createHash('sha256').update(xml).digest('hex');
 
     const existing = await tx.nidhiTallyExportManifest.findUnique({
       where: {
@@ -172,7 +169,10 @@ export function exportNidhiTallyManifest(actor: Actor, input: z.input<typeof tal
         },
       },
     });
-    if (existing) return existing;
+    if (existing) {
+      if (existing.ledgerVersion !== parsed.ledgerVersion) throw new Error('NIDHI_TALLY_LEDGER_VERSION_CONFLICT');
+      return existing;
+    }
 
     return tx.nidhiTallyExportManifest.create({
       data: {
@@ -186,7 +186,7 @@ export function exportNidhiTallyManifest(actor: Actor, input: z.input<typeof tal
         fileHash,
         voucherIdsJson: entries.map((e) => e.id),
         sourceEventIdsJson: events.map((e) => e.id),
-        xmlPayload: tally.xml,
+        xmlPayload: xml,
         exportedBy: actor.userId,
       },
     });
