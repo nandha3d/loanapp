@@ -103,11 +103,15 @@ export default function BorrowerChitRoomClient({
           allowMemberChange: nextAllowChange,
           customerOverride: customerVoiceOverride,
         });
+        const isDiscountMode = data.state?.bidBounds?.bidInputMode === 'DISCOUNT_ASCENDING';
+        const chitVal = Number(data.state?.bidBounds?.chitValue ?? data.state?.chitValue ?? 0);
         if (winnerKey && winnerKey !== prevWinnerRef.current) {
           prevWinnerRef.current = winnerKey;
           playWinnerConfirmedFanfare();
           void speakWinnerCallout({
-            prizeAmount: Number(data.state.winner.prizeAmount ?? 0),
+            prizeAmount: isDiscountMode
+              ? Math.max(0, Number(data.state.winner.bidDiscount ?? chitVal - Number(data.state.winner.prizeAmount ?? 0)))
+              : Number(data.state.winner.prizeAmount ?? 0),
             memberName: data.state.winner.memberName,
             ticketNo: data.state.winner.ticketNo,
             lang: nextVoiceLang,
@@ -119,7 +123,9 @@ export default function BorrowerChitRoomClient({
           if (bidKey !== lastSpokenBidKeyRef.current) {
             lastSpokenBidKeyRef.current = bidKey;
             void speakBidCallout({
-              prizeAmount: Number(best.bidAmount ?? 0),
+              prizeAmount: isDiscountMode
+                ? Math.max(0, Number(best.bidDiscount ?? chitVal - Number(best.bidAmount ?? 0)))
+                : Number(best.bidAmount ?? 0),
               memberName: best.memberName,
               ticketNo: best.ticketNo,
               lang: nextVoiceLang,

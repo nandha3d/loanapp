@@ -436,13 +436,16 @@ export default function AuctionDetailClient({
       const bidKey = `${hb.memberId}:${prize}:${Number(hb.bidDiscount ?? 0)}`;
       if (bidKey === lastSpokenBidKeyRef.current) return;
       lastSpokenBidKeyRef.current = bidKey;
+      const spokenAmount = isDiscountBidMode
+        ? Math.max(0, Number(hb.bidDiscount ?? Number(group.chitValue) - prize))
+        : prize;
       void speakBidCallout({
-        prizeAmount: prize,
+        prizeAmount: spokenAmount,
         memberName: hb.memberName,
         ticketNo: hb.ticketNo,
         lang: roomVoiceLang,
       });
-    }, [live?.highestBid, locked, spinInModalActive, thirdBellModalOpen, auction.winnerMemberId, voiceEnabled, isSealed, group.chitValue, roomVoiceLang]);
+    }, [live?.highestBid, locked, spinInModalActive, thirdBellModalOpen, auction.winnerMemberId, voiceEnabled, isSealed, group.chitValue, roomVoiceLang, isDiscountBidMode]);
 
     const handleSaveRoomVoiceSettings = async (
       nextLang: BidVoiceLanguageCode,
@@ -461,7 +464,12 @@ export default function AuctionDetailClient({
       if (ok && previewSpeech && voiceEnabled) {
         void warmUpBidVoiceEngine().then(() => {
           void speakBidCallout({
-            prizeAmount: Number(leadingBidForTable?.prizeAmount ?? group.chitValue),
+            prizeAmount: isDiscountBidMode
+              ? Math.max(
+                  0,
+                  Number(group.chitValue) - Number(leadingBidForTable?.prizeAmount ?? activeBidBounds.nextValidPrize),
+                )
+              : Number(leadingBidForTable?.prizeAmount ?? group.chitValue),
             memberName: leadingBidForTable?.memberName || 'Oviya',
             ticketNo: leadingBidForTable?.ticketNo,
             lang: nextLang,
@@ -1098,7 +1106,13 @@ export default function AuctionDetailClient({
                       if (nextVoice) {
                         void warmUpBidVoiceEngine().then(() => {
                           void speakBidCallout({
-                            prizeAmount: Number(leadingBidForTable?.prizeAmount ?? group.chitValue),
+                            prizeAmount: isDiscountBidMode
+                              ? Math.max(
+                                  0,
+                                  Number(group.chitValue) -
+                                    Number(leadingBidForTable?.prizeAmount ?? activeBidBounds.nextValidPrize),
+                                )
+                              : Number(leadingBidForTable?.prizeAmount ?? group.chitValue),
                             memberName: leadingBidForTable?.memberName || 'Live Room',
                             ticketNo: leadingBidForTable?.ticketNo,
                             lang: roomVoiceLang,
@@ -5120,7 +5134,9 @@ export default function AuctionDetailClient({
                             stopBidVoicePlayback();
                             if (winner && voiceEnabled) {
                               void speakWinnerCallout({
-                                prizeAmount: Number(winner.prizeAmount ?? 0),
+                                prizeAmount: isDiscountBidMode
+                                  ? Math.max(0, Number(group.chitValue) - Number(winner.prizeAmount ?? 0))
+                                  : Number(winner.prizeAmount ?? 0),
                                 memberName: winner.name,
                                 ticketNo: winner.ticketNo,
                                 lang: roomVoiceLang,
@@ -5154,7 +5170,9 @@ export default function AuctionDetailClient({
                               playWinnerConfirmedFanfare();
                               if (leadingBidForTable && voiceEnabled) {
                                 void speakWinnerCallout({
-                                  prizeAmount: Number(leadingBidForTable.prizeAmount ?? 0),
+                                  prizeAmount: isDiscountBidMode
+                                    ? Math.max(0, Number(group.chitValue) - Number(leadingBidForTable.prizeAmount ?? 0))
+                                    : Number(leadingBidForTable.prizeAmount ?? 0),
                                   memberName: leadingBidForTable.memberName,
                                   ticketNo: leadingBidForTable.ticketNo,
                                   lang: roomVoiceLang,
