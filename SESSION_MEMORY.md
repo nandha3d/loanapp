@@ -233,5 +233,5 @@
 
 ### 2026-12-05 — Integrate the verified Nidhi stack into Developer 2
 
-- The user directed the agent to perform both engineering reviews and omit Vercel. Normal merge commits landed PRs #4–#8 on \`nidhi-care\`. Each exact commit passed post-merge GitHub Actions. The integration branch preserves \`57b75c25\` and the verified RD head. Developer 1 retains the only shared Prisma schema and SQL migration sequence.
+- The user directed the agent to perform both engineering reviews and omit Vercel. Normal merge commits landed PRs #4–#8 on `nidhi-care`. Each exact commit passed post-merge GitHub Actions. The integration branch preserves `57b75c25` and the verified RD head. Developer 1 retains the only shared Prisma schema and SQL migration sequence.
 - Combined verification used two empty EnvKit MySQL schemas, the pinned SQL baseline and all seven Nidhi migrations. Full regression, 14 ledger tests, the Developer 2 MySQL scenario, 16 gate tests, typecheck, targeted lint and localization passed. Full lint and optional live HTTP skips are recorded in the Developer 2 evidence. The maturity forecast is in PR #9. Gates E, F and H and remaining Developer 1 financial workflows stay incomplete. Production execution stays disabled and Flutter work is deferred.
