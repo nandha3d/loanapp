@@ -17,7 +17,7 @@ function roundDividendDown(value: number, increment: number, roundTo: number) {
 
 export function calculateChitAuction(input: ChitAuctionCalculationInput): ChitAuctionCalculationResult {
   const dividendPolicy = input.dividendPolicy ?? 'ALL_MEMBERS';
-  const commissionBasis = input.commissionBasis ?? 'BID_DISCOUNT';
+  const commissionBasis = input.commissionBasis ?? 'CHIT_VALUE';
   const roundTo = input.roundTo ?? 2;
   const dividendRounding = input.dividendRounding ?? 0;
 
@@ -29,7 +29,7 @@ export function calculateChitAuction(input: ChitAuctionCalculationInput): ChitAu
   if (input.gstPct != null && input.gstPct < 0) throw new Error('GST percentage cannot be negative');
 
   const bidDiscount = roundMoney(input.chitValue - input.prizeAmount, roundTo);
-  const commissionBase = commissionBasis === 'CHIT_VALUE' ? input.chitValue : bidDiscount;
+  const commissionBase = commissionBasis === 'CHIT_VALUE' ? input.chitValue : input.prizeAmount;
   const commission = roundMoney((commissionBase * input.commissionPct) / 100, roundTo);
   const gstAmount = roundMoney((commission * (input.gstPct ?? 0)) / 100, roundTo);
   const distributableDividend = roundMoney(Math.max(0, bidDiscount - commission), roundTo);

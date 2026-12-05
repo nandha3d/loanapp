@@ -587,7 +587,7 @@ export default function ChitGroupWizardModal({
     setAuctionDay(draft.auctionDay ?? '');
     setAuctionTime(draft.auctionTime ?? '19:30');
     setCommissionPct(Number.isFinite(Number(draft.commissionPct)) ? Number(draft.commissionPct) : 5);
-    setCommissionBasis(draft.commissionBasis === 'CHIT_VALUE' ? 'CHIT_VALUE' : 'BID_DISCOUNT');
+    setCommissionBasis(draft.commissionBasis === 'BID_DISCOUNT' ? 'BID_DISCOUNT' : 'CHIT_VALUE');
     setGstPct(draft.gstPct ?? '');
     setHasForemanTicket(Boolean(draft.hasForemanTicket));
     setForemanName(draft.foremanName ?? '');
@@ -1147,7 +1147,7 @@ export default function ChitGroupWizardModal({
                         <div>
                           <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text)' }}>{ct.name}</div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                            {formatCurrency(ct.chitValue, currencySymbol)} · {ct.totalMembers}M · {ct.commissionPct}% ({ct.commissionBasis === 'CHIT_VALUE' ? 'Pot' : 'Discount'})
+                            {formatCurrency(ct.chitValue, currencySymbol)} · {ct.totalMembers}M · {ct.commissionPct}% ({ct.commissionBasis === 'CHIT_VALUE' ? 'Pot' : 'Prize'})
                           </div>
                         </div>
                         <button type="button" className="btn btn-primary btn-sm" onClick={() => handleApplyCustomTemplate(ct)}>
@@ -1569,8 +1569,8 @@ export default function ChitGroupWizardModal({
                         <FieldHelpIcon title="Commission Basis" text="Gross Chit Value (5% of full pot — Indian standard) vs Bid Discount only." />
                       </label>
                       <select className="form-control" value={commissionBasis} onChange={(e) => setCommissionBasis(e.target.value as 'BID_DISCOUNT' | 'CHIT_VALUE')}>
-                        <option value="BID_DISCOUNT">Winning Bid Discount</option>
                         <option value="CHIT_VALUE">Total Pot Value (Standard 5%)</option>
+                        <option value="BID_DISCOUNT">Winning Prize Value (e.g. ₹9,500 on ₹10,000)</option>
                       </select>
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>

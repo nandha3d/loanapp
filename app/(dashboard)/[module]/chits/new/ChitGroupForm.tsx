@@ -1867,8 +1867,8 @@ export default function ChitGroupForm({
                 value={commissionBasis}
                 onChange={(e) => setCommissionBasis(e.target.value as 'BID_DISCOUNT' | 'CHIT_VALUE')}
               >
-                <option value="BID_DISCOUNT">Winning Bid Discount</option>
-                <option value="CHIT_VALUE">Chit Value (Statutory)</option>
+                <option value="CHIT_VALUE">Total Pot Value (Standard 5%)</option>
+                <option value="BID_DISCOUNT">Winning Prize Value (e.g. ₹9,500 on ₹10,000)</option>
               </select>
             </div>
 

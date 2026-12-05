@@ -94,7 +94,7 @@ export default function DividendBreakdown(props: DividendBreakdownProps) {
     dict,
   } = props;
   const dc = dict?.chits || {};
-  const commissionBaseLabel = commissionBasis === 'CHIT_VALUE' ? 'chit value' : 'bid discount';
+  const commissionBaseLabel = commissionBasis === 'CHIT_VALUE' ? 'chit value' : 'winning prize value';
   const eligiblePolicyText =
     dividendPolicy === 'NON_WINNERS_ONLY'
       ? '(winner excluded)'

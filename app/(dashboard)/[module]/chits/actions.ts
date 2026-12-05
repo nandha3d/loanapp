@@ -274,7 +274,7 @@ export async function createChitGroup(formData: FormData) {
   });
   validateChitConfig({
     auctionType,
-    commissionBasis: value(formData, 'commissionBasis') ?? 'BID_DISCOUNT',
+    commissionBasis: value(formData, 'commissionBasis') ?? 'CHIT_VALUE',
     dividendPolicy,
     dividendDistribution,
     tieBreakRule: value(formData, 'tieBreakRule') ?? 'EARLIEST_BID',
@@ -415,7 +415,7 @@ export async function createChitGroup(formData: FormData) {
         minDiscountPct,
         bidStartAtCommission: value(formData, 'bidStartAtCommission') !== 'false',
         fixedDiscountPct: numberValue(formData, 'fixedDiscountPct'),
-        commissionBasis: value(formData, 'commissionBasis') ?? 'BID_DISCOUNT',
+        commissionBasis: value(formData, 'commissionBasis') ?? 'CHIT_VALUE',
         gstPct: numberValue(formData, 'gstPct'),
         dividendPolicy,
         dividendDistribution,

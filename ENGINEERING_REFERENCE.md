@@ -531,7 +531,7 @@ ChitPaymentIntent  borrower-initiated payment awaiting staff approval
 
 ```
 bidDiscount   = chitValue − prizeAmount
-commissionBase= commissionBasis === 'CHIT_VALUE' ? chitValue : bidDiscount
+commissionBase= commissionBasis === 'CHIT_VALUE' ? chitValue : prizeAmount
 commission    = commissionBase × commissionPct%          (foreman's income)
 gstAmount     = commission × gstPct%
 distributable = max(0, bidDiscount − commission)

@@ -42,7 +42,8 @@ export function calculateForemanCompensation(input: {
   } else if (input.mode === 'FLAT_FEE') {
     commission = roundMoney(Math.max(0, input.flatFeeAmount ?? 0));
   } else {
-    const base = input.commissionBasis === 'CHIT_VALUE' ? input.chitValue : input.bidDiscount;
+    const base =
+      input.commissionBasis === 'CHIT_VALUE' ? input.chitValue : Math.max(0, input.chitValue - input.bidDiscount);
     commission = roundMoney((Math.max(0, base) * Math.max(0, input.commissionPct)) / 100);
   }
   const gstAmount = roundMoney((commission * Math.max(0, input.gstPct ?? 0)) / 100);
@@ -353,7 +354,7 @@ export function calculateChitPeriodEngine(input: {
     members,
   } = input;
   const category = CHIT_ENGINE_CATALOG[engineType].category;
-  const commissionBasis: ChitCommissionBasis = input.commissionBasis ?? 'BID_DISCOUNT';
+  const commissionBasis: ChitCommissionBasis = input.commissionBasis ?? 'CHIT_VALUE';
   const gstPct = Number(input.gstPct ?? 0);
   const dividendRounding = input.dividendRounding ?? 0;
   const foremanMode = config.foremanCompensation.mode;

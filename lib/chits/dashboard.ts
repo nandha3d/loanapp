@@ -579,7 +579,7 @@ export async function getChitFundsDashboardData(
       totalMembers: sGrp.totalMembers,
       periodNumber: settlementSource.periodNumber,
       commissionPct,
-      commissionBasis: (sGrp.commissionBasis === 'CHIT_VALUE' ? 'CHIT_VALUE' : 'BID_DISCOUNT') as ChitCommissionBasis,
+      commissionBasis: (sGrp.commissionBasis === 'BID_DISCOUNT' ? 'BID_DISCOUNT' : 'CHIT_VALUE') as ChitCommissionBasis,
       gstPct: Number(sGrp.gstPct ?? 0),
       dividendPolicy: sGrp.dividendPolicy || 'ALL_MEMBERS',
       dividendDistribution: sGrp.dividendDistribution || 'ADJUST_NEXT_DUE',
@@ -625,7 +625,7 @@ export async function getChitFundsDashboardData(
         settlementSource.commission != null ? Number(settlementSource.commission) : breakdown.commission,
       ),
       commissionPct,
-      commissionBasis: sGrp.commissionBasis || 'BID_DISCOUNT',
+      commissionBasis: sGrp.commissionBasis || 'CHIT_VALUE',
       dividendPerTicket: roundMoney(
         settlementSource.dividend != null ? Number(settlementSource.dividend) : breakdown.dividendPerTicket,
       ),

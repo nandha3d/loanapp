@@ -56,10 +56,10 @@ for (const eng of CHIT_ENGINE_TYPES) {
 
   const bidBasisRes = simulateChitLifecycle({ ...baseInput, commissionBasis: 'BID_DISCOUNT' });
   const c1Bid = bidBasisRes.cycles[0]!;
-  assert.equal(c1Bid.commission, 1_250); // 5% of ₹25,000 bid discount
-  assert.equal(c1Bid.distributableDividend, 23_750);
-  assert.equal(c1Bid.dividendPerTicket, 2_375);
-  assert.equal(c1Bid.nextCycleNetDueNonPrized, 7_625);
+  assert.equal(c1Bid.commission, 3_750); // 5% of ₹75,000 winning prize value
+  assert.equal(c1Bid.distributableDividend, 21_250);
+  assert.equal(c1Bid.dividendPerTicket, 2_125);
+  assert.equal(c1Bid.nextCycleNetDueNonPrized, 7_875);
   assert.equal(bidBasisRes.consolidated.balanceCheck.isBalanced, true);
 }
 

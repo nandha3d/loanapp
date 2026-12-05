@@ -1570,7 +1570,7 @@ model ChitGroup {
   chitType                String        @default("unregistered") @map("chit_type")
   auctionType             String        @default("open_manual") @map("auction_type")
   fixedDiscountPct        Decimal?      @map("fixed_discount_pct") @db.Decimal(5, 2)
-  commissionBasis         String        @default("BID_DISCOUNT") @map("commission_basis")
+  commissionBasis         String        @default("CHIT_VALUE") @map("commission_basis")
   gstPct                  Decimal?      @map("gst_pct") @db.Decimal(5, 2)
   dividendPolicy          String        @default("ALL_MEMBERS") @map("dividend_policy")
   dividendDistribution    String        @default("ADJUST_NEXT_DUE") @map("dividend_distribution")

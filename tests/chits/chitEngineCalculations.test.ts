@@ -90,8 +90,8 @@ for (const code of CHIT_ENGINE_TYPES) {
     commissionPct: 5,
     gstPct: 18,
   });
-  assert.equal(pctDiscount.commission, 1000);
-  assert.equal(pctDiscount.gstAmount, 180);
+  assert.equal(pctDiscount.commission, 4000);
+  assert.equal(pctDiscount.gstAmount, 720);
 
   const pctPot = calculateForemanCompensation({
     chitValue: 100_000,
@@ -480,13 +480,13 @@ for (const code of CHIT_ENGINE_TYPES) {
     prizeAmount: 40_000,
     members,
   });
-  // Eligible: m-3, m-4, m-5 (3 tickets); bidDiscount=10k, comm=500 -> distributable=9500 -> per ticket = 3166.67 (rounded 0 -> 3166.67)
+  // Eligible: m-3, m-4, m-5 (3 tickets); bidDiscount=10k, comm=2000 (5% of 40k prize) -> distributable=8000 -> per ticket = 2666.67
   assert.equal(res.dividendEligibleTickets, 3);
   assert.equal(res.memberBreakdowns[0].dividendEarned, 0);
   assert.equal(res.memberBreakdowns[1].dividendEarned, 0);
   assert.equal(res.memberBreakdowns[2].roleThisPeriod, 'forfeited_late');
   assert.equal(res.memberBreakdowns[2].dividendEarned, 0);
-  assert.ok(res.memberBreakdowns[2].forfeitedDividend > 3000);
+  assert.ok(res.memberBreakdowns[2].forfeitedDividend > 2500);
   assert.equal(res.memberBreakdowns[3].dividendEarned, res.dividendPerTicket);
 
   const defCfg = parseChitEngineConfig(

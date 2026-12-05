@@ -260,7 +260,7 @@ export function buildDefaultSimulationInput(template: ChitTemplateDefinition): C
   const cfg = catalog.defaultConfig;
   const commissionBasis: ChitCommissionBasis = COMMERCIAL_CHIT_VALUE_COMMISSION_ENGINES.has(template.engineType)
     ? 'CHIT_VALUE'
-    : 'BID_DISCOUNT';
+    : 'CHIT_VALUE';
 
   const bonusMonths =
     template.engineType === 'GOLD_VALUE_ACCUMULATION'
@@ -353,7 +353,7 @@ export function simulateChitLifecycle(rawInput: ChitSimulationInput): ChitSimula
   const catalog = CHIT_ENGINE_CATALOG[engineType];
   const baseCfg: ChitEngineConfig = parseChitEngineConfig(null, engineType);
 
-  const commissionBasis: ChitCommissionBasis = rawInput.commissionBasis ?? 'BID_DISCOUNT';
+  const commissionBasis: ChitCommissionBasis = rawInput.commissionBasis ?? 'CHIT_VALUE';
   const dividendPolicy: ChitDividendPolicy = rawInput.dividendPolicy ?? 'ALL_MEMBERS';
   const dividendDistribution: ChitDividendDistribution = rawInput.dividendDistribution ?? 'ADJUST_NEXT_DUE';
   const dividendRounding = Math.max(0, Number(rawInput.dividendRounding ?? 0));
