@@ -238,11 +238,11 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await post(await decision('rd-receipt', 'collectFieldDeposit', 'rd', { kind: 'rd_receipt', components: { principal: '100.00' } }));
     await post(await decision('loan-repayment', 'repayLoan', 'loan', { kind: 'loan_repaid', components: { principal: '2000', interest: '500' } }));
     const accrued = await decision('interest-accrual', 'payInterest', 'dep', {
-      kind: 'interest_accrued', components: { interest: '9999999999998999.99' },
+      kind: 'interest_accrued', components: { interest: '9999999998998999.99' },
     });
     await post(accrued);
     const overflowing = await decision('interest-overflow', 'payInterest', 'dep', {
-      kind: 'interest_accrued', components: { interest: '1000.01' },
+      kind: 'interest_accrued', components: { interest: '1001000.01' },
     });
     await assert.rejects(post(overflowing), /out of range/i);
     assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: overflowing.sourceRef } }), 0);
@@ -260,7 +260,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
       [accounts.bank_account]: '-1.00', [accounts.fd_liability]: '0.00', [accounts.agent_cash]: '100.00',
       [accounts.rd_liability]: '-100.00', [accounts.branch_cash]: '2500.00',
       [accounts.loan_receivable]: '-2000.00', [accounts.loan_interest_receivable]: '-500.00',
-      [accounts.interest_payable]: '-9999999999998966.99', [accounts.matured_payable]: '-10.00',
+      [accounts.interest_payable]: '-9999999998998966.99', [accounts.matured_payable]: '-10.00',
       [accounts.unclaimed_payable]: '-20.00', [accounts.tds_payable]: '-2.00',
     }).map(([code, netDebit]) => ({ accountId: chart.get(code)!, reference: `daily-book-${code}`, netDebit }));
     assert.equal((await reconcileNidhiLedgerDay(wrongBranchActor, day, [])).sourceEvents.length, 0);
