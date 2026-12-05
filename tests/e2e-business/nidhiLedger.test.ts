@@ -1463,7 +1463,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
 
     const firstAccount = await prisma.nidhiDepositAccount.findFirstOrThrow({ where: { ...scope, requestKey: 'mis-payout-fd-1' } });
     const openedOn = firstAccount.openedOn.toISOString().slice(0, 10);
-    const secondTerms = { openedOn, tenureMonths: 12, amount: '1000' };
+    const secondTerms = { openedOn, tenureMonths: firstAccount.tenureMonths, amount: firstAccount.contractedAmount.toFixed(2) };
     const secondQuote = await quoteNidhiDeposit(makerActor, 'settle-mis-fd', secondTerms);
     const secondAccount = await applyNidhiDepositAccount(makerActor, {
       ...secondTerms, memberId: qualifiedMemberId, productCode: 'settle-mis-fd',
@@ -1476,7 +1476,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const fundingStatement = await prisma.bankStatement.findFirstOrThrow({ where: { fileName: 'mis-open.csv', bankAccountId: statement.bankAccountId } });
     const fundingLine = await prisma.bankStatementLine.create({ data: {
       statementId: fundingStatement.id, postingDate: firstAccount.openedOn, reference: funding.sourceRef,
-      description: 'Synthetic split fixture funding', debit: 0, credit: '1000.00',
+      description: 'Synthetic split fixture funding', debit: 0, credit: secondTerms.amount,
     } });
     await fundNidhiFixedDeposit(checkerActor, matrix, secondAccount.id, fundingDecision.id, fundingLine.id);
     for (const due of secondQuote.quote.payouts.filter(({ date: dueDate }) => dueDate <= todayStr)) {
