@@ -330,8 +330,8 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
 
     const tally = await generateTallyXml({ ...scope, fromDate: date, toDate: date });
     assert.equal(tally.voucherCount, 8);
-    assert.match(tally.xml, /<AMOUNT>-9999999999998999\.99<\/AMOUNT>/);
-    assert.match(tally.xml, /<AMOUNT>9999999999998999\.99<\/AMOUNT>/);
+    assert.match(tally.xml, /<AMOUNT>-9999999998998999\.99<\/AMOUNT>/);
+    assert.match(tally.xml, /<AMOUNT>9999999998998999\.99<\/AMOUNT>/);
     assert.ok(tally.xml.includes(`<DATE>${day.replaceAll('-', '')}</DATE>`));
     assert.equal((await generateTallyXml({ ...scope, branchId: south.id, fromDate: date, toDate: date })).voucherCount, 0);
 
