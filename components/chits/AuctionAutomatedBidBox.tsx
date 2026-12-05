@@ -55,11 +55,14 @@ export default function AuctionAutomatedBidBox({
   labels,
 }: AuctionAutomatedBidBoxProps) {
   const isStudio = variant === 'studio';
+  const isDiscountMode = bounds.bidInputMode === 'DISCOUNT_ASCENDING';
   const minAllowedPrize = bounds.minPrize;
   const maxAllowedPrize = bounds.nextValidPrize;
   const effectivePrize = Math.max(minAllowedPrize, Math.min(maxAllowedPrize, Number.isFinite(bidPrize) ? bidPrize : maxAllowedPrize));
   const discountPreview = Math.max(0, Math.round((bounds.chitValue - effectivePrize) * 100) / 100);
   const discountPctPreview = bounds.chitValue > 0 ? Math.round((discountPreview / bounds.chitValue) * 1000) / 10 : 0;
+  const minAllowedDiscount = bounds.nextValidDiscount;
+  const maxAllowedDiscount = bounds.maxDiscount ?? Math.max(1, Math.round((bounds.chitValue - 1) * 100) / 100);
 
   const stepDown = (delta: number) => {
     const next = Math.max(minAllowedPrize, Math.min(maxAllowedPrize, effectivePrize - delta));
@@ -94,7 +97,7 @@ export default function AuctionAutomatedBidBox({
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 700, color: isStudio ? '#f8fafc' : 'var(--text-primary)' }}>
-              🔨 {labels?.title || 'Automated Reverse Bidding'}
+              🔨 {labels?.title || (isDiscountMode ? 'Automated Standard Discount Bidding' : 'Automated Reverse Bidding')}
             </h3>
             <span
               style={{
@@ -112,14 +115,28 @@ export default function AuctionAutomatedBidBox({
                   ? `Step ₹${bounds.step.toLocaleString('en-IN')} · Strict Multiples`
                   : bounds.step === 1
                     ? '₹1 Narrow Bids Allowed'
-                    : `Auto Reverse · Min Step ₹${bounds.effectiveStep.toLocaleString('en-IN')}`}
+                    : isDiscountMode
+                      ? `Standard Discount ↑ · Min Step ₹${bounds.effectiveStep.toLocaleString('en-IN')}`
+                      : `Auto Reverse · Min Step ₹${bounds.effectiveStep.toLocaleString('en-IN')}`}
             </span>
           </div>
           <div style={{ fontSize: '0.8rem', color: isStudio ? '#94a3b8' : 'var(--text-secondary)', marginTop: '4px' }}>
-            Opening Floor: <strong>{formatCurrency(bounds.startingPrize, currencySymbol)}</strong> ({formatCurrency(bounds.startingDiscount, currencySymbol)} disc.)
-            {' · '}Next Allowed: <strong>≤ {formatCurrency(maxAllowedPrize, currencySymbol)}</strong>
-            {bounds.maxDiscount != null && (
-              <> · Ceiling Min Prize: <strong>{formatCurrency(minAllowedPrize, currencySymbol)}</strong></>
+            {isDiscountMode ? (
+              <>
+                Opening Discount: <strong>{formatCurrency(bounds.startingDiscount, currencySymbol)}</strong>
+                {' · '}Next Allowed: <strong>≥ {formatCurrency(minAllowedDiscount, currencySymbol)}</strong>
+                {bounds.maxDiscount != null && (
+                  <> · Max Discount Cap: <strong>{formatCurrency(bounds.maxDiscount, currencySymbol)}</strong></>
+                )}
+              </>
+            ) : (
+              <>
+                Opening Floor: <strong>{formatCurrency(bounds.startingPrize, currencySymbol)}</strong> ({formatCurrency(bounds.startingDiscount, currencySymbol)} disc.)
+                {' · '}Next Allowed: <strong>≤ {formatCurrency(maxAllowedPrize, currencySymbol)}</strong>
+                {bounds.maxDiscount != null && (
+                  <> · Ceiling Min Prize: <strong>{formatCurrency(minAllowedPrize, currencySymbol)}</strong></>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -169,7 +186,12 @@ export default function AuctionAutomatedBidBox({
               color: isStudio ? '#facc15' : bounds.currentLowestPrize != null ? '#047857' : 'var(--primary)',
             }}
           >
-            {formatCurrency(bounds.currentLowestPrize ?? bounds.startingPrize, currencySymbol)}
+            {isDiscountMode
+              ? formatCurrency(
+                  bounds.currentHighestDiscount > 0 ? bounds.currentHighestDiscount : bounds.startingDiscount,
+                  currencySymbol,
+                )
+              : formatCurrency(bounds.currentLowestPrize ?? bounds.startingPrize, currencySymbol)}
           </div>
         </div>
       </div>
@@ -258,10 +280,12 @@ export default function AuctionAutomatedBidBox({
             <div className="form-group" style={{ margin: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                 <label className="form-label" style={{ margin: 0, fontWeight: 700, fontSize: '0.84rem' }}>
-                  {labels?.prizeAmount || 'Next Bid Prize'} ({currencySymbol})
+                  {isDiscountMode ? 'Next Bid Discount' : (labels?.prizeAmount || 'Next Bid Prize')} ({currencySymbol})
                 </label>
                 <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--primary)' }}>
-                  {labels?.discount || 'Discount'}: {formatCurrency(discountPreview, currencySymbol)} ({discountPctPreview}%)
+                  {isDiscountMode
+                    ? `Prize Payout: ${formatCurrency(effectivePrize, currencySymbol)} (${discountPctPreview}% disc.)`
+                    : `${labels?.discount || 'Discount'}: ${formatCurrency(discountPreview, currencySymbol)} (${discountPctPreview}%)`}
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'stretch', gap: '8px' }}>
@@ -282,14 +306,18 @@ export default function AuctionAutomatedBidBox({
                   </span>
                   <input
                     type="number"
-                    min={minAllowedPrize}
-                    max={maxAllowedPrize}
+                    min={isDiscountMode ? minAllowedDiscount : minAllowedPrize}
+                    max={isDiscountMode ? maxAllowedDiscount : maxAllowedPrize}
                     step={bounds.effectiveStep > 0 ? bounds.effectiveStep : 1}
-                    value={effectivePrize}
+                    value={isDiscountMode ? discountPreview : effectivePrize}
                     onChange={(e) => {
                       const raw = Number(e.target.value);
                       if (!Number.isFinite(raw)) return;
-                      onChangePrize(raw);
+                      if (isDiscountMode) {
+                        onChangePrize(Math.max(minAllowedPrize, Math.min(maxAllowedPrize, bounds.chitValue - raw)));
+                      } else {
+                        onChangePrize(raw);
+                      }
                     }}
                     onBlur={() => {
                       // Auto-clamp strictly within valid monotonic range on blur so invalid directions can never submit
@@ -313,7 +341,11 @@ export default function AuctionAutomatedBidBox({
                   type="button"
                   disabled={busy}
                   onClick={() => stepDown(bounds.effectiveStep)}
-                  title={`Step lower by ${formatCurrency(bounds.effectiveStep, currencySymbol)}`}
+                  title={
+                    isDiscountMode
+                      ? `Raise discount by ${formatCurrency(bounds.effectiveStep, currencySymbol)}`
+                      : `Step lower by ${formatCurrency(bounds.effectiveStep, currencySymbol)}`
+                  }
                   style={{
                     height: '54px',
                     padding: '0 14px',
@@ -327,7 +359,8 @@ export default function AuctionAutomatedBidBox({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  −{formatCurrency(bounds.effectiveStep, currencySymbol)}
+                  {isDiscountMode ? '+' : '−'}
+                  {formatCurrency(bounds.effectiveStep, currencySymbol)}
                 </button>
               </div>
             </div>
@@ -336,7 +369,7 @@ export default function AuctionAutomatedBidBox({
           {/* Premade Large Template Price Buttons */}
           <div>
             <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
-              Quick Premade Bid Prices (Tap to select &amp; load)
+              {isDiscountMode ? 'Quick Premade Bid Discounts (Tap to select & load)' : 'Quick Premade Bid Prices (Tap to select & load)'}
             </div>
             <div
               style={{
@@ -384,10 +417,14 @@ export default function AuctionAutomatedBidBox({
                           lineHeight: 1.2,
                         }}
                       >
-                        {formatCurrency(tp.prizeAmount, currencySymbol)}
+                        {isDiscountMode
+                          ? formatCurrency(tp.discountAmount, currencySymbol)
+                          : formatCurrency(tp.prizeAmount, currencySymbol)}
                       </div>
                       <div style={{ fontSize: '0.74rem', fontWeight: 600, color: isStudio ? '#94a3b8' : 'var(--text-secondary)', marginTop: '3px' }}>
-                        {tp.label} · {tp.discountPct}%
+                        {isDiscountMode
+                          ? `${tp.label} · Prize ${formatCurrency(tp.prizeAmount, currencySymbol)}`
+                          : `${tp.label} · ${tp.discountPct}%`}
                       </div>
                     </button>
                 );
@@ -416,7 +453,9 @@ export default function AuctionAutomatedBidBox({
             >
               {busy
                 ? 'Placing Bid…'
-                : `${labels?.placeBid || 'Place Bid'} · ${formatCurrency(effectivePrize, currencySymbol)}`}
+                : isDiscountMode
+                  ? `${labels?.placeBid || 'Place Bid'} · ${formatCurrency(discountPreview, currencySymbol)} disc. (Prize ${formatCurrency(effectivePrize, currencySymbol)})`
+                  : `${labels?.placeBid || 'Place Bid'} · ${formatCurrency(effectivePrize, currencySymbol)}`}
             </button>
           </div>
         </>

@@ -287,6 +287,7 @@ export default function AuctionDetailClient({
     const timelinePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const [winnerSummary, setWinnerSummary] = useState<any>(null);
     const activeBidBounds: AutomatedBidBounds = live?.bidBounds ?? initialBidBounds;
+    const isDiscountBidMode = activeBidBounds.bidInputMode === 'DISCOUNT_ASCENDING';
     const activeSecuritySpec = getSecurityTypeSpec(securityTypeInput);
     const savedSecuritySpec = getSecurityTypeSpec(security?.securityType);
 
@@ -1042,7 +1043,10 @@ export default function AuctionDetailClient({
                 </span>
               ) : (
                 <span>
-                  Period {auction.periodNumber} of {group.totalMembers} · Next ≤ {formatCurrency(activeBidBounds.nextValidPrize, currencySymbol)}
+                  Period {auction.periodNumber} of {group.totalMembers} · Next{' '}
+                  {isDiscountBidMode
+                    ? `≥ ${formatCurrency(activeBidBounds.nextValidDiscount, currencySymbol)} disc.`
+                    : `≤ ${formatCurrency(activeBidBounds.nextValidPrize, currencySymbol)}`}
                 </span>
               )}
             </div>
@@ -1306,8 +1310,15 @@ export default function AuctionDetailClient({
                   : hideBidAmounts
                     ? 'SEALED'
                     : leadingBidForTable
-                      ? formatCurrency(leadingBidForTable.prizeAmount, currencySymbol)
-                      : `≤ ${formatCurrency(activeBidBounds.nextValidPrize, currencySymbol)}`}
+                      ? isDiscountBidMode
+                        ? `${formatCurrency(
+                            leadingBidForTable.bidDiscount ?? Math.max(0, Number(group.chitValue) - leadingBidForTable.prizeAmount),
+                            currencySymbol,
+                          )} disc.`
+                        : formatCurrency(leadingBidForTable.prizeAmount, currencySymbol)
+                      : isDiscountBidMode
+                        ? `≥ ${formatCurrency(activeBidBounds.nextValidDiscount, currencySymbol)}`
+                        : `≤ ${formatCurrency(activeBidBounds.nextValidPrize, currencySymbol)}`}
               </div>
             </div>
 
@@ -4557,7 +4568,10 @@ export default function AuctionDetailClient({
                         {seatModal.customer?.name ?? 'Member'}
                       </h3>
                       <div style={{ fontSize: '0.76rem', color: '#94a3b8', fontWeight: 600 }}>
-                        Period {auction.periodNumber} · Next ≤ {formatCurrency(activeBidBounds.nextValidPrize, currencySymbol)}
+                        Period {auction.periodNumber} · Next{' '}
+                        {isDiscountBidMode
+                          ? `≥ ${formatCurrency(activeBidBounds.nextValidDiscount, currencySymbol)} disc.`
+                          : `≤ ${formatCurrency(activeBidBounds.nextValidPrize, currencySymbol)}`}
                         {sameCustomerTickets.length > 1
                           ? ` · ${sameCustomerTickets.length} tickets`
                           : ''}
@@ -4808,7 +4822,9 @@ export default function AuctionDetailClient({
                                     cursor: 'pointer',
                                   }}
                                 >
-                                  {Number(tp.prizeAmount).toLocaleString('en-IN')}
+                                  {isDiscountBidMode
+                                    ? Number(tp.discountAmount).toLocaleString('en-IN')
+                                    : Number(tp.prizeAmount).toLocaleString('en-IN')}
                                 </button>
                               );
                             })}
@@ -4827,7 +4843,8 @@ export default function AuctionDetailClient({
                                   cursor: 'pointer',
                                 }}
                               >
-                                −{Number(activeBidBounds.effectiveStep).toLocaleString('en-IN')}
+                                {isDiscountBidMode ? '+' : '−'}
+                                {Number(activeBidBounds.effectiveStep).toLocaleString('en-IN')}
                               </button>
                             )}
                           </div>
@@ -4837,15 +4854,34 @@ export default function AuctionDetailClient({
                           <span style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--primary-dark)', marginRight: '6px' }}>{currencySymbol}</span>
                           <input
                             type="number"
-                            min={activeBidBounds.minPrize}
-                            max={activeBidBounds.nextValidPrize}
+                            min={isDiscountBidMode ? activeBidBounds.nextValidDiscount : activeBidBounds.minPrize}
+                            max={
+                              isDiscountBidMode
+                                ? activeBidBounds.maxDiscount ?? Math.max(1, Number(group.chitValue) - 1)
+                                : activeBidBounds.nextValidPrize
+                            }
                             step={activeBidBounds.effectiveStep > 0 ? activeBidBounds.effectiveStep : 1}
-                            value={effectivePopupPrize}
-                            onChange={(e) => setPopupBidPrize(Number(e.target.value))}
+                            value={isDiscountBidMode ? popupDiscount : effectivePopupPrize}
+                            onChange={(e) => {
+                              const raw = Number(e.target.value);
+                              if (!Number.isFinite(raw)) return;
+                              if (isDiscountBidMode) {
+                                setPopupBidPrize(
+                                  Math.max(
+                                    activeBidBounds.minPrize,
+                                    Math.min(activeBidBounds.nextValidPrize, Number(group.chitValue) - raw),
+                                  ),
+                                );
+                              } else {
+                                setPopupBidPrize(raw);
+                              }
+                            }}
                             style={{ width: '100%', border: 'none', outline: 'none', background: 'transparent', fontSize: '1.18rem', fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}
                           />
                           <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b', whiteSpace: 'nowrap' }}>
-                            Max {Number(activeBidBounds.nextValidPrize).toLocaleString('en-IN')}
+                            {isDiscountBidMode
+                              ? `Min ${Number(activeBidBounds.nextValidDiscount).toLocaleString('en-IN')} · Prize ${formatCurrency(effectivePopupPrize, currencySymbol)}`
+                              : `Max ${Number(activeBidBounds.nextValidPrize).toLocaleString('en-IN')}`}
                           </span>
                         </div>
 
@@ -4890,7 +4926,9 @@ export default function AuctionDetailClient({
                           <span>
                             {busy === 'bid'
                               ? 'Placing Bid…'
-                              : `Place Bid · ${formatCurrency(effectivePopupPrize, currencySymbol)}`}
+                              : isDiscountBidMode
+                                ? `Place Bid · ${formatCurrency(popupDiscount, currencySymbol)} disc. (Prize ${formatCurrency(effectivePopupPrize, currencySymbol)})`
+                                : `Place Bid · ${formatCurrency(effectivePopupPrize, currencySymbol)}`}
                           </span>
                           <span className="material-icons-outlined" style={{ fontSize: '20px', position: 'absolute', right: '16px' }}>
                             arrow_forward
