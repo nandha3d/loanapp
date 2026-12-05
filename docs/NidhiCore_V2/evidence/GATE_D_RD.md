@@ -12,3 +12,11 @@ Monthly and daily contributions use the approved product version's calendar. The
 The tested implementation was `b83c29389c7e3ce5660cb267c81f80afcf19758c`. Playwright in Edge verified RD principal, the remaining installment balance, second-page navigation, anonymous API denial and 320 px rendering against the migrated database.
 
 The synthetic posting service uses existing branch cash. Bank and field RD collection, automated reconciliation and maturity settlement need signed procedures and coordination with the corresponding collection and settlement work. Staff mutation screens, statutory documents and live execution remain gated by the approved API and client sign-offs.
+
+## Developer 2 review follow-up
+
+On 5 December 2026, the original stack accepted a backdated ₹100 RD contribution after an earlier accrual was posted. The paid principal for that accrual interval doubled, while the already posted ₹0.06 remained unchanged. The receipt quote and the in-transaction posting now reject a value date before an affected, unreversed accrual cutoff. A previously completed receipt still replays, and a receipt on the cutoff remains eligible because the accrual excludes that date.
+
+Use `postNidhiRecurringReceiptInTx(tx, actor, matrix, input, decisionId)` when combining branch-cash RD posting with teller and receipt records. The service locks and checks scope, current authority, the immutable allocation intent and the entity ceiling inside the caller's transaction. Use `postNidhiRecurringReceipt` for a standalone posting. Both paths share the same implementation. Neither grants a new payment mode or exposes a financial HTTP write.
+
+The fresh EnvKit MySQL 8.4.4 run applied seven migrations with zero drift and passed all 14 tests. The regression simulates a teller rollback after the RD write and verifies that the contribution, journal event and allocation roll back. Another regression confirms that an approval made before posting the accrual cannot subsequently authorize the backdated receipt.

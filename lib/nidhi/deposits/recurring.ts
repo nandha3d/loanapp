@@ -69,6 +69,10 @@ async function planRecurringReceipt(tx: Tx, actor: Actor, receipt: Receipt) {
     const allocation = existing.allocations.map(({ installmentId, amount }) => ({ installmentId, amount: amount.toFixed(2) }));
     return { account, allocation, existing, date, draft: recurringDraft(receipt, allocation) };
   }
+  if (await tx.nidhiDepositAccrual.count({
+    where: { tenantId, appType, branchId, accountId, through: { gt: date },
+      event: { tenantId, appType, branchId, reversal: { is: null } } },
+  })) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   if (account.status === 'funding_pending') await recheckNidhiDepositApplication(tx, actor, account);
   else await requireNidhiDepositShareEligibility(tx, actor, account.memberProfileId, 'RD');
   const { terms } = contractedDepositQuote(account);
@@ -98,35 +102,39 @@ export function quoteNidhiRecurringReceipt(actor: Actor, input: z.input<typeof r
   });
 }
 
-export function postNidhiRecurringReceipt(
-  actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof receiptSchema>, decisionId: string,
+export async function postNidhiRecurringReceiptInTx(
+  tx: Tx, actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof receiptSchema>, decisionId: string,
 ) {
   const receipt = receiptSchema.parse(input);
   const { tenantId, appType, branchId } = actor;
-  return runNidhiLedgerTransaction(async (tx) => {
-    await lockSandboxLedger(tx, actor);
-    const { account, draft, allocation, existing, date } = await planRecurringReceipt(tx, actor, receipt);
-    if (!existing) {
-      if (account.status === 'funding_pending') await assertCurrentNidhiLedgerMaker(tx, actor, account.makerId);
-      await assertNidhiDepositCapacity(tx, actor, matrix, new DepositDecimal(draft.components.principal));
-    }
-    const { event } = await postNidhiSandboxEventInTx(tx, actor, matrix, { ...draft, decisionId });
-    if (existing) {
-      if (existing.eventId !== event.id) throw new Error('NIDHI_RD_RECEIPT_CONFLICT');
-      return existing;
-    }
-    const contribution = await tx.nidhiDepositContribution.create({ data: {
-      tenantId, appType, branchId, accountId: account.id, requestKey: receipt.requestKey,
-      amount: draft.components.principal, valueDate: date, eventId: event.id,
-    } });
-    await tx.nidhiDepositAllocation.createMany({ data: allocation.map((row) => ({
-      ...row, tenantId, appType, branchId, contributionId: contribution.id,
-    })) });
-    if (account.status === 'funding_pending') {
-      await tx.nidhiDepositAccount.update({ where: { id: account.id, tenantId, appType, branchId }, data: { status: 'active' } });
-    }
-    return contribution;
-  });
+  await lockSandboxLedger(tx, actor);
+  const { account, draft, allocation, existing, date } = await planRecurringReceipt(tx, actor, receipt);
+  if (!existing) {
+    if (account.status === 'funding_pending') await assertCurrentNidhiLedgerMaker(tx, actor, account.makerId);
+    await assertNidhiDepositCapacity(tx, actor, matrix, new DepositDecimal(draft.components.principal));
+  }
+  const { event } = await postNidhiSandboxEventInTx(tx, actor, matrix, { ...draft, decisionId });
+  if (existing) {
+    if (existing.eventId !== event.id) throw new Error('NIDHI_RD_RECEIPT_CONFLICT');
+    return existing;
+  }
+  const contribution = await tx.nidhiDepositContribution.create({ data: {
+    tenantId, appType, branchId, accountId: account.id, requestKey: receipt.requestKey,
+    amount: draft.components.principal, valueDate: date, eventId: event.id,
+  } });
+  await tx.nidhiDepositAllocation.createMany({ data: allocation.map((row) => ({
+    ...row, tenantId, appType, branchId, contributionId: contribution.id,
+  })) });
+  if (account.status === 'funding_pending') {
+    await tx.nidhiDepositAccount.update({ where: { id: account.id, tenantId, appType, branchId }, data: { status: 'active' } });
+  }
+  return contribution;
+}
+
+export function postNidhiRecurringReceipt(
+  actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof receiptSchema>, decisionId: string,
+) {
+  return runNidhiLedgerTransaction((tx) => postNidhiRecurringReceiptInTx(tx, actor, matrix, input, decisionId));
 }
 
 export function readNidhiRecurringSchedule(actor: Actor, id: string) {
