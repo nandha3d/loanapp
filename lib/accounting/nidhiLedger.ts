@@ -260,10 +260,10 @@ export async function reverseNidhiSandboxEventInTx(tx: Tx, actor: Actor, input: 
   const original = await tx.nidhiFinancialEvent.findFirst({
     where: { id: input.originalId, ...scope(actor) },
     include: {
+      shareSubscription: { select: { allotment: { select: { event: { select: { reversal: { select: { id: true } } } } } } } },
       journal: { include: { lines: { orderBy: { lineNo: 'asc' } } } },
       cashEntry: true, reversal: { select: { id: true } },
       bankEvidence: { select: { matchedJournalLine: { select: { accountId: true } } } },
-      shareSubscription: { select: { allotment: { select: { event: { select: { reversal: { select: { id: true } } } } } } } },
     },
   });
   if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
