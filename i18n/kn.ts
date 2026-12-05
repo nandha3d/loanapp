@@ -1,5 +1,18 @@
 export const kn = {
   nidhi: {
+    deposits: 'ಠೇವಣಿಗಳು',
+    fixedDeposit: 'ಸ್ಥಿರ ಠೇವಣಿ',
+    recurringDeposit: 'ಆವರ್ತಕ ಠೇವಣಿ',
+    fundingPending: 'ಹಣ ಪಾವತಿ ಬಾಕಿಯಿದೆ',
+    noDeposits: 'ಠೇವಣಿ ಖಾತೆಗಳು ಕಂಡುಬಂದಿಲ್ಲ.',
+    maturityDate: 'ಮುಕ್ತಾಯ ದಿನಾಂಕ',
+    members: 'ಸದಸ್ಯರು',
+    memberNumber: 'ಸದಸ್ಯರ ಸಂಖ್ಯೆ',
+    shares: 'ಷೇರುಗಳು',
+    membership: 'ಸದಸ್ಯತ್ವ',
+    kycVerified: 'ಕೆವೈಸಿ ಪರಿಶೀಲಿಸಲಾಗಿದೆ',
+    kycPending: 'ಕೆವೈಸಿ ಬಾಕಿ ಇದೆ',
+    noMembers: 'ಸದಸ್ಯರು ಕಂಡುಬಂದಿಲ್ಲ.',
     workspace: 'ಸಿಬ್ಬಂದಿ ಕಾರ್ಯಸ್ಥಳ', readOnlySandbox: 'ವೀಕ್ಷಣೆಗೆ ಮಾತ್ರ ಇರುವ ಪರೀಕ್ಷಾ ಪರಿಸರ',
     username: 'ಬಳಕೆದಾರ ಹೆಸರು', password: 'ಗುಪ್ತಪದ', code: 'ದೃಢೀಕರಣ ಕೋಡ್ (ಸಕ್ರಿಯವಾಗಿದ್ದರೆ)',
     signIn: 'ಸೈನ್ ಇನ್ ಮಾಡಿ', signOut: 'ಸೈನ್ ಔಟ್ ಮಾಡಿ', branch: 'ಶಾಖೆ', search: 'ಹುಡುಕಿ', next: 'ಮುಂದಿನ ಪುಟ',

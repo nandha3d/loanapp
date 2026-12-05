@@ -190,6 +190,27 @@
 - Bound each ledger posting or reversal to an immutable maker intent. Revalidated both roles inside the transaction, required statement evidence for bank receipts, and added an additive outbox-lease migration and concurrency tests. Production-mode ledger transactions remain disabled. No product module was added.
 - Independently ran the additive migrations, Prisma checks, Gate A and B MySQL suites, retained loan tests, TypeScript, lint, Play checks, Flutter tests and mobile API smoke checks. Gate A and B evidence records results against `c99c7e1d`. Developer 2 approval is required before merging PR #4 or opening the member workstream. CA and statutory release dependencies remain open.
 
+### 2026-12-04 — Nidhi foundation automated review follow-up
+
+- PR #4 now requires independently reconciled payable movements for accounting-period closure and rechecks the maker's current authority before close or reopen. The Android PR workflow and full regression run the same freshly migrated MySQL ledger suite. Full regression, eight ledger tests, 185 calculation cases, typecheck and targeted lint passed. Gate B records the tested implementation commit and remaining approvals. Live posting remains disabled.
+- Reviewed the 13 Developer 2 model proposals. Reuse the five member and share models in the next reviewed migration. Developer 1 sequences shared Prisma changes. The Developer 2 branch's fixture failed at policy validation before adapter execution. The schema review records the separate sandbox and policy-shape corrections. Obtain Developer 2 approval on PR #4 before merging or branching from the updated `nidhi-care`.
+
+### 2026-12-04 — Developer 1 membership and deposit draft stack
+
+- The user approved stacked draft PRs while PR #4 awaits Developer 2. Draft branches use the tested previous feature as their PR base. Keep the integration branch untouched and retarget drafts in sequence after independent review and merge.
+- Reused the five membership/share proposals and the existing customer CIF, KYC and financial ledger. Added approved share terms, subscriptions and allotment, immutable product terms, FD contracts and verified funding, decimal accrual, and daily/monthly RD installment allocation. The four additive schema migrations follow the three foundation migrations. PR #5 covers membership and shares, PR #6 product terms, and PR #7 FD accounts. The RD draft is based on PR #7.
+- Updated the localized web and Flutter registers with posted balances and RD schedules. Full regression passed with 13 migrated ledger tests and zero Prisma drift. See the Gate C and Gate D evidence files. Approved production terms, live KYC and deposit acceptance, signed documents, share transfers and exit, and settlement remain pending. All financial mutation handlers remain offline.
+
+### 2026-12-05 — Developer 2 review and integration preparation
+
+- Reviewed the stack in `nandha3d/loanapp`. PR #4's three prior conversations are resolved. GitHub CLI is authenticated as the PR author, `vigneshsinna`. Developer 2 `nandha3d` has been asked for an independent review of the updated head. The integration sequence and authoritative service contracts are in `docs/NidhiCore_V2/evidence/DEVELOPER_2_HANDOFF.md` on PR #4.
+- PR #4 now includes a verification-only workflow for every push to `nidhi-care` that reuses the migrated ledger suite. GitHub passed the PR dry run and skipped release jobs. PR #5 prevents refunding a subscription while its allotment is effective. PR #8 rejects historical RD receipts that affect posted accruals and exports the caller-owned posting contract. EnvKit MySQL passed the 10-test share and 14-test RD suites with zero drift.
+- Keep migration ownership with Developer 1. Independent approval and the failing Vercel preview remain open. PRs #4–#8 remain unmerged. Settlement, banking, Tally, remaining shareholders and operational web work follow the merged and verified base under the agreed gate sequence. Financial execution remains disabled. No Flutter feature work was added.
+
+### 2026-12-05 — Synchronize Developer 1 stack before merge
+
+- Merged each latest parent into the next feature branch. The final RD implementation tree `be8732ae` contains the foundation check and the share subscription guard, while preserving the caller-owned RD posting and rollback regression. Full regression applied seven SQL migrations with zero drift and 14 passing MySQL tests. The calculation suite passed 185 of 185.
+- Independent approval and the sequential merge gate still apply. The Developer 2 corrective branch starts at `c951d849`. Its synchronization with `nidhi-care` follows the Developer 1 merges. A dry merge identified workflow, package, edition allowlist and memory conflicts that need reconciliation at that point. No schema migrations or Flutter changes were added.
 
 ### 2026-12-04 — NidhiCore V2 Developer 2 PR #4 Integration & Hardening (Branch `feat/nidhi-v2-developer2`)
 - **Merged PR #4 (`origin/feature/nidhi-financial-foundation`):** Synchronized `feat/nidhi-v2-developer2` (`56b7741e`) with Developer 1's atomic sandbox ledger (`lib/accounting/nidhiLedger.ts`, `nidhiLedgerControls.ts`, `nidhiPostingPlan.ts`, `postingKeys.ts`) and migrated `prisma/schema.prisma`, removing unmigrated Gate C/F tables to avoid conflicting migrations.

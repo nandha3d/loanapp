@@ -1,5 +1,18 @@
 export const en = {
   nidhi: {
+    deposits: 'Deposits',
+    fixedDeposit: 'Fixed deposit',
+    recurringDeposit: 'Recurring deposit',
+    fundingPending: 'Funding pending',
+    noDeposits: 'No deposit accounts found.',
+    maturityDate: 'Maturity date',
+    members: 'Members',
+    memberNumber: 'Member number',
+    shares: 'Shares',
+    membership: 'Membership',
+    kycVerified: 'KYC verified',
+    kycPending: 'KYC pending',
+    noMembers: 'No members found.',
     workspace: 'Staff workspace', readOnlySandbox: 'Read-only sandbox',
     username: 'Username', password: 'Password', code: 'Authenticator code (if enabled)',
     signIn: 'Sign in', signOut: 'Sign out', branch: 'Branch', search: 'Search', next: 'Next page',

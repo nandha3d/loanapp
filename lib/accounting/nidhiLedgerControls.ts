@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { sandboxLedgerBusinessDay, lockSandboxLedger, runNidhiLedgerTransaction } from './nidhiLedger';
+import { assertCurrentNidhiLedgerMaker, sandboxLedgerBusinessDay, lockSandboxLedger, runNidhiLedgerTransaction } from './nidhiLedger';
 import { NIDHI_JOURNAL_SOURCE } from './postingKeys';
 import type { NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 
@@ -16,13 +16,16 @@ const snapshotSchema = z.array(z.object({
   netDebit: z.string().regex(/^-?\d{1,28}\.\d{2}$/),
 }));
 const reportSchema = z.object({
+  version: z.number().int().optional(),
   sourceEvents: z.array(z.object({ id: z.string() })),
   checks: z.array(z.object({ accountId: z.string() })),
 });
 const independentBooks = new Set([
   'fd_liability', 'rd_liability', 'share_subscription_pending', 'share_capital',
+  'interest_payable', 'matured_payable', 'unclaimed_payable', 'tds_payable',
   'loan_receivable', 'loan_interest_receivable', 'agent_cash', 'branch_cash', 'bank_account', 'interbranch_clearing',
 ]);
+const reconciliationVersion = 2;
 const Aggregate = Prisma.Decimal.clone({ precision: 34 });
 type BookSnapshot = z.input<typeof snapshotSchema>[number];
 
@@ -117,6 +120,7 @@ export function reconcileNidhiLedgerDay(actor: Actor, businessDate: string, book
     });
     const held = orphanJournalIds.length > 0 || mismatchedEventIds.length > 0 || checks.some((check) => !check.matches);
     const report = {
+      version: reconciliationVersion,
       sourceEvents: events.map(({ id, sourceRef, journalEntryId }) => ({ id, sourceRef, journalEntryId })),
       orphanJournalIds, mismatchedEventIds, checks,
     };
@@ -206,6 +210,7 @@ export function approveNidhiPeriodChange(actor: Actor, periodKey: string, action
     if (request.status === 'approved' && request.approvedById === actor.userId) return request;
     if (request.status !== 'pending' || request.createdAt < period.updatedAt ||
         period.status !== (requested === 'close' ? 'open' : 'closed')) throw new Error('NIDHI_LEDGER_PERIOD_STATE');
+    await assertCurrentNidhiLedgerMaker(tx, actor, request.requestedById);
     // The signed period action is entity-wide. Check the whole period without returning branch data.
     if (requested === 'close') {
       const range = { tenantId: actor.tenantId, appType: actor.appType,
@@ -215,9 +220,12 @@ export function approveNidhiPeriodChange(actor: Actor, periodKey: string, action
         tx.nidhiFinancialEvent.groupBy({ by: ['branchId', 'businessDate'], where: range, _count: { id: true } }),
       ]);
       if (days.some(({ held }) => held)) throw new Error('NIDHI_LEDGER_RECONCILIATION_HOLD');
-      const counts = new Map(days.map((day) => [
-        `${day.branchId}:${day.businessDate.toISOString()}`, reportSchema.parse(day.report).sourceEvents.length,
-      ]));
+      const counts = new Map(days.flatMap((day) => {
+        const report = reportSchema.parse(day.report);
+        return report.version === reconciliationVersion
+          ? [[`${day.branchId}:${day.businessDate.toISOString()}`, report.sourceEvents.length] as const]
+          : [];
+      }));
       if (posted.some((group) => counts.get(`${group.branchId}:${group.businessDate.toISOString()}`) !== group._count.id)) {
         throw new Error('NIDHI_LEDGER_RECONCILIATION_REQUIRED');
       }

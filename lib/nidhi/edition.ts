@@ -63,12 +63,12 @@ const mobileSessionWrites = new Set([
   '/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout',
 ]);
 const mobileReads = new Set([
-  '/api/v1/auth/me',
-  '/api/v1/auth/me/branches',
-  '/api/v1/customers',
-  '/api/v1/loans',
+  '/api/v1/auth/me', '/api/v1/auth/me/branches', '/api/v1/customers', '/api/v1/loans',
+  '/api/v1/nidhi/members',
+  '/api/v1/nidhi/deposits',
 ]);
 const mobileDetail = /^\/api\/v1\/(customers|loans)\/[\w-]+$/;
+const recurringScheduleRead = /^\/api\/v1\/nidhi\/deposits\/[a-z0-9]{1,32}\/schedule$/;
 const nidhiPreview = /^\/api\/v1\/nidhi\/(loans\/quote|collections\/quote|teller\/day-close-preview|compliance\/snapshot|approvals\/evaluate)$/;
 const webAuthReads = new Set(['/api/auth/csrf', '/api/auth/providers', '/api/auth/session']);
 const webAuthWrites = new Set(['/api/auth/callback/credentials', '/api/auth/signout']);
@@ -87,7 +87,7 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
 export function isNidhiSandboxRoute(path: string, method: string): boolean {
   const detail = mobileDetail.test(path) && !['/api/v1/loans/calculate', '/api/v1/loans/funding'].includes(path);
   return ((method === 'GET' || method === 'HEAD') &&
-    (mobileReads.has(path) || detail)) ||
+    (mobileReads.has(path) || detail || recurringScheduleRead.test(path))) ||
     (method === 'POST' && (mobileSessionWrites.has(path) || nidhiPreview.test(path))) ||
     isNidhiWebAuthRoute(path, method) || isNidhiWorkspaceRoute(path, method);
 }
@@ -109,12 +109,12 @@ export function hasNidhiSandboxCapability(capability: string): boolean {
   return Object.hasOwn(capabilities, capability) && capabilities[capability as keyof typeof capabilities];
 }
 
-export function nidhiSandboxAccess() {
+export function nidhiSandboxAccess(membersRead = false) {
   return {
     edition: 'NIDHI_CORE',
     productName: NIDHI_PRODUCT_NAME,
-    enabledModules: ['customers', 'loans'],
-    capabilities: { ...capabilities },
+    enabledModules: membersRead ? ['customers', 'loans', 'nidhi-members', 'nidhi-deposits'] : ['customers', 'loans'],
+    capabilities: { ...capabilities, membersRead, depositsRead: membersRead },
     gpsTrackingEnabled: false,
     npaEnabled: false,
     kycEnabled: false,

@@ -1,0 +1,80 @@
+import { Prisma, type NidhiMemberNominee } from '@prisma/client';
+import { z } from 'zod';
+import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransaction, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
+import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
+import type { NidhiPolicyActor } from '../policyStore';
+import { requireNidhiMember } from './members';
+
+const revisionSchema = z.object({
+  revision: nidhiReference,
+  effectiveFrom: z.iso.date(),
+  evidenceHash: nidhiEvidenceHash,
+  nominees: z.array(z.object({
+    nomineeRef: nidhiReference,
+    relationship: nidhiReference,
+    sharePct: nidhiMoney,
+    minor: z.boolean(),
+    guardianRef: nidhiReference.optional(),
+  }).strict().refine((item) => item.minor === !!item.guardianRef)).min(1).max(100),
+}).strict();
+
+export function nomineeRevisionIntent(actor: NidhiPolicyActor, memberProfileId: string, rows: NidhiMemberNominee[]) {
+  return nidhiApprovalIntentRef(actor, 'verifyNominees', memberProfileId, rows.flatMap((row) => [
+    row.revision, row.nomineeNumber, row.nomineeRef, row.relationship, row.sharePct.toFixed(2),
+    row.guardianRef, row.effectiveFrom.toISOString(), row.evidenceHash, row.makerId,
+  ]));
+}
+
+export function proposeNidhiNominees(
+  actor: NidhiPolicyActor, memberProfileId: string, input: z.input<typeof revisionSchema>,
+) {
+  const { tenantId, appType, branchId, userId: makerId } = actor;
+  const { revision, effectiveFrom, evidenceHash, nominees } = revisionSchema.parse(input);
+  const date = sandboxLedgerBusinessDay(effectiveFrom);
+  const shares = nominees.map((row) => new Prisma.Decimal(row.sharePct));
+  if (shares.some((share) => !share.gt(0)) || !shares.reduce((sum, share) => sum.plus(share), new Prisma.Decimal(0)).eq(100) ||
+      new Set(nominees.map(({ nomineeRef }) => nomineeRef)).size !== nominees.length) {
+    throw new Error('NIDHI_NOMINEE_DISTRIBUTION');
+  }
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    await requireNidhiMember(tx, actor, memberProfileId);
+    const where = { tenantId, appType, branchId, memberProfileId, revision };
+    const prior = await tx.nidhiMemberNominee.findMany({ where, orderBy: { nomineeNumber: 'asc' } });
+    if (prior.length) {
+      if (prior.length !== nominees.length || prior.some((row, index) => row.makerId !== makerId ||
+          row.evidenceHash !== evidenceHash || row.effectiveFrom.getTime() !== date.getTime() ||
+          row.nomineeRef !== nominees[index].nomineeRef || row.relationship !== nominees[index].relationship ||
+          row.guardianRef !== (nominees[index].guardianRef ?? null) || !row.sharePct.eq(shares[index]))) {
+        throw new Error('NIDHI_NOMINEE_REVISION_CONFLICT');
+      }
+      return prior;
+    }
+    await tx.nidhiMemberNominee.createMany({ data: nominees.map(({ nomineeRef, relationship, guardianRef }, index) => ({
+      ...where, nomineeNumber: index + 1, nomineeRef, relationship, guardianRef, sharePct: shares[index],
+      makerId, effectiveFrom: date, evidenceHash,
+    })) });
+    return tx.nidhiMemberNominee.findMany({ where, orderBy: { nomineeNumber: 'asc' } });
+  });
+}
+
+export function verifyNidhiNominees(actor: NidhiPolicyActor, memberProfileId: string, revision: string, decisionId: string) {
+  const { tenantId, appType, branchId, userId: checkerId } = actor;
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor);
+    await requireNidhiMember(tx, actor, memberProfileId);
+    const where = { tenantId, appType, branchId, memberProfileId, revision };
+    const nominees = await tx.nidhiMemberNominee.findMany({ where, orderBy: { nomineeNumber: 'asc' } });
+    if (!nominees.length) throw new Error('NIDHI_NOMINEE_REVISION_REQUIRED');
+    const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, memberProfileId,
+      'verifyNominees', nomineeRevisionIntent(actor, memberProfileId, nominees));
+    if (nominees.some((nominee) => nominee.makerId !== makerId)) throw new Error('NIDHI_NOMINEE_MAKER');
+    if (nominees.every((nominee) => nominee.checkerId === checkerId)) return nominees;
+    if (await tx.nidhiMemberNominee.count({ where: {
+      tenantId, appType, branchId, memberProfileId, revision: { not: revision }, verifiedAt: { not: null },
+      effectiveFrom: { gte: nominees[0].effectiveFrom },
+    } })) throw new Error('NIDHI_NOMINEE_EFFECTIVE_DATE_CONFLICT');
+    await tx.nidhiMemberNominee.updateMany({ where: { ...where, checkerId: null }, data: { checkerId, verifiedAt: new Date() } });
+    return tx.nidhiMemberNominee.findMany({ where, orderBy: { nomineeNumber: 'asc' } });
+  });
+}

@@ -57,6 +57,20 @@ The retired origination integrity suite exercised removed hire-purchase and gold
 
 The maker's immutable reference binds the scoped source, date, matrix and normalized posting, or the original event for a reversal. The checker revalidates the maker and policy while holding the tenant lock. Statement evidence is independently matched for every bank movement. The outbox lease prevents simultaneous claims before expiry. A receiver must deduplicate by financial event ID after an expired lease or an ambiguous acknowledgement.
 
+## Automated review follow-up
+
+Tested implementation commit `755ab7cddc237733c598e614c9e05008e910f271` on 4 December 2026.
+
+| Finding or check | Actual result |
+|---|---|
+| Payable reconciliation and period close | The ledger suite verified independently sourced movements for interest, matured principal, unclaimed balances and withholding. Missing or mismatched movements hold the branch day. A clean pre-change report could not close the period until reconciliation was rerun. |
+| Current maker authorization | The ledger suite revoked a close maker's active status and a reopen maker's branch authorization after submission. Approval failed in both cases and each period kept its existing state. |
+| `npm run test:full-regression` | Exit 0 on EnvKit MySQL 8.4.4. Included the retained finance and authentication suites, mobile contract and role checks, and the migrated-ledger CI command. Three optional HTTP cases were skipped because `E2E_BASE_URL` was unset. |
+| `npm run test:ci:nidhi` via full regression | Applied all three foundation migrations to the pre-governance schema on a separate empty MySQL database. Prisma generated and validated the current schema and reported zero drift. All eight ledger integration tests passed with zero skipped. The Android PR workflow runs the same command with a dedicated MySQL schema. |
+| `npm run test:calc`, `npm run typecheck`, and ESLint on the four changed TypeScript files | 185/185 calculation cases before and after. Typecheck and lint passed. |
+| `git grep -n -E 'postNidhiSandboxEvent\|approveNidhiPeriodChange\|runNidhiLedgerTransaction' -- app instrumentation.ts proxy.ts .github` | No application, startup or workflow call sites found. The MySQL integration suite verified the production guard. |
+| Developer 2 schema and adapter review | Reviewed all 13 proposed models. The three posting wrappers use the common ledger and intent builder in source. The independent Developer 2 integration run stopped during policy fixture setup, so adapter execution remains unverified. See [shared schema review](SHARED_SCHEMA_REVIEW.md) for proposed model reuse, migration sequence and synchronization dependencies. |
+
 ## Outstanding decisions
 
 - The CA must provide the effective-dated posting matrix with approved accounts, recognition timing, withholding, provisions, reversals, and suspense and interbranch treatment.

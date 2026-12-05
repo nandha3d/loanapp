@@ -5,6 +5,7 @@ import { requireMobileContext, resolveUserVerticals } from '@/lib/api/v1-auth';
 import { getSetting } from '@/lib/tenant';
 import { getAppLockPolicy } from '@/lib/appLock';
 import { getNidhiEdition, nidhiSandboxAccess } from '@/lib/nidhi/edition';
+import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 
 export async function GET(req: NextRequest) {
   const auth = await requireMobileContext(req);
@@ -80,7 +81,7 @@ export async function GET(req: NextRequest) {
     tenantSlug: user.tenant.slug,
     bypassLoanApproval: user.role === 'agent' ? Boolean(user.bypassLoanApproval) : true,
     enabledModules: enabledModulesForRole(user.role, effectiveAppType),
-    ...(edition ? nidhiSandboxAccess() : {}),
+    ...(edition ? nidhiSandboxAccess(Boolean(sandboxPolicyReviewerRole(user.id)) && user.role !== 'agent') : {}),
   });
 }
 

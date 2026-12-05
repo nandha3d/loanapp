@@ -5,6 +5,7 @@ import { ok, fail } from '@/lib/api/v1-envelope';
 import { issueMobileToken, issueRefreshToken, loginWindowFailure, resolveUserVerticals } from '@/lib/api/v1-auth';
 import { extractTenantSlugFromHost, getTenantIdFromHost } from '@/lib/tenant';
 import { getNidhiEdition, isNidhiStaffScope, nidhiSandboxAccess } from '@/lib/nidhi/edition';
+import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 
 /**
  * Mobile login. Returns either a token + user, or `{ requiresTotp: true }`
@@ -160,7 +161,7 @@ export async function POST(req: NextRequest) {
       token,
       refreshToken,
       user: edition
-        ? { ...serializeUser(user, verticals), ...nidhiSandboxAccess() }
+        ? { ...serializeUser(user, verticals), ...nidhiSandboxAccess(Boolean(sandboxPolicyReviewerRole(user.id)) && user.role !== 'agent') }
         : serializeUser(user, verticals),
     });
   } catch (e: any) {

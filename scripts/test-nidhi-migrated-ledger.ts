@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync, rmSync, rmdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +19,10 @@ async function main() {
     throw new Error('Use a registered Nidhi integration suite.');
   }
   if (migrations[0] !== firstMigration) throw new Error('The Nidhi governance migration is required.');
-  const url = new URL(process.env.NIDHI_LEDGER_TEST_DATABASE_URL ?? '');
+  const databaseUrl = suite === 'test:e2e-nidhi-dev2'
+    ? process.env.NIDHI_DEV2_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
+    : process.env.NIDHI_LEDGER_TEST_DATABASE_URL;
+  const url = new URL(databaseUrl ?? '');
   if (url.protocol !== 'mysql:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
       !/^\/nidhi_sandbox_[a-z0-9_]+$/.test(url.pathname) || process.env.NODE_ENV === 'production') {
     throw new Error('Use a fresh loopback nidhi_sandbox_* MySQL database for NIDHI_LEDGER_TEST_DATABASE_URL.');
@@ -41,10 +44,14 @@ async function main() {
 
   const priorSchema = execFileSync('git', ['show', `${baseline}:${schema}`], { encoding: 'utf8' });
   const folder = mkdtempSync(join(tmpdir(), 'nidhi-ledger-ci-'));
-  const scratch = join(folder, 'schema.prisma');
+  const baselineSchema = join(folder, 'schema.prisma');
+  const baselineSql = join(folder, 'baseline.sql');
   try {
-    writeFileSync(scratch, priorSchema, 'utf8');
-    runPrisma('db', 'push', '--schema', scratch, '--skip-generate');
+    writeFileSync(baselineSchema, priorSchema, 'utf8');
+    const ddl = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty',
+      '--to-schema-datamodel', baselineSchema, '--script'], { encoding: 'utf8' });
+    writeFileSync(baselineSql, ddl, 'utf8');
+    runPrisma('db', 'execute', '--schema', schema, '--file', baselineSql);
     for (const migration of migrations) {
       console.log(`Applying ${migration}`);
       const file = `prisma/migrations/${migration}/migration.sql`;
@@ -61,7 +68,8 @@ async function main() {
       },
     });
   } finally {
-    unlinkSync(scratch);
+    rmSync(baselineSql, { force: true });
+    rmSync(baselineSchema, { force: true });
     rmdirSync(folder);
   }
 }

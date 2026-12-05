@@ -1,5 +1,18 @@
 export const ml = {
   nidhi: {
+    deposits: 'നിക്ഷേപങ്ങൾ',
+    fixedDeposit: 'സ്ഥിര നിക്ഷേപം',
+    recurringDeposit: 'ആവർത്തന നിക്ഷേപം',
+    fundingPending: 'തുക ലഭിക്കാനുണ്ട്',
+    noDeposits: 'നിക്ഷേപ അക്കൗണ്ടുകൾ കണ്ടെത്തിയില്ല.',
+    maturityDate: 'കാലാവധി തീയതി',
+    members: 'അംഗങ്ങൾ',
+    memberNumber: 'അംഗത്വ നമ്പർ',
+    shares: 'ഓഹരികൾ',
+    membership: 'അംഗത്വം',
+    kycVerified: 'കെവൈസി പരിശോധിച്ചു',
+    kycPending: 'കെവൈസി തീർപ്പായിട്ടില്ല',
+    noMembers: 'അംഗങ്ങളെ കണ്ടെത്തിയില്ല.',
     workspace: 'ജീവനക്കാരുടെ പ്രവർത്തന ഇടം', readOnlySandbox: 'കാണാൻ മാത്രമുള്ള പരീക്ഷണ പരിസരം',
     username: 'ഉപയോക്തൃനാമം', password: 'പാസ്‌വേഡ്', code: 'സ്ഥിരീകരണ കോഡ് (പ്രവർത്തനക്ഷമമാക്കിയെങ്കിൽ)',
     signIn: 'സൈൻ ഇൻ ചെയ്യുക', signOut: 'സൈൻ ഔട്ട് ചെയ്യുക', branch: 'ശാഖ', search: 'തിരയുക', next: 'അടുത്ത പേജ്',
