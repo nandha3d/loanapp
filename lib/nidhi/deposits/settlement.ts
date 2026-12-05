@@ -4,15 +4,14 @@ import { z } from 'zod';
 import prisma from '@/lib/db';
 import {
   lockSandboxLedger,
-  openSandboxLedgerPeriod,
   postNidhiSandboxEventInTx,
   requireNidhiSandboxDecision,
   runNidhiLedgerTransaction,
   sandboxLedgerBusinessDay,
 } from '@/lib/accounting/nidhiLedger';
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
-import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
-import { requireNidhiDepositShareEligibility } from '../membership/members';
+import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiReference } from '../approvalIntent';
+import { requireCurrentPolicyVersion, requireNidhiDepositShareEligibility } from '../membership/members';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import {
   assertNidhiDepositUnencumberedInTx,
@@ -39,12 +38,6 @@ export const settlementTypeSchema = z.enum([
   'RENEWAL',
 ]);
 
-export const closureRuleSchema = z.object({
-  minLockInMonths: z.number().int().min(0).max(120),
-  noInterestBeforeMonths: z.number().int().min(0).max(120),
-  penaltyRateReductionPct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
-}).strict();
-
 export const quoteSettlementInputSchema = z.object({
   accountId: nidhiReference,
   requestKey: nidhiReference,
@@ -53,11 +46,6 @@ export const quoteSettlementInputSchema = z.object({
   businessDate: z.iso.date(),
   evidenceHash: nidhiEvidenceHash,
   policyVersionId: nidhiReference,
-  closureRule: closureRuleSchema.optional(),
-  taxWithheld: nidhiMoney.optional(),
-  claimantName: z.string().trim().min(2).max(191).optional(),
-  claimantRelation: z.string().trim().min(2).max(64).optional(),
-  claimDisputed: z.boolean().optional(),
 }).strict();
 
 export type QuoteNidhiSettlementInput = z.input<typeof quoteSettlementInputSchema>;
@@ -83,7 +71,7 @@ export async function getNidhiDepositPositionInTx(
       ...scope,
       accountId,
       valueDate: { lte: asOfDate },
-      event: { ...scope, businessDate: { lte: asOfDate }, reversal: { is: null } },
+      event: { ...scope, businessDate: { lte: asOfDate }, NOT: { reversal: { is: { ...scope, businessDate: { lte: asOfDate } } } } },
     },
     select: { id: true, amount: true, valueDate: true },
     orderBy: { valueDate: 'asc' },
@@ -94,7 +82,7 @@ export async function getNidhiDepositPositionInTx(
     new DepositDecimal(0),
   );
 
-  const cutoffs = await effectiveAccrualsByCutoff(tx, actor, accountId);
+  const cutoffs = await effectiveAccrualsByCutoff(tx, actor, accountId, asOfDate);
   const recognizedGrossAccrual = cutoffs
     .filter((c) => c.through <= asOfDate.toISOString().slice(0, 10))
     .reduce((sum, c) => sum.plus(c.effectiveAmount), new DepositDecimal(0));
@@ -105,9 +93,9 @@ export async function getNidhiDepositPositionInTx(
       subjectRef: accountId,
       kind: { in: ['interest_paid', 'interest_capitalized'] },
       businessDate: { lte: asOfDate },
-      reversal: { is: null },
+      NOT: { reversal: { is: { ...scope, businessDate: { lte: asOfDate } } } },
     },
-    include: { journal: { include: { lines: true } } },
+    select: { id: true, allocation: true },
   });
 
   let interestAlreadyPaid = new DepositDecimal(0);
@@ -134,6 +122,8 @@ export async function getNidhiDepositPositionInTx(
     fundedPrincipal: fundedPrincipal.toFixed(2),
     recognizedGrossAccrual: recognizedGrossAccrual.toFixed(2),
     interestAlreadyPaid: interestAlreadyPaid.toFixed(2),
+    paidEventIds: paidEvents.map(({ id }) => id).sort(),
+    accrualEventIds: cutoffs.map(({ latestEventId }) => latestEventId),
     activeReservation,
   };
 }
@@ -143,18 +133,22 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
   const reqDate = depositCalendarDay(input.requestedDate);
   const bDate = sandboxLedgerBusinessDay(input.businessDate);
 
+  if (reqDate > bDate) throw new Error('NIDHI_SETTLEMENT_FUTURE_VALUE_DATE');
+  const governance = await requireCurrentPolicyVersion(tx, actor, input.policyVersionId);
   const accountMeta = await scopedDepositAccount(tx, actor, input.accountId);
   await lockNidhiMemberAndDeposits(tx, scope, accountMeta.memberProfileId, [input.accountId]);
   await assertNidhiDepositUnencumberedInTx(tx, scope, input.accountId);
 
   const pos = await getNidhiDepositPositionInTx(tx, actor, input.accountId, reqDate);
+  if (!pos.account.productVersion.approvedAt || reqDate < pos.account.openedOn) throw new Error('NIDHI_SETTLEMENT_CONTRACT_REQUIRED');
   if (pos.account.status !== 'active') throw new Error('NIDHI_SETTLEMENT_ACCOUNT_STATE');
   const fundedPrincipal = new DepositDecimal(pos.fundedPrincipal);
   if (!fundedPrincipal.gt(0)) throw new Error('NIDHI_SETTLEMENT_UNFUNDED');
 
   const elapsedDays = Math.max(0, Math.round((reqDate.getTime() - pos.account.openedOn.getTime()) / dayMs));
   const elapsedMonths = wholeElapsedMonths(pos.account.openedOn, reqDate);
-  const taxWithheld = new DepositDecimal(input.taxWithheld ?? '0.00');
+  const policy = pos.terms.settlementPolicy;
+  const taxWithheld = new DepositDecimal(0);
   const interestAlreadyPaid = new DepositDecimal(pos.interestAlreadyPaid);
 
   let status: 'QUOTED' | 'REVIEW_REQUIRED' = 'QUOTED';
@@ -174,48 +168,47 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
         );
   } else if (input.settlementType === 'PREMATURE_CLOSURE') {
     if (reqDate >= pos.account.maturityDate) throw new Error('NIDHI_SETTLEMENT_ALREADY_MATURED');
-    if (!input.closureRule) {
+    const closure = policy?.prematureClosure;
+    if (!closure) {
       status = 'REVIEW_REQUIRED';
       reviewReason = 'SIGNED_CLOSURE_POLICY_REQUIRED';
+    } else if (elapsedMonths < closure.minLockInMonths) {
+      throw new Error('NIDHI_SETTLEMENT_LOCKIN_BLOCKED');
+    } else if (elapsedMonths < closure.noInterestBeforeMonths) {
+      eligibleRate = new DepositDecimal(0);
     } else {
-      if (elapsedMonths < input.closureRule.minLockInMonths) {
-        throw new Error('NIDHI_SETTLEMENT_LOCKIN_BLOCKED');
-      }
-      if (elapsedMonths < input.closureRule.noInterestBeforeMonths) {
-        eligibleRate = new DepositDecimal(0);
-        grossEarned = new DepositDecimal(0);
+      const rate = closure.elapsedRates.find(({ fromMonths, toMonths }) => fromMonths <= elapsedMonths && elapsedMonths <= toMonths);
+      if (!rate) {
+        status = 'REVIEW_REQUIRED';
+        reviewReason = 'SIGNED_ELAPSED_RATE_REQUIRED';
       } else {
-        const reduced = eligibleRate.minus(input.closureRule.penaltyRateReductionPct);
-        eligibleRate = reduced.gt(0) ? reduced : new DepositDecimal(0);
-        grossEarned = actualDepositInterest(
-          pos.contributions,
-          input.requestedDate,
-          eligibleRate.toFixed(6),
-          pos.terms.rounding,
-        );
+        eligibleRate = DepositDecimal.max(0, new DepositDecimal(rate.annualRate).minus(closure.penaltyRateReductionPct));
+        grossEarned = actualDepositInterest(pos.contributions, input.requestedDate, eligibleRate.toFixed(6), pos.terms.rounding);
       }
     }
   } else if (input.settlementType === 'DECEASED_CLAIM') {
-    if (input.claimDisputed || !input.claimantName || !input.claimantRelation) {
-      status = 'REVIEW_REQUIRED';
-      reviewReason = input.claimDisputed ? 'DECEASED_CLAIM_DISPUTED' : 'DECEASED_CLAIM_EVIDENCE_REQUIRED';
-    } else {
-      grossEarned = actualDepositInterest(
-        pos.contributions,
-        input.requestedDate,
-        eligibleRate.toFixed(6),
-        pos.terms.rounding,
-      );
-    }
+    status = 'REVIEW_REQUIRED';
+    reviewReason = 'VERIFIED_CLAIMANT_REQUIRED';
   }
+  if (status === 'QUOTED' && !policy) {
+    status = 'REVIEW_REQUIRED';
+    reviewReason = 'SIGNED_SETTLEMENT_TAX_REQUIRED';
+  }
+
 
   let excessInterestRecovery = new DepositDecimal(0);
   let unpaidInterest = new DepositDecimal(0);
   if (status === 'QUOTED') {
     if (interestAlreadyPaid.gt(grossEarned)) {
       excessInterestRecovery = interestAlreadyPaid.minus(grossEarned);
+      status = 'REVIEW_REQUIRED';
+      reviewReason = 'SIGNED_EXCESS_INTEREST_RECOVERY_REQUIRED';
     } else {
       unpaidInterest = grossEarned.minus(interestAlreadyPaid);
+      if (!grossEarned.eq(pos.recognizedGrossAccrual)) {
+        status = 'REVIEW_REQUIRED';
+        reviewReason = 'SETTLEMENT_ACCRUAL_RECONCILIATION_REQUIRED';
+      }
     }
   }
 
@@ -231,6 +224,14 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       settlementType: input.settlementType,
       requestedDate: input.requestedDate,
       businessDate: input.businessDate,
+      requestKey: input.requestKey,
+      evidenceHash: input.evidenceHash,
+      governance: governance.id,
+      productVersionId: pos.account.productVersionId,
+      settlementPolicyEvidence: policy?.evidenceHash,
+      contributions: pos.contributions.map(({ id }) => id).sort(),
+      accrualEvents: pos.accrualEventIds,
+      paidEvents: pos.paidEventIds,
       fundedPrincipal: fundedPrincipal.toFixed(2),
       grossEarnedInterest: grossEarned.toFixed(2),
       interestAlreadyPaid: interestAlreadyPaid.toFixed(2),
@@ -304,8 +305,6 @@ export function quoteNidhiSettlement(actor: Actor, input: QuoteNidhiSettlementIn
         quoteHash: computed.quoteHash,
         evidenceHash: parsed.evidenceHash,
         reviewReason: computed.reviewReason,
-        claimantName: parsed.claimantName ?? null,
-        claimantRelation: parsed.claimantRelation ?? null,
         nomineeRevision: computed.account.nomineeRevision,
         makerId: actor.userId,
       },
@@ -338,7 +337,7 @@ const executeSettlementSchema = z.object({
   expectedQuoteHash: nidhiEvidenceHash,
   businessDate: z.iso.date(),
   decisionId: nidhiReference,
-  closureRule: closureRuleSchema.optional(),
+  approvalDecisionId: nidhiReference,
   unclaimed: z.boolean().optional(),
   unclaimedDecisionId: nidhiReference.optional(),
 }).strict();
@@ -356,15 +355,22 @@ export async function executeNidhiSettlementInTx(
   const settlement = await tx.nidhiDepositSettlement.findFirstOrThrow({
     where: { id: parsed.settlementId, ...scope },
   });
-  if (settlement.approvalDecisionId === parsed.decisionId && ['PAYMENT_PENDING', 'PAID', 'CLOSED'].includes(settlement.status)) {
+  if (settlement.approvalDecisionId === parsed.approvalDecisionId &&
+      ['PAYMENT_PENDING', 'PAID', 'CLOSED', 'UNCLAIMED'].includes(settlement.status)) {
+    const prior = await tx.nidhiFinancialEvent.findFirst({ where: { ...scope, id: settlement.liabilityEventId ?? '',
+      policyDecisionId: parsed.decisionId, businessDate: sandboxLedgerBusinessDay(parsed.businessDate) }, select: { id: true } });
+    if (!prior || settlement.quoteHash !== parsed.expectedQuoteHash || Boolean(parsed.unclaimed) !== (settlement.status === 'UNCLAIMED')) {
+      throw new Error('NIDHI_SETTLEMENT_REPLAY_CONFLICT');
+    }
     return { settlement, replayed: true };
   }
   if (settlement.status !== 'QUOTED') throw new Error('NIDHI_SETTLEMENT_STATE');
   if (settlement.settlementType === 'RENEWAL') throw new Error('NIDHI_SETTLEMENT_USE_RENEWAL');
   if (settlement.quoteHash !== parsed.expectedQuoteHash) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
 
-  const bDate = sandboxLedgerBusinessDay(parsed.businessDate);
-  await openSandboxLedgerPeriod(tx, actor, bDate);
+  if (sandboxLedgerBusinessDay(parsed.businessDate).getTime() !== settlement.businessDate.getTime()) {
+    throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
+  }
 
   const recomputed = await computeSettlementQuote(tx, actor, {
     accountId: settlement.accountId,
@@ -374,12 +380,12 @@ export async function executeNidhiSettlementInTx(
     businessDate: settlement.businessDate.toISOString().slice(0, 10),
     evidenceHash: settlement.evidenceHash,
     policyVersionId: settlement.policyVersionId,
-    closureRule: parsed.closureRule,
-    taxWithheld: settlement.taxWithheld.toFixed(2),
-    claimantName: settlement.claimantName ?? undefined,
-    claimantRelation: settlement.claimantRelation ?? undefined,
   });
   if (recomputed.quoteHash !== settlement.quoteHash) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
+
+  const makerId = await requireNidhiSandboxDecision(tx, actor, parsed.approvalDecisionId, settlement.accountId,
+    'closeDeposit', nidhiSettlementApprovalIntentRef(actor, settlement));
+  if (makerId !== settlement.makerId) throw new Error('NIDHI_SETTLEMENT_MAKER_MISMATCH');
 
   await reserveNidhiDepositInTx(tx, actor, {
     accountId: settlement.accountId,
@@ -431,9 +437,9 @@ export async function executeNidhiSettlementInTx(
   const updated = await tx.nidhiDepositSettlement.update({
     where: { id: settlement.id },
     data: {
-      status: 'PAYMENT_PENDING',
+      status: parsed.unclaimed ? 'UNCLAIMED' : 'PAYMENT_PENDING',
       checkerId: actor.userId,
-      approvalDecisionId: parsed.decisionId,
+      approvalDecisionId: parsed.approvalDecisionId,
       liabilityEventId: liabilityEvent.id,
     },
   });
@@ -524,8 +530,21 @@ const renewalSchema = z.object({
   tenureMonths: depositMonths,
   newEvidenceHash: nidhiEvidenceHash,
   liabilityDecisionId: nidhiReference,
+  approvalDecisionId: nidhiReference,
   renewalDecisionId: nidhiReference,
 }).strict();
+
+export function nidhiRenewalApprovalIntentRef(
+  actor: Actor,
+  settlement: Parameters<typeof nidhiSettlementApprovalIntentRef>[1],
+  input: Pick<z.input<typeof renewalSchema>, 'businessDate' | 'newProductCode' | 'tenureMonths' | 'newEvidenceHash'>,
+  versionId: string,
+) {
+  return nidhiApprovalIntentRef(actor, 'renewDeposit', settlement.accountId, [
+    nidhiSettlementApprovalIntentRef(actor, settlement), input.businessDate, input.newProductCode, input.tenureMonths,
+    input.newEvidenceHash, versionId,
+  ]);
+}
 
 export async function executeNidhiDepositRenewalInTx(
   tx: Tx,
@@ -549,11 +568,14 @@ export async function executeNidhiDepositRenewalInTx(
   if (settlement.quoteHash !== parsed.expectedQuoteHash) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
 
   const bDate = sandboxLedgerBusinessDay(parsed.businessDate);
-  await openSandboxLedgerPeriod(tx, actor, bDate);
-
-  const oldAccount = await scopedDepositAccount(tx, actor, settlement.accountId);
-  await lockNidhiMemberAndDeposits(tx, scope, oldAccount.memberProfileId, [oldAccount.id]);
-  await assertNidhiDepositUnencumberedInTx(tx, scope, oldAccount.id);
+  if (bDate.getTime() !== settlement.businessDate.getTime()) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
+  const recomputed = await computeSettlementQuote(tx, actor, {
+    accountId: settlement.accountId, requestKey: settlement.requestKey, settlementType: 'RENEWAL',
+    requestedDate: settlement.requestedDate.toISOString().slice(0, 10), businessDate: parsed.businessDate,
+    evidenceHash: settlement.evidenceHash, policyVersionId: settlement.policyVersionId,
+  });
+  if (recomputed.quoteHash !== settlement.quoteHash) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
+  const oldAccount = recomputed.account;
 
   const { termsId, shares } = await requireNidhiDepositShareEligibility(tx, actor, oldAccount.memberProfileId, 'FD');
   const quoted = await quoteNidhiDepositInTx(tx, actor, parsed.newProductCode, {
@@ -562,6 +584,9 @@ export async function executeNidhiDepositRenewalInTx(
     amount: settlement.netPayable.toFixed(2),
   });
   if (quoted.kind !== 'FD') throw new Error('NIDHI_DEPOSIT_TERMS_UNSUPPORTED');
+  const makerId = await requireNidhiSandboxDecision(tx, actor, parsed.approvalDecisionId, oldAccount.id, 'renewDeposit',
+    nidhiRenewalApprovalIntentRef(actor, settlement, parsed, quoted.versionId));
+  if (makerId !== settlement.makerId) throw new Error('NIDHI_SETTLEMENT_MAKER_MISMATCH');
 
   // Transferring existing liability into a renewed FD adds zero net company-wide deposit liability.
   await assertNidhiDepositCapacity(tx, actor, matrix, new DepositDecimal(0));
@@ -653,7 +678,7 @@ export async function executeNidhiDepositRenewalInTx(
     data: {
       status: 'CLOSED',
       checkerId: actor.userId,
-      approvalDecisionId: parsed.renewalDecisionId,
+      approvalDecisionId: parsed.approvalDecisionId,
       liabilityEventId: liabilityEvent.id,
       payoutEventId: renewalEvent.id,
       renewedAccountId: newAccount.id,
