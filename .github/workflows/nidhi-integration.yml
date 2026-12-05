@@ -1,0 +1,19 @@
+name: Nidhi integration checks
+
+on:
+  push:
+    branches: [nidhi-care]
+  pull_request:
+    branches: [nidhi-care]
+    paths:
+      - .github/workflows/build-apk.yml
+      - .github/workflows/nidhi-integration.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/build-apk.yml
+    with:
+      integration_checks: true

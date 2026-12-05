@@ -495,6 +495,7 @@ Double-entry general ledger: `Account` (4-digit codes) → `JournalEntry` → `J
 - **ACC-9** — Premium approval review changes the approval, underlying journal or bill, account balance and audit in one transaction. A bill becomes unpaid only after its GL journal posts. Level-2 approvals require the configured developer approver role.
 - **ACC-10** — Tally voucher exports must fail when the configured `tally_export_max_vouchers` limit is exceeded. Truncating a valid date range silently produces incomplete books.
 - **ACC-11** — Cash-book `AccountEntry.type` values that count as cash **in** are `capital_add`, `collection` and `penalty_collection` (DEC-06). Every total that sums the cash book by type (`lib/accounting/summary.ts`, `lib/dashboard/bookTotals.ts`, `classifyCashFlowEntryType`) MUST treat them alike. Penalty income posts to posting key `penalty_income` (default `4200`), `sourceType: 'penalty_settlement'`, dedup key `penalty_collection:<tenant>:<accountEntryId>`.
+- **ACC-12** — A Nidhi share subscription reversal requires its linked allotment to be absent or reversed (NIDHI-10).
 
 ### 10.7 Auto Finance (hire purchase) — `lib/autofinance/`
 

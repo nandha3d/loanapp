@@ -481,6 +481,22 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(result.rows[0].shareCount, 10);
     assert.equal(Object.hasOwn(result.rows[0], 'dateOfBirth'), false);
     assert.deepEqual((await listNidhiMembers(wrongBranchActor, { query: '', cursor: null, limit: 10 })).rows, []);
+
+    const refund = await decision('allotted-share-refund', 'correctFinancialEvent', qualifiedMemberId,
+      { originalId: accepted[0].id });
+    const refundLine = await evidence(refund.sourceRef, '100.00', '0');
+    await assert.rejects(
+      runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, { ...refund, settlementLineId: refundLine.id })),
+      /NIDHI_SHARE_ALLOTMENT_MUST_REVERSE_FIRST/,
+    );
+    const pending = await prisma.journalLine.aggregate({
+      where: { accountId: chart.get(accounts.share_subscription_pending)!,
+        entry: { ...scope, nidhiEvent: { is: { subjectRef: qualifiedMemberId } } } },
+      _sum: { debit: true, credit: true },
+    });
+    assert.ok(pending._sum.credit?.eq(pending._sum.debit ?? 0));
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, reversesEventId: accepted[0].id } }), 0);
+    assert.equal((await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: refundLine.id } })).matchedJournalLineId, null);
   });
 
   const productFixture = {
