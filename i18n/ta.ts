@@ -1,5 +1,16 @@
 export const ta = {
   nidhi: {
+    maturityForecast: 'முதிர்வு முன்னறிவிப்பு',
+    maturitySearch: 'கணக்கு, உறுப்பினர் அல்லது தயாரிப்புக் குறியீடு',
+    forecastAsOf: 'இறுதி இருப்புத் தேதி',
+    forecastThrough: 'முதிர்வு வரையிலான தேதி',
+    depositType: 'வைப்பு வகை',
+    scheduledPayoutDate: 'திட்டமிட்ட வழங்கல் தேதி',
+    postedPrincipal: 'பதிவான அசல்',
+    recognizedGrossAccrual: 'பதிவான மொத்த வட்டி',
+    maturityGrossInterest: 'எதிர்பார்க்கப்படும் மொத்த வட்டி',
+    monthlyIncomeScheme: 'மாதாந்திர வருமானத் திட்டம்',
+    maturityForecastNote: 'தற்போது திறந்துள்ள கணக்குகளுக்கு தேர்ந்தெடுத்த தேதி வரை பதிவான வைப்புகள் பயன்படுத்தப்படுகின்றன. எதிர்கால வைப்புகள் வட்டிக் கணிப்பில் சேர்க்கப்படாது. தீர்வு, வரிப்பிடித்தம் மற்றும் பிணையுரிமைச் சரிபார்ப்புகள் தனித்தனியானவை.',
     deposits: 'வைப்புகள்',
     fixedDeposit: 'நிலையான வைப்பு',
     recurringDeposit: 'தொடர் வைப்பு',

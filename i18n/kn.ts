@@ -1,5 +1,16 @@
 export const kn = {
   nidhi: {
+    maturityForecast: 'ಮುಕ್ತಾಯದ ಮುನ್ನಂದಾಜು',
+    maturitySearch: 'ಖಾತೆ, ಸದಸ್ಯ ಅಥವಾ ಉತ್ಪನ್ನದ ಸಂಕೇತ',
+    forecastAsOf: 'ಬಾಕಿ ಮೊತ್ತದ ದಿನಾಂಕ',
+    forecastThrough: 'ಮುಕ್ತಾಯದ ಕೊನೆಯ ದಿನಾಂಕ',
+    depositType: 'ಠೇವಣಿಯ ವಿಧ',
+    scheduledPayoutDate: 'ನಿಗದಿತ ಪಾವತಿ ದಿನಾಂಕ',
+    postedPrincipal: 'ದಾಖಲಾದ ಅಸಲು',
+    recognizedGrossAccrual: 'ದಾಖಲಾದ ಒಟ್ಟು ಬಡ್ಡಿ',
+    maturityGrossInterest: 'ಅಂದಾಜು ಒಟ್ಟು ಬಡ್ಡಿ',
+    monthlyIncomeScheme: 'ಮಾಸಿಕ ಆದಾಯ ಯೋಜನೆ',
+    maturityForecastNote: 'ಈಗ ತೆರೆದಿರುವ ಖಾತೆಗಳ ಮುನ್ನಂದಾಜು ಆಯ್ಕೆ ಮಾಡಿದ ದಿನಾಂಕದವರೆಗೆ ದಾಖಲಾಗಿರುವ ಠೇವಣಿ ಕಂತುಗಳನ್ನು ಆಧರಿಸಿದೆ. ಅಂದಾಜು ಬಡ್ಡಿಯಲ್ಲಿ ಮುಂದಿನ ಕಂತುಗಳು ಸೇರಿಲ್ಲ. ಇತ್ಯರ್ಥ, ತೆರಿಗೆ ಕಡಿತ ಮತ್ತು ಹೊಣೆಹಕ್ಕಿನ ಪರಿಶೀಲನೆ ಪ್ರತ್ಯೇಕವಾಗಿದೆ.',
     deposits: 'ಠೇವಣಿಗಳು',
     fixedDeposit: 'ಸ್ಥಿರ ಠೇವಣಿ',
     recurringDeposit: 'ಆವರ್ತಕ ಠೇವಣಿ',

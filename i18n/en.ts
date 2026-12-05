@@ -1,5 +1,16 @@
 export const en = {
   nidhi: {
+    maturityForecast: 'Maturity forecast',
+    maturitySearch: 'Account, member or product code',
+    forecastAsOf: 'Balances as of',
+    forecastThrough: 'Maturity through',
+    depositType: 'Deposit type',
+    scheduledPayoutDate: 'Scheduled payout date',
+    postedPrincipal: 'Posted principal',
+    recognizedGrossAccrual: 'Posted gross accrual',
+    maturityGrossInterest: 'Projected gross interest',
+    monthlyIncomeScheme: 'Monthly income scheme',
+    maturityForecastNote: 'Forecast for currently open accounts uses posted contributions as of the selected date. Projected gross interest excludes future contributions. Settlement, withholding and lien checks are separate.',
     deposits: 'Deposits',
     fixedDeposit: 'Fixed deposit',
     recurringDeposit: 'Recurring deposit',
