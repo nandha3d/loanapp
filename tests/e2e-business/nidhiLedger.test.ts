@@ -1509,10 +1509,15 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
 
     const firstAccount = await prisma.nidhiDepositAccount.findFirstOrThrow({ where: { ...scope, requestKey: 'mis-payout-fd-1' } });
     const openedOn = firstAccount.openedOn.toISOString().slice(0, 10);
-    const secondTerms = { openedOn, tenureMonths: firstAccount.tenureMonths, amount: firstAccount.contractedAmount.toFixed(2) };
-    const secondQuote = await quoteNidhiDeposit(makerActor, 'settle-mis-fd', secondTerms);
+    const splitProduct = { ...productFixture, code: 'bank-split-mis-fd', effectiveFrom: openedOn };
+    const splitVersion = await proposeNidhiDepositProduct(makerActor, splitProduct);
+    const publication = await authorizeIntent('publishDepositProduct', splitVersion.id,
+      depositProductIntent(makerActor, splitVersion, splitProduct.code, splitProduct.kind));
+    await approveNidhiDepositProduct(checkerActor, splitVersion.id, publication.id);
+    const secondTerms = { openedOn, tenureMonths: firstAccount.tenureMonths, amount: '1000.00' };
+    const secondQuote = await quoteNidhiDeposit(makerActor, splitProduct.code, secondTerms);
     const secondAccount = await applyNidhiDepositAccount(makerActor, {
-      ...secondTerms, memberId: qualifiedMemberId, productCode: 'settle-mis-fd',
+      ...secondTerms, memberId: qualifiedMemberId, productCode: splitProduct.code,
       requestKey: 'mis-payout-fd-split', quoteHash: secondQuote.quoteHash, evidenceHash: 'c'.repeat(64),
     });
     const secondApproval = await authorizeIntent('openDeposit', secondAccount.id, depositAccountAdmissionIntent(makerActor, secondAccount));
@@ -1570,6 +1575,10 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, bankEvidenceId: exactLine.id } }), 1);
     assert.equal((await prisma.nidhiPayoutBatch.findUniqueOrThrow({ where: { id: expBatch.id } })).status, 'SETTLED');
     await assert.rejects(settleNidhiBankSplit(checkerActor, matrix, { ...execution, decisionId: makerReview.id }), /NIDHI_BANK_SPLIT_REPLAY_CONFLICT/);
+    await assert.rejects(quoteNidhiAccrualCorrection(makerActor, {
+      accountId: secondAccount.id, requestKey: 'paid-split-repost', correctionType: 'REPOST_REVERSED_ACCRUAL',
+      businessDate: todayStr, valueDate: openedOn, reason: 'Synthetic paid split guard',
+    }), /NIDHI_ACCRUAL_PAID_ADJUSTMENT_BLOCKED/);
 
     const reversal = { originalId: split.eventId, sourceRef: `payout-split-return-${split.eventId}`, sequence: 1, businessDate: todayStr };
     const returnDecision = await authorizeIntent('correctFinancialEvent', quote.draft.subjectRef, nidhiReversalIntentRef(makerActor, reversal));
