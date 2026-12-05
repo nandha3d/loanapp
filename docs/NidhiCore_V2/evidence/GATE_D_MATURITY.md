@@ -12,7 +12,7 @@ The forecast reads existing funded accounts, original approved product terms, po
 | `npm run test:calc` before and after, `npm run test:security`, `npm run typecheck`, `npm run i18n:check` and targeted ESLint | Passed. The calculation suite passed 185 of 185. All six locales passed. |
 | Forecast regression | Verified ₹100,000 monthly-income FD with ₹10,250 gross projection, no posted interest on the fixture, exact RD principal after reversal, posted accrual, branch and maker access restrictions, chronological pagination and zero new financial events. |
 | Playwright in Edge | Signed into the migrated synthetic sandbox and filtered the maturity screen to the monthly income FD at 390 px. The browser displayed ₹100,000.00 posted principal, ₹0.00 posted accrual and ₹10,250.00 projected interest. Anonymous GET returned 401 and POST returned 404. |
-| `npm run build` | Local Turbopack build returned 1 after timeouts downloading the existing Google Font assets. The authenticated browser run used Next's webpack development server. |
+| `npm run build` | The default Turbopack build returned 1 after Google Font download timeouts. The retry with the system CA enabled, Next.js webpack production build and postbuild all passed. |
 
 ## Remaining acceptance
 
