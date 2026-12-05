@@ -72,49 +72,6 @@ export function exportNidhiBankPayoutFile(actor: Actor, payoutBatchId: string) {
   });
 }
 
-export const splitMappingInputSchema = z.object({
-  bankLineId: nidhiReference,
-  attemptIds: z.array(nidhiReference).min(1).max(500),
-}).strict();
-
-export function recordNidhiBankSplitMapping(actor: Actor, input: z.input<typeof splitMappingInputSchema>) {
-  const parsed = splitMappingInputSchema.parse(input);
-  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
-  return runNidhiLedgerTransaction(async (tx) => {
-    await lockSandboxLedger(tx, actor, 'check');
-    const line = await tx.bankStatementLine.findFirstOrThrow({
-      where: {
-        id: parsed.bankLineId,
-        matchedJournalLineId: null,
-        status: 'unmatched',
-        statement: { bankAccount: { ...scope, isActive: true } },
-      },
-    });
-    const attempts = await tx.nidhiPayoutAttempt.findMany({
-      where: { id: { in: parsed.attemptIds }, ...scope, status: { in: ['CREATED', 'EXPORTED'] } },
-      include: { batch: true },
-    });
-    if (attempts.length !== parsed.attemptIds.length) throw new Error('NIDHI_BANK_SPLIT_ATTEMPT_INVALID');
-    const sum = attempts.reduce((s, a) => s.plus(a.netAmount), new DepositDecimal(0));
-    if (!sum.eq(line.debit)) throw new Error('NIDHI_BANK_SPLIT_MISMATCH');
-
-    const created = [];
-    for (const att of attempts) {
-      created.push(await tx.nidhiBankSplitMapping.create({
-        data: {
-          ...scope,
-          bankLineId: line.id,
-          payoutAttemptId: att.id,
-          amount: att.netAmount,
-          makerId: att.batch.makerId,
-          checkerId: actor.userId,
-        },
-      }));
-    }
-    return created;
-  });
-}
-
 export const tallyManifestInputSchema = z.object({
   from: z.iso.date(),
   to: z.iso.date(),

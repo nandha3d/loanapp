@@ -98,6 +98,15 @@ export async function getNidhiDepositPositionInTx(
     select: { id: true, allocation: true },
   });
 
+  const splitPayments = await tx.nidhiPayoutAttempt.findMany({
+    where: { ...scope, obligation: { ...scope, accountId }, splitSettlementEvent: { is: { ...scope,
+      businessDate: { lte: asOfDate }, OR: [
+        { reversal: { is: null } }, { reversal: { is: { ...scope, businessDate: { gt: asOfDate } } } },
+      ],
+    } } },
+    select: { splitSettlementEventId: true, grossAmount: true },
+  });
+
   let interestAlreadyPaid = new DepositDecimal(0);
   for (const ev of paidEvents) {
     const alloc = Array.isArray(ev.allocation) ? (ev.allocation as Array<{ component?: string; amount?: string }>) : [];
@@ -108,6 +117,7 @@ export async function getNidhiDepositPositionInTx(
     }
   }
 
+  for (const payment of splitPayments) interestAlreadyPaid = interestAlreadyPaid.plus(payment.grossAmount);
   const activeReservation = await getActiveDepositReservation(tx, scope, accountId);
 
   return {
@@ -122,7 +132,8 @@ export async function getNidhiDepositPositionInTx(
     fundedPrincipal: fundedPrincipal.toFixed(2),
     recognizedGrossAccrual: recognizedGrossAccrual.toFixed(2),
     interestAlreadyPaid: interestAlreadyPaid.toFixed(2),
-    paidEventIds: paidEvents.map(({ id }) => id).sort(),
+    paidEventIds: [...new Set([...paidEvents.map(({ id }) => id), ...splitPayments.flatMap(({ splitSettlementEventId }) =>
+      splitSettlementEventId ? [splitSettlementEventId] : [])])].sort(),
     accrualEventIds: cutoffs.map(({ latestEventId }) => latestEventId),
     activeReservation,
   };

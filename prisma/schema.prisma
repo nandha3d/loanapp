@@ -3623,6 +3623,7 @@ model NidhiFinancialEvent {
   settlementPayout    NidhiDepositSettlement?        @relation("NidhiSettlementPayoutEvent")
   payoutAttempt       NidhiPayoutAttempt?            @relation("NidhiPayoutAttemptEvent")
   payoutReversal      NidhiPayoutAttempt?            @relation("NidhiPayoutAttemptReversal")
+  splitPayoutAttempts NidhiPayoutAttempt[]           @relation("NidhiSplitPayoutEvent")
 
   @@unique([tenantId, appType, kind, sourceRef, sequence], map: "nidhi_event_source_key")
   @@index([tenantId, appType, branchId, businessDate], map: "nidhi_event_branch_day_idx")
@@ -4192,6 +4193,7 @@ model NidhiPayoutAttempt {
   status             String   @db.VarChar(32)
   bankLineId         String?  @unique @map("bank_line_id")
   financialEventId   String?  @unique @map("financial_event_id")
+  splitSettlementEventId String? @map("split_settlement_event_id")
   reversalEventId    String?  @unique @map("reversal_event_id")
   failureReason      String?  @map("failure_reason") @db.VarChar(255)
   createdAt          DateTime @default(now()) @map("created_at")
@@ -4200,12 +4202,14 @@ model NidhiPayoutAttempt {
   obligation     NidhiPayoutObligation @relation(fields: [obligationId], references: [id], onDelete: Restrict)
   batch          NidhiPayoutBatch      @relation(fields: [batchId], references: [id], onDelete: Restrict)
   financialEvent NidhiFinancialEvent?  @relation("NidhiPayoutAttemptEvent", fields: [financialEventId], references: [id], onDelete: Restrict)
+  splitSettlementEvent NidhiFinancialEvent? @relation("NidhiSplitPayoutEvent", fields: [splitSettlementEventId], references: [id], onDelete: Restrict, map: "nidhi_payout_split_event_fkey")
   reversalEvent  NidhiFinancialEvent?  @relation("NidhiPayoutAttemptReversal", fields: [reversalEventId], references: [id], onDelete: Restrict)
   splitMapping   NidhiBankSplitMapping?
   outcomes       NidhiPayoutAttemptOutcome[]
 
   @@unique([obligationId, attemptNo], map: "nidhi_payout_attempt_seq_key")
   @@index([tenantId, appType, branchId, batchId, status], map: "nidhi_payout_attempt_batch_idx")
+  @@index([splitSettlementEventId], map: "nidhi_payout_split_event_idx")
   @@map("nidhi_payout_attempts")
 }
 
@@ -4240,6 +4244,7 @@ model NidhiBankSplitMapping {
   amount          Decimal  @db.Decimal(18, 2)
   makerId         String   @map("maker_id")
   checkerId       String   @map("checker_id")
+  approvalDecisionId String? @map("approval_decision_id")
   createdAt       DateTime @default(now()) @map("created_at")
 
   payoutAttempt NidhiPayoutAttempt @relation(fields: [payoutAttemptId], references: [id], onDelete: Restrict)
