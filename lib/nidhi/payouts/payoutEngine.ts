@@ -16,6 +16,9 @@ import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference }
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { getActiveDepositReservation } from '../deposits/accountLocks';
 import { contractedDepositQuote } from '../deposits/accounts';
+import { effectiveAccrualsByCutoff } from '../deposits/accrual';
+import { getNidhiDepositPositionInTx } from '../deposits/settlement';
+import { requireNidhiMember } from '../membership/members';
 import { depositCalendarDay } from '../deposits/calculation';
 import { DepositDecimal } from '../deposits/terms';
 
@@ -80,74 +83,98 @@ export function approveNidhiWithholdingPolicy(actor: Actor, policyId: string) {
   });
 }
 
+type PreviewTaxAmounts = Map<string, { gross: InstanceType<typeof DepositDecimal>; tax: InstanceType<typeof DepositDecimal> }>;
+
 export async function computeEntityWithholdingInTx(
   tx: Tx,
-  actor: Pick<Actor, 'tenantId' | 'appType'>,
+  actor: Actor,
   input: {
     memberProfileId: string;
     grossAmount: string;
     asOfDate: Date;
-    hasPan: boolean;
     residencyType?: 'RESIDENT' | 'NON_RESIDENT';
-    rounding?: 'HALF_UP' | 'HALF_EVEN';
+    rounding: 'HALF_UP' | 'HALF_EVEN';
   },
+  pendingPreview?: PreviewTaxAmounts,
 ) {
-  const policy = await tx.nidhiWithholdingPolicy.findFirst({
-    where: {
-      tenantId: actor.tenantId,
-      appType: actor.appType,
-      residencyType: input.residencyType ?? 'RESIDENT',
-      approvedAt: { not: null },
-      appliesFrom: { lte: input.asOfDate },
-      appliesUntil: { gt: input.asOfDate },
-    },
-    orderBy: { appliesFrom: 'desc' },
+  const { tenantId, appType, branchId } = actor;
+  const scope = { tenantId, appType };
+  const member = await requireNidhiMember(tx, actor, input.memberProfileId);
+  const cif = await tx.customer.findFirstOrThrow({
+    where: { ...scope, branchId, id: member.customerId }, select: { pan: true },
   });
-  if (!policy) throw new Error('NIDHI_WITHHOLDING_POLICY_REQUIRED');
+  const pan = cif.pan?.trim().toUpperCase();
+  if (!pan || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new Error('NIDHI_WITHHOLDING_IDENTITY_REQUIRED');
+  const policies = await tx.nidhiWithholdingPolicy.findMany({
+    where: { ...scope, residencyType: input.residencyType ?? 'RESIDENT', approvedAt: { not: null },
+      appliesFrom: { lte: input.asOfDate }, appliesUntil: { gt: input.asOfDate } },
+    take: 2,
+  });
+  if (policies.length !== 1) throw new Error('NIDHI_WITHHOLDING_POLICY_REQUIRED');
+  const [policy] = policies;
+  const settings = await tx.accountingSettings.findUnique({ where: { tenantId }, select: { fiscalYearStartMonth: true } });
+  const startMonth = settings?.fiscalYearStartMonth ?? 4;
+  if (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12) throw new Error('NIDHI_WITHHOLDING_YEAR_INVALID');
+  const year = input.asOfDate.getUTCFullYear() - (input.asOfDate.getUTCMonth() + 1 < startMonth ? 1 : 0);
+  const from = new Date(Date.UTC(year, startMonth - 1, 1));
+  const until = new Date(Date.UTC(year + 1, startMonth - 1, 1));
 
-  // Entity-wide aggregate across all branches for this member / PAN
-  const member = await tx.nidhiMemberProfile.findFirstOrThrow({
-    where: { id: input.memberProfileId, tenantId: actor.tenantId, appType: actor.appType },
-    select: { customerId: true },
+  // Entity-wide tax aggregation after authorizing the selected branch and CIF. PAN never leaves this service.
+  const profiles = await tx.nidhiMemberProfile.findMany({
+    where: { ...scope, customer: { ...scope, OR: [{ id: member.customerId }, { pan }] } },
+    orderBy: { id: 'asc' }, select: { id: true },
   });
-  const siblingMembers = await tx.nidhiMemberProfile.findMany({
-    where: { tenantId: actor.tenantId, appType: actor.appType, customerId: member.customerId },
-    select: { id: true },
-  });
-  const memberIds = siblingMembers.map((m) => m.id);
-
-  const priorAgg = await tx.nidhiPayoutObligation.aggregate({
-    where: {
-      tenantId: actor.tenantId,
-      appType: actor.appType,
-      memberProfileId: { in: memberIds },
-      status: { in: ['APPROVED', 'SUBMITTED', 'CONFIRMED', 'SETTLED'] },
-    },
-    _sum: { grossAmount: true, taxAmount: true },
-  });
-
+  const memberIds = profiles.map(({ id }) => id);
+  const priorScope = { ...scope, sourceType: 'DEPOSIT_PERIOD', memberProfileId: { in: memberIds },
+    periodCutoff: { gte: from, lt: until } };
+  const [prior, settled] = await Promise.all([
+    tx.nidhiPayoutObligation.aggregate({
+      where: { ...priorScope, status: { in: ['DUE', 'APPROVED', 'SUBMITTED', 'UNKNOWN', 'CONFIRMED', 'SETTLED'] } },
+      _sum: { grossAmount: true, taxAmount: true },
+    }),
+    tx.nidhiPayoutObligation.aggregate({
+      where: { ...priorScope, status: 'SETTLED' }, _sum: { taxAmount: true },
+    }),
+  ]);
+  const previewKey = JSON.stringify([year, startMonth, memberIds]);
+  const pending = pendingPreview?.get(previewKey);
   const gross = new DepositDecimal(input.grossAmount);
-  const priorGross = new DepositDecimal(priorAgg._sum.grossAmount ?? 0);
-  const priorTax = new DepositDecimal(priorAgg._sum.taxAmount ?? 0);
-  const cumulativeGross = priorGross.plus(gross);
-  const threshold = new DepositDecimal(policy.thresholdAmount);
-
+  const priorGross = new DepositDecimal(prior._sum.grossAmount ?? 0).plus(pending?.gross ?? 0);
+  const priorTax = new DepositDecimal(prior._sum.taxAmount ?? 0).plus(pending?.tax ?? 0);
+  const total = priorGross.plus(gross);
   let tax = new DepositDecimal(0);
-  if (cumulativeGross.gt(threshold)) {
-    const rate = input.hasPan ? new DepositDecimal(policy.ratePct) : new DepositDecimal(policy.missingPanRatePct);
+  if (total.gt(policy.thresholdAmount)) {
     const mode = input.rounding === 'HALF_EVEN' ? DepositDecimal.ROUND_HALF_EVEN : DepositDecimal.ROUND_HALF_UP;
-    const totalExpectedTax = cumulativeGross.times(rate).div(100).toDecimalPlaces(2, mode);
-    const incremental = totalExpectedTax.minus(priorTax);
-    tax = incremental.gt(0) ? (incremental.gt(gross) ? gross : incremental) : new DepositDecimal(0);
+    const expected = total.times(policy.ratePct).div(100).toDecimalPlaces(2, mode);
+    tax = DepositDecimal.max(0, DepositDecimal.min(gross, expected.minus(priorTax)));
   }
-  const net = gross.minus(tax);
+  if (pendingPreview) pendingPreview.set(previewKey, {
+    gross: gross.plus(pending?.gross ?? 0), tax: tax.plus(pending?.tax ?? 0),
+  });
   return {
-    policyId: policy.id,
-    grossAmount: gross.toFixed(2),
-    previouslyWithheld: priorTax.toFixed(2),
-    taxAmount: tax.toFixed(2),
-    netAmount: net.toFixed(2),
+    policyId: policy.id, grossAmount: gross.toFixed(2), taxAmount: tax.toFixed(2),
+    netAmount: gross.minus(tax).toFixed(2),
+    previouslyWithheld: (settled._sum.taxAmount ?? new DepositDecimal(0)).toFixed(2),
   };
+}
+
+async function requirePeriodicPayoutBacking(tx: Tx, actor: Actor, accountId: string, cutoff: string, grossAmount: string, asOf: Date) {
+  const position = await getNidhiDepositPositionInTx(tx, actor, accountId, asOf);
+  const gross = new DepositDecimal(grossAmount);
+  const accruals = await effectiveAccrualsByCutoff(tx, actor, accountId);
+  const earned = accruals.find(({ through }) => through === cutoff);
+  if (position.account.status !== 'active' || position.activeReservation ||
+      !earned || earned.effectiveAmount.lt(gross) ||
+      new DepositDecimal(position.recognizedGrossAccrual).minus(position.interestAlreadyPaid).lt(gross)) {
+    throw new Error('NIDHI_PAYOUT_ACCRUED_LIABILITY_REQUIRED');
+  }
+  const member = await requireNidhiMember(tx, actor, position.account.memberProfileId);
+  const cif = await tx.customer.findFirstOrThrow({
+    where: { id: member.customerId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+    select: { name: true, kycVerifiedAt: true, kycVerifiedById: true },
+  });
+  return { memberProfileId: member.id, customerId: member.customerId, name: cif.name,
+    verifiedAt: cif.kycVerifiedAt?.toISOString(), verifiedById: cif.kycVerifiedById };
 }
 
 export const previewPayoutsSchema = z.object({
@@ -172,7 +199,6 @@ export function previewNidhiPeriodicPayouts(actor: Actor, input: z.input<typeof 
       },
       include: {
         productVersion: true,
-        memberProfile: { include: { customer: { select: { name: true, pan: true } } } },
       },
       orderBy: { id: 'asc' },
       take: parsed.limit + 1,
@@ -193,6 +219,7 @@ export function previewNidhiPeriodicPayouts(actor: Actor, input: z.input<typeof 
     }> = [];
     const blocked: Array<{ accountId: string; accountNumber: string; reason: string }> = [];
     const skipped: Array<{ accountId: string; accountNumber: string; reason: string }> = [];
+    const pendingPreview: PreviewTaxAmounts = new Map();
 
     for (const account of page) {
       const { terms, quote } = contractedDepositQuote(account);
@@ -223,13 +250,13 @@ export function previewNidhiPeriodicPayouts(actor: Actor, input: z.input<typeof 
           continue;
         }
         try {
+          const beneficiary = await requirePeriodicPayoutBacking(tx, actor, account.id, due.date, due.grossInterest, cutoff);
           const wh = await computeEntityWithholdingInTx(tx, actor, {
             memberProfileId: account.memberProfileId,
             grossAmount: due.grossInterest,
-            asOfDate: cutoff,
-            hasPan: Boolean(account.memberProfile.customer.pan),
+            asOfDate: dueDate,
             rounding: terms.rounding,
-          });
+          }, pendingPreview);
           eligible.push({
             accountId: account.id,
             accountNumber: account.accountNumber,
@@ -241,7 +268,7 @@ export function previewNidhiPeriodicPayouts(actor: Actor, input: z.input<typeof 
             netAmount: wh.netAmount,
             previouslyWithheld: wh.previouslyWithheld,
             withholdingPolicyId: wh.policyId,
-            beneficiaryName: account.memberProfile.customer.name,
+            beneficiaryName: beneficiary.name,
           });
         } catch (err) {
           blocked.push({
@@ -278,7 +305,7 @@ export function createNidhiPayoutBatch(actor: Actor, input: z.input<typeof creat
   const parsed = createPayoutBatchSchema.parse(input);
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
   const bDate = sandboxLedgerBusinessDay(parsed.businessDate);
-  const cutoff = depositCalendarDay(parsed.cutoffDate);
+  if (depositCalendarDay(parsed.cutoffDate) > bDate) throw new Error('NIDHI_PAYOUT_CUTOFF_AFTER_POSTING');
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
@@ -292,7 +319,6 @@ export function createNidhiPayoutBatch(actor: Actor, input: z.input<typeof creat
       where: { ...scope, kind: 'FD', status: 'active' },
       include: {
         productVersion: true,
-        memberProfile: { include: { customer: { select: { name: true, pan: true } } } },
       },
       orderBy: { id: 'asc' },
     });
@@ -325,11 +351,16 @@ export function createNidhiPayoutBatch(actor: Actor, input: z.input<typeof creat
         });
         if (existingObl) continue;
 
+        const beneficiary = await requirePeriodicPayoutBacking(tx, actor, account.id, due.date, due.grossInterest, bDate)
+          .catch((error: unknown) => {
+            if (error instanceof Error && ['NIDHI_PAYOUT_ACCRUED_LIABILITY_REQUIRED', 'NIDHI_APPROVED_MEMBER_REQUIRED'].includes(error.message)) return null;
+            throw error;
+          });
+        if (!beneficiary) continue;
         const wh = await computeEntityWithholdingInTx(tx, actor, {
           memberProfileId: account.memberProfileId,
           grossAmount: due.grossInterest,
-          asOfDate: cutoff,
-          hasPan: Boolean(account.memberProfile.customer.pan),
+          asOfDate: dueDate,
           rounding: terms.rounding,
         });
 
@@ -347,10 +378,7 @@ export function createNidhiPayoutBatch(actor: Actor, input: z.input<typeof creat
             previouslyWithheld: wh.previouslyWithheld,
             taxAmount: wh.taxAmount,
             netAmount: wh.netAmount,
-            beneficiarySnapshot: {
-              memberProfileId: account.memberProfileId,
-              name: account.memberProfile.customer.name,
-            },
+            beneficiarySnapshot: beneficiary,
             status: 'DUE',
           },
         });
@@ -359,7 +387,7 @@ export function createNidhiPayoutBatch(actor: Actor, input: z.input<typeof creat
           grossAmount: wh.grossAmount,
           taxAmount: wh.taxAmount,
           netAmount: wh.netAmount,
-          beneficiaryName: account.memberProfile.customer.name,
+          beneficiaryName: beneficiary.name,
         });
       }
     }
@@ -478,7 +506,15 @@ export async function confirmNidhiPayoutAttemptInTx(
     where: { id: input.attemptId, ...scope },
     include: { obligation: true, batch: true },
   });
-  if (attempt.status === 'CONFIRMED') return attempt;
+  if (attempt.status === 'CONFIRMED') {
+    const prior = await tx.nidhiFinancialEvent.findFirst({
+      where: { ...scope, id: attempt.financialEventId ?? '', policyDecisionId: input.decisionId, bankEvidenceId: input.settlementLineId,
+        businessDate: sandboxLedgerBusinessDay(input.businessDate) },
+      select: { id: true },
+    });
+    if (!prior) throw new Error('NIDHI_PAYOUT_ATTEMPT_REPLAY_CONFLICT');
+    return attempt;
+  }
   if (!['CREATED', 'EXPORTED'].includes(attempt.status)) throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
   if (!['APPROVED', 'EXPORTED', 'PARTIALLY_SETTLED'].includes(attempt.batch.status)) {
     throw new Error('NIDHI_PAYOUT_BATCH_STATE');
@@ -486,6 +522,17 @@ export async function confirmNidhiPayoutAttemptInTx(
 
   const bDate = sandboxLedgerBusinessDay(input.businessDate);
   await openSandboxLedgerPeriod(tx, actor, bDate);
+
+  if (attempt.obligation.sourceType !== 'DEPOSIT_PERIOD' || !attempt.obligation.accountId ||
+      attempt.obligation.status !== 'APPROVED' || attempt.obligation.periodCutoff > bDate) {
+    throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
+  }
+  const verified = await requirePeriodicPayoutBacking(tx, actor, attempt.obligation.accountId,
+    attempt.obligation.periodCutoff.toISOString().slice(0, 10), attempt.grossAmount.toFixed(2), bDate);
+  const snapshot = attempt.obligation.beneficiarySnapshot as Record<string, unknown>;
+  if (Object.entries(verified).some(([key, value]) => snapshot[key] !== value)) {
+    throw new Error('NIDHI_PAYOUT_BENEFICIARY_CHANGED');
+  }
 
   const components: Record<string, string> = { net: attempt.netAmount.toFixed(2) };
   if (attempt.taxAmount.gt(0)) components.withholding = attempt.taxAmount.toFixed(2);
@@ -506,7 +553,7 @@ export async function confirmNidhiPayoutAttemptInTx(
     data: { status: 'SETTLED' },
   });
 
-  return tx.nidhiPayoutAttempt.update({
+  const updated = await tx.nidhiPayoutAttempt.update({
     where: { id: attempt.id },
     data: {
       status: 'CONFIRMED',
@@ -515,6 +562,12 @@ export async function confirmNidhiPayoutAttemptInTx(
       financialEventId: event.id,
     },
   });
+  const outstanding = await tx.nidhiPayoutAttempt.count({ where: { ...scope, batchId: attempt.batchId, status: { not: 'CONFIRMED' } } });
+  await tx.nidhiPayoutBatch.update({
+    where: { ...scope, id: attempt.batchId },
+    data: { status: outstanding > 0 ? 'PARTIALLY_SETTLED' : 'SETTLED' },
+  });
+  return updated;
 }
 
 export async function recordNidhiPayoutReturnInTx(
@@ -552,6 +605,10 @@ export async function recordNidhiPayoutReturnInTx(
   await tx.nidhiPayoutObligation.update({
     where: { id: attempt.obligationId },
     data: { status: 'RETURNED' },
+  });
+
+  await tx.nidhiPayoutBatch.update({
+    where: { ...scope, id: attempt.batchId }, data: { status: 'RECONCILIATION_REQUIRED' },
   });
 
   return tx.nidhiPayoutAttempt.update({

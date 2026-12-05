@@ -16,17 +16,17 @@ function depositAccrualDraft(id: string, through: string, amount: string) {
   };
 }
 
-export async function effectiveAccrualsByCutoff(tx: Tx, actor: Pick<Actor, 'tenantId' | 'appType' | 'branchId'>, accountId: string) {
+export async function effectiveAccrualsByCutoff(tx: Tx, actor: Pick<Actor, 'tenantId' | 'appType' | 'branchId'>, accountId: string, asOf?: Date) {
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, accountId };
   const [baseRows, revisionRows] = await Promise.all([
     tx.nidhiDepositAccrual.findMany({
       where: scope,
-      include: { event: { select: { id: true, reversal: { select: { id: true } } } } },
+      include: { event: { select: { id: true, businessDate: true, reversal: { select: { id: true, businessDate: true } } } } },
       orderBy: { through: 'asc' },
     }),
     tx.nidhiDepositAccrualRevision.findMany({
       where: scope,
-      include: { event: { select: { id: true, reversal: { select: { id: true } } } } },
+      include: { event: { select: { id: true, businessDate: true, reversal: { select: { id: true, businessDate: true } } } } },
       orderBy: [{ through: 'asc' }, { revision: 'asc' }],
     }),
   ]);
@@ -40,7 +40,8 @@ export async function effectiveAccrualsByCutoff(tx: Tx, actor: Pick<Actor, 'tena
   }>();
   for (const row of baseRows) {
     const key = row.through.toISOString().slice(0, 10);
-    const reversed = Boolean(row.event.reversal);
+    if (asOf && row.event.businessDate > asOf) continue;
+    const reversed = Boolean(row.event.reversal && (!asOf || row.event.reversal.businessDate <= asOf));
     map.set(key, {
       through: key,
       effectiveAmount: reversed ? new DepositDecimal(0) : new DepositDecimal(row.amount),
@@ -52,7 +53,8 @@ export async function effectiveAccrualsByCutoff(tx: Tx, actor: Pick<Actor, 'tena
   }
   for (const rev of revisionRows) {
     const key = rev.through.toISOString().slice(0, 10);
-    const reversed = Boolean(rev.event.reversal);
+    if (asOf && rev.event.businessDate > asOf) continue;
+    const reversed = Boolean(rev.event.reversal && (!asOf || rev.event.reversal.businessDate <= asOf));
     const entry = map.get(key) ?? {
       through: key,
       effectiveAmount: new DepositDecimal(0),
