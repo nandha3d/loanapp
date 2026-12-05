@@ -282,3 +282,7 @@
 - Implemented `lib/nidhi/membership/shareLifecycle.ts` (`issueOrReprintNidhiShareCertificate`, `executeNidhiShareTransfer`, `executeNidhiMemberExit`, `declareNidhiDividend`, `listNidhiShareLifecycle`) and updated `nidhiMemberShareCount` (`lib/nidhi/membership/members.ts`) while preserving `NIDHI_SHARE_ALLOTMENT_MUST_REVERSE_FIRST`.
 - Added scoped `GET /api/v1/nidhi/share-lifecycle`, `/nidhi?view=share-lifecycle`, all 6 locales, `NIDHI-19` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_SHARE_LIFECYCLE.md`.
 - Verified 12-migration SQL apply with zero drift, `test:e2e-nidhi-ledger` (19/19), `typecheck`, `i18n:check`, `test:security`, and `test:calc-run` (185/185). Production financial execution remains disabled; CS/CA/legal/banking approvals remain explicit blockers.
+### 2026-12-05 — Synchronize V3 accrual corrections with the integration base
+
+- Resolved PR #12 against upstream nidhi-care b1a11a61. Preserved maturity and correction registers, both SQL test runner modes, and Developer 2 secured-lending evidence and tests.
+- The synced five-branch baseline passed 20 ledger tests and the Developer 2 scenario on two schemas with 12 migrations and zero drift. PR #12 hosted verification found an ambiguous prefix search in the maturity fixture. The assertion now selects the exact product code. Financial execution stays disabled.

@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { nidhiMoney, nidhiReference } from '../approvalIntent';
+import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 
 export const DepositDecimal = Prisma.Decimal.clone({ precision: 40 });
 export const depositKind = z.enum(['FD', 'RD']);
@@ -40,6 +40,16 @@ export const depositTerms = z.object({
   partialContributions: z.boolean(),
   earlyContributions: z.boolean(),
   lateContributions: z.boolean(),
+  settlementPolicy: z.object({
+    taxTreatment: z.literal('SYNTHETIC_NO_WITHHOLDING'),
+    evidenceHash: nidhiEvidenceHash,
+    prematureClosure: z.object({
+      minLockInMonths: z.number().int().min(0).max(120),
+      noInterestBeforeMonths: z.number().int().min(0).max(120),
+      penaltyRateReductionPct: depositRate,
+      elapsedRates: z.array(z.object({ fromMonths: depositMonths, toMonths: depositMonths, annualRate: depositRate }).strict()).max(120),
+    }).strict().optional(),
+  }).strict().optional(),
   closurePolicyRef: nidhiReference,
   taxPolicyRef: nidhiReference,
   disclosureVersionRef: nidhiReference,
@@ -67,6 +77,17 @@ export function validateDepositTerms(
       terms.earlyContributions || terms.lateContributions || terms.firstContribution !== 'OPENING') :
     (terms.contributionFrequency === 'LUMP_SUM' || terms.calculation !== 'SIMPLE_ACTUAL_365' || terms.payoutFrequency !== 'MATURITY')) {
     throw new Error('NIDHI_DEPOSIT_TERMS_UNSUPPORTED');
+  }
+  const closure = terms.settlementPolicy?.prematureClosure;
+  if (closure) {
+    if (closure.minLockInMonths > closure.noInterestBeforeMonths || new DepositDecimal(closure.penaltyRateReductionPct).gt(limits.maximumRate)) {
+      throw new Error('NIDHI_DEPOSIT_CLOSURE_RULE_INVALID');
+    }
+    const elapsed = closure.elapsedRates.toSorted((left, right) => left.fromMonths - right.fromMonths);
+    if (elapsed.some((rate, index) => rate.fromMonths > rate.toMonths ||
+        new DepositDecimal(rate.annualRate).gt(limits.maximumRate) || (index > 0 && elapsed[index - 1].toMonths >= rate.fromMonths))) {
+      throw new Error('NIDHI_DEPOSIT_CLOSURE_RATE_INVALID');
+    }
   }
   for (const band of terms.rateBands) {
     if (band.minMonths < terms.minimumMonths || band.maxMonths > terms.maximumMonths || band.maxMonths < band.minMonths ||

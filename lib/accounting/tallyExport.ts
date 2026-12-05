@@ -7,6 +7,7 @@
  *   debit line  → ISDEEMEDPOSITIVE = Yes, AMOUNT negative
  *   credit line → ISDEEMEDPOSITIVE = No,  AMOUNT positive
  */
+import type { JournalEntry, JournalLine, Account } from '@prisma/client';
 import prisma from '@/lib/db';
 import { getOrCreateAccountingSettings } from './premium';
 import { getSetting } from '@/lib/tenant';
@@ -48,8 +49,7 @@ export async function generateTallyXml(params: {
 }): Promise<{ xml: string; voucherCount: number }> {
   const settings = await getOrCreateAccountingSettings(params.tenantId);
   const companyName = settings.tallyCompanyName?.trim() || '##SVCurrentCompany';
-  const configuredLimit = Number(await getSetting(params.tenantId, 'tally_export_max_vouchers', '50000'));
-  const maxVouchers = Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 50000;
+  const maxVouchers = resolveTallyVoucherLimit(await getSetting(params.tenantId, 'tally_export_max_vouchers'));
 
   const entries = await prisma.journalEntry.findMany({
     where: {
@@ -70,6 +70,19 @@ export async function generateTallyXml(params: {
   });
   assertTallyVoucherLimit(entries.length, maxVouchers);
 
+  return { xml: renderTallyVoucherXml(entries, companyName), voucherCount: entries.length };
+}
+
+export function resolveTallyVoucherLimit(value: string | undefined) {
+  const configured = Number(value);
+  return Number.isSafeInteger(configured) && configured > 0 ? configured : 50000;
+}
+
+type TallyEntry = Pick<JournalEntry, 'id' | 'entryDate' | 'entryNo' | 'voucherType' | 'sourceType' | 'narration'> & {
+  lines: Array<Pick<JournalLine, 'debit' | 'credit'> & { account: Pick<Account, 'name'> }>;
+};
+
+export function renderTallyVoucherXml(entries: readonly TallyEntry[], companyName: string) {
   const vouchers = entries.map((je) => {
     const vchType = VALID_VOUCHER_TYPES.has(je.voucherType) ? je.voucherType : 'Journal';
     const nidhi = je.sourceType === NIDHI_JOURNAL_SOURCE;
@@ -100,7 +113,7 @@ export async function generateTallyXml(params: {
       </TALLYMESSAGE>`;
   });
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <ENVELOPE>
   <HEADER>
     <TALLYREQUEST>Import Data</TALLYREQUEST>
@@ -118,8 +131,6 @@ export async function generateTallyXml(params: {
     </IMPORTDATA>
   </BODY>
 </ENVELOPE>`;
-
-  return { xml, voucherCount: entries.length };
 }
 
 /**
