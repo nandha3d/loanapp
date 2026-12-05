@@ -13,7 +13,8 @@ typedef _Record = ({
   String name,
   String subtitle,
   String? status,
-  String? kind
+  String? kind,
+  String? scheduleId
 });
 
 enum _Directory { customers, loans, members, deposits }
@@ -59,6 +60,7 @@ final _recordsProvider = FutureProvider.autoDispose
               kind: row['kind'] == 'FD'
                   ? 'nidhi.fixedDeposit'
                   : 'nidhi.recurringDeposit',
+              scheduleId: row['kind'] == 'RD' ? row['id'] as String : null,
             ),
           );
         } else {
@@ -72,6 +74,7 @@ final _recordsProvider = FutureProvider.autoDispose
                   ? 'nidhi.kycVerified'
                   : 'nidhi.kycPending',
               kind: null,
+              scheduleId: null,
             ),
           );
         }
@@ -93,6 +96,7 @@ final _recordsProvider = FutureProvider.autoDispose
           subtitle: loan['principalDisplay'] as String,
           status: null,
           kind: null,
+          scheduleId: null,
         ),
     ];
   }
@@ -107,6 +111,7 @@ final _recordsProvider = FutureProvider.autoDispose
         subtitle: customer.phone,
         status: null,
         kind: null,
+        scheduleId: null,
       ),
   ];
 });
@@ -130,6 +135,83 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
   }
 
   void _submitSearch(String text) => setState(() => _query = text.trim());
+
+  void _showRecurringSchedule(String id, T t) {
+    final dio = ref.read(dioProvider);
+    var page = 1;
+    Future<Map<String, dynamic>> load() async {
+      final result = await dio.get<Map<String, dynamic>>(
+        '/nidhi/deposits/$id/schedule',
+        queryParameters: {'page': page},
+      );
+      return result.data!;
+    }
+
+    var request = load();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(t.x('loan.payment_schedule')),
+          content: SizedBox(
+            width: 420,
+            height: 280,
+            child: FutureBuilder<Map<String, dynamic>>(
+              future: request,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError || !snapshot.hasData) {
+                  return Center(
+                    child: TextButton(
+                      onPressed: () => setDialogState(() => request = load()),
+                      child: Text(t.x('common.retry')),
+                    ),
+                  );
+                }
+                final rows = (snapshot.data!['data'] as List<dynamic>)
+                    .cast<Map<String, dynamic>>();
+                final pagination =
+                    snapshot.data!['pagination'] as Map<String, dynamic>;
+                if (rows.isEmpty) return Text(t.x('nidhi.no_records'));
+                final more = page * (pagination['pageSize'] as int) <
+                    (pagination['total'] as int);
+                return ListView.builder(
+                  itemCount: rows.length + (more ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (index == rows.length) {
+                      return TextButton(
+                        onPressed: () => setDialogState(() {
+                          page++;
+                          request = load();
+                        }),
+                        child: Text(t.x('btn.next')),
+                      );
+                    }
+                    final row = rows[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(row['dueDate'] as String),
+                      subtitle: Text(
+                        "₹${row['amount']} · ${t.x('loan.lbl_outstanding')} ₹${row['remaining']}",
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(t.x('common.close')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -235,6 +317,10 @@ class _NidhiWorkspaceState extends ConsumerState<NidhiWorkspaceScreen> {
                               ].join('\n'),
                             ),
                             isThreeLine: true,
+                            onTap: item.scheduleId == null
+                                ? null
+                                : () =>
+                                    _showRecurringSchedule(item.scheduleId!, t),
                           );
                         },
                       ),

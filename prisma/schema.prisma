@@ -3895,6 +3895,7 @@ model NidhiDepositAccount {
   productVersion NidhiDepositProductVersion @relation(fields: [productVersionId], references: [id], onDelete: Restrict)
   contributions NidhiDepositContribution[]
   accruals      NidhiDepositAccrual[]
+  installments  NidhiDepositInstallment[]
 
   @@unique([tenantId, appType, accountNumber], map: "nidhi_deposit_account_number_key")
   @@unique([tenantId, appType, branchId, requestKey], map: "nidhi_deposit_account_request_key")
@@ -3918,6 +3919,7 @@ model NidhiDepositContribution {
 
   account NidhiDepositAccount @relation(fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
   event   NidhiFinancialEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  allocations NidhiDepositAllocation[]
 
   @@unique([tenantId, appType, branchId, accountId, requestKey], map: "nidhi_deposit_contribution_request_key")
   @@index([tenantId, appType, branchId, accountId, valueDate], map: "nidhi_deposit_contribution_day_idx")
@@ -3940,4 +3942,39 @@ model NidhiDepositAccrual {
 
   @@unique([tenantId, appType, branchId, accountId, through], map: "nidhi_deposit_accrual_day_key")
   @@map("nidhi_deposit_accruals")
+}
+
+model NidhiDepositInstallment {
+  id        String   @id @default(cuid()) @db.VarChar(128)
+  tenantId  String   @map("tenant_id")
+  appType   String   @map("app_type") @db.VarChar(32)
+  branchId  String   @map("branch_id")
+  accountId String   @map("account_id") @db.VarChar(128)
+  sequence  Int
+  dueDate   DateTime @map("due_date") @db.Date
+  amount    Decimal  @db.Decimal(18, 2)
+
+  account NidhiDepositAccount @relation(fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+  allocations NidhiDepositAllocation[]
+
+  @@unique([tenantId, appType, branchId, accountId, sequence], map: "nidhi_deposit_schedule_sequence_key")
+  @@index([tenantId, appType, branchId, dueDate, accountId], map: "nidhi_deposit_installments_due_idx")
+  @@map("nidhi_deposit_installments")
+}
+
+model NidhiDepositAllocation {
+  id             String  @id @default(cuid()) @db.VarChar(128)
+  tenantId       String  @map("tenant_id")
+  appType        String  @map("app_type") @db.VarChar(32)
+  branchId       String  @map("branch_id")
+  contributionId String  @map("contribution_id") @db.VarChar(128)
+  installmentId  String  @map("installment_id") @db.VarChar(128)
+  amount         Decimal @db.Decimal(18, 2)
+
+  contribution NidhiDepositContribution @relation(fields: [contributionId], references: [id], onDelete: Restrict)
+  installment  NidhiDepositInstallment  @relation(fields: [installmentId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, contributionId, installmentId], map: "nidhi_deposit_allocation_source_key")
+  @@index([tenantId, appType, branchId, installmentId], map: "nidhi_deposit_allocation_due_idx")
+  @@map("nidhi_deposit_allocations")
 }

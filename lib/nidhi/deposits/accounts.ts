@@ -109,6 +109,13 @@ export function approveNidhiDepositAccount(actor: Actor, id: string, decisionId:
     await recheckNidhiDepositApplication(tx, actor, account);
     const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'openDeposit', depositAccountAdmissionIntent(actor, account));
     if (makerId !== account.makerId) throw new Error('NIDHI_DEPOSIT_APPLICATION_MAKER');
+    if (account.kind === 'RD') {
+      const { quote } = contractedDepositQuote(account);
+      await tx.nidhiDepositInstallment.createMany({ data: quote.contributions.map((installment, index) => ({
+        tenantId, appType, branchId, accountId: id, sequence: index + 1,
+        dueDate: depositCalendarDay(installment.valueDate), amount: installment.amount,
+      })) });
+    }
     return tx.nidhiDepositAccount.update({ where: { id, tenantId, appType, branchId }, data: {
       checkerId, approvalDecisionId: decisionId, approvedAt: new Date(), status: 'funding_pending',
     } });

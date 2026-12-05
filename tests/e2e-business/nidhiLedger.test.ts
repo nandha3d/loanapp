@@ -27,6 +27,9 @@ import {
   applyNidhiDepositAccount, approveNidhiDepositAccount, depositAccountAdmissionIntent, fixedDepositFundingDraft, fundNidhiFixedDeposit,
 } from '../../lib/nidhi/deposits/accounts';
 import { postNidhiDepositAccrual, quoteNidhiDepositAccrual } from '../../lib/nidhi/deposits/accrual';
+import { calculateDepositPreview } from '../../lib/nidhi/deposits/calculation';
+import { depositTerms } from '../../lib/nidhi/deposits/terms';
+import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
 
 test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   const edition = getNidhiEdition();
@@ -602,5 +605,119 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const [record, retried] = await Promise.all([post(), post()]);
     assert.equal(record.id, retried.id);
     assert.equal(record.amount.toFixed(2), '28.08');
+    const reversal = await decision('fd-funding-reversal-with-accrual', 'correctFinancialEvent', account.id, { originalId: first.eventId });
+    await assert.rejects(runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, reversal)),
+      /NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED/);
+  });
+
+  await t.test('Gate D RD: calendar, partial and advance receipts, retry and reversal use the deposit liability', async () => {
+    const fixture = {
+      ...productFixture, code: 'synthetic-rd', kind: 'RD' as const,
+      terms: { ...productFixture.terms, minimumMonths: 12, minimumAmount: '100', maximumAmount: '10000',
+        rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '100', maxAmount: '10000', annualRate: '10.25' }],
+        calculation: 'SIMPLE_ACTUAL_365' as const, contributionFrequency: 'DAILY' as const, payoutFrequency: 'MATURITY' as const,
+        partialContributions: true, earlyContributions: true, lateContributions: true },
+    };
+    const daily = calculateDepositPreview(depositTerms.parse(fixture.terms), { openedOn: '2025-01-01', tenureMonths: 12, amount: '100' });
+    assert.equal(daily.contributions.length, 365);
+    assert.equal(daily.plannedPrincipal, '36500.00');
+    assert.equal(daily.grossInterest, '1875.75');
+    const monthly = calculateDepositPreview(depositTerms.parse({ ...fixture.terms, contributionFrequency: 'MONTHLY' }),
+      { openedOn: '2024-01-31', tenureMonths: 12, amount: '100' });
+    assert.equal(monthly.contributions.length, 12);
+    assert.equal(monthly.contributions[1].valueDate, '2024-02-29');
+    assert.equal(monthly.contributions[2].valueDate, '2024-03-31');
+    const proposed = await proposeNidhiDepositProduct(makerActor, fixture);
+    const publication = await authorizeIntent('publishDepositProduct', proposed.id,
+      depositProductIntent(makerActor, proposed, fixture.code, fixture.kind));
+    await approveNidhiDepositProduct(checkerActor, proposed.id, publication.id);
+    const inputs = { openedOn: day, tenureMonths: 12, amount: '100' };
+    const quote = await quoteNidhiDeposit(makerActor, fixture.code, inputs);
+    const account = await applyNidhiDepositAccount(makerActor, {
+      ...inputs, memberId: qualifiedMemberId, productCode: fixture.code, requestKey: 'rd-one', quoteHash: quote.quoteHash,
+      evidenceHash: '9'.repeat(64),
+    });
+    const approval = await authorizeIntent('openDeposit', account.id, depositAccountAdmissionIntent(makerActor, account));
+    await approveNidhiDepositAccount(checkerActor, account.id, approval.id);
+    const schedule = () => readNidhiRecurringSchedule(checkerActor, account.id);
+    assert.equal((await schedule()).length, quote.quote.contributions.length);
+    const receipt = { accountId: account.id, requestKey: 'rd-part-one', valueDate: day, mode: 'BRANCH_CASH' as const, amount: '40' };
+    const receiptQuote = await quoteNidhiRecurringReceipt(makerActor, receipt);
+    const receiptDecision = await authorizePosting('acceptDeposit', receiptQuote.draft);
+    const post = () => postNidhiRecurringReceipt(checkerActor, matrix, receipt, receiptDecision.id);
+    await assert.rejects(runNidhiLedgerTransaction(async (tx) => {
+      await postNidhiRecurringReceiptInTx(tx, checkerActor, matrix, receipt, receiptDecision.id);
+      throw new Error('synthetic teller rollback');
+    }), /synthetic teller rollback/);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: receiptQuote.draft.sourceRef } }), 0);
+    assert.equal(await prisma.nidhiDepositContribution.count({ where: { ...scope, accountId: account.id } }), 0);
+    assert.equal((await schedule())[0].remaining, '100.00');
+    const [first, replay] = await Promise.all([post(), post()]);
+    assert.equal(first.id, replay.id);
+    assert.equal((await schedule())[0].remaining, '60.00');
+    await assert.rejects(postNidhiRecurringReceipt(checkerActor, matrix, { ...receipt, amount: '41' }, receiptDecision.id),
+      /NIDHI_RD_RECEIPT_CONFLICT/);
+    const advance = { ...receipt, requestKey: 'rd-catch-up', amount: '160' };
+    const advanceQuote = await quoteNidhiRecurringReceipt(makerActor, advance);
+    assert.deepEqual(advanceQuote.allocation.map((row) => row.amount), ['60.00', '100.00']);
+    const advanceDecision = await authorizePosting('acceptDeposit', advanceQuote.draft);
+    await postNidhiRecurringReceipt(checkerActor, matrix, advance, advanceDecision.id);
+    assert.deepEqual((await schedule()).slice(0, 2).map((row) => row.remaining), ['0.00', '0.00']);
+    await assert.rejects(quoteNidhiRecurringReceipt(makerActor, { ...receipt, requestKey: 'rd-overpay', amount: '100000' }),
+      /NIDHI_RD_UNALLOCATED_AMOUNT/);
+    const reversal = await decision('rd-correction', 'correctFinancialEvent', account.id, { originalId: first.eventId });
+    await runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, reversal));
+    assert.deepEqual((await schedule()).slice(0, 2).map((row) => row.remaining), ['40.00', '0.00']);
+    assert.equal(await prisma.nidhiDepositAllocation.count({ where: { ...scope, contributionId: first.id } }), 1);
+  });
+
+  await t.test('Gate D RD: reject a preapproved backdated receipt after the accrual cutoff posts', async () => {
+    const opening = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 10));
+    const openedOn = opening.toISOString().slice(0, 10);
+    const through = new Date(Date.UTC(opening.getUTCFullYear(), opening.getUTCMonth(), 12)).toISOString().slice(0, 10);
+    const fixture = { ...productFixture, code: 'backdated-rd', kind: 'RD' as const, effectiveFrom: openedOn,
+      terms: { ...productFixture.terms, minimumMonths: 12, minimumAmount: '100', maximumAmount: '100',
+        rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '100', maxAmount: '100', annualRate: '10.25' }],
+        calculation: 'SIMPLE_ACTUAL_365' as const, contributionFrequency: 'DAILY' as const, payoutFrequency: 'MATURITY' as const,
+        partialContributions: true, earlyContributions: true, lateContributions: true },
+    };
+    const proposed = await proposeNidhiDepositProduct(makerActor, fixture);
+    const publication = await authorizeIntent('publishDepositProduct', proposed.id,
+      depositProductIntent(makerActor, proposed, fixture.code, fixture.kind));
+    await approveNidhiDepositProduct(checkerActor, proposed.id, publication.id);
+    const inputs = { openedOn, tenureMonths: 12, amount: '100' };
+    const quote = await quoteNidhiDeposit(makerActor, fixture.code, inputs);
+    const account = await applyNidhiDepositAccount(makerActor, {
+      ...inputs, memberId: qualifiedMemberId, productCode: fixture.code, requestKey: 'backdated-rd-application',
+      quoteHash: quote.quoteHash, evidenceHash: '9'.repeat(64),
+    });
+    const approval = await authorizeIntent('openDeposit', account.id, depositAccountAdmissionIntent(makerActor, account));
+    await approveNidhiDepositAccount(checkerActor, account.id, approval.id);
+
+    const first = { accountId: account.id, requestKey: 'backdated-rd-first', valueDate: openedOn, mode: 'BRANCH_CASH' as const, amount: '100' };
+    const firstQuote = await quoteNidhiRecurringReceipt(makerActor, first);
+    const firstDecision = await authorizePosting('acceptDeposit', firstQuote.draft);
+    const receipt = await postNidhiRecurringReceipt(checkerActor, matrix, first, firstDecision.id);
+    const backdated = { ...first, requestKey: 'backdated-rd-second' };
+    const secondQuote = await quoteNidhiRecurringReceipt(makerActor, backdated);
+    const secondDecision = await authorizePosting('acceptDeposit', secondQuote.draft);
+    const accrual = await quoteNidhiDepositAccrual(makerActor, account.id, through);
+    assert.ok(accrual);
+    const accrue = await authorizePosting('payInterest', accrual);
+    assert.equal((await postNidhiDepositAccrual(checkerActor, matrix, account.id, through, accrue.id)).amount.toFixed(2), '0.06');
+
+    await assert.rejects(quoteNidhiRecurringReceipt(makerActor, backdated), /NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED/);
+    await assert.rejects(postNidhiRecurringReceipt(checkerActor, matrix, backdated, secondDecision.id),
+      /NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED/);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: secondQuote.draft.sourceRef } }), 0);
+    assert.equal(await prisma.nidhiDepositContribution.count({ where: { ...scope, accountId: account.id } }), 1);
+    assert.equal((await postNidhiRecurringReceipt(checkerActor, matrix, first, firstDecision.id)).id, receipt.id);
+
+    // The calculation's cutoff excludes receipts valued on the cutoff itself.
+    const boundary = { ...first, requestKey: 'rd-exact-accrual-cutoff', valueDate: through };
+    const boundaryQuote = await quoteNidhiRecurringReceipt(makerActor, boundary);
+    const boundaryDecision = await authorizePosting('acceptDeposit', boundaryQuote.draft);
+    await postNidhiRecurringReceipt(checkerActor, matrix, boundary, boundaryDecision.id);
+    assert.equal(await prisma.nidhiDepositContribution.count({ where: { ...scope, accountId: account.id } }), 2);
   });
 });

@@ -49,6 +49,8 @@ export const SCOPED_MODELS = [
   'NidhiDepositAccount',
   'NidhiDepositContribution',
   'NidhiDepositAccrual',
+  'NidhiDepositInstallment',
+  'NidhiDepositAllocation',
 ] as const;
 
 /**
@@ -74,5 +76,7 @@ export const MONEY_SCOPED_MODELS = new Set<string>([
   'NidhiDepositAccount',
   'NidhiDepositContribution',
   'NidhiDepositAccrual',
+  'NidhiDepositInstallment',
+  'NidhiDepositAllocation',
 ]);
 
