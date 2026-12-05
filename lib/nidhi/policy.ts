@@ -8,6 +8,7 @@ const commandRules = {
   publishDepositProduct: ['N01', 'N05', 'N06', 'N13'],
   allotShares: ['N02', 'N03'],
   transferShares: ['N02', 'N03'],
+  exitMembership: ['N02', 'N03', 'N13'],
   openDeposit: ['N01', 'N02', 'N03', 'N04', 'N05', 'N07', 'N13'],
   acceptDeposit: ['N01', 'N02', 'N04', 'N07', 'N13'],
   collectFieldDeposit: ['N01', 'N02', 'N04', 'N07', 'N11', 'N13'],

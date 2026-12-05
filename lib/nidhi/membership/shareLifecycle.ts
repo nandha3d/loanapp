@@ -11,7 +11,7 @@ import {
   sandboxLedgerBusinessDay,
 } from '@/lib/accounting/nidhiLedger';
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
-import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
+import { nidhiApprovalIntentRef, nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { lockNidhiMemberAndDeposits } from '../deposits/accountLocks';
 import { depositCalendarDay } from '../deposits/calculation';
@@ -42,7 +42,20 @@ export function issueOrReprintNidhiShareCertificate(
     const existingSerial = await tx.nidhiShareCertificate.findUnique({
       where: { tenantId_appType_serialNumber: { tenantId: actor.tenantId, appType: actor.appType, serialNumber: input.serialNumber } },
     });
-    if (existingSerial) return existingSerial;
+    if (existingSerial) {
+      if (existingSerial.branchId !== scope.branchId || existingSerial.allotmentId !== allotment.id ||
+          existingSerial.memberProfileId !== allotment.memberProfileId || existingSerial.serialNumber !== input.serialNumber ||
+          existingSerial.templateVersion !== input.templateVersion || existingSerial.supersedesId !== (input.supersedesId ?? null)) {
+        throw new Error('NIDHI_SHARE_CERTIFICATE_REQUEST_CONFLICT');
+      }
+      return existingSerial;
+    }
+    const activeCertificate = await tx.nidhiShareCertificate.findFirst({
+      where: { ...scope, allotmentId: allotment.id, status: 'ACTIVE' }, select: { id: true },
+    });
+    if (activeCertificate && activeCertificate.id !== input.supersedesId) {
+      throw new Error('NIDHI_SHARE_CERTIFICATE_ALREADY_ACTIVE');
+    }
 
     if (input.supersedesId) {
       const prior = await tx.nidhiShareCertificate.findFirstOrThrow({
@@ -76,13 +89,14 @@ export function issueOrReprintNidhiShareCertificate(
 
 export function shareTransferIntentRef(
   actor: Actor,
-  input: { requestKey: string; fromMemberId: string; toMemberId: string; shares: number },
+  input: { requestKey: string; fromMemberId: string; toMemberId: string; shares: number; reason: string },
 ) {
   return nidhiApprovalIntentRef(actor, 'transferShares', input.fromMemberId, [
     input.requestKey,
     input.fromMemberId,
     input.toMemberId,
     input.shares,
+    input.reason,
   ]);
 }
 
@@ -94,12 +108,11 @@ export function executeNidhiShareTransfer(
     toMemberId: string;
     shares: number;
     reason: string;
-    minimumRequiredShares: number;
     decisionId: string;
   },
 ) {
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
-  if (input.fromMemberId === input.toMemberId || input.shares <= 0) {
+  if (input.fromMemberId === input.toMemberId || !nidhiCount.safeParse(input.shares).success) {
     throw new Error('NIDHI_SHARE_TRANSFER_INVALID');
   }
   return runNidhiLedgerTransaction(async (tx) => {
@@ -107,7 +120,13 @@ export function executeNidhiShareTransfer(
     const existing = await tx.nidhiShareTransfer.findUnique({
       where: { tenantId_appType_branchId_requestKey: { ...scope, requestKey: input.requestKey } },
     });
-    if (existing) return existing;
+    if (existing) {
+      if (existing.fromMemberId !== input.fromMemberId || existing.toMemberId !== input.toMemberId ||
+          existing.shares !== input.shares || existing.reason !== input.reason || existing.approvalDecisionId !== input.decisionId) {
+        throw new Error('NIDHI_SHARE_TRANSFER_REQUEST_CONFLICT');
+      }
+      return existing;
+    }
 
     // Lock both member profiles in stable sorted order
     for (const memberId of [input.fromMemberId, input.toMemberId].sort((a, b) => a.localeCompare(b))) {
@@ -129,11 +148,22 @@ export function executeNidhiShareTransfer(
     const available = await nidhiMemberShareCount(tx, actor, input.fromMemberId);
     if (available < input.shares) throw new Error('NIDHI_SHARE_INSUFFICIENT_BALANCE');
 
-    const activeDeposits = await tx.nidhiDepositAccount.count({
-      where: { ...scope, memberProfileId: input.fromMemberId, status: { in: ['approval_pending', 'funding_pending', 'active', 'matured', 'closing'] } },
-    });
-    if (activeDeposits > 0 && available - input.shares < input.minimumRequiredShares) {
-      throw new Error('NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED');
+    const obligations = await readEntityMemberObligations(tx, actor, input.fromMemberId);
+    if (obligations.activeLoans > 0 || obligations.activeReservations > 0) {
+      throw new Error('NIDHI_SHARE_TRANSFER_OBLIGATION_REVIEW_REQUIRED');
+    }
+    for (const deposit of obligations.deposits) {
+      const terms = await tx.nidhiShareTerms.findFirst({
+        where: { id: deposit.shareTermsId, tenantId: scope.tenantId, appType: scope.appType, branchId: deposit.branchId,
+          approvedAt: { not: null } },
+      });
+      const version = deposit.productVersion;
+      if (!terms || !version.approvedAt || version.tenantId !== scope.tenantId || version.appType !== scope.appType ||
+          version.branchId !== deposit.branchId || version.product.kind !== deposit.kind) {
+        throw new Error('NIDHI_SHARE_TRANSFER_APPROVED_TERMS_REQUIRED');
+      }
+      const minimum = deposit.kind === 'FD' ? terms.minimumFdShares : terms.minimumRdShares;
+      if (available - input.shares < minimum) throw new Error('NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED');
     }
 
     return tx.nidhiShareTransfer.create({
@@ -153,52 +183,100 @@ export function executeNidhiShareTransfer(
   });
 }
 
-async function checkMemberObligationsInTx(tx: Tx, scope: Pick<Actor, 'tenantId' | 'appType' | 'branchId'>, memberProfileId: string) {
-  const [deposits, reservations, pendingPayouts, member] = await Promise.all([
-    tx.nidhiDepositAccount.count({
-      where: { ...scope, memberProfileId, status: { in: ['approval_pending', 'funding_pending', 'active', 'matured', 'closing'] } },
+async function readEntityMemberObligations(tx: Tx, actor: Actor, memberProfileId: string) {
+  const member = await requireNidhiMember(tx, actor, memberProfileId);
+  const scope = { tenantId: actor.tenantId, appType: actor.appType };
+  const cif = await tx.customer.findFirstOrThrow({
+    where: { ...scope, branchId: actor.branchId, id: member.customerId }, select: { pan: true },
+  });
+  const pan = cif.pan?.trim().toUpperCase();
+  if (!pan || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new Error('NIDHI_MEMBER_ENTITY_IDENTITY_REQUIRED');
+
+  // Legal-entity obligation check after branch-scoped member authorization. IDs and amounts are never returned.
+  const customers = await tx.customer.findMany({
+    where: { ...scope, OR: [{ id: member.customerId }, { pan }] }, select: { id: true },
+  });
+  const customerIds = customers.map(({ id }) => id);
+  const profiles = await tx.nidhiMemberProfile.findMany({
+    where: { ...scope, customerId: { in: customerIds } }, select: { id: true, membershipStatus: true },
+  });
+  const profileIds = profiles.map(({ id }) => id);
+  const [deposits, activeReservations, pendingPayouts, activeLoans, pendingShares] = await Promise.all([
+    tx.nidhiDepositAccount.findMany({
+      where: { ...scope, memberProfileId: { in: profileIds }, status: { notIn: ['closed', 'cancelled', 'rejected'] } },
+      select: { branchId: true, kind: true, shareTermsId: true, productVersion: { include: { product: true } } },
     }),
     tx.nidhiDepositReservation.count({
-      where: { ...scope, account: { memberProfileId }, status: { in: ['RESERVED', 'ACTIVE'] } },
+      where: { ...scope, account: { ...scope, memberProfileId: { in: profileIds } }, activeAccountId: { not: null } },
     }),
     tx.nidhiPayoutObligation.count({
-      where: { ...scope, memberProfileId, status: { in: ['DUE', 'APPROVED', 'SUBMITTED', 'UNKNOWN', 'RETURNED'] } },
+      where: { ...scope, memberProfileId: { in: profileIds }, status: { notIn: ['SETTLED', 'CANCELLED'] } },
     }),
-    tx.nidhiMemberProfile.findFirstOrThrow({ where: { id: memberProfileId, ...scope }, select: { customerId: true } }),
+    tx.loan.count({
+      where: { ...scope, customerId: { in: customerIds }, status: { notIn: ['closed', 'rejected', 'cancelled'] } },
+    }),
+    tx.nidhiShareApplication.count({
+      where: { ...scope, memberProfileId: { in: profileIds },
+        subscriptionEvent: { is: { ...scope, reversal: { is: null } } },
+        OR: [{ allotment: { is: null } }, { allotment: { event: { reversal: { isNot: null } } } }],
+      },
+    }),
   ]);
-  const activeLoans = await tx.loan.count({
-    where: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, customerId: member.customerId, status: { in: ['active', 'overdue', 'pending_approval', 'npa'] } },
-  });
-  if (deposits > 0) return 'ACTIVE_DEPOSITS';
-  if (reservations > 0) return 'ACTIVE_RESERVATIONS';
-  if (pendingPayouts > 0) return 'PENDING_PAYOUTS';
-  if (activeLoans > 0) return 'ACTIVE_LOANS';
-  return null;
+  return { deposits, activeReservations, pendingPayouts, activeLoans, pendingShares,
+    otherActiveMembership: profiles.some((profile) => profile.id !== memberProfileId && profile.membershipStatus === 'approved') };
 }
 
-export function executeNidhiMemberExit(
-  actor: Actor,
-  input: {
-    memberProfileId: string;
-    requestKey: string;
-    exitType: 'VOLUNTARY_EXIT' | 'DECEASED_TRANSMISSION';
-    claimantName?: string;
-    evidenceHash: string;
-    decisionId: string;
-  },
-) {
+const memberExitSchema = z.object({
+  memberProfileId: nidhiReference,
+  requestKey: nidhiReference,
+  exitType: z.enum(['VOLUNTARY_EXIT', 'DECEASED_TRANSMISSION']),
+  claimantName: z.string().trim().min(2).max(191).optional(),
+  evidenceHash: nidhiEvidenceHash,
+  decisionId: nidhiReference,
+}).strict();
+
+export function memberExitIntentRef(actor: Actor, input: Omit<z.infer<typeof memberExitSchema>, 'decisionId'>) {
+  return nidhiApprovalIntentRef(actor, 'exitMembership', input.memberProfileId, [
+    input.requestKey, input.exitType, input.claimantName ?? null, input.evidenceHash,
+  ]);
+}
+
+export function executeNidhiMemberExit(actor: Actor, payload: z.input<typeof memberExitSchema>) {
+  const input = memberExitSchema.parse(payload);
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'check');
     const existing = await tx.nidhiMemberExit.findUnique({
       where: { tenantId_appType_branchId_memberProfileId_requestKey: { ...scope, memberProfileId: input.memberProfileId, requestKey: input.requestKey } },
     });
-    if (existing) return existing;
+    if (existing) {
+      if (existing.exitType !== input.exitType || existing.evidenceHash !== input.evidenceHash ||
+          existing.claimantName !== (input.claimantName ?? null) || existing.approvalDecisionId !== input.decisionId) {
+        throw new Error('NIDHI_MEMBER_EXIT_REQUEST_CONFLICT');
+      }
+      return existing;
+    }
 
     await lockNidhiMemberAndDeposits(tx, scope, input.memberProfileId, []);
-    const blocker = await checkMemberObligationsInTx(tx, scope, input.memberProfileId);
-    if (blocker) throw new Error(`NIDHI_MEMBER_EXIT_BLOCKED_${blocker}`);
+    const makerId = await requireNidhiSandboxDecision(
+      tx, actor, input.decisionId, input.memberProfileId, 'exitMembership', memberExitIntentRef(actor, input),
+    );
+    if (input.exitType !== 'VOLUNTARY_EXIT' || input.claimantName) throw new Error('NIDHI_MEMBER_EXIT_CLAIM_REVIEW_REQUIRED');
+    const obligations = await readEntityMemberObligations(tx, actor, input.memberProfileId);
+    if (obligations.deposits.length) throw new Error('NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_DEPOSITS');
+    if (obligations.activeReservations) throw new Error('NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_RESERVATIONS');
+    if (obligations.pendingPayouts) throw new Error('NIDHI_MEMBER_EXIT_BLOCKED_PENDING_PAYOUTS');
+    if (obligations.activeLoans) throw new Error('NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_LOANS');
+    if (obligations.pendingShares) throw new Error('NIDHI_MEMBER_EXIT_BLOCKED_PENDING_SHARES');
+    if (obligations.otherActiveMembership) throw new Error('NIDHI_MEMBER_EXIT_IDENTITY_REVIEW_REQUIRED');
+    if (await nidhiMemberShareCount(tx, actor, input.memberProfileId) !== 0) {
+      throw new Error('NIDHI_MEMBER_EXIT_SHARE_SETTLEMENT_REQUIRED');
+    }
 
+    await tx.nidhiMemberProfile.update({
+      where: { ...scope, id: input.memberProfileId, membershipStatus: 'approved' },
+      data: { membershipStatus: 'exited' },
+    });
     return tx.nidhiMemberExit.create({
       data: {
         ...scope,
@@ -206,9 +284,8 @@ export function executeNidhiMemberExit(
         requestKey: input.requestKey,
         exitType: input.exitType,
         status: 'COMPLETED',
-        claimantName: input.claimantName ?? null,
         evidenceHash: input.evidenceHash,
-        makerId: actor.userId,
+        makerId,
         checkerId: actor.userId,
         approvalDecisionId: input.decisionId,
       },

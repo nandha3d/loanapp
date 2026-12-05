@@ -69,6 +69,7 @@ import {
 import {
   declareNidhiDividend,
   executeNidhiMemberExit,
+  memberExitIntentRef,
   executeNidhiShareTransfer,
   issueOrReprintNidhiShareCertificate,
   listNidhiShareLifecycle,
@@ -1450,23 +1451,33 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(cert2.status, 'ACTIVE');
     assert.equal((await prisma.nidhiShareCertificate.findUniqueOrThrow({ where: { id: cert1.id } })).status, 'SUPERSEDED');
 
-    // 2. Member exit blocked by active deposits/obligations
-    await assert.rejects(
-      executeNidhiMemberExit(checkerActor, {
-        memberProfileId: qualifiedMemberId,
-        requestKey: 'exit-blocked-001',
-        exitType: 'VOLUNTARY_EXIT',
-        evidenceHash: '7'.repeat(64),
-        decisionId: 'exit-dec-1',
-      }),
-      /NIDHI_MEMBER_EXIT_BLOCKED_/,
-    );
+    assert.equal((await issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0002', templateVersion: 'v1', supersedesId: cert1.id,
+    })).id, cert2.id);
+    await assert.rejects(issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0002', templateVersion: 'v2', supersedesId: cert1.id,
+    }), /NIDHI_SHARE_CERTIFICATE_REQUEST_CONFLICT/);
+    await assert.rejects(issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id, serialNumber: 'CERT-0003', templateVersion: 'v1',
+    }), /NIDHI_SHARE_CERTIFICATE_ALREADY_ACTIVE/);
+
+    const qualified = await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { ...scope, id: qualifiedMemberId } });
+    await prisma.customer.update({ where: { id: qualified.customerId }, data: { pan: 'ABCDE1234F' } });
+    const blockedExit = {
+      memberProfileId: qualifiedMemberId, requestKey: 'exit-blocked-001', exitType: 'VOLUNTARY_EXIT' as const,
+      evidenceHash: '7'.repeat(64),
+    };
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...blockedExit, decisionId: 'exit-dec-1' }),
+      /NIDHI_LEDGER_POLICY_REQUIRED/);
+    const blockedDecision = await authorizeIntent('exitMembership', qualifiedMemberId, memberExitIntentRef(makerActor, blockedExit));
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...blockedExit, decisionId: blockedDecision.id }),
+      /NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_DEPOSITS/);
 
     // 3. Share transfer between qualifiedMemberId and second approved member
     const c2 = await prisma.customer.create({
       data: {
         tenantId, branchId: north.id, appType, customerCode: 'NC-MEM2', name: 'Second Member',
-        phone: '9000000099', kycStatus: 'verified', kycVerifiedAt: new Date(), kycVerifiedById: checker.id,
+        phone: '9000000099', pan: 'BBCDE1234F', kycStatus: 'verified', kycVerifiedAt: new Date(), kycVerifiedById: checker.id,
       },
     });
     await prisma.kycDocument.create({
@@ -1490,7 +1501,6 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
       toMemberId: m2.id,
       shares: 1,
       reason: 'Voluntary partial transfer',
-      minimumRequiredShares: 10,
     };
     const xferDec = await authorizeIntent('transferShares', qualifiedMemberId, shareTransferIntentRef(makerActor, xferInput));
     await assert.rejects(
@@ -1498,11 +1508,36 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
       /NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED/,
     );
 
-    const xferOk = await executeNidhiShareTransfer(checkerActor, {
-      ...xferInput, requestKey: 'xfer-002', minimumRequiredShares: 1,
-      decisionId: (await authorizeIntent('transferShares', qualifiedMemberId, shareTransferIntentRef(makerActor, { ...xferInput, requestKey: 'xfer-002' }))).id,
-    });
-    assert.equal(xferOk.status, 'EXECUTED');
+    const exit = {
+      memberProfileId: m2.id, requestKey: 'exit-clear-001', exitType: 'VOLUNTARY_EXIT' as const,
+      evidenceHash: '9'.repeat(64),
+    };
+    const exitDecision = await authorizeIntent('exitMembership', m2.id, memberExitIntentRef(makerActor, exit));
+    await assert.rejects(executeNidhiMemberExit(makerActor, { ...exit, decisionId: exitDecision.id }), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const crossBranchCif = await prisma.customer.create({ data: {
+      tenantId, appType, branchId: south.id, customerCode: 'OTHER-BRANCH-EXIT', name: 'Synthetic linked CIF',
+      phone: '9000000055', pan: 'BBCDE1234F', kycStatus: 'verified', kycVerifiedAt: new Date(), kycVerifiedById: checker.id,
+    } });
+    const crossBranchLoan = await prisma.loan.create({ data: {
+      tenantId, appType, branchId: south.id, customerId: crossBranchCif.id, loanCode: 'EXIT-OTHER-BRANCH',
+      principal: '100.00', totalPayable: '100.00', interestType: 'emi_flat', interestRate: 0,
+      deduction: '0.00', disbursed: '100.00', frequency: 'monthly', startDate: date,
+      perInstalment: '100.00', penaltyRate: '0.00', totalInstalments: 1, tenure: 1, status: 'active',
+    } });
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...exit, decisionId: exitDecision.id }),
+      /NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_LOANS/);
+    assert.equal((await prisma.nidhiMemberProfile.findUniqueOrThrow({ where: { id: m2.id } })).membershipStatus, 'approved');
+    await prisma.loan.update({ where: { id: crossBranchLoan.id }, data: { status: 'closed' } });
+    const [exited, replay] = await Promise.all([
+      executeNidhiMemberExit(checkerActor, { ...exit, decisionId: exitDecision.id }),
+      executeNidhiMemberExit(checkerActor, { ...exit, decisionId: exitDecision.id }),
+    ]);
+    assert.equal(exited.id, replay.id);
+    assert.equal(exited.makerId, maker.id);
+    assert.equal(exited.checkerId, checker.id);
+    assert.equal((await prisma.nidhiMemberProfile.findUniqueOrThrow({ where: { id: m2.id } })).membershipStatus, 'exited');
+    await assert.rejects(executeNidhiMemberExit(checkerActor, { ...exit, decisionId: exitDecision.id, evidenceHash: 'a'.repeat(64) }),
+      /NIDHI_MEMBER_EXIT_REQUEST_CONFLICT/);
 
     // 4. Dividend declaration (cap & profit guard + exact calculation)
     const fyCode = `FY${date.getUTCFullYear()}-${String((date.getUTCFullYear() + 1) % 100).padStart(2, '0')}`;
