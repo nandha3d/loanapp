@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createChitGroup } from '@/app/(dashboard)/[module]/chits/actions';
 import InlineAddPicker from '@/components/chits/InlineAddPicker';
 import FieldHelpIcon from '@/components/chits/FieldHelpIcon';
+import IndianCurrencyInput from '@/components/ui/IndianCurrencyInput';
 import { getChitWizardUi } from '@/lib/chits/chitConfigExplainI18n';
 import { formatChitTenure } from '@/lib/chits/formTooltipsI18n';
 import {
@@ -117,11 +118,11 @@ const AUCTION_TYPE_INFO: Record<string, string> = {
 
 const DIVIDEND_POLICY_INFO: Record<string, string> = {
   ALL_MEMBERS:
-    'Everyone in the group (both winners and non-winners) receives an equal share of the bid discount.',
+    'Everyone in the group (both past winners and non-winners) receives an equal share of the bid discount.',
   NON_PRIZED_ONLY:
-    'Only members who have NOT won a prize yet receive dividend savings; past winners pay the full installment.',
+    'STRICT: Only members who have NEVER won any cycle (unprized members) receive dividend savings; anyone who already won in an earlier cycle pays the full installment.',
   NON_WINNERS_ONLY:
-    'Everyone except this single cycle’s winner shares the bid discount dividend.',
+    'CURRENT-CYCLE ONLY: Everyone EXCEPT the single member winning today’s cycle shares the dividend (members who won in earlier cycles STILL receive dividend).',
   NONE: 'Zero discount dividend is distributed — used for fixed savings / lottery pots.',
 };
 
@@ -359,7 +360,7 @@ export default function ChitGroupWizardModal({
   const [auctionDay, setAuctionDay] = useState('');
   const [auctionTime, setAuctionTime] = useState('19:30');
   const [commissionPct, setCommissionPct] = useState(engineConfig.foremanCompensation.commissionPct);
-  const [commissionBasis, setCommissionBasis] = useState<'BID_DISCOUNT' | 'CHIT_VALUE'>('BID_DISCOUNT');
+  const [commissionBasis, setCommissionBasis] = useState<'BID_DISCOUNT' | 'CHIT_VALUE'>('CHIT_VALUE');
   const [gstPct, setGstPct] = useState('');
   const [hasForemanTicket, setHasForemanTicket] = useState(false);
   const [foremanName, setForemanName] = useState('');
@@ -411,6 +412,90 @@ export default function ChitGroupWizardModal({
   const [registeredOfficeAddress, setRegisteredOfficeAddress] = useState('');
   const [remarks, setRemarks] = useState('');
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<Array<{
+    id: string;
+    name: string;
+    chitValue: number;
+    monthlyContrib: number;
+    totalMembers: number;
+    selectedEngine: ChitEngineType;
+    chitType: 'unregistered' | 'registered';
+    auctionType: 'open_manual' | 'open_live' | 'sealed' | 'lottery' | 'fixed_rotation';
+    auctionFrequency: string;
+    commissionPct: number;
+    commissionBasis: 'BID_DISCOUNT' | 'CHIT_VALUE';
+    dividendPolicy: string;
+    dividendDistribution: string;
+    maxDiscountPct: string;
+    savedAt: string;
+  }>>([]);
+  const [showSaveTemplateBox, setShowSaveTemplateBox] = useState(false);
+  const [customTemplateName, setCustomTemplateName] = useState('');
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('zolofund_chit_custom_templates_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setCustomTemplates(parsed);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const persistCustomTemplates = (next: typeof customTemplates) => {
+    setCustomTemplates(next);
+    try {
+      window.localStorage.setItem('zolofund_chit_custom_templates_v1', JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleSaveCustomTemplate = () => {
+    const cleanName = customTemplateName.trim() || groupName.trim() || `${formatCurrency(chitValue, currencySymbol)} · ${totalMembers}M`;
+    const entry = {
+      id: `ct_${Date.now()}`,
+      name: cleanName,
+      chitValue,
+      monthlyContrib,
+      totalMembers,
+      selectedEngine,
+      chitType,
+      auctionType,
+      auctionFrequency,
+      commissionPct,
+      commissionBasis,
+      dividendPolicy,
+      dividendDistribution,
+      maxDiscountPct,
+      savedAt: new Date().toISOString(),
+    };
+    persistCustomTemplates([entry, ...customTemplates]);
+    setCustomTemplateName('');
+    setShowSaveTemplateBox(false);
+  };
+
+  const handleApplyCustomTemplate = (ct: (typeof customTemplates)[number]) => {
+    setSelectedEngine(ct.selectedEngine);
+    setChitType(ct.chitType);
+    setChitValue(ct.chitValue);
+    setMonthlyContrib(ct.monthlyContrib);
+    setTotalMembers(ct.totalMembers);
+    setAuctionType(ct.auctionType);
+    setAuctionFrequency(ct.auctionFrequency);
+    setCommissionPct(ct.commissionPct);
+    setCommissionBasis(ct.commissionBasis);
+    setDividendPolicy(ct.dividendPolicy);
+    setDividendDistribution(ct.dividendDistribution);
+    setMaxDiscountPct(ct.maxDiscountPct);
+    setStep(2);
+  };
+
+  const handleDeleteCustomTemplate = (id: string) => {
+    persistCustomTemplates(customTemplates.filter((t) => t.id !== id));
+  };
   const [limitWarningModal, setLimitWarningModal] = useState<{
     customerId: string;
     customerName: string;
@@ -440,7 +525,7 @@ export default function ChitGroupWizardModal({
     setAuctionDay('');
     setAuctionTime('19:30');
     setCommissionPct(cfg.foremanCompensation.commissionPct);
-    setCommissionBasis('BID_DISCOUNT');
+    setCommissionBasis('CHIT_VALUE');
     setGstPct('');
     setHasForemanTicket(false);
     setForemanName('');
@@ -1038,6 +1123,45 @@ export default function ChitGroupWizardModal({
                 </button>
               </div>
 
+              {customTemplates.length > 0 && (
+                <div className="chit-wiz-section-card chit-wiz-section-card--padded" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '0.94rem', color: 'var(--text)' }}>
+                      Saved Custom Templates ({customTemplates.length})
+                    </strong>
+                  </div>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    {customTemplates.map((ct) => (
+                      <div
+                        key={ct.id}
+                        style={{
+                          border: '1px solid var(--primary-border, var(--border))',
+                          borderRadius: '10px',
+                          padding: '10px 12px',
+                          background: 'var(--surface)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text)' }}>{ct.name}</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                            {formatCurrency(ct.chitValue, currencySymbol)} · {ct.totalMembers}M · {ct.commissionPct}% ({ct.commissionBasis === 'CHIT_VALUE' ? 'Pot' : 'Discount'})
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleApplyCustomTemplate(ct)}>
+                          Use
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" aria-label="Delete template" onClick={() => handleDeleteCustomTemplate(ct.id)}>
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="chit-wiz-rail-head">
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {(['ALL', 'AUCTION', 'FIXED_CHART', 'MICRO_COMMODITY', 'ENTERPRISE_HYBRID'] as const).map((cat) => {
@@ -1315,14 +1439,14 @@ export default function ChitGroupWizardModal({
                         Total Chit Pot ({currencySymbol}) *
                         <FieldHelpIcon title="Gross Pot Value" text="The full prize pool amount collected every cycle before any auction discount or foreman fee." />
                       </label>
-                      <input type="number" min="100" className="form-control" value={chitValue} onChange={(e) => handleChitValueChange(Number(e.target.value))} />
+                      <IndianCurrencyInput currencySymbol={currencySymbol} min={100} value={chitValue} onValueChange={(val) => handleChitValueChange(val)} required />
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">
                         Each Member Pays ({currencySymbol}) *
                         <FieldHelpIcon title="Base Installment" text="Maximum regular contribution per ticket before dividend discount lowers it." />
                       </label>
-                      <input type="number" min="1" className="form-control" value={monthlyContrib} onChange={(e) => setMonthlyContrib(Math.max(1, Number(e.target.value) || 0))} />
+                      <IndianCurrencyInput currencySymbol={currencySymbol} min={1} value={monthlyContrib} onValueChange={(val) => setMonthlyContrib(Math.max(1, val || 0))} required />
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">
@@ -1456,8 +1580,8 @@ export default function ChitGroupWizardModal({
                       </label>
                       <select className="form-control" value={dividendPolicy} onChange={(e) => setDividendPolicy(e.target.value)}>
                         <option value="ALL_MEMBERS">Equal to All Members</option>
-                        <option value="NON_PRIZED_ONLY">Non-Winners Only (Who Haven’t Won)</option>
-                        <option value="NON_WINNERS_ONLY">Everyone Except Current Winner</option>
+                        <option value="NON_PRIZED_ONLY">Unprized Members Only (Never Won Any Cycle)</option>
+                        <option value="NON_WINNERS_ONLY">All Except This Cycle’s Winner (Past Winners Included)</option>
                         <option value="NONE">No Dividend (Fixed Pool)</option>
                       </select>
                     </div>
@@ -1909,6 +2033,24 @@ export default function ChitGroupWizardModal({
               >
                 ← {d.wizardPrevStep}
               </button>
+            )}
+            <button type="button" className="btn btn-secondary" style={{ fontSize: '0.95rem', padding: '9px 16px' }} onClick={() => setShowSaveTemplateBox((s) => !s)}>
+              ★ Save Template
+            </button>
+            {showSaveTemplateBox && (
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ width: '170px', padding: '6px 10px' }}
+                  placeholder="Template name..."
+                  value={customTemplateName}
+                  onChange={(e) => setCustomTemplateName(e.target.value)}
+                />
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveCustomTemplate}>
+                  Save
+                </button>
+              </div>
             )}
             <button type="button" className="btn btn-secondary" style={{ fontSize: '0.95rem', padding: '9px 16px' }} onClick={handleSaveAndExit}>
               💾 {d.wizardSaveAndExit}

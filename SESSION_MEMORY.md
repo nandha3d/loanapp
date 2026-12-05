@@ -170,3 +170,12 @@
 82. **Global Executive Report PDF Templates & Ready-to-File GST / Chit Reports (`2026-12-04`)**:
     - Upgraded global `TableReportPDF` and added `GstFilingReportPDF` (Template 2 for multi-section GST/statutory filings with sign-off blocks) in `lib/reports/pdf.tsx` + `lib/reports/types.ts` with repeating fixed company headers (logo, company/branch name, address, phone, GSTIN, state), repeating fixed footers (`Page X of Y`), proportional auto-sized columns, vertical borders, and theme colors wired through `app/api/v1/reports/[slug]/export/route.ts`.
     - Added 6 ready-to-file GST & Chit compliance reports (`chit-gstr1-b2c`, `chit-gstr1-hsn`, `chit-gstr1-docs`, `chit-gstr3b-summary`, `chit-overdue-aging-report`, `chit-foreman-pnl-report`) in `lib/reports/builders/chit-production-reports.ts`, `lib/chits/reports.ts`, and `lib/reports/registry.ts`.
+
+
+### 2026-12-05 — Chitfunds Module UX, Indian Currency Input, Custom Templates & 6-Language Activation Guide (`merged-all-branches`)
+- **Custom Chit Templates:** Added `localStorage`-backed (`zolofund_chit_custom_templates_v1`) Save/Use/Delete custom templates in `components/chits/ChitGroupWizardModal.tsx`.
+- **Commission Basis Default:** Changed default `commissionBasis` from `BID_DISCOUNT` to `CHIT_VALUE` (`Total Pot Value (Standard 5%)`) in `ChitGroupWizardModal.tsx` and `app/(dashboard)/[module]/chits/new/ChitGroupForm.tsx`.
+- **Dividend Policy Clarity:** Clarified `NON_PRIZED_ONLY` ("Unprized Members Only (Never Won Any Cycle)") vs `NON_WINNERS_ONLY` ("All Except This Cycle's Winner (Past Winners Included)") and updated tooltips in `ChitGroupWizardModal.tsx` and `ChitGroupForm.tsx`.
+- **Indian Currency Formatting:** Created `components/ui/IndianCurrencyInput.tsx` (auto Indian comma grouping `en-IN` + `₹` prefix) and wired into `chitValue` and `monthlyContrib` in `ChitGroupWizardModal.tsx` and `ChitGroupForm.tsx`.
+- **Interactive 6-Language Activation Guide:** Created `components/chits/ChitActivationGuideModal.tsx` (`en`, `ta`, `hi`, `te`, `kn`, `ml`) with clickable missing items, inline statutory/registration quick-fix form (`updateChitGroup`), one-click ticket auto-assign, and retry activation, wired into `app/(dashboard)/[module]/chits/[id]/ChitGroupDetailClient.tsx`.
+- **Verification:** `npx.cmd prisma generate`, `npm.cmd run typecheck`, `npm.cmd run i18n:check`, `npm.cmd run test:chits` (all 15 suites), and `npm.cmd run test:calc-run` (185/185) passed.

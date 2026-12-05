@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from '@/components/layout/DashboardLink';
 import FieldHelpIcon from '@/components/chits/FieldHelpIcon';
 import InlineAddPicker from '@/components/chits/InlineAddPicker';
+import IndianCurrencyInput from '@/components/ui/IndianCurrencyInput';
 import {
   formatChitTenure,
   getChitFieldTooltip,
@@ -156,7 +157,7 @@ export default function ChitGroupForm({
   const [startDate, setStartDate] = useState('');
   const [bidStartAtCommission, setBidStartAtCommission] = useState(true);
   const [commissionPct, setCommissionPct] = useState(initialCfg.foremanCompensation.commissionPct);
-  const [commissionBasis, setCommissionBasis] = useState<'BID_DISCOUNT' | 'CHIT_VALUE'>('BID_DISCOUNT');
+  const [commissionBasis, setCommissionBasis] = useState<'BID_DISCOUNT' | 'CHIT_VALUE'>('CHIT_VALUE');
   const [minDiscountPct, setMinDiscountPct] = useState<string>(
     initialCfg.discountRules.minDiscountPct > 0 ? String(initialCfg.discountRules.minDiscountPct) : '',
   );
@@ -1123,15 +1124,13 @@ export default function ChitGroupForm({
               <label className="form-label">
                 {d.chitValue} ({currencySymbol}) * <FieldHelpIcon title={d.chitValue} text={getChitFieldTooltip('chitValue', lang)} />
               </label>
-              <input
+              <IndianCurrencyInput
                 name="chitValue"
-                type="number"
-                className="form-control"
+                currencySymbol={currencySymbol}
                 required
-                min="1000"
-                step="100"
+                min={1000}
                 value={chitValue || ''}
-                onChange={(e) => handleChitValueChange(Number(e.target.value))}
+                onValueChange={(val) => handleChitValueChange(val)}
               />
             </div>
 
@@ -1139,15 +1138,13 @@ export default function ChitGroupForm({
               <label className="form-label">
                 {d.installmentAmount || d.monthlyContribution || 'Installment Amount'} ({currencySymbol}) * <FieldHelpIcon title={d.installmentAmount || d.monthlyContribution || 'Installment Amount'} text={getChitFieldTooltip('installmentAmount', lang)} />
               </label>
-              <input
+              <IndianCurrencyInput
                 name="monthlyContrib"
-                type="number"
-                className="form-control"
+                currencySymbol={currencySymbol}
                 required
-                min="10"
-                step="10"
+                min={10}
                 value={monthlyContrib || ''}
-                onChange={(e) => handleInstallmentChange(Number(e.target.value))}
+                onValueChange={(val) => handleInstallmentChange(val)}
               />
               {requiresStrictPotCheck && chitValue > 0 && monthlyContrib > 0 && chitValue !== monthlyContrib * totalMembers && (
                 <div style={{ fontSize: '.7rem', color: '#B45309', marginTop: '3px', display: 'flex', justifyContent: 'space-between' }}>
@@ -2206,8 +2203,8 @@ export default function ChitGroupForm({
                 </label>
                 <select name="dividendPolicy" className="form-control" value={dividendPolicy} onChange={(e) => setDividendPolicy(e.target.value)}>
                   <option value="ALL_MEMBERS">All members</option>
-                  <option value="NON_PRIZED_ONLY">Non-prized only</option>
-                  <option value="NON_WINNERS_ONLY">Excludes winner</option>
+                  <option value="NON_PRIZED_ONLY">Unprized members only (never won any cycle)</option>
+                  <option value="NON_WINNERS_ONLY">All except current cycle winner (past winners included)</option>
                   <option value="NONE">No dividend</option>
                 </select>
               </div>

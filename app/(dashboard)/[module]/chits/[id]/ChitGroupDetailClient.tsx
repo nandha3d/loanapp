@@ -19,6 +19,7 @@ import {
 } from '../actions';
 import CashDenominationCounter from '@/components/chits/CashDenominationCounter';
 import AuctionScheduleModal from '@/components/chits/AuctionScheduleModal';
+import ChitActivationGuideModal from '@/components/chits/ChitActivationGuideModal';
 import QuickAddAndBulkImportPanel from '@/components/chits/QuickAddAndBulkImportPanel';
 import type { CashDenominationMode } from '@/lib/chits/denominations';
 import {
@@ -112,6 +113,7 @@ export default function ChitGroupDetailClient({
   const [payDenomMatched, setPayDenomMatched] = useState(true);
   const paymentIdempotencyRef = useRef<string>('');
   const [planLimitModal, setPlanLimitModal] = useState<string | null>(null);
+  const [activationGuideError, setActivationGuideError] = useState<string | null>(null);
   const [confirmGroupAction, setConfirmGroupAction] = useState<'cancel' | 'delete' | null>(null);
   const [groupActionError, setGroupActionError] = useState('');
   const [statState, setStatState] = useState<StatutoryStateCode>(() => normalizeStateCode(group.stateCode));
@@ -213,6 +215,8 @@ export default function ChitGroupDetailClient({
       if (res && typeof res === 'object' && 'ok' in res && res.ok === false) {
         if (res.code === 'CHIT_PLAN_LIMIT_REACHED') {
           setPlanLimitModal(res.error || 'Free plan allows 1 active running chit group.');
+        } else if (label === 'activate') {
+          setActivationGuideError(res.error || 'Cannot activate chit group');
         } else {
           setError(res.error || 'Action failed');
         }
@@ -1947,6 +1951,19 @@ export default function ChitGroupDetailClient({
           </div>
         </div>
       )}
+
+      <ChitActivationGuideModal
+        open={activationGuideError !== null}
+        lang={lang}
+        group={group}
+        errorText={activationGuideError || ''}
+        onClose={() => setActivationGuideError(null)}
+        onGoToMembers={() => setDetailTab('members')}
+        onSuccess={() => {
+          setActivationGuideError(null);
+          router.refresh();
+        }}
+      />
     </div>
   );
 }
