@@ -935,7 +935,8 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.equal(rd?.postedPrincipal, '160.00');
     assert.equal(rd?.recognizedGrossAccrual, '0.00');
     assert.ok(new Prisma.Decimal(rd?.maturityGrossInterest ?? 0).gt(0));
-    const [accrued] = (await listNidhiMaturities(checkerActor, { ...filters, query: 'backdated-rd' })).rows;
+    const accrued = (await listNidhiMaturities(checkerActor, { ...filters, query: 'backdated-rd' })).rows
+      .find(({ productCode }) => productCode === 'backdated-rd');
     assert.equal(accrued?.recognizedGrossAccrual, '0.06');
 
     const all = { ...filters, query: '', limit: 1 };
