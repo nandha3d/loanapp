@@ -35,6 +35,19 @@ import {
 } from '../../lib/nidhi/deposits/accrualCorrections';
 import { calculateDepositPreview } from '../../lib/nidhi/deposits/calculation';
 import { listNidhiMaturities } from '../../lib/nidhi/deposits/maturities';
+import {
+  activateNidhiDepositLienInTx,
+  releaseNidhiDepositReservationInTx,
+  reserveNidhiDepositInTx,
+} from '../../lib/nidhi/deposits/accountLocks';
+import {
+  executeNidhiDepositRenewal,
+  executeNidhiSettlement,
+  listNidhiSettlements,
+  nidhiSettlementApprovalIntentRef,
+  quoteNidhiSettlement,
+  settleNidhiMaturityPayout,
+} from '../../lib/nidhi/deposits/settlement';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { postNidhiRecurringReceipt, postNidhiRecurringReceiptInTx, quoteNidhiRecurringReceipt, readNidhiRecurringSchedule } from '../../lib/nidhi/deposits/recurring';
 
@@ -945,5 +958,249 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.notEqual(first.rows[0]?.id, next.rows[0]?.id);
     assert.ok(first.rows[0].maturityDate <= next.rows[0].maturityDate);
     assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before);
+  });
+
+  await t.test('03_SETTLEMENT_CLOSURE_RENEWAL: lien lock, closure rules, renewal, and bank-confirmed maturity', async () => {
+    const todayStr = startOfBusinessDayUtc().toISOString().slice(0, 10);
+    const pastOpen = new Date(Date.UTC(date.getUTCFullYear() - 1, date.getUTCMonth(), date.getUTCDate()));
+    const openedOn = pastOpen.toISOString().slice(0, 10);
+
+    // 1. Open and fund a 12-month ₹100,000 FD at 10.25% (equal months -> ₹10,250.00 gross)
+    const misFixture = {
+      ...productFixture,
+      code: 'settle-mis-fd',
+      effectiveFrom: openedOn,
+      terms: {
+        ...productFixture.terms,
+        minimumMonths: 12,
+        minimumAmount: '100000',
+        maximumAmount: '100000',
+        rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '100000', maxAmount: '100000', annualRate: '10.25' }],
+        calculation: 'SIMPLE_EQUAL_MONTHS' as const,
+        payoutFrequency: 'MONTHLY' as const,
+      },
+    };
+    const prod = await proposeNidhiDepositProduct(makerActor, misFixture);
+    const pubDec = await authorizeIntent('publishDepositProduct', prod.id, depositProductIntent(makerActor, prod, misFixture.code, misFixture.kind));
+    await approveNidhiDepositProduct(checkerActor, prod.id, pubDec.id);
+
+    const q = await quoteNidhiDeposit(makerActor, misFixture.code, { openedOn, tenureMonths: 12, amount: '100000' });
+    const fd = await applyNidhiDepositAccount(makerActor, {
+      openedOn, tenureMonths: 12, amount: '100000', memberId: qualifiedMemberId, productCode: misFixture.code,
+      requestKey: 'settle-fd-app-1', quoteHash: q.quoteHash, evidenceHash: 'a'.repeat(64),
+    });
+    const admDec = await authorizeIntent('openDeposit', fd.id, depositAccountAdmissionIntent(makerActor, fd));
+    await approveNidhiDepositAccount(checkerActor, fd.id, admDec.id);
+
+    const pastStmt = await prisma.bankStatement.create({
+      data: {
+        bankAccountId: statement.bankAccountId,
+        fileName: 'past-stmt.csv',
+        fileFormat: 'csv',
+        statementFrom: pastOpen,
+        statementTo: date,
+        openingBalance: 0,
+        closingBalance: 200000,
+        importedById: maker.id,
+      },
+    });
+    const pastPeriodKey = openedOn.slice(0, 7);
+    const pastPeriodStart = new Date(Date.UTC(pastOpen.getUTCFullYear(), pastOpen.getUTCMonth(), 1));
+    const pastPeriodEnd = new Date(Date.UTC(pastOpen.getUTCFullYear(), pastOpen.getUTCMonth() + 1, 0));
+    await prisma.accountingPeriod.upsert({
+      where: { tenantId_appType_periodKey: { tenantId, appType, periodKey: pastPeriodKey } },
+      update: {},
+      create: { tenantId, appType, periodKey: pastPeriodKey, fiscalYear: String(pastOpen.getUTCFullYear()), periodFrom: pastPeriodStart, periodTo: pastPeriodEnd, status: 'open' },
+    });
+    const fundDraft = fixedDepositFundingDraft(fd);
+    const fundDec = await authorizePosting('openDeposit', fundDraft);
+    const fundLine = await prisma.bankStatementLine.create({
+      data: { statementId: pastStmt.id, postingDate: pastOpen, reference: fundDraft.sourceRef, description: 'FD funding', debit: '0.00', credit: '100000.00' },
+    });
+    await fundNidhiFixedDeposit(checkerActor, matrix, fd.id, fundDec.id, fundLine.id);
+
+    // 2. Shared FD lien lock blocks settlement/renewal until released
+    await runNidhiLedgerTransaction(async (tx) => {
+      await reserveNidhiDepositInTx(tx, makerActor, {
+        accountId: fd.id, reservationType: 'PLEDGE_LIEN', referenceId: 'loan-lien-001', amount: '80000.00',
+      });
+      await activateNidhiDepositLienInTx(tx, checkerActor, fd.id, 'loan-lien-001');
+    });
+    await assert.rejects(
+      quoteNidhiSettlement(makerActor, {
+        accountId: fd.id, requestKey: 'settle-blocked-lien', settlementType: 'MATURITY',
+        requestedDate: todayStr, businessDate: todayStr, evidenceHash: 'b'.repeat(64), policyVersionId: version.id,
+      }),
+      /NIDHI_DEPOSIT_ENCUMBERED/,
+    );
+    await runNidhiLedgerTransaction((tx) => releaseNidhiDepositReservationInTx(tx, checkerActor, {
+      accountId: fd.id, reservationType: 'PLEDGE_LIEN', referenceId: 'loan-lien-001',
+      terminalStatus: 'RELEASED', releaseRef: 'loan-settled-001',
+    }));
+
+    // 3. Premature closure rules (on a second active FD opened 4 months ago & 8 months ago)
+    const eightMonthsAgo = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 8, date.getUTCDate())).toISOString().slice(0, 10);
+    const twoMonthsAgo = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 2, date.getUTCDate())).toISOString().slice(0, 10);
+    const fourMonthsAgo = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 4, date.getUTCDate())).toISOString().slice(0, 10);
+
+    const closureRule = { minLockInMonths: 3, noInterestBeforeMonths: 6, penaltyRateReductionPct: '2.000000' };
+
+    // Missing closureRule -> REVIEW_REQUIRED
+    const earlyNoRule = await quoteNidhiSettlement(makerActor, {
+      accountId: fd.id, requestKey: 'early-no-rule', settlementType: 'PREMATURE_CLOSURE',
+      requestedDate: twoMonthsAgo, businessDate: todayStr, evidenceHash: 'c'.repeat(64), policyVersionId: version.id,
+    });
+    assert.equal(earlyNoRule.status, 'REVIEW_REQUIRED');
+    assert.equal(earlyNoRule.reviewReason, 'SIGNED_CLOSURE_POLICY_REQUIRED');
+
+    // < 3 months -> blocked
+    await assert.rejects(
+      quoteNidhiSettlement(makerActor, {
+        accountId: fd.id, requestKey: 'early-2m', settlementType: 'PREMATURE_CLOSURE',
+        requestedDate: new Date(Date.UTC(pastOpen.getUTCFullYear(), pastOpen.getUTCMonth() + 2, pastOpen.getUTCDate())).toISOString().slice(0, 10),
+        businessDate: todayStr, evidenceHash: 'c'.repeat(64), policyVersionId: version.id, closureRule,
+      }),
+      /NIDHI_SETTLEMENT_LOCKIN_BLOCKED/,
+    );
+
+    // 4 months -> 0.00 interest
+    const early4m = await quoteNidhiSettlement(makerActor, {
+      accountId: fd.id, requestKey: 'early-4m', settlementType: 'PREMATURE_CLOSURE',
+      requestedDate: new Date(Date.UTC(pastOpen.getUTCFullYear(), pastOpen.getUTCMonth() + 4, pastOpen.getUTCDate())).toISOString().slice(0, 10),
+      businessDate: todayStr, evidenceHash: 'c'.repeat(64), policyVersionId: version.id, closureRule,
+    });
+    assert.equal(early4m.grossEarnedInterest.toFixed(2), '0.00');
+    assert.equal(early4m.netPayable.toFixed(2), '100000.00');
+
+    // 8 months -> rate reduced by 2% (8.25%)
+    const early8m = await quoteNidhiSettlement(makerActor, {
+      accountId: fd.id, requestKey: 'early-8m', settlementType: 'PREMATURE_CLOSURE',
+      requestedDate: new Date(Date.UTC(pastOpen.getUTCFullYear(), pastOpen.getUTCMonth() + 8, pastOpen.getUTCDate())).toISOString().slice(0, 10),
+      businessDate: todayStr, evidenceHash: 'c'.repeat(64), policyVersionId: version.id, closureRule,
+    });
+    assert.equal(early8m.eligibleRate.toFixed(6), '8.250000');
+    assert.ok(early8m.grossEarnedInterest.gt(0));
+
+    // Deceased claim disputed -> REVIEW_REQUIRED
+    const disputedClaim = await quoteNidhiSettlement(makerActor, {
+      accountId: fd.id, requestKey: 'death-disputed', settlementType: 'DECEASED_CLAIM',
+      requestedDate: eightMonthsAgo, businessDate: todayStr, evidenceHash: 'd'.repeat(64), policyVersionId: version.id,
+      claimantName: 'Heir One', claimantRelation: 'Spouse', claimDisputed: true,
+    });
+    assert.equal(disputedClaim.status, 'REVIEW_REQUIRED');
+    assert.equal(disputedClaim.reviewReason, 'DECEASED_CLAIM_DISPUTED');
+
+    // 4. Maturity quote & renewal on matured FD (100,000 + 10,250 = 110,250.00)
+    const renewQuote = await quoteNidhiSettlement(makerActor, {
+      accountId: fd.id, requestKey: 'renew-matured-fd', settlementType: 'RENEWAL',
+      requestedDate: todayStr, businessDate: todayStr, evidenceHash: 'e'.repeat(64), policyVersionId: version.id,
+    });
+    assert.equal(renewQuote.status, 'QUOTED');
+    assert.equal(renewQuote.grossEarnedInterest.toFixed(2), '10250.00');
+    assert.equal(renewQuote.netPayable.toFixed(2), '110250.00');
+
+    // Create renewal product accepting 110,250.00
+    const renewProdFixture = {
+      ...productFixture,
+      code: 'renew-fd-prod',
+      effectiveFrom: openedOn,
+      terms: {
+        ...productFixture.terms,
+        minimumMonths: 12,
+        minimumAmount: '100000',
+        maximumAmount: '200000',
+        rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '100000', maxAmount: '200000', annualRate: '10.25' }],
+      },
+    };
+    const rProd = await proposeNidhiDepositProduct(makerActor, renewProdFixture);
+    const rPubDec = await authorizeIntent('publishDepositProduct', rProd.id, depositProductIntent(makerActor, rProd, renewProdFixture.code, renewProdFixture.kind));
+    await approveNidhiDepositProduct(checkerActor, rProd.id, rPubDec.id);
+
+    const liabDraft = {
+      kind: 'fd_matured' as const,
+      subjectRef: fd.id,
+      sourceRef: `renew-liab-${renewQuote.id}`.slice(0, 128),
+      sequence: 1,
+      businessDate: todayStr,
+      components: { principal: '100000.00', interest: '10250.00' },
+    };
+    const xferDraft = {
+      kind: 'deposit_renewal_transfer' as const,
+      subjectRef: fd.id,
+      sourceRef: `renew-xfer-${renewQuote.id}`.slice(0, 128),
+      sequence: 1,
+      businessDate: todayStr,
+      components: { principal: '110250.00' },
+    };
+    const liabDec = await authorizePosting('closeDeposit', liabDraft);
+    const xferDec = await authorizePosting('renewDeposit', xferDraft);
+    const renewed = await executeNidhiDepositRenewal(checkerActor, matrix, {
+      settlementId: renewQuote.id,
+      expectedQuoteHash: renewQuote.quoteHash,
+      businessDate: todayStr,
+      newProductCode: renewProdFixture.code,
+      tenureMonths: 12,
+      newEvidenceHash: 'f'.repeat(64),
+      liabilityDecisionId: liabDec.id,
+      renewalDecisionId: xferDec.id,
+    });
+    assert.equal(renewed.settlement.status, 'CLOSED');
+    assert.ok(renewed.renewedAccountId);
+    const oldFd = await prisma.nidhiDepositAccount.findUniqueOrThrow({ where: { id: fd.id } });
+    const newFd = await prisma.nidhiDepositAccount.findUniqueOrThrow({ where: { id: renewed.renewedAccountId } });
+    assert.equal(oldFd.status, 'closed');
+    assert.equal(newFd.status, 'active');
+    assert.notEqual(oldFd.accountNumber, newFd.accountNumber);
+
+    // 5. Also test maturity payout settlement on a second matured FD (bank-matched maturity_paid)
+    const fd2 = await applyNidhiDepositAccount(makerActor, {
+      openedOn, tenureMonths: 12, amount: '100000', memberId: qualifiedMemberId, productCode: misFixture.code,
+      requestKey: 'settle-fd-app-2', quoteHash: q.quoteHash, evidenceHash: '1'.repeat(64),
+    });
+    const adm2 = await authorizeIntent('openDeposit', fd2.id, depositAccountAdmissionIntent(makerActor, fd2));
+    await approveNidhiDepositAccount(checkerActor, fd2.id, adm2.id);
+    const fund2Draft = fixedDepositFundingDraft(fd2);
+    const fund2Dec = await authorizePosting('openDeposit', fund2Draft);
+    const fund2Line = await prisma.bankStatementLine.create({
+      data: { statementId: pastStmt.id, postingDate: pastOpen, reference: fund2Draft.sourceRef, description: 'FD2 funding', debit: '0.00', credit: '100000.00' },
+    });
+    await fundNidhiFixedDeposit(checkerActor, matrix, fd2.id, fund2Dec.id, fund2Line.id);
+
+    const matQuote = await quoteNidhiSettlement(makerActor, {
+      accountId: fd2.id, requestKey: 'mat-fd2', settlementType: 'MATURITY',
+      requestedDate: todayStr, businessDate: todayStr, evidenceHash: '2'.repeat(64), policyVersionId: version.id,
+    });
+    const matLiabDraft = {
+      kind: 'fd_matured' as const,
+      subjectRef: fd2.id,
+      sourceRef: `settle-liab-${matQuote.id}`.slice(0, 128),
+      sequence: 1,
+      businessDate: todayStr,
+      components: { principal: '100000.00', interest: '10250.00' },
+    };
+    const matLiabDec = await authorizePosting('closeDeposit', matLiabDraft);
+    const execSettle = await executeNidhiSettlement(checkerActor, matrix, {
+      settlementId: matQuote.id, expectedQuoteHash: matQuote.quoteHash, businessDate: todayStr, decisionId: matLiabDec.id,
+    });
+    assert.equal(execSettle.settlement.status, 'PAYMENT_PENDING');
+
+    const payDraft = {
+      kind: 'maturity_paid' as const,
+      subjectRef: fd2.id,
+      sourceRef: `settle-pay-${matQuote.id}`.slice(0, 128),
+      sequence: 1,
+      businessDate: todayStr,
+      components: { amount: '110250.00' },
+    };
+    const payDec = await authorizePosting('closeDeposit', payDraft);
+    const payLine = await evidence(payDraft.sourceRef, '110250.00', '0.00');
+    const paidSettle = await settleNidhiMaturityPayout(checkerActor, matrix, {
+      settlementId: matQuote.id, businessDate: todayStr, decisionId: payDec.id, settlementLineId: payLine.id,
+    });
+    assert.equal(paidSettle.settlement.status, 'PAID');
+    assert.equal((await prisma.nidhiDepositAccount.findUniqueOrThrow({ where: { id: fd2.id } })).status, 'closed');
+    assert.ok((await listNidhiSettlements(checkerActor, fd2.id)).length >= 1);
+    void nidhiSettlementApprovalIntentRef;
+    void fourMonthsAgo;
   });
 });

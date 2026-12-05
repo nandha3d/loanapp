@@ -52,6 +52,11 @@ export const en = {
     netDelta: 'Net delta',
     correctionReason: 'Reason & reviewer',
     noAccrualCorrections: 'No accrual corrections recorded.',
+    settlements: 'Settlements & renewals',
+    settlementType: 'Settlement type',
+    grossInterest: 'Gross interest',
+    netPayable: 'Net payable',
+    noSettlements: 'No settlement requests recorded.',
   },
   playStaff: {
     "organisation": "Organisation ID",

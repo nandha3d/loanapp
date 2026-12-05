@@ -52,6 +52,11 @@ export const hi = {
     netDelta: 'शुद्ध अंतर',
     correctionReason: 'कारण और समीक्षक',
     noAccrualCorrections: 'कोई ब्याज संशोधन दर्ज नहीं है।',
+    settlements: 'निपटान एवं नवीनीकरण',
+    settlementType: 'निपटान प्रकार',
+    grossInterest: 'सकल ब्याज',
+    netPayable: 'शुद्ध देय राशि',
+    noSettlements: 'कोई निपटान अनुरोध दर्ज नहीं है।',
   },
   playStaff: {
     "organisation": "संगठन आईडी",

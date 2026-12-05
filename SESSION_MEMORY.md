@@ -247,3 +247,11 @@
 - Implemented `lib/nidhi/deposits/accrualCorrections.ts` (`quoteNidhiAccrualCorrection`, `nidhiAccrualCorrectionIntentRef`, `executeNidhiAccrualCorrectionInTx`, `executeNidhiAccrualCorrection`, `listNidhiAccrualCorrections`) and updated `lib/nidhi/deposits/accrual.ts` (`effectiveAccrualsByCutoff`), `lib/nidhi/deposits/recurring.ts`, and `lib/accounting/nidhiLedger.ts` while preserving existing `NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED` guards.
 - Added scoped `GET /api/v1/nidhi/accrual-corrections`, `/nidhi?view=accrual-corrections` (`app/nidhi/page.tsx`), all 6 locales (`i18n/{en,ta,hi,te,kn,ml}.ts`), `NIDHI-14` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_ACCRUAL_CORRECTIONS.md`.
 - Verified `prisma validate`, 8-migration SQL apply with zero drift on `nidhi_sandbox_ci`, `typecheck`, `i18n:check`, targeted ESLint, `test:nidhi-gate-a` (4/4), `test:nidhi-journal` (6/6), and `test:e2e-nidhi-ledger` (14/14). Production financial execution remains disabled; signed CA/client interest & paid-interest adjustment policy remains an open blocker.
+
+### 2026-12-05 — Developer 1 Step A2: Settlement, Premature Closure, Renewal & Shared Lien Lock (`feature/nidhi-settlement-closure`)
+
+- Added migration `prisma/migrations/20261205110000_nidhi_settlement_closure/migration.sql` (`NidhiDepositReservation` with unique `active_account_id` and `NidhiDepositSettlement` with immutability triggers).
+- Implemented shared FD lien/settlement-lock contract (`lib/nidhi/deposits/accountLocks.ts`) and settlement/closure/renewal engine (`lib/nidhi/deposits/settlement.ts`), plus `deposit_renewal_transfer` in `lib/accounting/nidhiPostingPlan.ts`.
+- Preserved PR #9's `listNidhiMaturities` (`lib/nidhi/deposits/maturities.ts`) while including Step A1 `NidhiDepositAccrualRevision` deltas in `recognizedGrossAccrual`.
+- Added scoped `GET /api/v1/nidhi/settlements`, `/nidhi?view=settlements` (`app/nidhi/page.tsx`), all 6 locales, `NIDHI-16` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_SETTLEMENT.md`.
+- Verified 9-migration SQL apply with zero drift and `test:e2e-nidhi-ledger` (16/16) on `nidhi_sandbox_ci`. Production financial execution remains disabled.
