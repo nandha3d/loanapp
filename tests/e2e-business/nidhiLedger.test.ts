@@ -19,6 +19,10 @@ import {
 } from '../../lib/nidhi/membership/shares';
 import { nomineeRevisionIntent, proposeNidhiNominees, verifyNidhiNominees } from '../../lib/nidhi/membership/nominees';
 import { listNidhiMembers } from '../../lib/nidhi/membership/register';
+import {
+  approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsIntent, depositProductIntent,
+  proposeNidhiDepositLimits, proposeNidhiDepositProduct, quoteNidhiDeposit,
+} from '../../lib/nidhi/deposits/products';
 
 test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   const edition = getNidhiEdition();
@@ -486,5 +490,61 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     assert.ok(pending._sum.credit?.eq(pending._sum.debit ?? 0));
     assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, reversesEventId: accepted[0].id } }), 0);
     assert.equal((await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: refundLine.id } })).matchedJournalLineId, null);
+  });
+
+  const productFixture = {
+    code: 'synthetic-fd', kind: 'FD' as const, versionCode: 'product-v1', effectiveFrom: day, effectiveTo: '2099-01-01',
+    evidenceHash: 'e'.repeat(64),
+    terms: {
+      currency: 'INR' as const, minimumMonths: 6, maximumMonths: 60, minimumAmount: '1000', maximumAmount: '1000000',
+      rateBands: [{ minMonths: 6, maxMonths: 60, minAmount: '1000', maxAmount: '1000000', annualRate: '10.25' }],
+      calculation: 'SIMPLE_EQUAL_MONTHS' as const, rounding: 'HALF_UP' as const, contributionFrequency: 'LUMP_SUM' as const,
+      firstContribution: 'OPENING' as const, payoutFrequency: 'MONTHLY' as const, monthEnd: 'CLAMP' as const,
+      calendar: { version: 'synthetic-calendar', holidays: [], nonWorkingWeekdays: [], maturityShift: 'NONE' as const,
+        contributionHolidays: 'INCLUDE' as const },
+      partialContributions: false, earlyContributions: false, lateContributions: false,
+      closurePolicyRef: 'synthetic-closure', taxPolicyRef: 'synthetic-tax', disclosureVersionRef: 'synthetic-disclosure',
+    },
+  };
+
+  await t.test('Gate D product master: current signed limits, exact approval, complete slabs and immutable versions', async () => {
+    const proposedLimits = await proposeNidhiDepositLimits(makerActor, {
+      policyVersionId: version.id, minimumFdMonths: 6, minimumRdMonths: 12, maximumMonths: 60,
+      maximumRate: '12.5', maximumDepositLiability: '500000', evidenceHash: 'a'.repeat(64),
+    });
+    const limitDecision = await authorizeIntent('approveDepositLimits', proposedLimits.id, depositLimitsIntent(makerActor, proposedLimits));
+    await approveNidhiDepositLimits(checkerActor, proposedLimits.id, limitDecision.id);
+    await assert.rejects(proposeNidhiDepositProduct(makerActor, {
+      ...productFixture, terms: { ...productFixture.terms, minimumMonths: 5 },
+    }), /NIDHI_DEPOSIT_TENURE_LIMIT/);
+    await assert.rejects(proposeNidhiDepositProduct(makerActor, {
+      ...productFixture, terms: { ...productFixture.terms, rateBands: [
+        { ...productFixture.terms.rateBands[0], annualRate: '12.500001' },
+      ] },
+    }), /NIDHI_DEPOSIT_RATE_LIMIT/);
+    await assert.rejects(proposeNidhiDepositProduct(makerActor, {
+      ...productFixture, terms: { ...productFixture.terms, rateBands: [
+        productFixture.terms.rateBands[0], { ...productFixture.terms.rateBands[0], minAmount: '30000' },
+      ] },
+    }), /NIDHI_DEPOSIT_RATE_BAND_AMBIGUOUS/);
+    const proposed = await proposeNidhiDepositProduct(makerActor, productFixture);
+    const inputs = { openedOn: day, tenureMonths: 12, amount: '100000.00' };
+    await assert.rejects(quoteNidhiDeposit(makerActor, productFixture.code, inputs), /NIDHI_DEPOSIT_APPROVED_PRODUCT_REQUIRED/);
+    const publication = await authorizeIntent('publishDepositProduct', proposed.id,
+      depositProductIntent(makerActor, proposed, productFixture.code, productFixture.kind));
+    await assert.rejects(approveNidhiDepositProduct(makerActor, proposed.id, publication.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await approveNidhiDepositProduct(checkerActor, proposed.id, publication.id);
+    const first = await quoteNidhiDeposit(makerActor, productFixture.code, inputs);
+    assert.equal(first.quote.grossInterest, '10250.00');
+    assert.equal(first.quote.payouts.length, 12);
+    assert.equal(first.quote.payouts.reduce((sum, row) => sum.plus(row.grossInterest), new Prisma.Decimal(0)).toFixed(2), '10250.00');
+    assert.equal((await quoteNidhiDeposit(makerActor, productFixture.code, inputs)).quoteHash, first.quoteHash);
+    await assert.rejects(quoteNidhiDeposit(wrongBranchActor, productFixture.code, inputs), /NIDHI_DEPOSIT_APPROVED_PRODUCT_REQUIRED/);
+    const overlap = await proposeNidhiDepositProduct(makerActor, { ...productFixture, versionCode: 'product-v2' });
+    const overlapDecision = await authorizeIntent('publishDepositProduct', overlap.id,
+      depositProductIntent(makerActor, overlap, productFixture.code, productFixture.kind));
+    await assert.rejects(approveNidhiDepositProduct(checkerActor, overlap.id, overlapDecision.id), /NIDHI_DEPOSIT_VERSION_OVERLAP/);
+    await assert.rejects(prisma.nidhiDepositProductVersion.update({ where: { id: proposed.id }, data: { evidenceHash: '0'.repeat(64) } }),
+      /IMMUTABLE_NIDHI_DEPOSIT_VERSION/);
   });
 });

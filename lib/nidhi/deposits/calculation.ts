@@ -1,0 +1,102 @@
+import { startOfBusinessDate } from '@/lib/businessTime';
+import { createHash } from 'node:crypto';
+import { nidhiMoney } from '../approvalIntent';
+import { DepositDecimal, depositMonths, type NidhiDepositTerms } from './terms';
+
+const dayMilliseconds = 86_400_000;
+const payoutMonths = { MONTHLY: 1, QUARTERLY: 3, ANNUALLY: 12 };
+export type DatedContribution = Readonly<{ valueDate: string; amount: string }>;
+
+export function depositCalendarDay(day: string) {
+  startOfBusinessDate(day);
+  return new Date(`${day}T00:00:00.000Z`);
+}
+
+function toDate(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function plusMonths(date: Date, months: number, preserveEnd: boolean) {
+  const month = new Date(date);
+  const anchor = date.getUTCDate();
+  const isEnd = new Date(date.getTime() + dayMilliseconds).getUTCDate() === 1;
+  month.setUTCDate(1);
+  month.setUTCMonth(month.getUTCMonth() + months + 1, 0);
+  month.setUTCDate(preserveEnd && isEnd ? month.getUTCDate() : Math.min(anchor, month.getUTCDate()));
+  return month;
+}
+
+function working(terms: NidhiDepositTerms, date: Date) {
+  return !terms.calendar.nonWorkingWeekdays.includes(date.getUTCDay()) && !terms.calendar.holidays.includes(toDate(date));
+}
+
+function scheduledContributions(terms: NidhiDepositTerms, start: Date, end: Date, amount: string) {
+  if (terms.contributionFrequency === 'LUMP_SUM') return [{ valueDate: toDate(start), amount }];
+  const contributions: DatedContribution[] = [];
+  const nextDate = (offset: number) => terms.contributionFrequency === 'DAILY'
+    ? new Date(start.getTime() + offset * dayMilliseconds)
+    : plusMonths(start, offset, terms.monthEnd === 'PRESERVE_END');
+  for (let offset = terms.firstContribution === 'OPENING' ? 0 : 1, date = nextDate(offset);
+    date < end; offset++, date = nextDate(offset)) {
+    if (terms.calendar.contributionHolidays === 'INCLUDE' || working(terms, date)) {
+      contributions.push({ valueDate: toDate(date), amount });
+    }
+  }
+  if (!contributions.length) throw new Error('NIDHI_DEPOSIT_NO_DUES');
+  return contributions;
+}
+
+export function actualDepositInterest(
+  contributions: readonly DatedContribution[], through: string, annualRate: string, rounding: NidhiDepositTerms['rounding'],
+) {
+  const cutoff = depositCalendarDay(through).getTime();
+  const accrued = contributions.reduce((sum, row) => {
+    const valueDate = depositCalendarDay(row.valueDate).getTime();
+    const days = Math.max(0, (cutoff - valueDate) / dayMilliseconds);
+    return sum.plus(new DepositDecimal(nidhiMoney.parse(row.amount)).times(days));
+  }, new DepositDecimal(0));
+  return accrued.times(annualRate).div(36500).toDecimalPlaces(2, rounding === 'HALF_UP' ? DepositDecimal.ROUND_HALF_UP : DepositDecimal.ROUND_HALF_EVEN);
+}
+
+export function calculateDepositPreview(
+  terms: NidhiDepositTerms, input: { openedOn: string; tenureMonths: number; amount: string },
+) {
+  const tenure = depositMonths.parse(input.tenureMonths);
+  const amount = new DepositDecimal(nidhiMoney.parse(input.amount));
+  const band = terms.rateBands.find((item) => item.minMonths <= tenure && tenure <= item.maxMonths &&
+    amount.gte(item.minAmount) && amount.lte(item.maxAmount));
+  if (!band) throw new Error('NIDHI_DEPOSIT_QUOTE_OUTSIDE_TERMS');
+  const opened = depositCalendarDay(input.openedOn);
+  const maturity = plusMonths(opened, tenure, terms.monthEnd === 'PRESERVE_END');
+  const payoutDate = new Date(maturity);
+  if (terms.calendar.maturityShift === 'NEXT_WORKING_DAY') {
+    while (!working(terms, payoutDate)) payoutDate.setUTCDate(payoutDate.getUTCDate() + 1);
+  }
+  const contributions = scheduledContributions(terms, opened, maturity, amount.toFixed(2));
+  const months = terms.payoutFrequency === 'MATURITY' ? tenure : payoutMonths[terms.payoutFrequency];
+  const payouts = [];
+  let prior = new DepositDecimal(0);
+  for (let offset = Math.min(months, tenure); ; offset = Math.min(offset + months, tenure)) {
+    const end = plusMonths(opened, offset, terms.monthEnd === 'PRESERVE_END');
+    const gross = terms.calculation === 'SIMPLE_ACTUAL_365'
+      ? actualDepositInterest(contributions, toDate(end), band.annualRate, terms.rounding)
+      : amount.times(band.annualRate).times(offset).div(1200).toDecimalPlaces(2,
+        terms.rounding === 'HALF_UP' ? DepositDecimal.ROUND_HALF_UP : DepositDecimal.ROUND_HALF_EVEN);
+    payouts.push({ date: toDate(offset === tenure ? payoutDate : end), grossInterest: gross.minus(prior).toFixed(2) });
+    prior = gross;
+    if (offset === tenure) break;
+  }
+  return {
+    openedOn: input.openedOn,
+    maturityDate: toDate(maturity),
+    maturityPayoutDate: toDate(payoutDate),
+    tenureMonths: tenure, annualRate: band.annualRate, calculation: terms.calculation, rounding: terms.rounding,
+    calendarVersion: terms.calendar.version, contributions, payouts,
+    plannedPrincipal: amount.times(contributions.length).toFixed(2), grossInterest: prior.toFixed(2),
+    tax: null, netPayout: null,
+  };
+}
+
+export function depositQuoteHash(versionId: string, preview: ReturnType<typeof calculateDepositPreview>) {
+  return createHash('sha256').update(JSON.stringify({ versionId, preview })).digest('hex');
+}
