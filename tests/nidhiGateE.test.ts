@@ -158,3 +158,43 @@ test('Pure reducing-balance simple monthly accrual matches 14.75% synthetic scen
   assert.ok(draft.intentReference.startsWith('ledger-'));
   assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/loans/quote', 'POST'), true);
 });
+
+
+import { buildNidhiLoanSanctionIntent, classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
+
+test('Rule 20 NPA classification and deterministic sanction intent work at paise precision', () => {
+  assert.deepEqual(
+    classifyNidhiLoanNpa({ daysOverdue: 0, outstandingPrincipal: '100000.00', isSecured: true }),
+    { bucket: 'STANDARD', ratePct: '0.40', provisionAmount: '400.00' },
+  );
+  assert.deepEqual(
+    classifyNidhiLoanNpa({ daysOverdue: 95, monthsInNpa: 3, outstandingPrincipal: '100000.00', isSecured: true }),
+    { bucket: 'SUB_STANDARD', ratePct: '15.00', provisionAmount: '15000.00' },
+  );
+  assert.deepEqual(
+    classifyNidhiLoanNpa({ daysOverdue: 400, monthsInNpa: 14, outstandingPrincipal: '100000.00', isSecured: true }),
+    { bucket: 'DOUBTFUL_D1', ratePct: '25.00', provisionAmount: '25000.00' },
+  );
+  assert.deepEqual(
+    classifyNidhiLoanNpa({ daysOverdue: 400, monthsInNpa: 14, outstandingPrincipal: '100000.00', isSecured: false }),
+    { bucket: 'DOUBTFUL_D1', ratePct: '100.00', provisionAmount: '100000.00' },
+  );
+
+  const intent = buildNidhiLoanSanctionIntent(
+    { tenantId: 't1', appType: 'microlending', branchId: 'b1', userId: 'u1', role: 'admin' },
+    {
+      loanCode: 'NL-100',
+      customerId: 'c1',
+      collateralClass: 'FD_LIEN',
+      collateralId: 'fd-1',
+      requestedPrincipal: '80000.00',
+      tenureMonths: 12,
+      annualRatePct: 14.75,
+      startDate: new Date('2026-12-05T00:00:00.000Z'),
+      memberExposureCap: '200000.00',
+      policyVersionId: 'pol-1',
+    },
+  );
+  assert.ok(intent.startsWith('nidhi-'));
+  assert.equal(isNidhiSandboxRoute('/nidhi/loans', 'GET'), true);
+});

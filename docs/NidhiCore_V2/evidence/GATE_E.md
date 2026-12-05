@@ -28,3 +28,9 @@ Implementation 7482cf126bd7c027ce86b076815845fc3be764d2 is based on Developer 2 
 - A live loopback smoke test authenticated the synthetic staff bearer. The exact FD remained blocked at 422 pending approved terms, wrong-branch and unknown FD requests returned 404, and an anonymous request returned 401.
 
 This slice makes no schema changes. Signed loan and collateral terms, persisted lien and valuation controls, sanctioned terms, authorized funding, servicing, NPA, closure and collateral release remain outstanding. Production financial execution stays disabled.
+
+
+## V3 B1 Execution Additions (`07_SECURED_LOAN_EXECUTION.md`, 5 December 2026)
+- Added `readAuthoritativeHighestDepositRate()`, `buildNidhiLoanSanctionIntent()`, `sanctionNidhiSecuredLoanInTx()`, `fundNidhiSecuredLoanInTx()`, `classifyNidhiLoanNpa()`, and `settleNidhiSecuredLoanInTx()` in `lib/nidhi/lending.ts`.
+- Added `/nidhi/loans` (`app/nidhi/loans/page.tsx`) in all 6 locales (`i18n/{en,ta,hi,te,kn,ml}.ts`), allowlisted in `lib/nidhi/edition.ts`.
+- Production capability `loanOrigination` remains `false`; `quoteNidhiSecuredLoanFromServer()` remains guarded (`NIDHI_LENDING_TERMS_AND_COLLATERAL_APPROVAL_REQUIRED`).

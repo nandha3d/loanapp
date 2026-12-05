@@ -4,6 +4,7 @@ export const NIDHI_WORKSPACE_PATH = '/nidhi';
 export const NIDHI_LOGIN_PATH = '/nidhi/login';
 export const NIDHI_POLICY_PATH = '/nidhi/policy';
 export const NIDHI_OPERATIONS_PATH = '/nidhi/operations';
+export const NIDHI_LOANS_PATH = '/nidhi/loans';
 export const NIDHI_POLICY_APPROVAL_PATH = '/api/nidhi/policy/approve';
 
 type NidhiEdition = Readonly<{
@@ -82,7 +83,7 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
   return ((method === 'GET' || method === 'HEAD') &&
-    [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH, NIDHI_OPERATIONS_PATH].includes(path)) ||
+    [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH, NIDHI_OPERATIONS_PATH, NIDHI_LOANS_PATH].includes(path)) ||
     (method === 'POST' && path === NIDHI_POLICY_APPROVAL_PATH);
 }
 
