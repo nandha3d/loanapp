@@ -4353,6 +4353,9 @@ model NidhiDividendDeclaration {
   makerId             String   @map("maker_id")
   checkerId           String   @map("checker_id")
   approvalDecisionId  String   @unique @map("approval_decision_id")
+  termsDecisionId     String?  @unique(map: "nidhi_dividend_terms_decision_key") @map("terms_decision_id")
+  evidenceHash        String?  @map("evidence_hash") @db.Char(64)
+  entitlements        Json?
   declarationEventId  String?  @unique @map("declaration_event_id")
   createdAt           DateTime @default(now()) @map("created_at")
 
