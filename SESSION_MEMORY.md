@@ -235,3 +235,8 @@
 
 - The user directed the agent to perform both engineering reviews and omit Vercel. Normal merge commits landed PRs #4–#8 on `nidhi-care`. Each exact commit passed post-merge GitHub Actions. The integration branch preserves `57b75c25` and the verified RD head. Developer 1 retains the only shared Prisma schema and SQL migration sequence.
 - Combined verification used two empty EnvKit MySQL schemas, the pinned SQL baseline and all seven Nidhi migrations. Full regression, 14 ledger tests, the Developer 2 MySQL scenario, 16 gate tests, typecheck, targeted lint and localization passed. Full lint and optional live HTTP skips are recorded in the Developer 2 evidence. The maturity forecast is in PR #9. Gates E, F and H and remaining Developer 1 financial workflows stay incomplete. Production execution stays disabled and Flutter work is deferred.
+
+### 2026-12-05 — Secured lending evidence in the operations workbench
+
+- Started feature/nidhi-secured-lending on Developer 2 integration PR #10. Its read-only staff form and guarded preview use requireNidhiMember, scopedDepositAccount and the approved deposit snapshot. The FD must belong to the member, have funded principal from effective ledger events and be active before maturity. An FD read does not reserve a lien or authorize a quote.
+- Both migrated MySQL suites, 16 gate tests, 185 calculation cases, typecheck, security, targeted lint and localization passed. Logged-in Edge smoke verified the posted principal, approval hold and invalid account error at 390 px. Gate E evidence records implementation 7482cf12. Sanction, debt servicing, collateral release, signed approvals and the remaining operational workflows are pending. No Prisma migrations, production activation or Flutter development.
