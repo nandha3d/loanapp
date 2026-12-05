@@ -22,6 +22,13 @@ export const te = {
     noPolicyVersions: 'విధాన సంచికలు సమర్పించబడలేదు.', policyPending: 'ఆమోదం కోసం వేచి ఉంది', policyApproved: 'ఆమోదించబడింది',
     approvalHash: 'సంతకం చేసిన పత్రం SHA-256', approvePolicy: 'పరీక్షా విధానాన్ని ఆమోదించండి',
     approvalError: 'ఆమోదం విఫలమైంది. సంతకం చేసిన పత్రం సూచనను, విధాన తేదీలను తనిఖీ చేయండి.',
+    accrualCorrections: 'వడ్డీ సవరణలు',
+    affectedIntervals: 'ప్రభావిత వ్యవధులు',
+    priorAccrued: 'మునుపటి వడ్డీ',
+    recomputedAccrued: 'పునఃలెక్కించిన వడ్డీ',
+    netDelta: 'నికర మార్పు',
+    correctionReason: 'కారణం మరియు సమీక్షకుడు',
+    noAccrualCorrections: 'వడ్డీ సవరణలు ఏవీ నమోదు కాలేదు.',
   },
   playStaff: {
     "organisation": "సంస్థ ఐడీ",

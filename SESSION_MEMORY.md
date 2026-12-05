@@ -211,3 +211,11 @@
 
 - Merged each latest parent into the next feature branch. The final RD implementation tree `be8732ae` contains the foundation check and the share subscription guard, while preserving the caller-owned RD posting and rollback regression. Full regression applied seven SQL migrations with zero drift and 14 passing MySQL tests. The calculation suite passed 185 of 185.
 - Independent approval and the sequential merge gate still apply. The Developer 2 corrective branch starts at `c951d849`. Its synchronization with `nidhi-care` follows the Developer 1 merges. A dry merge identified workflow, package, edition allowlist and memory conflicts that need reconciliation at that point. No schema migrations or Flutter changes were added.
+
+### 2026-12-05 — Developer 1 Step A1: Compensating Accrual Correction Engine (`feature/nidhi-accrual-corrections`)
+
+- Reviewed PR #9 (`b08b4cc8`, `feature/nidhi-maturity-mis` read-only `listNidhiMaturities` forecast) and preserved it without duplication.
+- Added migration `prisma/migrations/20261205100000_nidhi_accrual_corrections/migration.sql` (`NidhiDepositAccrualCorrection`, `NidhiDepositAccrualRevision` with `BEFORE UPDATE`/`BEFORE DELETE` immutability triggers) and `interest_accrual_reduction` in `lib/accounting/nidhiPostingPlan.ts`.
+- Implemented `lib/nidhi/deposits/accrualCorrections.ts` (`quoteNidhiAccrualCorrection`, `nidhiAccrualCorrectionIntentRef`, `executeNidhiAccrualCorrectionInTx`, `executeNidhiAccrualCorrection`, `listNidhiAccrualCorrections`) and updated `lib/nidhi/deposits/accrual.ts` (`effectiveAccrualsByCutoff`), `lib/nidhi/deposits/recurring.ts`, and `lib/accounting/nidhiLedger.ts` while preserving existing `NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED` guards.
+- Added scoped `GET /api/v1/nidhi/accrual-corrections`, `/nidhi?view=accrual-corrections` (`app/nidhi/page.tsx`), all 6 locales (`i18n/{en,ta,hi,te,kn,ml}.ts`), `NIDHI-14` in `ENGINEERING_REFERENCE.md`, and `docs/NidhiCore_V2/evidence/GATE_D_ACCRUAL_CORRECTIONS.md`.
+- Verified `prisma validate`, 8-migration SQL apply with zero drift on `nidhi_sandbox_ci`, `typecheck`, `i18n:check`, targeted ESLint, `test:nidhi-gate-a` (4/4), `test:nidhi-journal` (6/6), and `test:e2e-nidhi-ledger` (14/14). Production financial execution remains disabled; signed CA/client interest & paid-interest adjustment policy remains an open blocker.

@@ -22,6 +22,13 @@ export const hi = {
     noPolicyVersions: 'कोई नीति संस्करण जमा नहीं किया गया।', policyPending: 'अनुमोदन की प्रतीक्षा', policyApproved: 'अनुमोदित',
     approvalHash: 'हस्ताक्षरित दस्तावेज़ का SHA-256', approvePolicy: 'परीक्षण नीति अनुमोदित करें',
     approvalError: 'अनुमोदन विफल रहा। हस्ताक्षरित दस्तावेज़ का संदर्भ और नीति की तारीखें जाँचें।',
+    accrualCorrections: 'ब्याज संशोधन',
+    affectedIntervals: 'प्रभावित अंतराल',
+    priorAccrued: 'पूर्व अर्जित ब्याज',
+    recomputedAccrued: 'पुनर्गणित ब्याज',
+    netDelta: 'शुद्ध अंतर',
+    correctionReason: 'कारण और समीक्षक',
+    noAccrualCorrections: 'कोई ब्याज संशोधन दर्ज नहीं है।',
   },
   playStaff: {
     "organisation": "संगठन आईडी",

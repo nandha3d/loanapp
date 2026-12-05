@@ -14,6 +14,12 @@ type Customer = { id: string; customerCode: string; name: string; phone: string 
 type Loan = { id: string; loanCode: string; customer: { name: string }; principalDisplay: string };
 type Member = { id: string; customerCode: string; memberNumber: string; name: string; membershipStatus: string; kycStatus: string; shareCount: number };
 type Deposit = { id: string; accountNumber: string; memberNumber: string; name: string; kind: 'FD' | 'RD'; status: string; maturityDate: string; postedPrincipal: string };
+type AccrualCorrectionRow = {
+  id: string; accountNumber: string; memberNumber: string; impactedFrom: string; impactedThrough: string;
+  priorAccruedTotal: string; recomputedAccruedTotal: string; netDelta: string; reason: string;
+  checkerId: string; status: string;
+  revisions: { through: string; revision: number; effectiveAmount: string; deltaAmount: string }[];
+};
 type ScheduleRow = { sequence: number; dueDate: string; amount: string; remaining: string };
 type Branches = { activeBranchId: string; branches: { id: string; name: string }[] };
 type Search = { view?: string; branch?: string; q?: string; cursor?: string; account?: string; schedulePage?: string };
@@ -30,10 +36,11 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const query = typeof q === 'string' ? q.trim() : '';
   const loans = view === 'loans';
   const mayReadMembers = Boolean(sandboxPolicyReviewerRole(user.id)) && user.role !== 'agent';
-  if ((view === 'members' || view === 'deposits') && !mayReadMembers) notFound();
+  if ((view === 'members' || view === 'deposits' || view === 'accrual-corrections') && !mayReadMembers) notFound();
   const members = view === 'members';
   const deposits = view === 'deposits';
-  const resource = loans ? 'loans' : members ? 'members' : deposits ? 'deposits' : 'customers';
+  const accrualCorrections = view === 'accrual-corrections';
+  const resource = loans ? 'loans' : members ? 'members' : deposits ? 'deposits' : accrualCorrections ? 'accrual-corrections' : 'customers';
   const dict = await getDictionary(edition.tenantId);
   const token = await issueMobileToken({
     userId: user.id, tenantId: user.tenantId, appType: user.appType, role: user.role, branchId: user.branchId,
@@ -54,8 +61,8 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const filters = new URLSearchParams();
   if (query) filters.set('q', query);
   if (typeof cursor === 'string') filters.set('cursor', cursor);
-  const url = `/api/v1/${members || deposits ? 'nidhi/' : ''}${resource}?${filters.toString()}`;
-  const results = branches ? await read<(Customer | Loan | Member | Deposit)[]>(url, activeBranch) : null;
+  const url = `/api/v1/${members || deposits || accrualCorrections ? 'nidhi/' : ''}${resource}?${filters.toString()}`;
+  const results = branches ? await read<(Customer | Loan | Member | Deposit | AccrualCorrectionRow)[]>(url, activeBranch) : null;
   const list = results?.data ?? [];
   const nextCursor = results?.pagination?.nextCursor;
   const scheduleId = deposits && typeof account === 'string' && /^[a-z0-9]{1,32}$/.test(account) ? account : null;
@@ -69,15 +76,19 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
     if (targetCursor) queryString.set('cursor', targetCursor);
     return `${NIDHI_WORKSPACE_PATH}?${queryString}`;
   };
-  const heading = loans ? dict.loansList.title : members ? dict.nidhi.members : deposits ? dict.nidhi.deposits : dict.customersList.title;
+  const heading = loans ? dict.loansList.title : members ? dict.nidhi.members : deposits ? dict.nidhi.deposits : accrualCorrections ? dict.nidhi.accrualCorrections : dict.customersList.title;
   const depositColumns = [dict.nidhi.deposits, dict.nidhi.memberNumber, dict.customersList.name,
     dict.loansList.principal, dict.nidhi.maturityDate, dict.customerProfile.status];
+  const correctionColumns = [dict.nidhi.deposits, dict.nidhi.affectedIntervals, dict.nidhi.priorAccrued,
+    dict.nidhi.recomputedAccrued, dict.nidhi.netDelta, dict.nidhi.correctionReason, dict.customerProfile.status];
   const scheduleColumns = [dict.loanDetail.date, dict.loanDetail.due, dict.loanDetail.outstanding];
   const columns = loans
     ? [dict.loansList.loanId, dict.loansList.customer, dict.loansList.principal]
     : members ? [dict.nidhi.memberNumber, dict.customersList.customerId, dict.customersList.name,
       dict.nidhi.membership, dict.customerProfile.kycStatus, dict.nidhi.shares]
-      : deposits ? depositColumns : [dict.customersList.customerId, dict.customersList.name, dict.customersList.phone];
+      : deposits ? depositColumns
+        : accrualCorrections ? correctionColumns
+          : [dict.customersList.customerId, dict.customersList.name, dict.customersList.phone];
 
   return (
     <main className="nidhi-workspace app-layout--microlending">
@@ -97,6 +108,9 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
         </Link>}
         {mayReadMembers && <Link className="btn btn-secondary" href={href('deposits', activeBranch)} aria-current={deposits ? 'page' : undefined}>
           {dict.nidhi.deposits}
+        </Link>}
+        {mayReadMembers && <Link className="btn btn-secondary" href={href('accrual-corrections', activeBranch)} aria-current={accrualCorrections ? 'page' : undefined}>
+          {dict.nidhi.accrualCorrections}
         </Link>}
         <Link className="btn btn-secondary" href={href('loans', activeBranch)} aria-current={loans ? 'page' : undefined}>
           {dict.loansList.title}
@@ -129,6 +143,16 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
               {list.map((row) => {
                 const cells = 'loanCode' in row
                   ? [row.loanCode, row.customer.name, row.principalDisplay]
+                  : 'netDelta' in row
+                    ? [
+                        `${row.accountNumber} (${row.memberNumber})`,
+                        `${row.impactedFrom} .. ${row.impactedThrough} (${row.revisions.length})`,
+                        `₹${row.priorAccruedTotal}`,
+                        `₹${row.recomputedAccruedTotal}`,
+                        `₹${row.netDelta}`,
+                        `${row.reason} · ${row.checkerId}`,
+                        row.status,
+                      ]
                   : 'accountNumber' in row
                     ? [row.kind === 'FD' ? `${dict.nidhi.fixedDeposit} ${row.accountNumber}`
                       : <Link key={row.id} href={`${href(resource, activeBranch, cursor)}&account=${row.id}#deposit-schedule`}>
@@ -150,7 +174,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
           </table>
         </div>
         {!list.length && <p className={results ? 'nidhi-empty' : 'nidhi-error'} role={results ? 'status' : 'alert'}>
-          {results ? (loans ? dict.loansList.noLoans : members ? dict.nidhi.noMembers : deposits ? dict.nidhi.noDeposits : dict.customersList.noCustomers) : dict.nidhi.readError}
+          {results ? (loans ? dict.loansList.noLoans : members ? dict.nidhi.noMembers : deposits ? dict.nidhi.noDeposits : accrualCorrections ? dict.nidhi.noAccrualCorrections : dict.customersList.noCustomers) : dict.nidhi.readError}
         </p>}
         {nextCursor && <div className="nidhi-page-link">
           <Link className="btn btn-secondary" href={href(resource, activeBranch, nextCursor)}>{dict.nidhi.next}</Link>

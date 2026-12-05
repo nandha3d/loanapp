@@ -22,6 +22,13 @@ export const en = {
     noPolicyVersions: 'No policy versions submitted.', policyPending: 'Awaiting approval', policyApproved: 'Approved',
     approvalHash: 'Signed document SHA-256', approvePolicy: 'Approve sandbox policy',
     approvalError: 'Approval failed. Check the signed document reference and policy dates.',
+    accrualCorrections: 'Accrual corrections',
+    affectedIntervals: 'Affected intervals',
+    priorAccrued: 'Prior accrued',
+    recomputedAccrued: 'Recomputed accrued',
+    netDelta: 'Net delta',
+    correctionReason: 'Reason & reviewer',
+    noAccrualCorrections: 'No accrual corrections recorded.',
   },
   playStaff: {
     "organisation": "Organisation ID",

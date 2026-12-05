@@ -22,6 +22,13 @@ export const ta = {
     noPolicyVersions: 'கொள்கைப் பதிப்புகள் சமர்ப்பிக்கப்படவில்லை.', policyPending: 'ஒப்புதலுக்காகக் காத்திருக்கிறது', policyApproved: 'ஒப்புதல் அளிக்கப்பட்டது',
     approvalHash: 'கையொப்பமிட்ட ஆவணத்தின் SHA-256', approvePolicy: 'சோதனைக் கொள்கையை ஒப்புதல் செய்',
     approvalError: 'ஒப்புதல் தோல்வியடைந்தது. ஆவணக் குறிப்பையும் கொள்கைத் தேதிகளையும் சரிபார்க்கவும்.',
+    accrualCorrections: 'வட்டி திருத்தங்கள்',
+    affectedIntervals: 'பாதிக்கப்பட்ட காலங்கள்',
+    priorAccrued: 'முந்தைய வட்டி',
+    recomputedAccrued: 'மறுகணக்கீட்டு வட்டி',
+    netDelta: 'நிகர மாற்றம்',
+    correctionReason: 'காரணம் மற்றும் மதிப்பாய்வாளர்',
+    noAccrualCorrections: 'வட்டி திருத்தங்கள் எதுவும் பதிவு செய்யப்படவில்லை.',
   },
   playStaff: {
     "organisation": "நிறுவன அடையாளம்",

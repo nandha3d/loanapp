@@ -22,6 +22,13 @@ export const kn = {
     noPolicyVersions: 'ಯಾವುದೇ ನೀತಿ ಆವೃತ್ತಿ ಸಲ್ಲಿಸಲಾಗಿಲ್ಲ.', policyPending: 'ಅನುಮೋದನೆಗಾಗಿ ಕಾಯುತ್ತಿದೆ', policyApproved: 'ಅನುಮೋದಿಸಲಾಗಿದೆ',
     approvalHash: 'ಸಹಿ ಮಾಡಿದ ದಾಖಲೆಯ SHA-256', approvePolicy: 'ಪರೀಕ್ಷಾ ನೀತಿಯನ್ನು ಅನುಮೋದಿಸಿ',
     approvalError: 'ಅನುಮೋದನೆ ವಿಫಲವಾಗಿದೆ. ಸಹಿ ಮಾಡಿದ ದಾಖಲೆಯ ಉಲ್ಲೇಖ ಮತ್ತು ನೀತಿಯ ದಿನಾಂಕಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.',
+    accrualCorrections: 'ಬಡ್ಡಿ ತಿದ್ದುಪಡಿಗಳು',
+    affectedIntervals: 'ಪ್ರಭಾವಿತ ಅವಧಿಗಳು',
+    priorAccrued: 'ಹಿಂದಿನ ಬಡ್ಡಿ',
+    recomputedAccrued: 'ಮರುಲೆಕ್ಕಾಚಾರದ ಬಡ್ಡಿ',
+    netDelta: 'ನಿವ್ವಳ ವ್ಯತ್ಯಾಸ',
+    correctionReason: 'ಕಾರಣ ಮತ್ತು ಪರಿಶೀಲಕರು',
+    noAccrualCorrections: 'ಯಾವುದೇ ಬಡ್ಡಿ ತಿದ್ದುಪಡಿಗಳು ದಾಖಲಾಗಿಲ್ಲ.',
   },
   playStaff: {
     "organisation": "ಸಂಸ್ಥೆಯ ಐಡಿ",

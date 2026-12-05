@@ -22,6 +22,13 @@ export const ml = {
     noPolicyVersions: 'നയ പതിപ്പുകളൊന്നും സമർപ്പിച്ചിട്ടില്ല.', policyPending: 'അംഗീകാരത്തിനായി കാത്തിരിക്കുന്നു', policyApproved: 'അംഗീകരിച്ചു',
     approvalHash: 'ഒപ്പിട്ട രേഖയുടെ SHA-256', approvePolicy: 'പരീക്ഷണ നയം അംഗീകരിക്കുക',
     approvalError: 'അംഗീകാരം പരാജയപ്പെട്ടു. ഒപ്പിട്ട രേഖയുടെ റഫറൻസും നയ തീയതികളും പരിശോധിക്കുക.',
+    accrualCorrections: 'പലിശ തിരുത്തലുകൾ',
+    affectedIntervals: 'ബാധിച്ച കാലയളവുകൾ',
+    priorAccrued: 'മുമ്പത്തെ പലിശ',
+    recomputedAccrued: 'പുനഃപരിശോധിച്ച പലിശ',
+    netDelta: 'ആകെ വ്യത്യാസം',
+    correctionReason: 'കാരണവും അവലോകകനും',
+    noAccrualCorrections: 'പലിശ തിരുത്തലുകൾ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.',
   },
   playStaff: {
     "organisation": "സ്ഥാപന ഐഡി",
