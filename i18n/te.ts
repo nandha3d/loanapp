@@ -68,6 +68,9 @@ export const te = {
     itemCount: 'అంశాలు',
     withholdingTax: 'పన్ను మినహాయింపు',
     noPayoutBatches: 'చెల్లింపు బ్యాచ్‌లు ఏవీ నమోదు కాలేదు.',
+    bankingAndTally: 'బ్యాంక్ & Tally',
+    fileChecksum: 'ఫైల్ SHA-256',
+    noBankingManifests: 'బ్యాంక్ ఎగుమతులు లేదా Tally మానిఫెస్ట్‌లు ఏవీ నమోదు కాలేదు.',
   },
   playStaff: {
     "organisation": "సంస్థ ఐడీ",

@@ -68,6 +68,9 @@ export const ml = {
     itemCount: 'ഇനങ്ങൾ',
     withholdingTax: 'നികുതി കിഴിവ്',
     noPayoutBatches: 'പേഔട്ട് ബാച്ചുകൾ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.',
+    bankingAndTally: 'ബാങ്കും Tally-യും',
+    fileChecksum: 'ഫയൽ SHA-256',
+    noBankingManifests: 'ബാങ്ക് എക്‌സ്‌പോർട്ടുകളോ Tally മാനിഫെസ്റ്റുകളോ രേഖപ്പെടുത്തിയിട്ടില്ല.',
   },
   playStaff: {
     "organisation": "സ്ഥാപന ഐഡി",
