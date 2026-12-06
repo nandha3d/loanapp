@@ -1300,10 +1300,51 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(clearedCheque.status, 'CLEARED');
+  const consumedChqLine = await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: chqBankLine.id } });
+  assert.equal(consumedChqLine.status, 'matched');
+  assert.ok(consumedChqLine.matchedJournalLineId);
   const loanAfterChqClear = await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } });
-  assert.equal(loanAfterChqClear.outstandingPrincipal?.toFixed(2), '8650.00');
+  assert.equal(loanAfterChqClear.outstandingPrincipal?.toFixed(2), '8600.00');
 
-  // Compensating cheque return restores loan principal
+  // Reusing the same bank statement line for a second cheque is rejected
+  const cheque2 = await prisma.$transaction((tx) =>
+    receiveNidhiChequeInstrumentInTx(tx, checkerActor, {
+      chequeNumber: 'CHQ-D2-002',
+      bankName: 'Synthetic Bank',
+      chequeDate: day,
+      memberProfileId: memberProfile.id,
+      loanId: colLoan.id,
+      principalAmt: '500.00',
+      interestAmt: '0.00',
+    }),
+  );
+  await prisma.$transaction((tx) => presentNidhiChequeInstrumentInTx(tx, checkerActor, cheque2.id));
+  const chq2Intent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'chq-clr-002',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: colLoan.id,
+    components: { principal: '500.00' },
+  });
+  const chq2Dec = await makeDecision(colLoan.id, 'repayLoan', chq2Intent);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+          chequeId: cheque2.id,
+          sourceRef: 'chq-clr-002',
+          sequence: 1,
+          businessDate: day,
+          decisionId: chq2Dec.id,
+          outcome: 'CLEARED',
+          settlementLineId: chqBankLine.id,
+        }),
+      ),
+    /NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED/,
+  );
+
+  // Compensating cheque return restores loan principal, totalCollected, and instalment allocations
   const chqRevIntent = nidhiReversalIntentRef(checkerActor, {
     sourceRef: 'chq-ret-001',
     sequence: 1,
@@ -1323,8 +1364,98 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(returnedCheque.status, 'RETURNED');
-  const loanAfterChqRet = await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } });
-  assert.equal(loanAfterChqRet.outstandingPrincipal?.toFixed(2), '9150.00');
+  const loanAfterChqRet = await prisma.loan.findUniqueOrThrow({
+    where: { id: colLoan.id },
+    include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
+  });
+  assert.equal(loanAfterChqRet.outstandingPrincipal?.toFixed(2), '9100.00');
+  assert.equal(loanAfterChqRet.totalCollected.toFixed(2), '1000.00');
+  assert.equal(loanAfterChqRet.paidCount, 0);
+  assert.equal(loanAfterChqRet.instalments[0].receivedAmount.toFixed(2), '1000.00');
+  assert.equal(loanAfterChqRet.instalments[0].status, 'partial');
+
+  // Cheque paying off full Inst 1 (4100.00) + Inst 2 interest (50.00) + partial Inst 2 principal (50.00) = 4200.00 -> return reverses paidCount & allocations
+  const cheque3 = await prisma.$transaction((tx) =>
+    receiveNidhiChequeInstrumentInTx(tx, checkerActor, {
+      chequeNumber: 'CHQ-D2-003',
+      bankName: 'Synthetic Bank',
+      chequeDate: day,
+      memberProfileId: memberProfile.id,
+      loanId: colLoan.id,
+      principalAmt: '4150.00',
+      interestAmt: '50.00',
+    }),
+  );
+  await prisma.$transaction((tx) => presentNidhiChequeInstrumentInTx(tx, checkerActor, cheque3.id));
+  const chqBankLine3 = await prisma.bankStatementLine.create({
+    data: {
+      statementId: stmt.id,
+      postingDate: date,
+      description: 'Cheque clearing 3',
+      reference: 'CHQ-CLR-003',
+      debit: '0.00',
+      credit: '4200.00',
+      status: 'unmatched',
+    },
+  });
+  const chq3Intent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'chq-clr-003',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: colLoan.id,
+    components: { principal: '4150.00', interest: '50.00' },
+  });
+  const chq3Dec = await makeDecision(colLoan.id, 'repayLoan', chq3Intent);
+  const clearedCheque3 = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: cheque3.id,
+      sourceRef: 'chq-clr-003',
+      sequence: 1,
+      businessDate: day,
+      decisionId: chq3Dec.id,
+      outcome: 'CLEARED',
+      settlementLineId: chqBankLine3.id,
+    }),
+  );
+  const loanAfterChq3Clear = await prisma.loan.findUniqueOrThrow({
+    where: { id: colLoan.id },
+    include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
+  });
+  assert.equal(loanAfterChq3Clear.paidCount, 1);
+  assert.equal(loanAfterChq3Clear.instalments[0].status, 'paid');
+  assert.equal(loanAfterChq3Clear.instalments[1].status, 'partial');
+  assert.equal(loanAfterChq3Clear.outstandingPrincipal?.toFixed(2), '4950.00');
+
+  const chq3RevIntent = nidhiReversalIntentRef(checkerActor, {
+    sourceRef: 'chq-ret-003',
+    sequence: 1,
+    businessDate: day,
+    originalId: clearedCheque3.event!.id,
+  });
+  const chq3RevDec = await makeDecision(colLoan.id, 'correctFinancialEvent', chq3RevIntent);
+  await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: cheque3.id,
+      sourceRef: 'chq-ret-003',
+      sequence: 1,
+      businessDate: day,
+      decisionId: chq3RevDec.id,
+      outcome: 'RETURNED',
+      returnReason: 'STOP_PAYMENT',
+    }),
+  );
+  const loanAfterChq3Ret = await prisma.loan.findUniqueOrThrow({
+    where: { id: colLoan.id },
+    include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
+  });
+  assert.equal(loanAfterChq3Ret.paidCount, 0);
+  assert.equal(loanAfterChq3Ret.instalments[0].status, 'partial');
+  assert.equal(loanAfterChq3Ret.instalments[0].receivedAmount.toFixed(2), '1000.00');
+  assert.equal(loanAfterChq3Ret.instalments[1].status, 'upcoming');
+  assert.equal(loanAfterChq3Ret.instalments[1].receivedAmount.toFixed(2), '0.00');
+  assert.equal(loanAfterChq3Ret.outstandingPrincipal?.toFixed(2), '9100.00');
+  assert.equal(loanAfterChq3Ret.totalCollected.toFixed(2), '1000.00');
 
   // Day-end close: maker cannot self-approve; cash variance blocks; independent checker approval locks day
   const openSession = await prisma.nidhiTellerSession.findFirstOrThrow({
