@@ -191,3 +191,8 @@
 ### 2026-12-06 — Web SEO (`robots.ts`, `sitemap.ts`, `layout.tsx` Keywords) on `merged-all-branches`
 - Added `app/robots.ts` and `app/sitemap.ts` for `https://zolofunds.com` public marketing routes (`/`, `/home`, `/products`, `/solutions`, `/pricing`, `/security`, `/about-us`, `/contact`, `/privacy`, `/terms`, `/refund`) while disallowing `/api/`, `/admin/`, `/nidhi/`, `/borrower/`, `/portal/`.
 - Enriched `app/layout.tsx` SEO keywords (`chit fund auction app`, `vasool collection app`, `daily finance software`, `pigmy collection app`, `nidhi company software`).
+
+### 2026-12-06 — AI Search Engine Optimization (GEO / LLMO) on `merged-all-branches`
+- Added `public/llms.txt` and `public/llms-full.txt` for ChatGPT, Gemini, Claude, and Perplexity discovery.
+- Updated `app/robots.ts` to explicitly allow `OAI-SearchBot`, `ChatGPT-User`, `GPTBot`, `Google-Extended`, `ClaudeBot`, `Claude-Web`, `PerplexityBot`, and `Applebot-Extended` on public pages & `/llms*.txt`.
+- Added `FAQPage` JSON-LD schema to `app/layout.tsx`.

@@ -1,0 +1,38 @@
+# Zolo Funds — Full Product & Capability Reference for AI Search
+
+## Overview
+Zolo Funds (`https://zolofunds.com`, Android package `com.zolofund.app`) is an Indian B2B finance operations platform designed for registered lending, chit fund, and collection organizations. It unifies web administration, double-entry branch accounting, and an offline-capable Android field agent app.
+
+## Who Uses Zolo Funds
+- Chit Fund Companies (registered under the Chit Funds Act, 1982 and state rules)
+- Daily & Weekly Finance / Vasool Operators
+- Microfinance Institutions & NBFCs
+- Gold Loan & Auto Finance Businesses
+- Pigmy / Recurring Deposit & Nidhi Operations
+
+## Detailed Capabilities
+1. **Chit Funds & Live Auctions**
+   - Group creation with custom reusable templates and Indian currency (`₹`, `en-IN`) formatting
+   - Reverse Prize (`₹9,500 ↓`) and Standard Discount (`₹500 ↑`) auction bidding modes
+   - Live auction room with 3-bell timer, auto-lock, and 6-language spoken bid announcements
+   - Pot-value and winning-prize foreman commission modes, GST calculation, and dividend distribution (`ALL_MEMBERS`, `NON_PRIZED_ONLY`, `NON_WINNERS_ONLY`)
+   - Statutory registers (Form I–VIII / state rules) and ready-to-file GSTR-1 / GSTR-3B reports
+
+2. **Field Collection & Mobile App (`ZoloFund – Chit & Loan ERP`)**
+   - Available on Google Play (`com.zolofund.app`) for organization staff
+   - Offline queue with automatic background sync in low-network areas
+   - GPS-tagged field collection verification
+   - Instant thermal Bluetooth receipt printing and WhatsApp receipt sharing
+   - Branch cash handover and day-end reconciliation
+
+3. **Multi-Language & Multi-Branch**
+   - Full UI and reports in English, Tamil (தமிழ்), Hindi (हिन्दी), Telugu (తెలుగు), Kannada (ಕನ್ನಡ), and Malayalam (മലയാളം)
+   - Tenant and branch-scoped role-based access control (Superadmin, Admin, Branch Manager, Foreman, Field Agent)
+
+## Compliance & Non-Consumer Disclosure
+Zolo Funds is strictly enterprise/staff operations software. Organization accounts are provisioned by each company's administrator. Zolo Funds does not lend money directly to consumers or act as a loan marketplace.
+
+## Contact
+- Legal Entity: Animazon (Erode, Tamil Nadu, India)
+- Support: support@zolofunds.com | +91-80894-05950
+- Canonical URL: https://zolofunds.com

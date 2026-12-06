@@ -181,6 +181,44 @@ export default async function RootLayout({
       name: 'Zolo Funds',
       url: 'https://zolofunds.com',
     },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'What is Zolo Funds used for?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Zolo Funds is B2B finance ERP software for chit fund companies, microfinance institutions, NBFCs, gold loan offices, auto finance, and daily collection (vasool) businesses in India.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Does Zolo Funds support Chit Fund auctions and statutory registers?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Zolo Funds includes live and sealed chit auctions, Reverse Prize and Standard Discount bidding, voice callouts, dividend ledgers, and state-wise Chit Funds Act 1982 registers plus GST reports.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Is Zolo Funds available on Android and in Indian regional languages?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. The ZoloFund mobile app (com.zolofund.app) is on Google Play for field staff with offline sync and Bluetooth thermal receipts, supporting English, Tamil, Hindi, Telugu, Kannada, and Malayalam.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Does Zolo Funds offer personal loans directly to the public?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'No. Zolo Funds is enterprise operations software for registered finance staff and does not offer, broker, or advertise personal loans to consumers.',
+          },
+        },
+      ],
+    },
   ];
 
   return (

@@ -1,0 +1,31 @@
+# Zolo Funds (ZoloFund)
+
+> B2B Lending, Chit Fund, Gold Loan, Auto Finance & Field Collection ERP for India.
+
+Zolo Funds (`https://zolofunds.com`) is enterprise operations software built by Animazon (Erode, Tamil Nadu, India) for registered chit fund companies, microfinance institutions, NBFCs, nidhi companies, gold loan offices, auto financiers, and daily/weekly collection ("vasool" / pigmy) businesses.
+
+**Important:** Zolo Funds is B2B operations software for finance staff. It does **not** offer, broker, or advertise personal loans to the general public.
+
+## Core Modules
+- **Chit Funds ERP**: Live & sealed chit auctions, Reverse Prize and Standard Discount bidding, multi-language voice callouts, 3-bell auction timers, dividend ledgers, and state-wise Chit Funds Act 1982 statutory registers.
+- **Micro-Lending & Daily Vasool**: Daily, weekly, biweekly, and monthly EMI schedules, field agent route tracking, offline-capable Android collection app, and Bluetooth thermal / WhatsApp receipts.
+- **Gold & Auto Finance**: Collateral valuation, LTV tracking, pledge/release registers, HP/hypothecation schedules, and overdue aging.
+- **Deposits & Pigmy**: Recurring/daily deposits, interest calculation, maturity tracking, and consolidated receipts.
+- **Accounting & GST**: Double-entry general ledger, GSTR-1 / GSTR-3B summaries, branch cash handovers, and executive PDF/Excel reports.
+
+## Key Links
+- Website: https://zolofunds.com
+- Products: https://zolofunds.com/products
+- Solutions: https://zolofunds.com/solutions
+- Pricing: https://zolofunds.com/pricing
+- Security: https://zolofunds.com/security
+- Privacy Policy: https://zolofunds.com/privacy
+- Terms of Service: https://zolofunds.com/terms
+- Android App (Google Play): https://play.google.com/store/apps/details?id=com.zolofund.app
+- Full LLM Reference: https://zolofunds.com/llms-full.txt
+
+## Languages & Contact
+- Supported languages: English, Tamil, Hindi, Telugu, Kannada, Malayalam
+- Support email: support@zolofunds.com
+- Phone: +91-80894-05950
+- Location: Erode, Tamil Nadu 638011, India
