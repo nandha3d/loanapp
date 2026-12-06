@@ -915,6 +915,76 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS/,
   );
 
+  // Concurrent identical sanction requests resolve cleanly without duplicate loan rows
+  const concurrentSanctions = await Promise.all([
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+  ]);
+  assert.equal(concurrentSanctions[0].id, sanctionedLoan.id);
+  assert.equal(concurrentSanctions[1].id, sanctionedLoan.id);
+
+  // Duplicate FD pledge for another loan code is rejected while reservation is active
+  const dupFdIntent = buildNidhiLoanSanctionIntent(checkerActor, {
+    loanCode: 'NL-FD-DUP',
+    customerId: member.id,
+    collateralClass: 'FD_LIEN',
+    collateralId: fdAccount.id,
+    requestedPrincipal: '10000.00',
+    tenureMonths: 6,
+    annualRatePct: 14.0,
+    startDate: date,
+    lendingTermsId: fdTerms.id,
+    policyVersionId: version.id,
+  });
+  const dupFdDec = await makeDecision('NL-FD-DUP', 'sanctionSecuredLoan', dupFdIntent);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanCode: 'NL-FD-DUP',
+          customerId: member.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: fdAccount.id,
+          requestedPrincipal: '10000.00',
+          tenureMonths: 6,
+          annualRatePct: 14.0,
+          startDate: date,
+          lendingTermsId: fdTerms.id,
+          policyVersionId: version.id,
+          decisionId: dupFdDec.id,
+        }),
+      ),
+    /NIDHI_(DEPOSIT_ENCUMBERED|FD_ALREADY_LIENED_CONCURRENT_PLEDGE)/,
+  );
+
   // Pay off full loan obligations via actual repayment transaction; secured loan stays active until collateral release
   const fullPayoffTotal = sanctionedLoan.totalPayable!.toFixed(2);
   const fullAlloc = await prisma.$transaction((tx) =>
@@ -946,6 +1016,32 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   const securedBeforeRelease = await prisma.nidhiSecuredLoan.findUniqueOrThrow({ where: { loanId: sanctionedLoan.id } });
   assert.equal(securedBeforeRelease.collateralReleaseStatus, 'ACTIVE');
 
+  // Unpaid penalty blocks closure until settled/waived
+  const pendingPenalty = await prisma.penalty.create({
+    data: {
+      loanId: sanctionedLoan.id,
+      customerId: member.id,
+      missedDays: 5,
+      grossPenalty: '250.00',
+      status: 'pending',
+    },
+  });
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanId: sanctionedLoan.id,
+          closureDecisionId: closureDec.id,
+          releasedById: checker.id,
+        }),
+      ),
+    /NIDHI_LOAN_UNPAID_PENALTIES_REMAIN/,
+  );
+  await prisma.penalty.update({
+    where: { id: pendingPenalty.id },
+    data: { status: 'waived', waivedAmount: '250.00' },
+  });
+
   const closedLoan = await runNidhiLedgerTransaction((tx) =>
     settleNidhiSecuredLoanInTx(tx, checkerActor, {
       loanId: sanctionedLoan.id,
@@ -954,12 +1050,39 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(closedLoan.status, 'closed');
+  // Idempotent closure replay succeeds; conflicting closure actor fails
+  const replayedClose = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiSecuredLoanInTx(tx, checkerActor, {
+      loanId: sanctionedLoan.id,
+      closureDecisionId: closureDec.id,
+      releasedById: checker.id,
+    }),
+  );
+  assert.equal(replayedClose.status, 'closed');
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanId: sanctionedLoan.id,
+          closureDecisionId: closureDec.id,
+          releasedById: maker.id,
+        }),
+      ),
+    /NIDHI_LOAN_CLOSURE_CONFLICT/,
+  );
   const securedRecord = await prisma.nidhiSecuredLoan.findUniqueOrThrow({ where: { loanId: sanctionedLoan.id } });
   assert.equal(securedRecord.collateralReleaseStatus, 'RELEASED');
   const releasedRes = await prisma.nidhiDepositReservation.findFirst({
     where: { accountId: fdAccount.id, referenceId: sanctionedLoan.id },
   });
   assert.equal(releasedRes?.status, 'RELEASED');
+  const loanAudits = await prisma.auditLog.findMany({
+    where: { tenantId, entityType: 'loan', entityId: sanctionedLoan.id },
+  });
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_sanctioned'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_funded'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_loan_repayment_allocated'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_settled'));
 
   // B2 Findings 4-7: Same-member target validation, persistent receipt replay, no duplicate teller movements, derived loan obligations
   const branchCashAcct = await prisma.branchCashAccount.create({
@@ -1249,4 +1372,156 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       ),
     /NIDHI_DUPLICATE_TELLER_MOVEMENT_CONFLICT/,
   );
+
+  // Partial instalment interest allocation: 1st partial pays interest first, 2nd partial does NOT re-allocate paid interest
+  const partialLoan = await prisma.loan.create({
+    data: {
+      tenantId,
+      appType,
+      branchId: north.id,
+      customerId: member.id,
+      loanCode: 'NL-PARTIAL-01',
+      principal: '10000.00',
+      outstandingPrincipal: '10000.00',
+      deduction: '0.00',
+      disbursed: '10000.00',
+      frequency: 'monthly',
+      startDate: date,
+      perInstalment: '5100.00',
+      penaltyRate: '0.00',
+      totalInstalments: 2,
+      tenure: 2,
+      status: 'active',
+      instalments: {
+        create: [
+          {
+            instalmentNo: 1,
+            dueDate: date,
+            dueAmount: '5100.00',
+            principalComponent: '5000.00',
+            interestComponent: '100.00',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+          {
+            instalmentNo: 2,
+            dueDate: date,
+            dueAmount: '5050.00',
+            principalComponent: '5000.00',
+            interestComponent: '50.00',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+        ],
+      },
+    },
+  });
+  const part1Alloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, partialLoan.id, '150.00'),
+  );
+  assert.equal(part1Alloc.interestAmt, '100.00');
+  assert.equal(part1Alloc.principalAmt, '50.00');
+  const part1Dec = await makeDecision(
+    partialLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'rep-part-1',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: partialLoan.id,
+      components: { principal: part1Alloc.principalAmt, interest: part1Alloc.interestAmt },
+    }),
+  );
+  await runNidhiLedgerTransaction((tx) =>
+    postNidhiLoanRepaymentInTx(tx, checkerActor, matrix, {
+      sourceRef: 'rep-part-1',
+      sequence: 1,
+      businessDate: day,
+      decisionId: part1Dec.id,
+      loanId: partialLoan.id,
+      principal: part1Alloc.principalAmt,
+      interest: part1Alloc.interestAmt,
+    }),
+  );
+  const part2Alloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, partialLoan.id, '200.00'),
+  );
+  assert.equal(part2Alloc.interestAmt, '0.00', 'Already-paid interest must not be re-allocated');
+  assert.equal(part2Alloc.principalAmt, '200.00');
+
+  // Multi-instalment spanning allocation (remaining inst 1 = 4950.00 + inst 2 partial 100.00 = 5050.00)
+  const multiAlloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, partialLoan.id, '5050.00'),
+  );
+  assert.equal(multiAlloc.interestAmt, '50.00');
+  assert.equal(multiAlloc.principalAmt, '5000.00');
+
+  // Concurrent identical unified collection submissions produce one receipt and no duplicate teller movements
+  const concColDec = await makeDecision(
+    colLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'nuc-conc-loan',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: colLoan.id,
+      components: { principal: '500.00' },
+    }),
+  );
+  const concUnified = await Promise.all([
+    runNidhiLedgerTransaction((tx) =>
+      postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+        memberProfileId: memberProfile.id,
+        requestId: 'nuc-conc-001',
+        collectionDate: day,
+        children: [{ targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-conc-loan', amount: '500.00', decisionId: concColDec.id }],
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+        memberProfileId: memberProfile.id,
+        requestId: 'nuc-conc-001',
+        collectionDate: day,
+        children: [{ targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-conc-loan', amount: '500.00', decisionId: concColDec.id }],
+      }),
+    ),
+  ]);
+  assert.equal(concUnified[0].receiptRef, concUnified[1].receiptRef);
+  assert.ok(concUnified.some((r) => r.replayed === false) && concUnified.some((r) => r.replayed === true));
+
+  // Cross-branch collection rejected
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiUnifiedBranchCashCollectionInTx(tx, { ...checkerActor, branchId: south.id }, matrix, {
+          memberProfileId: memberProfile.id,
+          requestId: 'nuc-cross-branch',
+          collectionDate: day,
+          children: [{ targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-xb-1', amount: '100.00', decisionId: concColDec.id }],
+        }),
+      ),
+    /NIDHI_/,
+  );
+
+  // Atomic multi-item collection rollback: valid 1st item rolls back when 2nd item fails
+  const cashBeforeRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+          memberProfileId: memberProfile.id,
+          requestId: 'nuc-rollback-001',
+          collectionDate: day,
+          children: [
+            { targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-rb-1', amount: '100.00', decisionId: concColDec.id },
+            { targetType: 'loan', targetId: 'nonexistent-loan-id', requestKey: 'nuc-rb-2', amount: '100.00', decisionId: concColDec.id },
+          ],
+        }),
+      ),
+    /NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH/,
+  );
+  const cashAfterRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  assert.equal(cashAfterRollback, cashBeforeRollback);
 });
