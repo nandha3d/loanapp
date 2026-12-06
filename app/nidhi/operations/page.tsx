@@ -15,7 +15,8 @@ import {
 } from '@/lib/nidhi/edition';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
-import { buildNidhiComplianceSnapshotFromServer, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
+import { getNidhiOperationalQueueCounts } from '@/lib/nidhi/approvals';
+import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 import SignOutButton from '../SignOutButton';
 
 type Search = { memberNumber?: string | string[]; fdAccount?: string | string[] };
@@ -54,10 +55,10 @@ export default async function NidhiOperationsPage({ searchParams }: { searchPara
     }
   }
   const asOfDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const snapshot = await buildNidhiComplianceSnapshotFromServer(
-    { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
-    asOfDate,
-  );
+  const [snapshot, queueCounts] = await Promise.all([
+    buildAuthoritativeEntityComplianceSnapshot(actor, asOfDate),
+    getNidhiOperationalQueueCounts({ tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId }),
+  ]);
 
   return (
     <main className="nidhi-workspace app-layout--microlending">

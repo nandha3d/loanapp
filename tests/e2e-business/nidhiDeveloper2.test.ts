@@ -47,8 +47,13 @@ import {
   recordNidhiTellerMovementInTx,
   settleNidhiChequeInstrumentInTx,
 } from '../../lib/nidhi/teller';
-import { evaluateNidhiApprovalFromServer } from '../../lib/nidhi/approvals';
-import { buildNidhiComplianceSnapshotFromServer } from '../../lib/nidhi/reports';
+import { evaluateNidhiApprovalFromServer, getNidhiOperationalQueueCounts } from '../../lib/nidhi/approvals';
+import {
+  approveNidhiStatutoryInput,
+  buildAuthoritativeEntityComplianceSnapshot,
+  buildNidhiComplianceSnapshotFromServer,
+  proposeNidhiStatutoryInput,
+} from '../../lib/nidhi/reports';
 
 test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, duplicates, reversal & reconciliation', async (t) => {
   const edition = getNidhiEdition();
@@ -1215,4 +1220,87 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       ),
     /NIDHI_BUSINESS_DAY_ALREADY_CLOSED/,
   );
+
+  // B5 Findings 11-13: Effective deposit liabilities, approved statutory inputs, non-zero NPA/provisioning, operational queue counts
+  const statInput = await proposeNidhiStatutoryInput(makerActor, {
+    asOfDate: day,
+    effectiveFrom: day,
+    effectiveTo: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
+    paidUpEquityShareCapital: '1500000.00',
+    netOwnedFunds: '2500000.00',
+    eligibleUnencumberedReserve: '500000.00',
+    approvedReserveReferenceDate: `${day.slice(0, 4)}-10-31`,
+    npaGrossAmount: '12500.00',
+    npaProvisionHeld: '1875.00',
+    evidenceHash: '8'.repeat(64),
+    sourceDocumentRef: 'CA-CERT-2026-Q3',
+    caReviewerId: 'ca-001',
+  });
+  await assert.rejects(
+    () => approveNidhiStatutoryInput(makerActor, statInput.id, '8'.repeat(64)),
+    /NIDHI_POLICY_(CHECKER_REQUIRED|AUTHORITY_DENIED)/,
+  );
+  await approveNidhiStatutoryInput(checkerActor, statInput.id, '8'.repeat(64));
+  await assert.rejects(
+    () => prisma.nidhiStatutoryInput.update({ where: { id: statInput.id }, data: { npaGrossAmount: '0.00' } }),
+    /IMMUTABLE_NIDHI_STATUTORY_INPUT/,
+  );
+
+  // Add a settled FD settlement to prove effective liabilities subtract settled principal/interest
+  await prisma.nidhiDepositSettlement.create({
+    data: {
+      ...scope,
+      accountId: fdAccount.id,
+      requestKey: 'settle-b5-test',
+      settlementType: 'MATURITY',
+      status: 'SETTLED',
+      requestedDate: new Date(`${day}T00:00:00.000Z`),
+      businessDate: new Date(`${day}T00:00:00.000Z`),
+      fundedPrincipal: '25000.00',
+      grossEarnedInterest: '0.00',
+      interestAlreadyPaid: '0.00',
+      excessInterestRecovery: '0.00',
+      taxWithheld: '0.00',
+      netPayable: '25000.00',
+      eligibleRate: '8.000000',
+      elapsedDays: 365,
+      elapsedMonths: 12,
+      policyVersionId: version.id,
+      quoteHash: '9'.repeat(64),
+      evidenceHash: '9'.repeat(64),
+      makerId: maker.id,
+      checkerId: checker.id,
+    },
+  });
+
+  const entitySnap = await buildAuthoritativeEntityComplianceSnapshot(checkerActor, day);
+  assert.equal(entitySnap.dataAvailable, true);
+  assert.equal(entitySnap.metrics.npaGrossAmount, '12500.00');
+  assert.equal(entitySnap.metrics.npaProvisionHeld, '1875.00');
+  // 100000.00 contributed - 25000.00 settled = 75000.00 effective liability
+  assert.equal(entitySnap.metrics.currentDepositsOutstanding, '75000.00');
+
+  // Operational queue counts & approval workflow persistence
+  const pendingReq = await prisma.approvalRequest.create({
+    data: {
+      tenantId,
+      appType,
+      requestType: 'loan_sanction',
+      entityType: 'loan',
+      entityId: colLoan.id,
+      requestedById: maker.id,
+      requestedChanges: JSON.stringify({ principal: '10000.00' }),
+      status: 'pending',
+    },
+  });
+  const qBefore = await getNidhiOperationalQueueCounts(scope);
+  assert.ok(qBefore.pendingApprovals >= 1);
+
+  const evalRes = await evaluateNidhiApprovalFromServer(checkerActor, {
+    approvalRequestId: pendingReq.id,
+    action: 'APPROVE',
+  });
+  assert.equal(evalRes.nextStatus, 'APPROVED');
+  const updatedReq = await prisma.approvalRequest.findUniqueOrThrow({ where: { id: pendingReq.id } });
+  assert.equal(updatedReq.status, 'approved');
 });
