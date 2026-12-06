@@ -846,7 +846,77 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS/,
   );
 
-  // Mark loan & instalments settled, then close & verify collateral release consistency
+  // Concurrent identical sanction requests resolve cleanly without duplicate loan rows
+  const concurrentSanctions = await Promise.all([
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+  ]);
+  assert.equal(concurrentSanctions[0].id, sanctionedLoan.id);
+  assert.equal(concurrentSanctions[1].id, sanctionedLoan.id);
+
+  // Duplicate FD pledge for another loan code is rejected while reservation is active
+  const dupFdIntent = buildNidhiLoanSanctionIntent(checkerActor, {
+    loanCode: 'NL-FD-DUP',
+    customerId: member.id,
+    collateralClass: 'FD_LIEN',
+    collateralId: fdAccount.id,
+    requestedPrincipal: '10000.00',
+    tenureMonths: 6,
+    annualRatePct: 14.0,
+    startDate: date,
+    lendingTermsId: fdTerms.id,
+    policyVersionId: version.id,
+  });
+  const dupFdDec = await makeDecision('NL-FD-DUP', 'sanctionSecuredLoan', dupFdIntent);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanCode: 'NL-FD-DUP',
+          customerId: member.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: fdAccount.id,
+          requestedPrincipal: '10000.00',
+          tenureMonths: 6,
+          annualRatePct: 14.0,
+          startDate: date,
+          lendingTermsId: fdTerms.id,
+          policyVersionId: version.id,
+          decisionId: dupFdDec.id,
+        }),
+      ),
+    /NIDHI_(DEPOSIT_ENCUMBERED|FD_ALREADY_LIENED_CONCURRENT_PLEDGE)/,
+  );
+
+  // Mark loan & instalments settled, verify unpaid penalty blocks closure, then close & verify replay + audit
   await prisma.loan.update({
     where: { id: sanctionedLoan.id },
     data: { outstandingPrincipal: '0.00' },
@@ -855,6 +925,31 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     where: { loanId: sanctionedLoan.id },
     data: { status: 'paid', receivedAmount: '10000.00' },
   });
+  const pendingPenalty = await prisma.penalty.create({
+    data: {
+      loanId: sanctionedLoan.id,
+      customerId: member.id,
+      missedDays: 5,
+      grossPenalty: '250.00',
+      status: 'pending',
+    },
+  });
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanId: sanctionedLoan.id,
+          closureDecisionId: closureDec.id,
+          releasedById: checker.id,
+        }),
+      ),
+    /NIDHI_LOAN_UNPAID_PENALTIES_REMAIN/,
+  );
+  await prisma.penalty.update({
+    where: { id: pendingPenalty.id },
+    data: { status: 'waived', waivedAmount: '250.00' },
+  });
+
   const closedLoan = await runNidhiLedgerTransaction((tx) =>
     settleNidhiSecuredLoanInTx(tx, checkerActor, {
       loanId: sanctionedLoan.id,
@@ -863,10 +958,36 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(closedLoan.status, 'closed');
+  // Idempotent closure replay succeeds; conflicting closure actor fails
+  const replayedClose = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiSecuredLoanInTx(tx, checkerActor, {
+      loanId: sanctionedLoan.id,
+      closureDecisionId: closureDec.id,
+      releasedById: checker.id,
+    }),
+  );
+  assert.equal(replayedClose.status, 'closed');
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanId: sanctionedLoan.id,
+          closureDecisionId: closureDec.id,
+          releasedById: maker.id,
+        }),
+      ),
+    /NIDHI_LOAN_CLOSURE_CONFLICT/,
+  );
   const securedRecord = await prisma.nidhiSecuredLoan.findUniqueOrThrow({ where: { loanId: sanctionedLoan.id } });
   assert.equal(securedRecord.collateralReleaseStatus, 'RELEASED');
   const releasedRes = await prisma.nidhiDepositReservation.findFirst({
     where: { accountId: fdAccount.id, referenceId: sanctionedLoan.id },
   });
   assert.equal(releasedRes?.status, 'RELEASED');
+  const loanAudits = await prisma.auditLog.findMany({
+    where: { tenantId, entityType: 'loan', entityId: sanctionedLoan.id },
+  });
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_sanctioned'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_funded'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_settled'));
 });
