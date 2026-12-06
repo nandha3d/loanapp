@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
 import { assertSandboxPolicyAuthority, sandboxPolicyReviewerRole, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
@@ -284,19 +285,32 @@ export async function approveNidhiStatutoryInput(
   });
 }
 
-async function computeEffectiveDepositLiabilityInTx(
+function effectiveNidhiEventWhere(tenantId: string, appType: string, asOfDt: Date) {
+  return {
+    tenantId,
+    appType,
+    businessDate: { lte: asOfDt },
+    OR: [
+      { reversal: { is: null } },
+      { reversal: { is: { tenantId, appType, businessDate: { gt: asOfDt } } } },
+    ],
+  };
+}
+
+export async function computeEffectiveDepositLiabilityInTx(
   tx: Prisma.TransactionClient,
   tenantId: string,
   appType: string,
   asOfDt: Date,
 ): Promise<string> {
-  const [contribs, accruals, revisions, settlements] = await Promise.all([
+  const eventWhere = effectiveNidhiEventWhere(tenantId, appType, asOfDt);
+  const [contribs, accruals, revisions, paidInterest, settledPaid, settledRenewed] = await Promise.all([
     tx.nidhiDepositContribution.aggregate({
       where: {
         tenantId,
         appType,
         valueDate: { lte: asOfDt },
-        event: { businessDate: { lte: asOfDt }, reversal: { is: null } },
+        event: eventWhere,
       },
       _sum: { amount: true },
     }),
@@ -305,7 +319,7 @@ async function computeEffectiveDepositLiabilityInTx(
         tenantId,
         appType,
         through: { lte: asOfDt },
-        event: { businessDate: { lte: asOfDt }, reversal: { is: null } },
+        event: eventWhere,
       },
       _sum: { amount: true },
     }),
@@ -314,33 +328,203 @@ async function computeEffectiveDepositLiabilityInTx(
         tenantId,
         appType,
         through: { lte: asOfDt },
-        event: { businessDate: { lte: asOfDt }, reversal: { is: null } },
+        event: eventWhere,
       },
       _sum: { deltaAmount: true },
+    }),
+    tx.nidhiPayoutAttempt.aggregate({
+      where: {
+        tenantId,
+        appType,
+        obligation: { sourceType: 'DEPOSIT_PERIOD' },
+        financialEvent: { is: eventWhere },
+      },
+      _sum: { grossAmount: true },
     }),
     tx.nidhiDepositSettlement.aggregate({
       where: {
         tenantId,
         appType,
-        status: 'SETTLED',
-        businessDate: { lte: asOfDt },
+        status: 'PAID',
+        payoutEvent: { is: eventWhere },
       },
-      _sum: { fundedPrincipal: true, grossEarnedInterest: true },
+      _sum: { fundedPrincipal: true, grossEarnedInterest: true, interestAlreadyPaid: true },
+    }),
+    tx.nidhiDepositSettlement.aggregate({
+      where: {
+        tenantId,
+        appType,
+        status: 'CLOSED',
+        renewedAccountId: { not: null },
+        liabilityEvent: { is: eventWhere },
+      },
+      _sum: { fundedPrincipal: true, grossEarnedInterest: true, interestAlreadyPaid: true },
     }),
   ]);
 
   const gross = new Prisma.Decimal(contribs._sum.amount ?? 0)
     .plus(accruals._sum.amount ?? 0)
     .plus(revisions._sum.deltaAmount ?? 0);
-  const settled = new Prisma.Decimal(settlements._sum.fundedPrincipal ?? 0)
-    .plus(settlements._sum.grossEarnedInterest ?? 0);
-  const net = gross.minus(settled);
+  const paidInt = new Prisma.Decimal(paidInterest._sum.grossAmount ?? 0);
+  const settledPaidAmt = new Prisma.Decimal(settledPaid._sum.fundedPrincipal ?? 0)
+    .plus(settledPaid._sum.grossEarnedInterest ?? 0)
+    .minus(settledPaid._sum.interestAlreadyPaid ?? 0);
+  const settledRenewedAmt = new Prisma.Decimal(settledRenewed._sum.fundedPrincipal ?? 0)
+    .plus(settledRenewed._sum.grossEarnedInterest ?? 0)
+    .minus(settledRenewed._sum.interestAlreadyPaid ?? 0);
+
+  const net = gross.minus(paidInt).minus(settledPaidAmt).minus(settledRenewedAmt);
   return (net.isNegative() ? new Prisma.Decimal(0) : net).toFixed(2);
+}
+
+function extractEventComponentAmount(allocation: Prisma.JsonValue, keys: string[]): Prisma.Decimal {
+  if (!allocation || typeof allocation !== 'object' || Array.isArray(allocation)) return new Prisma.Decimal(0);
+  const obj = allocation as Record<string, unknown>;
+  const comps = (obj.components && typeof obj.components === 'object' && !Array.isArray(obj.components)
+    ? obj.components
+    : obj) as Record<string, unknown>;
+  let sum = new Prisma.Decimal(0);
+  for (const key of keys) {
+    const val = comps[key];
+    if (typeof val === 'string' || typeof val === 'number') {
+      sum = sum.plus(val);
+    }
+  }
+  return sum;
+}
+
+async function computeCanonicalLedgerBalancesFromEventsInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  appType: string,
+  cutoff: Date,
+): Promise<{ deposits: Prisma.Decimal; loanPrincipal: Prisma.Decimal }> {
+  const events = await tx.nidhiFinancialEvent.findMany({
+    where: {
+      tenantId,
+      appType,
+      businessDate: { lte: cutoff },
+      OR: [
+        { reversal: { is: null } },
+        { reversal: { is: { tenantId, appType, businessDate: { gt: cutoff } } } },
+      ],
+    },
+    select: { kind: true, allocation: true, reversesEventId: true },
+  });
+
+  let deposits = new Prisma.Decimal(0);
+  let loanPrincipal = new Prisma.Decimal(0);
+  for (const ev of events) {
+    if (ev.reversesEventId) continue;
+    if (ev.kind === 'deposit_funded') {
+      deposits = deposits.plus(extractEventComponentAmount(ev.allocation, ['principal']));
+    } else if (ev.kind === 'rd_installment_received') {
+      deposits = deposits.plus(extractEventComponentAmount(ev.allocation, ['deposit', 'principal']));
+    } else if (ev.kind === 'interest_accrued') {
+      deposits = deposits.plus(extractEventComponentAmount(ev.allocation, ['interest']));
+    } else if (ev.kind === 'interest_accrual_reduction') {
+      deposits = deposits.minus(extractEventComponentAmount(ev.allocation, ['interest']));
+    } else if (ev.kind === 'interest_paid') {
+      deposits = deposits.minus(extractEventComponentAmount(ev.allocation, ['net', 'withholding']));
+    } else if (ev.kind === 'maturity_paid' || ev.kind === 'unclaimed_maturity_paid') {
+      deposits = deposits.minus(extractEventComponentAmount(ev.allocation, ['amount']));
+    } else if (ev.kind === 'loan_funded') {
+      loanPrincipal = loanPrincipal.plus(extractEventComponentAmount(ev.allocation, ['principal']));
+    } else if (ev.kind === 'loan_repaid') {
+      loanPrincipal = loanPrincipal.minus(extractEventComponentAmount(ev.allocation, ['principal']));
+    }
+  }
+  return { deposits, loanPrincipal };
+}
+
+async function reconcileComplianceWithLedgerInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  appType: string,
+  asOfDt: Date,
+  refDt: Date,
+  expected: {
+    currentDepositsOutstanding: string;
+    referenceDepositsOutstanding: string;
+    loanPrincipalOutstanding: string;
+  },
+  matrix?: NidhiPostingMatrix,
+) {
+  if (!matrix) {
+    const [asOfBal, refBal] = await Promise.all([
+      computeCanonicalLedgerBalancesFromEventsInTx(tx, tenantId, appType, asOfDt),
+      computeCanonicalLedgerBalancesFromEventsInTx(tx, tenantId, appType, refDt),
+    ]);
+    return {
+      source: 'events' as const,
+      ledgerDepositsOutstanding: asOfBal.deposits.toFixed(2),
+      ledgerReferenceDepositsOutstanding: refBal.deposits.toFixed(2),
+      ledgerLoanPrincipalOutstanding: asOfBal.loanPrincipal.toFixed(2),
+      depositDiscrepancy: !asOfBal.deposits.eq(expected.currentDepositsOutstanding),
+      historicalDepositDiscrepancy: !refBal.deposits.eq(expected.referenceDepositsOutstanding),
+      loanPrincipalDiscrepancy: !asOfBal.loanPrincipal.eq(expected.loanPrincipalOutstanding),
+    };
+  }
+
+  const accountsMap = matrix.accounts;
+  const depositKeys = ['fd_liability', 'rd_liability', 'interest_payable', 'matured_payable', 'unclaimed_payable'] as const;
+  const depositCodes = depositKeys.map((k) => accountsMap[k]).filter((c): c is string => Boolean(c));
+  const loanCode = accountsMap.loan_receivable;
+  const allCodes = Array.from(new Set([...depositCodes, ...(loanCode ? [loanCode] : [])]));
+
+  const glAccounts = allCodes.length > 0
+    ? await tx.account.findMany({
+        where: { tenantId, code: { in: allCodes }, deletedAt: null },
+        select: { id: true, code: true },
+      })
+    : [];
+  const codeToId = new Map(glAccounts.map((a) => [a.code, a.id]));
+  const depositIds = new Set(depositCodes.map((c) => codeToId.get(c)).filter((id): id is string => Boolean(id)));
+  const loanAccountId = loanCode ? codeToId.get(loanCode) : undefined;
+  const allIds = Array.from(new Set([...depositIds, ...(loanAccountId ? [loanAccountId] : [])]));
+
+  const sumNetByAccount = async (cutoff: Date) => {
+    if (allIds.length === 0) return new Map<string, Prisma.Decimal>();
+    const rows = await tx.journalLine.groupBy({
+      by: ['accountId'],
+      where: {
+        accountId: { in: allIds },
+        entry: { tenantId, appType, entryDate: { lte: cutoff } },
+      },
+      _sum: { debit: true, credit: true },
+    });
+    return new Map(
+      rows.map((r) => [
+        r.accountId,
+        new Prisma.Decimal(r._sum.credit ?? 0).minus(r._sum.debit ?? 0),
+      ]),
+    );
+  };
+
+  const [asOfMap, refMap] = await Promise.all([sumNetByAccount(asOfDt), sumNetByAccount(refDt)]);
+  let ledgerDep = new Prisma.Decimal(0);
+  let ledgerRefDep = new Prisma.Decimal(0);
+  for (const id of depositIds) {
+    ledgerDep = ledgerDep.plus(asOfMap.get(id) ?? 0);
+    ledgerRefDep = ledgerRefDep.plus(refMap.get(id) ?? 0);
+  }
+  const ledgerLoan = loanAccountId ? (asOfMap.get(loanAccountId) ?? new Prisma.Decimal(0)).negated() : new Prisma.Decimal(0);
+
+  return {
+    source: 'journal' as const,
+    ledgerDepositsOutstanding: ledgerDep.toFixed(2),
+    ledgerReferenceDepositsOutstanding: ledgerRefDep.toFixed(2),
+    ledgerLoanPrincipalOutstanding: ledgerLoan.toFixed(2),
+    depositDiscrepancy: !ledgerDep.eq(expected.currentDepositsOutstanding),
+    historicalDepositDiscrepancy: !ledgerRefDep.eq(expected.referenceDepositsOutstanding),
+    loanPrincipalDiscrepancy: !ledgerLoan.eq(expected.loanPrincipalOutstanding),
+  };
 }
 
 export async function buildAuthoritativeEntityComplianceSnapshot(
   actor: NidhiPolicyActor,
   asOfDate: string,
+  matrix?: NidhiPostingMatrix,
 ) {
   if (actor.appType !== NIDHI_APP_TYPE || actor.role !== 'superadmin' || sandboxPolicyReviewerRole(actor.userId) !== 'checker') {
     throw new Error('NIDHI_ENTITY_COMPLIANCE_FORBIDDEN');
@@ -387,8 +571,10 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
 
     let derivedNpaGrossPaise = BigInt(0);
     let derivedNpaProvPaise = BigInt(0);
+    let derivedLoanPrincipalPaise = BigInt(0);
     for (const l of activeLoans) {
       const outStr = (l.outstandingPrincipal ?? l.principal).toFixed(2);
+      derivedLoanPrincipalPaise += parsePaise(outStr, 'outstandingPrincipal');
       const cls = classifyNidhiLoanNpa({
         daysOverdue: l.npaDaysOverdue,
         outstandingPrincipal: outStr,
@@ -410,6 +596,20 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
       computeEffectiveDepositLiabilityInTx(tx, actor.tenantId, actor.appType, refDt),
     ]);
 
+    const ledgerReconciliation = await reconcileComplianceWithLedgerInTx(
+      tx,
+      actor.tenantId,
+      actor.appType,
+      asOfDt,
+      refDt,
+      {
+        currentDepositsOutstanding: currentEffectiveDeposits,
+        referenceDepositsOutstanding: historicalEffectiveDeposits,
+        loanPrincipalOutstanding: formatPaise(derivedLoanPrincipalPaise),
+      },
+      matrix,
+    );
+
     const snapshot = buildNidhiComplianceSnapshot({
       asOfDate,
       memberCount,
@@ -427,9 +627,19 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
       policyVersionCode: policyVersion?.versionCode ?? 'UNAPPROVED',
     });
 
+    const extraReasons: string[] = [];
+    if (ledgerReconciliation.depositDiscrepancy) extraReasons.push('LEDGER_DEPOSIT_LIABILITY_DISCREPANCY');
+    if (ledgerReconciliation.historicalDepositDiscrepancy) extraReasons.push('LEDGER_HISTORICAL_DEPOSIT_DISCREPANCY');
+    if (ledgerReconciliation.loanPrincipalDiscrepancy) extraReasons.push('LEDGER_LOAN_PRINCIPAL_DISCREPANCY');
+    const reviewReasons = [...snapshot.reviewReasons, ...extraReasons];
+
     return {
       ...snapshot,
+      overallStatus: reviewReasons.length > 0 ? ('REVIEW_REQUIRED' as const) : ('COMPLIANT' as const),
+      reviewReasons,
+      ledgerReconciliation,
       statutoryInputId: approvedInput?.id ?? null,
+      derivedLoanPrincipalOutstanding: formatPaise(derivedLoanPrincipalPaise),
       derivedLoanNpaGross: formatPaise(derivedNpaGrossPaise),
       derivedLoanProvision: formatPaise(derivedNpaProvPaise),
       dataAvailable: Boolean(approvedInput),

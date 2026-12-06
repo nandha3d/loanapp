@@ -1,0 +1,739 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { test } from 'node:test';
+import { chromium } from '@playwright/test';
+import { hash } from 'bcryptjs';
+import prisma from '../../lib/db';
+import { getNidhiEdition } from '../../lib/nidhi/edition';
+import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
+import { depositTerms } from '../../lib/nidhi/deposits/terms';
+import { buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
+import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+
+async function waitForServer(url: string, timeoutMs = 90_000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.status < 500) return;
+    } catch {
+      // Server not ready yet
+    }
+    await new Promise((r) => setTimeout(r, 750));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api/nidhi/*)', async (t) => {
+  const port = 3105;
+  const origin = `http://127.0.0.1:${port}`;
+  process.env.DEPLOYMENT_EDITION = 'NIDHI_CORE';
+  process.env.NIDHI_ENVIRONMENT = 'sandbox';
+  process.env.NIDHI_TENANT_ID = 'synthetic-ledger-ci';
+  process.env.NIDHI_ORIGIN = origin;
+  process.env.AUTH_URL = origin;
+  process.env.NEXTAUTH_URL = origin;
+  process.env.NIDHI_POLICY_MAKER_ID = 'e2e-maker-user';
+  process.env.NIDHI_POLICY_CHECKER_ID = 'e2e-checker-user';
+
+  const edition = getNidhiEdition();
+  assert.ok(edition, 'NIDHI_CORE edition must be configured');
+  await prisma.rateLimit.deleteMany({});
+
+  const tenantId = edition.tenantId;
+  const appType = 'microlending';
+  const day = new Date().toISOString().slice(0, 10);
+  const date = new Date(`${day}T00:00:00.000Z`);
+  const passwordPlain = 'NidhiE2ePass#2026';
+  const passwordHash = await hash(passwordPlain, 10);
+
+  await prisma.tenant.upsert({
+    where: { id: tenantId },
+    update: { status: 'active', deletedAt: null },
+    create: { id: tenantId, slug: tenantId, name: 'Nidhi Browser E2E', status: 'active' },
+  });
+  await prisma.tenantSubscription.upsert({
+    where: { tenantId },
+    update: { status: 'active', plan: 'pro' },
+    create: { tenantId, status: 'active', plan: 'pro', enabledModules: 'microlending' },
+  });
+  const branch = await prisma.branch.upsert({
+    where: { id: 'e2e-branch-north' },
+    update: { tenantId, status: 'active', deletedAt: null, enabledModules: 'microlending', superadminId: 'e2e-checker-user' },
+    create: {
+      id: 'e2e-branch-north',
+      tenantId,
+      name: 'E2E North',
+      code: 'E2EN',
+      status: 'active',
+      enabledModules: 'microlending',
+      superadminId: 'e2e-checker-user',
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { id: 'e2e-maker-user' },
+    update: { tenantId, appType, branchId: branch.id, role: 'admin', status: 'active', deletedAt: null, passwordHash },
+    create: {
+      id: 'e2e-maker-user',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      name: 'E2E Maker',
+      email: 'e2e-maker@synthetic.local',
+      phone: '9000000101',
+      username: 'e2e_maker',
+      passwordHash,
+      role: 'admin',
+      status: 'active',
+    },
+  });
+  await prisma.user.upsert({
+    where: { id: 'e2e-checker-user' },
+    update: { tenantId, appType, branchId: branch.id, role: 'superadmin', status: 'active', deletedAt: null, passwordHash },
+    create: {
+      id: 'e2e-checker-user',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      name: 'E2E Checker',
+      email: 'e2e-checker@synthetic.local',
+      phone: '9000000102',
+      username: 'e2e_checker',
+      passwordHash,
+      role: 'superadmin',
+      status: 'active',
+    },
+  });
+
+  const customer = await prisma.customer.upsert({
+    where: { id: 'e2e-cust-01' },
+    update: { tenantId, appType, branchId: branch.id, status: 'active', deletedAt: null, kycVerifiedAt: new Date(), kycVerifiedById: 'e2e-checker-user' },
+    create: {
+      id: 'e2e-cust-01',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      customerCode: 'E2E-CUST-01',
+      name: 'E2E Member One',
+      phone: '9000000011',
+      kycVerifiedAt: new Date(),
+      kycVerifiedById: 'e2e-checker-user',
+      kycStatus: 'verified',
+      status: 'active',
+    },
+  });
+  const member = await prisma.nidhiMemberProfile.upsert({
+    where: { id: 'e2e-member-01' },
+    update: { tenantId, appType, branchId: branch.id, membershipStatus: 'approved' },
+    create: {
+      id: 'e2e-member-01',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      customerId: customer.id,
+      memberNumber: 'E2EM-001',
+      membershipStatus: 'approved',
+      dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+      evidenceHash: 'a'.repeat(64),
+      joinedAt: date,
+      makerId: 'e2e-maker-user',
+      checkerId: 'e2e-checker-user',
+    },
+  });
+
+  const nowTs = new Date();
+  const policyVer =
+    (await prisma.nidhiPolicyVersion.findFirst({
+      where: {
+        tenantId,
+        appType,
+        appliesFrom: { lte: nowTs },
+        appliesUntil: { gt: nowTs },
+        approval: { isNot: null },
+      },
+      orderBy: { approval: { approvedAt: 'desc' } },
+    })) ??
+    (await prisma.nidhiPolicyVersion.create({
+      data: {
+        id: 'e2e-pol-ver-02',
+        tenantId,
+        appType,
+        versionCode: 'E2E-POL-V2',
+        legalEntityRef: 'e2e-nidhi',
+        legalRegime: 'NIDHI_RULES_2014',
+        sourceRegister: Array.from({ length: 13 }, (_, i) => ({
+          ruleId: `N${String(i + 1).padStart(2, '0')}`,
+          url: 'https://example.invalid/synthetic',
+          section: 'Synthetic rule evidence',
+        })),
+        evidenceHash: '1'.repeat(64),
+        appliesFrom: new Date(Date.now() - 86_400_000),
+        appliesUntil: new Date(Date.now() + 365 * 86_400_000),
+        makerId: 'e2e-maker-user',
+        makerBranchId: branch.id,
+        approval: {
+          create: {
+            checkerId: 'e2e-checker-user',
+            checkerBranchId: branch.id,
+            signedEvidenceHash: '1'.repeat(64),
+            approvedAt: new Date(Date.now() - 3_600_000),
+          },
+        },
+      },
+    }));
+
+  const terms =
+    (await prisma.nidhiLendingPolicyTerms.findFirst({
+      where: { tenantId, appType, policyVersionId: policyVer.id, collateralClass: 'FD_LIEN', approvedAt: { not: null } },
+      orderBy: { approvedAt: 'desc' },
+    })) ??
+    (await prisma.nidhiLendingPolicyTerms.create({
+      data: {
+        id: 'e2e-fd-terms-02',
+        tenantId,
+        appType,
+        policyVersionId: policyVer.id,
+        collateralClass: 'FD_LIEN',
+        maxLtvPct: '75.00',
+        maxTenureMonths: 36,
+        maxRateSpreadPct: '2.00',
+        memberExposureCap: '500000.00',
+        maxValuationAgeDays: 90,
+        requireFirstNamedJointHolder: true,
+        evidenceHash: '2'.repeat(64),
+        makerId: 'e2e-maker-user',
+        checkerId: 'e2e-checker-user',
+        approvedAt: new Date(Date.now() - 3_600_000),
+      },
+    }));
+
+  const depLimits =
+    (await prisma.nidhiDepositLimits.findUnique({ where: { id: 'e2e-dep-limits-01' } })) ??
+    (await prisma.nidhiDepositLimits.create({
+      data: {
+        id: 'e2e-dep-limits-01',
+        tenantId,
+        appType,
+        branchId: branch.id,
+        policyVersionId: policyVer.id,
+        minimumFdMonths: 6,
+        minimumRdMonths: 12,
+        maximumMonths: 60,
+        maximumRate: '8.000000',
+        maximumDepositLiability: '10000000.00',
+        evidenceHash: '3'.repeat(64),
+        makerId: 'e2e-maker-user',
+        checkerId: 'e2e-checker-user',
+        approvedAt: date,
+      },
+    }));
+
+  const depProd = await prisma.nidhiDepositProduct.upsert({
+    where: { id: 'e2e-fd-prod-01' },
+    update: {},
+    create: { id: 'e2e-fd-prod-01', tenantId, appType, branchId: branch.id, code: 'E2E-FD', kind: 'FD' },
+  });
+  const depProdVer =
+    (await prisma.nidhiDepositProductVersion.findUnique({ where: { id: 'e2e-fd-prod-ver-03' } })) ??
+    (await prisma.nidhiDepositProductVersion.create({
+      data: {
+        id: 'e2e-fd-prod-ver-03',
+        tenantId,
+        appType,
+        branchId: branch.id,
+        productId: depProd.id,
+        limitsId: depLimits.id,
+        versionCode: 'E2E-FD-V3',
+        effectiveFrom: new Date(Date.now() - 86_400_000),
+        effectiveTo: new Date(Date.now() + 365 * 86_400_000),
+        terms: {
+          currency: 'INR',
+          minimumMonths: 6,
+          maximumMonths: 60,
+          minimumAmount: '1000.00',
+          maximumAmount: '1000000.00',
+          rateBands: [{ minMonths: 6, maxMonths: 60, minAmount: '1000.00', maxAmount: '1000000.00', annualRate: '8.00' }],
+          calculation: 'SIMPLE_ACTUAL_365',
+          rounding: 'HALF_UP',
+          contributionFrequency: 'LUMP_SUM',
+          firstContribution: 'OPENING',
+          payoutFrequency: 'MATURITY',
+          monthEnd: 'CLAMP',
+          calendar: {
+            version: 'cal-v1',
+            nonWorkingWeekdays: [0],
+            holidays: [],
+            maturityShift: 'NONE',
+            contributionHolidays: 'INCLUDE',
+          },
+          partialContributions: false,
+          earlyContributions: false,
+          lateContributions: false,
+          closurePolicyRef: 'closure-pol-1',
+          taxPolicyRef: 'tax-pol-1',
+          disclosureVersionRef: 'disc-v1',
+        },
+        evidenceHash: '4'.repeat(64),
+        makerId: 'e2e-maker-user',
+        checkerId: 'e2e-checker-user',
+        approvedAt: date,
+      },
+    }));
+  const fdQuote = calculateDepositPreview(depositTerms.parse(depProdVer.terms), {
+    openedOn: day,
+    tenureMonths: 12,
+    amount: '100000.00',
+  });
+  const fdAccount = await prisma.nidhiDepositAccount.upsert({
+    where: { id: 'e2e-fd-acct-04' },
+    update: { status: 'active' },
+    create: {
+      id: 'e2e-fd-acct-04',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      memberProfileId: member.id,
+      productVersionId: depProdVer.id,
+      shareTermsId: 'st-e2e-1',
+      eligibleShareCount: 10,
+      nomineeRevision: 'Nominee E2E',
+      accountNumber: 'E2E-FD-0004',
+      requestKey: 'e2e-fd-req-04',
+      kind: 'FD',
+      status: 'active',
+      openedOn: date,
+      maturityDate: new Date(`${fdQuote.maturityDate}T00:00:00.000Z`),
+      tenureMonths: 12,
+      contractedAmount: '100000.00',
+      annualRate: '8.000000',
+      quoteHash: depositQuoteHash(depProdVer.id, fdQuote),
+      evidenceHash: '5'.repeat(64),
+      makerId: 'e2e-maker-user',
+      checkerId: 'e2e-checker-user',
+    },
+  });
+
+  // Ensure FD has funded contribution + active loan for collection quote
+  const existingContrib = await prisma.nidhiDepositContribution.findFirst({ where: { accountId: fdAccount.id } });
+  if (!existingContrib) {
+    const jEntry = await prisma.journalEntry.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        entryDate: date,
+        sourceType: 'nidhi_sandbox',
+        sourceId: 'e2e-fd-fund-04',
+        dedupKey: `e2e-fd-fund-04-${Date.now()}`,
+        totalDebit: '100000.00',
+        totalCredit: '100000.00',
+        createdById: 'e2e-maker-user',
+        approvedById: 'e2e-checker-user',
+        approvedAt: new Date(),
+      },
+    });
+    const dec = await prisma.nidhiPolicyDecision.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        command: 'depositFunds',
+        subjectRef: fdAccount.id,
+        decisionRef: 'e2e-fd-fund-ref-04',
+        inputHash: '6'.repeat(64),
+        actorId: 'e2e-maker-user',
+        evaluation: { ok: true },
+        evaluatedAt: new Date(),
+      },
+    });
+    const ev = await prisma.nidhiFinancialEvent.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        kind: 'deposit_funded',
+        subjectRef: fdAccount.id,
+        sourceRef: 'e2e-fd-fund-04',
+        sequence: 1,
+        businessDate: date,
+        matrixHash: '6'.repeat(64),
+        requestHash: '6'.repeat(64),
+        allocation: { components: { principal: '100000.00' } },
+        policyDecisionId: dec.id,
+        journalEntryId: jEntry.id,
+      },
+    });
+    await prisma.nidhiDepositContribution.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        accountId: fdAccount.id,
+        requestKey: 'e2e-fd-contrib-04',
+        amount: '100000.00',
+        valueDate: date,
+        eventId: ev.id,
+      },
+    });
+  }
+
+  const activeLoan = await prisma.loan.upsert({
+    where: { id: 'e2e-active-loan-01' },
+    update: { status: 'active', outstandingPrincipal: '10000.00' },
+    create: {
+      id: 'e2e-active-loan-01',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      customerId: customer.id,
+      loanCode: 'E2E-ACT-001',
+      loanType: 'gold',
+      principal: '10000.00',
+      outstandingPrincipal: '10000.00',
+      interestRate: '12.00',
+      deduction: '0.00',
+      disbursed: '10000.00',
+      frequency: 'monthly',
+      startDate: date,
+      perInstalment: '5100.00',
+      penaltyRate: '0.00',
+      totalInstalments: 2,
+      tenure: 2,
+      status: 'active',
+      instalments: {
+        create: [
+          {
+            instalmentNo: 1,
+            dueDate: date,
+            dueAmount: '5100.00',
+            principalComponent: '5000.00',
+            interestComponent: '100.00',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+        ],
+      },
+    },
+  });
+
+  // Create valid sanction decision for browser API sanction + replay test
+  const sanctionLoanCode = `e2e-sanc-${Date.now()}`;
+  const makerActor = {
+    userId: 'e2e-maker-user',
+    tenantId,
+    appType,
+    branchId: branch.id,
+    role: 'admin' as const,
+  };
+  const sanctionIntent = buildNidhiLoanSanctionIntent(makerActor, {
+    loanCode: sanctionLoanCode,
+    customerId: customer.id,
+    collateralClass: 'FD_LIEN',
+    collateralId: fdAccount.id,
+    requestedPrincipal: '50000.00',
+    tenureMonths: 6,
+    annualRatePct: 10.0,
+    startDate: date,
+    lendingTermsId: terms.id,
+    policyVersionId: policyVer.id,
+  });
+  const sanctionDec = await recordSandboxPolicyDecision(makerActor, {
+    subjectRef: sanctionLoanCode,
+    decisionRef: sanctionIntent,
+    command: 'sanctionSecuredLoan',
+    facts: {
+      tenantId,
+      appType,
+      branchId: branch.id,
+      subjectId: sanctionLoanCode,
+      command: 'sanctionSecuredLoan',
+      ref: sanctionLoanCode,
+      policyVersionId: policyVer.id,
+      observedAt: new Date(Date.now() - 1000),
+      validUntil: new Date(Date.now() + 3_600_000),
+      existingObligation: true,
+      rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
+    },
+  });
+  assert.equal((sanctionDec.evaluation as { status?: string })?.status, 'ALLOW', JSON.stringify(sanctionDec.evaluation));
+
+  // Start Next.js dev server for authenticated browser + API verification
+  const nextBin = require.resolve('next/dist/bin/next');
+  const serverProc = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'development',
+      DEPLOYMENT_EDITION: 'NIDHI_CORE',
+      NIDHI_ENVIRONMENT: 'sandbox',
+      NIDHI_TENANT_ID: tenantId,
+      NIDHI_ORIGIN: origin,
+      AUTH_URL: origin,
+      NEXTAUTH_URL: origin,
+      NIDHI_POLICY_MAKER_ID: 'e2e-maker-user',
+      NIDHI_POLICY_CHECKER_ID: 'e2e-checker-user',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let serverLogs = '';
+  serverProc.stdout?.on('data', (chunk) => {
+    serverLogs += chunk.toString();
+  });
+  serverProc.stderr?.on('data', (chunk) => {
+    serverLogs += chunk.toString();
+  });
+
+  t.after(async () => {
+    serverProc.kill();
+    await prisma.$disconnect();
+  });
+
+  try {
+    await waitForServer(`${origin}/nidhi/login`, 120_000);
+  } catch (err) {
+    throw new Error(`${err instanceof Error ? err.message : String(err)}\nServer logs:\n${serverLogs.slice(-2000)}`);
+  }
+
+  // 1. Unauthenticated API calls fail closed
+  for (const endpoint of ['/api/nidhi/loans', '/api/nidhi/collections', '/api/nidhi/teller', '/api/nidhi/operations']) {
+    const res = await fetch(`${origin}${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin,
+        'x-branch-id': branch.id,
+      },
+      body: JSON.stringify({ command: 'quoteLoan' }),
+    });
+    assert.equal(res.status, 403, `${endpoint} must reject unauthenticated requests`);
+  }
+
+  // 2. Cross-origin request fails closed
+  const crossOriginRes = await fetch(`${origin}/api/nidhi/loans`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://evil.example',
+      'x-branch-id': branch.id,
+    },
+    body: JSON.stringify({ command: 'quoteLoan' }),
+  });
+  assert.equal(crossOriginRes.status, 403);
+
+  // 3. Authenticated browser session via /nidhi/login
+  const browser = await chromium.launch({
+    headless: true,
+    ...(process.env.PW_CHANNEL
+      ? { channel: process.env.PW_CHANNEL }
+      : process.platform === 'win32'
+        ? { channel: 'msedge' }
+        : {}),
+  });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await page.fill('#nidhi-username', 'e2e_maker');
+    await page.fill('#nidhi-password', passwordPlain);
+    await Promise.all([
+      page.waitForURL(`${origin}/nidhi`, { timeout: 35_000 }),
+      page.click('button[type="submit"]'),
+    ]);
+
+    // Verify all 4 V3 workbenches render cleanly in authenticated browser
+    for (const path of ['/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/operations']) {
+      await page.goto(`${origin}${path}`, { waitUntil: 'networkidle' });
+      const heading = await page.textContent('h1');
+      assert.ok(heading && heading.trim().length > 0, `Expected heading on ${path}`);
+    }
+
+    // 4. Authenticated same-origin API tests inside browser context
+    const quoteRes = await page.evaluate(
+      async ({ branchId, customerId, collateralId }) => {
+        const r = await fetch('/api/nidhi/loans', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'quoteLoan',
+            customerId,
+            collateralClass: 'FD_LIEN',
+            collateralId,
+            requestedPrincipal: '50000.00',
+            tenureMonths: 6,
+            annualRatePct: 10.0,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, customerId: customer.id, collateralId: fdAccount.id },
+    );
+    assert.equal(quoteRes.status, 200, JSON.stringify(quoteRes.body));
+    assert.equal(quoteRes.body.data.executionAllowed, false);
+    assert.ok(quoteRes.body.data.quoteHash);
+    assert.equal(quoteRes.body.data.schedule.length, 6);
+
+    // Collection quote API (as maker)
+    const colQuote = await page.evaluate(
+      async ({ branchId, customerId, loanId, collectionDate }) => {
+        const r = await fetch('/api/nidhi/collections', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'quoteCollection',
+            customerId,
+            requestId: `e2e-col-${Date.now()}`,
+            collectionDate,
+            paymentMode: 'cash',
+            allocations: [{ targetType: 'loan', targetId: loanId, amount: '1000.00' }],
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, customerId: customer.id, loanId: activeLoan.id, collectionDate: day },
+    );
+    assert.equal(colQuote.status, 200, JSON.stringify(colQuote.body));
+    assert.equal(colQuote.body.data.status, 'quoted');
+
+    // Teller openSession & checker-only executeDayClose guard (as maker)
+    const tellerOpen = await page.evaluate(
+      async ({ branchId, businessDate }) => {
+        const r = await fetch('/api/nidhi/teller', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({ command: 'openSession', businessDate, openingBalance: '500.00' }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, businessDate: day },
+    );
+    assert.equal(tellerOpen.status, 200, JSON.stringify(tellerOpen.body));
+
+    const makerCloseDenied = await page.evaluate(
+      async ({ branchId, businessDate }) => {
+        const r = await fetch('/api/nidhi/teller', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'executeDayClose',
+            businessDate,
+            closeDecisionId: 'dec-any',
+            counts: [{ denomination: 500, pieceCount: 1 }],
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, businessDate: day },
+    );
+    assert.equal(makerCloseDenied.status, 403);
+
+    // Operations maker cannot run checker-only approvePayoutBatch
+    const opsMakerDenied = await page.evaluate(
+      async ({ branchId }) => {
+        const r = await fetch('/api/nidhi/operations', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'approvePayoutBatch',
+            batchId: 'batch-1',
+            payloadHash: 'a'.repeat(64),
+            decisionId: 'dec-1',
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id },
+    );
+    assert.equal(opsMakerDenied.status, 403);
+
+    // Log in as Checker in a separate browser context to execute sanctionLoan + replay + tampered replay
+    const checkerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const checkerPage = await checkerCtx.newPage();
+    await checkerPage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await checkerPage.fill('#nidhi-username', 'e2e_checker');
+    await checkerPage.fill('#nidhi-password', passwordPlain);
+    await Promise.all([
+      checkerPage.waitForURL(`${origin}/nidhi`, { timeout: 20_000 }),
+      checkerPage.click('button[type="submit"]'),
+    ]);
+
+    const sanc1 = await checkerPage.evaluate(
+      async ({ branchId, loanCode, customerId, collateralId, lendingTermsId, policyVersionId, decisionId, startDate }) => {
+        const r = await fetch('/api/nidhi/loans', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'sanctionLoan',
+            loanCode,
+            customerId,
+            collateralClass: 'FD_LIEN',
+            collateralId,
+            requestedPrincipal: '50000.00',
+            tenureMonths: 6,
+            annualRatePct: 10.0,
+            startDate,
+            lendingTermsId,
+            policyVersionId,
+            decisionId,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      {
+        branchId: branch.id,
+        loanCode: sanctionLoanCode,
+        customerId: customer.id,
+        collateralId: fdAccount.id,
+        lendingTermsId: terms.id,
+        policyVersionId: policyVer.id,
+        decisionId: sanctionDec.id,
+        startDate: day,
+      },
+    );
+    assert.equal(sanc1.status, 200, JSON.stringify(sanc1.body));
+    assert.equal(sanc1.body.data.status, 'sanctioned');
+
+    const sancTampered = await checkerPage.evaluate(
+      async ({ branchId, loanCode, customerId, collateralId, lendingTermsId, policyVersionId, decisionId, startDate }) => {
+        const r = await fetch('/api/nidhi/loans', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'sanctionLoan',
+            loanCode,
+            customerId,
+            collateralClass: 'FD_LIEN',
+            collateralId,
+            requestedPrincipal: '50000.00',
+            tenureMonths: 12,
+            annualRatePct: 10.0,
+            startDate,
+            lendingTermsId,
+            policyVersionId,
+            decisionId,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      {
+        branchId: branch.id,
+        loanCode: sanctionLoanCode,
+        customerId: customer.id,
+        collateralId: fdAccount.id,
+        lendingTermsId: terms.id,
+        policyVersionId: policyVer.id,
+        decisionId: sanctionDec.id,
+        startDate: day,
+      },
+    );
+    assert.equal(sancTampered.status, 400);
+    assert.match(String(sancTampered.body.error), /NIDHI_LOAN_SANCTION_CONFLICT/);
+    await checkerCtx.close();
+
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await browser.close();
+  }
+});

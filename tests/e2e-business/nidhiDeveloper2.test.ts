@@ -53,6 +53,7 @@ import {
   approveNidhiStatutoryInput,
   buildAuthoritativeEntityComplianceSnapshot,
   buildNidhiComplianceSnapshotFromServer,
+  computeEffectiveDepositLiabilityInTx,
   proposeNidhiStatutoryInput,
 } from '../../lib/nidhi/reports';
 
@@ -1542,16 +1543,161 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /IMMUTABLE_NIDHI_STATUTORY_INPUT/,
   );
 
-  // Add a settled FD settlement to prove effective liabilities subtract settled principal/interest
+  // Historical deposit liability: paid interest, settlement, renewal, reversals & effective accounting dates
+  const nextDayDate = new Date(date.getTime() + 86_400_000);
+  const nextDay = nextDayDate.toISOString().slice(0, 10);
+  const makeHistJournal = async (tag: string, entryDate: Date) =>
+    prisma.journalEntry.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: north.id,
+        entryDate,
+        sourceType: 'nidhi_sandbox',
+        sourceId: tag,
+        dedupKey: `${tag}-${Date.now()}`,
+        totalDebit: '1000.00',
+        totalCredit: '1000.00',
+        createdById: maker.id,
+        approvedById: checker.id,
+        approvedAt: new Date(),
+      },
+    });
+  const histDepDec = await makeDecision('hist-dep-01', 'depositFunds', 'hist-dep-intent-01');
+  const tempContribEv = await prisma.nidhiFinancialEvent.create({
+    data: {
+      ...scope,
+      kind: 'deposit_funded',
+      subjectRef: fdAccount.id,
+      sourceRef: 'hist-temp-contrib',
+      sequence: 1,
+      businessDate: date,
+      matrixHash: nidhiPostingMatrixHash(matrix),
+      requestHash: 'a'.repeat(64),
+      allocation: { components: { principal: '10000.00' } },
+      policyDecisionId: histDepDec.id,
+      journalEntryId: (await makeHistJournal('hist-synth-01', date)).id,
+    },
+  });
+  await prisma.nidhiDepositContribution.create({
+    data: {
+      ...scope,
+      accountId: fdAccount.id,
+      requestKey: 'hist-temp-contrib',
+      amount: '10000.00',
+      valueDate: date,
+      eventId: tempContribEv.id,
+    },
+  });
+  // Reverse tempContribEv on nextDay (after `day`) -> must STILL count on `day`, excluded on `nextDay`
+  const tempRevDec = await makeDecision('hist-dep-rev-01', 'correctFinancialEvent', 'hist-dep-rev-intent-01');
+  await prisma.nidhiFinancialEvent.create({
+    data: {
+      ...scope,
+      kind: 'reversal',
+      subjectRef: fdAccount.id,
+      sourceRef: 'hist-temp-contrib-rev',
+      sequence: 1,
+      businessDate: nextDayDate,
+      matrixHash: nidhiPostingMatrixHash(matrix),
+      requestHash: 'b'.repeat(64),
+      allocation: { components: { principal: '10000.00' } },
+      policyDecisionId: tempRevDec.id,
+      journalEntryId: (await makeHistJournal('hist-synth-02', nextDayDate)).id,
+      reversesEventId: tempContribEv.id,
+    },
+  });
+
+  // Periodic interest paid (1200.00) on `day`
+  const intPaidDec = await makeDecision('hist-int-paid-01', 'payInterest', 'hist-int-paid-intent-01');
+  const intPaidEv = await prisma.nidhiFinancialEvent.create({
+    data: {
+      ...scope,
+      kind: 'interest_paid',
+      subjectRef: fdAccount.id,
+      sourceRef: 'hist-int-paid',
+      sequence: 1,
+      businessDate: date,
+      matrixHash: nidhiPostingMatrixHash(matrix),
+      requestHash: 'c'.repeat(64),
+      allocation: { components: { net: '1200.00', withholding: '0.00' } },
+      policyDecisionId: intPaidDec.id,
+      journalEntryId: (await makeHistJournal('hist-synth-03', date)).id,
+    },
+  });
+  const pBatch = await prisma.nidhiPayoutBatch.create({
+    data: {
+      ...scope,
+      batchKey: 'batch-hist-01',
+      payoutType: 'PERIODIC_INTEREST',
+      businessDate: date,
+      status: 'SETTLED',
+      totalGross: '1200.00',
+      totalTax: '0.00',
+      totalNet: '1200.00',
+      itemCount: 1,
+      payloadHash: 'e'.repeat(64),
+      makerId: maker.id,
+      checkerId: checker.id,
+    },
+  });
+  const pOblig = await prisma.nidhiPayoutObligation.create({
+    data: {
+      ...scope,
+      sourceType: 'DEPOSIT_PERIOD',
+      sourceId: fdAccount.id,
+      periodCutoff: date,
+      memberProfileId: memberProfile.id,
+      accountId: fdAccount.id,
+      contractVersionId: version.id,
+      grossAmount: '1200.00',
+      previouslyWithheld: '0.00',
+      taxAmount: '0.00',
+      netAmount: '1200.00',
+      beneficiarySnapshot: { account: 'SYNTH-001' },
+      status: 'SETTLED',
+    },
+  });
+  await prisma.nidhiPayoutAttempt.create({
+    data: {
+      ...scope,
+      obligationId: pOblig.id,
+      batchId: pBatch.id,
+      attemptNo: 1,
+      grossAmount: '1200.00',
+      taxAmount: '0.00',
+      netAmount: '1200.00',
+      status: 'CONFIRMED',
+      financialEventId: intPaidEv.id,
+    },
+  });
+
+  // Paid settlement (25000.00 principal) on `day`
+  const matPaidDec = await makeDecision('hist-mat-paid-01', 'closeDeposit', 'hist-mat-paid-intent-01');
+  const matPaidEv = await prisma.nidhiFinancialEvent.create({
+    data: {
+      ...scope,
+      kind: 'maturity_paid',
+      subjectRef: fdAccount.id,
+      sourceRef: 'hist-mat-paid',
+      sequence: 1,
+      businessDate: date,
+      matrixHash: nidhiPostingMatrixHash(matrix),
+      requestHash: 'd'.repeat(64),
+      allocation: { components: { amount: '25000.00' } },
+      policyDecisionId: matPaidDec.id,
+      journalEntryId: (await makeHistJournal('hist-synth-04', date)).id,
+    },
+  });
   await prisma.nidhiDepositSettlement.create({
     data: {
       ...scope,
       accountId: fdAccount.id,
       requestKey: 'settle-b5-test',
       settlementType: 'MATURITY',
-      status: 'SETTLED',
-      requestedDate: new Date(`${day}T00:00:00.000Z`),
-      businessDate: new Date(`${day}T00:00:00.000Z`),
+      status: 'PAID',
+      requestedDate: date,
+      businessDate: date,
       fundedPrincipal: '25000.00',
       grossEarnedInterest: '0.00',
       interestAlreadyPaid: '0.00',
@@ -1566,15 +1712,28 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       evidenceHash: '9'.repeat(64),
       makerId: maker.id,
       checkerId: checker.id,
+      payoutEventId: matPaidEv.id,
     },
   });
+
+  const liabOnDay = await prisma.$transaction((tx) => computeEffectiveDepositLiabilityInTx(tx, tenantId, appType, date));
+  // 100000.00 + 10000.00 (reversed nextDay) - 1200.00 (paid interest) - 25000.00 (paid settlement) = 83800.00
+  assert.equal(liabOnDay, '83800.00');
+  const liabOnNextDay = await prisma.$transaction((tx) =>
+    computeEffectiveDepositLiabilityInTx(tx, tenantId, appType, nextDayDate),
+  );
+  // After nextDay reversal of 10000.00: 73800.00
+  assert.equal(liabOnNextDay, '73800.00');
 
   const entitySnap = await buildAuthoritativeEntityComplianceSnapshot(checkerActor, day);
   assert.equal(entitySnap.dataAvailable, true);
   assert.equal(entitySnap.metrics.npaGrossAmount, '12500.00');
   assert.equal(entitySnap.metrics.npaProvisionHeld, '1875.00');
-  // 100000.00 contributed - 25000.00 settled = 75000.00 effective liability
-  assert.equal(entitySnap.metrics.currentDepositsOutstanding, '75000.00');
+  assert.equal(entitySnap.metrics.currentDepositsOutstanding, '83800.00');
+  // Ledger reconciliation flags discrepancies when GL/events disagree with sub-ledger balances
+  assert.ok(entitySnap.reviewReasons.includes('LEDGER_LOAN_PRINCIPAL_DISCREPANCY'));
+  assert.ok(entitySnap.ledgerReconciliation);
+  assert.equal(typeof nextDay, 'string');
 
   // Operational queue counts & approval workflow persistence
   const pendingReq = await prisma.approvalRequest.create({
