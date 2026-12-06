@@ -1504,8 +1504,21 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_/,
   );
 
-  // Atomic multi-item collection rollback: valid 1st item rolls back when 2nd item fails
+  // Atomic multi-item collection rollback: valid 1st item (with valid decision) posts then rolls back when 2nd item fails
   const cashBeforeRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  const loanOutBeforeRollback = (await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } })).outstandingPrincipal?.toFixed(2);
+  const rb1Dec = await makeDecision(
+    colLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'nuc-rb-1',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: colLoan.id,
+      components: { principal: '100.00' },
+    }),
+  );
   await assert.rejects(
     () =>
       runNidhiLedgerTransaction((tx) =>
@@ -1514,13 +1527,15 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
           requestId: 'nuc-rollback-001',
           collectionDate: day,
           children: [
-            { targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-rb-1', amount: '100.00', decisionId: concColDec.id },
-            { targetType: 'loan', targetId: 'nonexistent-loan-id', requestKey: 'nuc-rb-2', amount: '100.00', decisionId: concColDec.id },
+            { targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-rb-1', amount: '100.00', decisionId: rb1Dec.id },
+            { targetType: 'loan', targetId: 'zzzz-nonexistent-loan-id', requestKey: 'nuc-rb-2', amount: '100.00', decisionId: rb1Dec.id },
           ],
         }),
       ),
     /NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH/,
   );
   const cashAfterRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  const loanOutAfterRollback = (await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } })).outstandingPrincipal?.toFixed(2);
   assert.equal(cashAfterRollback, cashBeforeRollback);
+  assert.equal(loanOutAfterRollback, loanOutBeforeRollback);
 });
