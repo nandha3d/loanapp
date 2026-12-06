@@ -1245,7 +1245,11 @@ export async function settleNidhiSecuredLoanInTx(
   if (unpaid) throw new Error('NIDHI_LOAN_UNPAID_INSTALMENTS_REMAIN');
 
   const unpaidPenalties = await tx.penalty.count({
-    where: { loanId: loan.id, status: { notIn: ['paid', 'waived'] } },
+    where: {
+      loanId: loan.id,
+      loan: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+      status: { notIn: ['paid', 'waived'] },
+    },
   });
   if (unpaidPenalties > 0) throw new Error('NIDHI_LOAN_UNPAID_PENALTIES_REMAIN');
 

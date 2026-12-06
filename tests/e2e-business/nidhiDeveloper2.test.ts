@@ -818,6 +818,41 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(replayedSanction.id, sanctionedLoan.id);
+  // Concurrent identical sanction requests resolve cleanly without duplicate loan rows (while still sanctioned)
+  const concurrentSanctions = await Promise.all([
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+  ]);
+  assert.equal(concurrentSanctions[0].id, sanctionedLoan.id);
+  assert.equal(concurrentSanctions[1].id, sanctionedLoan.id);
   await assert.rejects(
     () =>
       runNidhiLedgerTransaction((tx) =>
@@ -922,42 +957,6 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       ),
     /NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS/,
   );
-
-  // Concurrent identical sanction requests resolve cleanly without duplicate loan rows
-  const concurrentSanctions = await Promise.all([
-    runNidhiLedgerTransaction((tx) =>
-      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
-        loanCode: 'NL-FD-001',
-        customerId: member.id,
-        collateralClass: 'FD_LIEN',
-        collateralId: fdAccount.id,
-        requestedPrincipal: '50000.00',
-        tenureMonths: 6,
-        annualRatePct: 14.0,
-        startDate: date,
-        lendingTermsId: fdTerms.id,
-        policyVersionId: version.id,
-        decisionId: sanctionDec.id,
-      }),
-    ),
-    runNidhiLedgerTransaction((tx) =>
-      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
-        loanCode: 'NL-FD-001',
-        customerId: member.id,
-        collateralClass: 'FD_LIEN',
-        collateralId: fdAccount.id,
-        requestedPrincipal: '50000.00',
-        tenureMonths: 6,
-        annualRatePct: 14.0,
-        startDate: date,
-        lendingTermsId: fdTerms.id,
-        policyVersionId: version.id,
-        decisionId: sanctionDec.id,
-      }),
-    ),
-  ]);
-  assert.equal(concurrentSanctions[0].id, sanctionedLoan.id);
-  assert.equal(concurrentSanctions[1].id, sanctionedLoan.id);
 
   // Duplicate FD pledge for another loan code is rejected while reservation is active
   const dupFdIntent = buildNidhiLoanSanctionIntent(checkerActor, {
@@ -1479,8 +1478,21 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_/,
   );
 
-  // Atomic multi-item collection rollback: valid 1st item rolls back when 2nd item fails
+  // Atomic multi-item collection rollback: valid 1st item (with valid decision) posts then rolls back when 2nd item fails
   const cashBeforeRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  const loanOutBeforeRollback = (await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } })).outstandingPrincipal?.toFixed(2);
+  const rb1Dec = await makeDecision(
+    colLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'nuc-rb-1',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: colLoan.id,
+      components: { principal: '100.00' },
+    }),
+  );
   await assert.rejects(
     () =>
       runNidhiLedgerTransaction((tx) =>
@@ -1489,15 +1501,17 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
           requestId: 'nuc-rollback-001',
           collectionDate: day,
           children: [
-            { targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-rb-1', amount: '100.00', decisionId: colDec.id },
-            { targetType: 'loan', targetId: 'nonexistent-loan-id', requestKey: 'nuc-rb-2', amount: '100.00', decisionId: colDec.id },
+            { targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-rb-1', amount: '100.00', decisionId: rb1Dec.id },
+            { targetType: 'loan', targetId: 'zzzz-nonexistent-loan-id', requestKey: 'nuc-rb-2', amount: '100.00', decisionId: rb1Dec.id },
           ],
         }),
       ),
     /NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH/,
   );
   const cashAfterRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  const loanOutAfterRollback = (await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } })).outstandingPrincipal?.toFixed(2);
   assert.equal(cashAfterRollback, cashBeforeRollback);
+  assert.equal(loanOutAfterRollback, loanOutBeforeRollback);
 
   // B3/B4 Findings 8-10: Cheque persistence/clearance/compensating return, day-end derived totals & locking
   const cheque = await prisma.$transaction((tx) =>
@@ -1804,10 +1818,31 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   assert.equal(loanAfterChq3Ret.totalCollected.toFixed(2), '1000.00');
 
   // Post-collateral-release cheque return: gold-backed loan paid by cheque, collateral released, then cheque returns -> recovery exception created without silently re-liening gold
+  const goldIntakeLoan = await prisma.loan.create({
+    data: {
+      tenantId,
+      appType,
+      branchId: north.id,
+      customerId: member.id,
+      loanCode: 'NL-GOLD-VAL',
+      principal: '0.00',
+      outstandingPrincipal: '0.00',
+      deduction: '0.00',
+      disbursed: '0.00',
+      frequency: 'monthly',
+      startDate: date,
+      perInstalment: '0.00',
+      penaltyRate: '0.00',
+      totalInstalments: 0,
+      tenure: 1,
+      status: 'closed',
+    },
+  });
   const goldCollat = await prisma.goldLoanCollateral.create({
     data: {
       tenantId,
       branchId: north.id,
+      loanId: goldIntakeLoan.id,
       customerId: member.id,
       grossWeightGrams: '20.000',
       netWeightGrams: '18.000',
