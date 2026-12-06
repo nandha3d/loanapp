@@ -63,6 +63,11 @@ export const kn = {
     grossInterest: 'ಒಟ್ಟು ಬಡ್ಡಿ',
     netPayable: 'ನಿವ್ವಳ ಪಾವತಿ',
     noSettlements: 'ಯಾವುದೇ ಇತ್ಯರ್ಥ ವಿನಂತಿಗಳು ದಾಖಲಾಗಿಲ್ಲ.',
+    payouts: 'ಬಡ್ಡಿ ಪಾವತಿಗಳು',
+    payoutBatchKey: 'ಬ್ಯಾಚ್ ಕೀ',
+    itemCount: 'ಐಟಂಗಳು',
+    withholdingTax: 'ತೆರಿಗೆ ಕಡಿತ',
+    noPayoutBatches: 'ಯಾವುದೇ ಪಾವತಿ ಬ್ಯಾಚ್‌ಗಳು ದಾಖಲಾಗಿಲ್ಲ.',
   },
   playStaff: {
     "organisation": "ಸಂಸ್ಥೆಯ ಐಡಿ",
