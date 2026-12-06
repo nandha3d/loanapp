@@ -3538,8 +3538,9 @@ model NidhiPolicyVersion {
   makerBranchId  String   @map("maker_branch_id")
   createdAt      DateTime @default(now()) @map("created_at")
 
-  tenant   Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  approval NidhiPolicyApproval?
+  tenant       Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approval     NidhiPolicyApproval?
+  lendingTerms NidhiLendingPolicyTerms[]
 
   @@unique([tenantId, appType, id])
   @@unique([tenantId, appType, versionCode])
@@ -3911,6 +3912,7 @@ model NidhiDepositAccount {
   settlements        NidhiDepositSettlement[]       @relation("NidhiSettlementAccount")
   renewedFrom        NidhiDepositSettlement?        @relation("NidhiSettlementRenewedAccount")
   payoutObligations  NidhiPayoutObligation[]
+  jointHolders       NidhiDepositJointHolder[]
 
   @@unique([tenantId, appType, accountNumber], map: "nidhi_deposit_account_number_key")
   @@unique([tenantId, appType, branchId, requestKey], map: "nidhi_deposit_account_request_key")
@@ -4423,4 +4425,80 @@ model NidhiDepositAllocation {
   @@unique([tenantId, appType, branchId, contributionId, installmentId], map: "nidhi_deposit_allocation_source_key")
   @@index([tenantId, appType, branchId, installmentId], map: "nidhi_deposit_allocation_due_idx")
   @@map("nidhi_deposit_allocations")
+}
+
+model NidhiLendingPolicyTerms {
+  id                           String    @id @default(cuid()) @db.VarChar(128)
+  tenantId                     String    @map("tenant_id")
+  appType                      String    @map("app_type") @db.VarChar(32)
+  policyVersionId              String    @map("policy_version_id")
+  collateralClass              String    @map("collateral_class") @db.VarChar(32)
+  maxLtvPct                    Decimal   @map("max_ltv_pct") @db.Decimal(5, 2)
+  maxTenureMonths              Int       @map("max_tenure_months")
+  maxRateSpreadPct             Decimal   @map("max_rate_spread_pct") @db.Decimal(5, 2)
+  memberExposureCap            Decimal   @map("member_exposure_cap") @db.Decimal(18, 2)
+  maxValuationAgeDays          Int       @map("max_valuation_age_days")
+  requireFirstNamedJointHolder Boolean   @default(true) @map("require_first_named_joint_holder")
+  evidenceHash                 String    @map("evidence_hash") @db.Char(64)
+  makerId                      String    @map("maker_id")
+  checkerId                    String?   @map("checker_id")
+  approvedAt                   DateTime? @map("approved_at")
+  createdAt                    DateTime  @default(now()) @map("created_at")
+
+  policyVersion NidhiPolicyVersion @relation(fields: [tenantId, appType, policyVersionId], references: [tenantId, appType, id], onDelete: Restrict, onUpdate: Restrict)
+  securedLoans  NidhiSecuredLoan[]
+
+  @@unique([tenantId, appType, policyVersionId, collateralClass], map: "nidhi_lending_policy_class_key")
+  @@map("nidhi_lending_policy_terms")
+}
+
+model NidhiDepositJointHolder {
+  id              String   @id @default(cuid()) @db.VarChar(128)
+  tenantId        String   @map("tenant_id")
+  appType         String   @map("app_type") @db.VarChar(32)
+  branchId        String   @map("branch_id")
+  accountId       String   @map("account_id") @db.VarChar(128)
+  memberProfileId String   @map("member_profile_id") @db.VarChar(128)
+  holderOrder     Int      @map("holder_order")
+  isPrimary       Boolean  @default(false) @map("is_primary")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  account NidhiDepositAccount @relation(fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, accountId, holderOrder], map: "nidhi_deposit_joint_order_key")
+  @@unique([tenantId, appType, branchId, accountId, memberProfileId], map: "nidhi_deposit_joint_member_key")
+  @@map("nidhi_deposit_joint_holders")
+}
+
+model NidhiSecuredLoan {
+  id                      String    @id @default(cuid()) @db.VarChar(128)
+  tenantId                String    @map("tenant_id")
+  appType                 String    @map("app_type") @db.VarChar(32)
+  branchId                String    @map("branch_id")
+  loanId                  String    @unique @map("loan_id")
+  memberProfileId         String    @map("member_profile_id") @db.VarChar(128)
+  lendingTermsId          String    @map("lending_terms_id") @db.VarChar(128)
+  collateralClass         String    @map("collateral_class") @db.VarChar(32)
+  collateralId            String    @map("collateral_id") @db.VarChar(128)
+  depositAccountId        String?   @map("deposit_account_id") @db.VarChar(128)
+  reservationId           String?   @unique @map("reservation_id") @db.VarChar(128)
+  goldCollateralId        String?   @unique @map("gold_collateral_id")
+  propertyCollateralId    String?   @unique @map("property_collateral_id")
+  sanctionDecisionId      String    @unique(map: "nidhi_secured_loan_sanction_dec_key") @map("sanction_decision_id")
+  fundingDecisionId       String?   @unique(map: "nidhi_secured_loan_funding_dec_key") @map("funding_decision_id")
+  fundingEventId          String?   @unique(map: "nidhi_secured_loan_funding_evt_key") @map("funding_event_id")
+  closureDecisionId       String?   @unique(map: "nidhi_secured_loan_closure_dec_key") @map("closure_decision_id")
+  closureEventId          String?   @unique(map: "nidhi_secured_loan_closure_evt_key") @map("closure_event_id")
+  collateralReleaseStatus String    @default("RESERVED") @map("collateral_release_status") @db.VarChar(32)
+  quoteHash               String    @map("quote_hash") @db.Char(64)
+  releasedAt              DateTime? @map("released_at")
+  releasedById            String?   @map("released_by_id")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  lendingTerms NidhiLendingPolicyTerms @relation(fields: [lendingTermsId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, appType, branchId, memberProfileId], map: "nidhi_secured_loan_member_idx")
+  @@index([tenantId, appType, branchId, collateralClass, collateralId], map: "nidhi_secured_loan_collateral_idx")
+  @@map("nidhi_secured_loans")
 }
