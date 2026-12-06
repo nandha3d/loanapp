@@ -5,6 +5,13 @@ import { formatBusinessDate } from '@/lib/businessTime';
 import { contractedDepositQuote, scopedDepositAccount } from './deposits/accounts';
 import { depositCalendarDay } from './deposits/calculation';
 import { depositTerms } from './deposits/terms';
+import {
+  activateNidhiDepositLienInTx,
+  assertNidhiDepositUnencumberedInTx,
+  lockNidhiMemberAndDeposits,
+  releaseNidhiDepositReservationInTx,
+  reserveNidhiDepositInTx,
+} from './deposits/accountLocks';
 import { requireNidhiMember } from './membership/members';
 import { nidhiApprovalIntentRef } from './approvalIntent';
 import { NIDHI_APP_TYPE } from './edition';
@@ -457,7 +464,12 @@ export async function sanctionNidhiSecuredLoanInTx(
     select: { id: true },
   });
   if (!profile) throw new Error('NIDHI_APPROVED_MEMBER_REQUIRED');
-  await tx.$queryRaw`SELECT id FROM nidhi_member_profiles WHERE id = ${profile.id} FOR UPDATE`;
+  await lockNidhiMemberAndDeposits(
+    tx,
+    scope,
+    profile.id,
+    input.collateralClass === 'FD_LIEN' && input.collateralId ? [input.collateralId] : [],
+  );
   const member = await requireNidhiMember(tx, actor, profile.id);
 
   // Company-wide authoritative exposure across branches
@@ -487,7 +499,7 @@ export async function sanctionNidhiSecuredLoanInTx(
 
   if (input.collateralClass === 'FD_LIEN') {
     if (!input.collateralId) throw new Error('NIDHI_FD_EVIDENCE_REQUIRED');
-    await tx.$queryRaw`SELECT id FROM nidhi_deposit_accounts WHERE id = ${input.collateralId} FOR UPDATE`;
+    await assertNidhiDepositUnencumberedInTx(tx, scope, input.collateralId);
     const evidence = await readNidhiSecuredApplicationEvidence(actor, {
       member: { customerId: input.customerId },
       deposit: { id: input.collateralId },
@@ -570,7 +582,7 @@ export async function sanctionNidhiSecuredLoanInTx(
     .update(JSON.stringify({ loanCode: input.loanCode, memberNumber: member.memberNumber, schedule }))
     .digest('hex');
 
-  return tx.loan.create({
+  const createdLoan = await tx.loan.create({
     data: {
       tenantId,
       appType,
@@ -616,6 +628,18 @@ export async function sanctionNidhiSecuredLoanInTx(
     },
     include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
   });
+
+  if (depositAccountId) {
+    await reserveNidhiDepositInTx(tx, actor, {
+      accountId: depositAccountId,
+      reservationType: 'PLEDGE_LIEN',
+      referenceId: createdLoan.id,
+      amount: input.requestedPrincipal,
+      status: 'RESERVED',
+    });
+  }
+
+  return createdLoan;
 }
 
 export async function fundNidhiSecuredLoanInTx(
@@ -651,9 +675,13 @@ export async function fundNidhiSecuredLoanInTx(
   if (loan.collateralDetails) {
     try {
       const parsed = JSON.parse(loan.collateralDetails) as Record<string, unknown>;
+      if (typeof parsed.depositAccountId === 'string' && parsed.depositAccountId) {
+        await activateNidhiDepositLienInTx(tx, actor, parsed.depositAccountId, loan.id);
+      }
       updatedDetails = JSON.stringify({ ...parsed, lienStatus: 'ACTIVE', fundingEventId: event.id });
-    } catch {
-      // keep existing
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('NIDHI_')) throw err;
+      // keep existing if JSON parse failed
     }
   }
 
@@ -718,9 +746,19 @@ export async function settleNidhiSecuredLoanInTx(
   if (loan.collateralDetails) {
     try {
       const parsed = JSON.parse(loan.collateralDetails) as Record<string, unknown>;
+      if (typeof parsed.depositAccountId === 'string' && parsed.depositAccountId) {
+        await releaseNidhiDepositReservationInTx(tx, actor, {
+          accountId: parsed.depositAccountId,
+          reservationType: 'PLEDGE_LIEN',
+          referenceId: loan.id,
+          terminalStatus: 'RELEASED',
+          releaseRef: `loan-release:${loan.id}`,
+        });
+      }
       updatedDetails = JSON.stringify({ ...parsed, lienStatus: 'RELEASED', releasedAt: new Date().toISOString() });
-    } catch {
-      // ignore
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('NIDHI_')) throw err;
+      // ignore if JSON parse failed
     }
   }
 
