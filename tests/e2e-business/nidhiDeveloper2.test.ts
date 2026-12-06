@@ -741,6 +741,41 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(replayedSanction.id, sanctionedLoan.id);
+  // Concurrent identical sanction requests resolve cleanly without duplicate loan rows (while still sanctioned)
+  const concurrentSanctions = await Promise.all([
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+  ]);
+  assert.equal(concurrentSanctions[0].id, sanctionedLoan.id);
+  assert.equal(concurrentSanctions[1].id, sanctionedLoan.id);
   await assert.rejects(
     () =>
       runNidhiLedgerTransaction((tx) =>
@@ -845,42 +880,6 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       ),
     /NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS/,
   );
-
-  // Concurrent identical sanction requests resolve cleanly without duplicate loan rows
-  const concurrentSanctions = await Promise.all([
-    runNidhiLedgerTransaction((tx) =>
-      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
-        loanCode: 'NL-FD-001',
-        customerId: member.id,
-        collateralClass: 'FD_LIEN',
-        collateralId: fdAccount.id,
-        requestedPrincipal: '50000.00',
-        tenureMonths: 6,
-        annualRatePct: 14.0,
-        startDate: date,
-        lendingTermsId: fdTerms.id,
-        policyVersionId: version.id,
-        decisionId: sanctionDec.id,
-      }),
-    ),
-    runNidhiLedgerTransaction((tx) =>
-      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
-        loanCode: 'NL-FD-001',
-        customerId: member.id,
-        collateralClass: 'FD_LIEN',
-        collateralId: fdAccount.id,
-        requestedPrincipal: '50000.00',
-        tenureMonths: 6,
-        annualRatePct: 14.0,
-        startDate: date,
-        lendingTermsId: fdTerms.id,
-        policyVersionId: version.id,
-        decisionId: sanctionDec.id,
-      }),
-    ),
-  ]);
-  assert.equal(concurrentSanctions[0].id, sanctionedLoan.id);
-  assert.equal(concurrentSanctions[1].id, sanctionedLoan.id);
 
   // Duplicate FD pledge for another loan code is rejected while reservation is active
   const dupFdIntent = buildNidhiLoanSanctionIntent(checkerActor, {
