@@ -7,13 +7,18 @@ import { NIDHI_JOURNAL_SOURCE } from '@/lib/accounting/postingKeys';
 import { nidhiReference } from '../approvalIntent';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { DepositDecimal } from '../deposits/terms';
+import { readDividendPayoutSnapshot } from '../membership/dividendPayouts';
 
 type Actor = NidhiPolicyActor;
 
-export function exportNidhiBankPayoutFile(actor: Actor, payoutBatchId: string) {
+export function exportNidhiBankPayoutFile(actor: Actor, payoutBatchId: string, payoutType?: 'DIVIDEND') {
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'check');
+    const batch = await tx.nidhiPayoutBatch.findFirstOrThrow({
+      where: { id: payoutBatchId, ...scope, payoutType },
+      include: { attempts: { include: { obligation: true }, orderBy: { id: 'asc' } } },
+    });
     const existing = await tx.nidhiBankExportBatch.findUnique({
       where: { payoutBatchId },
     });
@@ -24,15 +29,6 @@ export function exportNidhiBankPayoutFile(actor: Actor, payoutBatchId: string) {
       return existing;
     }
 
-    const batch = await tx.nidhiPayoutBatch.findFirstOrThrow({
-      where: { id: payoutBatchId, ...scope },
-      include: {
-        attempts: {
-          include: { obligation: true },
-          orderBy: { id: 'asc' },
-        },
-      },
-    });
     if (batch.status !== 'APPROVED') throw new Error('NIDHI_BANK_EXPORT_BATCH_NOT_APPROVED');
 
     const lines = [
@@ -40,7 +36,10 @@ export function exportNidhiBankPayoutFile(actor: Actor, payoutBatchId: string) {
       `HEADER|${batch.batchKey}|${batch.businessDate.toISOString().slice(0, 10)}|${batch.itemCount}|${batch.totalNet.toFixed(2)}`,
       ...batch.attempts.map((a, idx) => {
         const snap = a.obligation.beneficiarySnapshot as { name?: string };
-        const safeName = String(snap?.name ?? 'MEMBER').replace(/[|\r\n]/g, ' ');
+        const name = a.obligation.sourceType === 'DIVIDEND'
+          ? readDividendPayoutSnapshot(a.obligation.beneficiarySnapshot).beneficiary.name
+          : snap?.name;
+        const safeName = String(name ?? 'MEMBER').replace(/[|\r\n]/g, ' ');
         return `ROW|${idx + 1}|${a.id}|${safeName}|${a.netAmount.toFixed(2)}|INR`;
       }),
     ];

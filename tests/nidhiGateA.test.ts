@@ -61,6 +61,8 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/payouts', 'POST'), false);
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/banking', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/banking', 'POST'), false);
+    assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/share-lifecycle', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/share-lifecycle', 'POST'), false);
     assert.equal(isNidhiSandboxRoute('/nidhi', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/nidhi/policy', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/api/nidhi/policy/approve', 'POST'), true);
@@ -84,6 +86,9 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
       ['POST', '/nidhi/login'],
       ['POST', '/nidhi/policy'],
       ['GET', '/api/nidhi/policy/approve'],
+      ['GET', '/api/nidhi/operations'],
+      ['GET', '/api/nidhi/dividends'],
+      ['POST', '/nidhi/dividends'],
       ['POST', '/api/nidhi/ledger/post'],
       ['POST', '/api/nidhi/ledger/reverse'],
       ['POST', '/api/nidhi/ledger/outbox'],

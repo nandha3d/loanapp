@@ -30,7 +30,8 @@ export type NidhiPostingKey = PostingKey |
   'agent_cash' | 'branch_cash' | 'fd_liability' | 'rd_liability' |
   'loan_interest_receivable' | 'interest_payable' | 'matured_payable' |
   'unclaimed_payable' | 'share_subscription_pending' | 'share_capital' |
-  'deposit_interest_expense' | 'interbranch_clearing';
+  'deposit_interest_expense' | 'interbranch_clearing' |
+  'dividend_payable' | 'retained_earnings';
 
 export const NIDHI_JOURNAL_SOURCE = 'nidhi_financial_event';
 

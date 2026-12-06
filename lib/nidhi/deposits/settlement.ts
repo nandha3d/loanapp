@@ -11,7 +11,7 @@ import {
 } from '@/lib/accounting/nidhiLedger';
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiReference } from '../approvalIntent';
-import { requireCurrentPolicyVersion, requireNidhiDepositShareEligibility } from '../membership/members';
+import { requireCurrentPolicyVersion, requireNidhiDepositShareEligibility, requireNidhiMember } from '../membership/members';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import {
   assertNidhiDepositUnencumberedInTx,
@@ -370,13 +370,16 @@ export async function executeNidhiSettlementInTx(
       ['PAYMENT_PENDING', 'PAID', 'CLOSED', 'UNCLAIMED'].includes(settlement.status)) {
     const prior = await tx.nidhiFinancialEvent.findFirst({ where: { ...scope, id: settlement.liabilityEventId ?? '',
       policyDecisionId: parsed.decisionId, businessDate: sandboxLedgerBusinessDay(parsed.businessDate) }, select: { id: true } });
-    if (!prior || settlement.quoteHash !== parsed.expectedQuoteHash || Boolean(parsed.unclaimed) !== (settlement.status === 'UNCLAIMED')) {
+    if (!prior || settlement.quoteHash !== parsed.expectedQuoteHash) {
       throw new Error('NIDHI_SETTLEMENT_REPLAY_CONFLICT');
     }
-    if (parsed.unclaimed && !await tx.nidhiFinancialEvent.findFirst({ where: {
+    const movement = await tx.nidhiFinancialEvent.findFirst({ where: {
       ...scope, sourceRef: `settle-unclaimed-${settlement.id}`.slice(0, 128), kind: 'maturity_unclaimed',
-      subjectRef: settlement.accountId, policyDecisionId: parsed.unclaimedDecisionId ?? '',
-    }, select: { id: true } })) throw new Error('NIDHI_SETTLEMENT_REPLAY_CONFLICT');
+      subjectRef: settlement.accountId,
+    }, select: { policyDecisionId: true } });
+    if (Boolean(parsed.unclaimed) !== Boolean(movement) || (movement && movement.policyDecisionId !== parsed.unclaimedDecisionId)) {
+      throw new Error('NIDHI_SETTLEMENT_REPLAY_CONFLICT');
+    }
     return { settlement, replayed: true };
   }
   if (settlement.status !== 'QUOTED') throw new Error('NIDHI_SETTLEMENT_STATE');
@@ -477,6 +480,25 @@ const settlePayoutSchema = z.object({
   decisionId: nidhiReference,
   settlementLineId: nidhiReference,
 }).strict();
+const unclaimedPayoutSchema = settlePayoutSchema.extend({
+  claimantEvidenceHash: nidhiEvidenceHash,
+  claimantDecisionId: nidhiReference,
+});
+type UnclaimedPayout = z.infer<typeof unclaimedPayoutSchema>;
+
+export function nidhiUnclaimedClaimIntentRef(
+  actor: Actor, accountId: string, customerId: string, amount: string,
+  claim: Pick<UnclaimedPayout, 'settlementId' | 'businessDate' | 'settlementLineId' | 'claimantEvidenceHash'>,
+) {
+  return nidhiApprovalIntentRef(actor, 'closeDeposit', accountId, [
+    'verified-member-unclaimed-maturity', claim.settlementId, customerId, amount, claim.businessDate,
+    claim.settlementLineId, claim.claimantEvidenceHash,
+  ]);
+}
+
+export function nidhiUnclaimedClaimSourceRef(settlementId: string, claimantEvidenceHash: string) {
+  return `settle-claim-${createHash('sha256').update(JSON.stringify([settlementId, nidhiEvidenceHash.parse(claimantEvidenceHash)])).digest('hex')}`;
+}
 
 export async function settleNidhiMaturityPayoutInTx(
   tx: Tx,
@@ -484,43 +506,63 @@ export async function settleNidhiMaturityPayoutInTx(
   matrix: NidhiPostingMatrix,
   input: z.input<typeof settlePayoutSchema>,
 ) {
-  const parsed = settlePayoutSchema.parse(input);
+  return settleNidhiDepositPayableInTx(tx, actor, matrix, settlePayoutSchema.parse(input));
+}
+
+async function settleNidhiDepositPayableInTx(
+  tx: Tx, actor: Actor, matrix: NidhiPostingMatrix,
+  parsed: z.infer<typeof settlePayoutSchema> | UnclaimedPayout,
+) {
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
   await lockSandboxLedger(tx, actor);
 
   const settlement = await tx.nidhiDepositSettlement.findFirstOrThrow({
     where: { id: parsed.settlementId, ...scope },
   });
+  const unclaimed = 'claimantDecisionId' in parsed;
+  const date = sandboxLedgerBusinessDay(parsed.businessDate);
+  const kind = unclaimed ? 'unclaimed_maturity_paid' : 'maturity_paid';
+  const sourceRef = unclaimed ? nidhiUnclaimedClaimSourceRef(settlement.id, parsed.claimantEvidenceHash) : `settle-pay-${settlement.id}`;
+  if (unclaimed) {
+    const account = await scopedDepositAccount(tx, actor, settlement.accountId);
+    const member = await requireNidhiMember(tx, actor, account.memberProfileId);
+    const claimIntent = nidhiUnclaimedClaimIntentRef(actor, account.id, member.customerId, settlement.netPayable.toFixed(2), parsed);
+    await requireNidhiSandboxDecision(tx, actor, parsed.claimantDecisionId, account.id, 'closeDeposit', claimIntent);
+  }
   if (settlement.status === 'PAID' || settlement.status === 'CLOSED') {
     const prior = await tx.nidhiFinancialEvent.findFirst({ where: {
-      ...scope, id: settlement.payoutEventId ?? '', kind: 'maturity_paid',
+      ...scope, id: settlement.payoutEventId ?? '', kind, ...(unclaimed ? { sourceRef } : {}),
       policyDecisionId: parsed.decisionId, bankEvidenceId: parsed.settlementLineId,
-      businessDate: sandboxLedgerBusinessDay(parsed.businessDate),
+      businessDate: date,
     }, select: { id: true } });
     if (!prior) throw new Error('NIDHI_SETTLEMENT_PAYOUT_REPLAY_CONFLICT');
     return { settlement, replayed: true };
   }
-  if (settlement.status !== 'PAYMENT_PENDING') throw new Error('NIDHI_SETTLEMENT_STATE');
+  if (settlement.status !== (unclaimed ? 'UNCLAIMED' : 'PAYMENT_PENDING')) throw new Error('NIDHI_SETTLEMENT_STATE');
 
   await lockNidhiMemberAndDeposits(tx, scope, (await scopedDepositAccount(tx, actor, settlement.accountId)).memberProfileId, [settlement.accountId]);
   const reservation = await getActiveDepositReservation(tx, scope, settlement.accountId);
   const liability = await tx.nidhiFinancialEvent.findFirst({ where: {
     ...scope, id: settlement.liabilityEventId ?? '', subjectRef: settlement.accountId, reversal: { is: null },
-    businessDate: { lte: sandboxLedgerBusinessDay(parsed.businessDate) },
+    businessDate: { lte: date },
   }, select: { id: true } });
   if (!liability || reservation?.reservationType !== 'SETTLEMENT' || reservation.referenceId !== settlement.id ||
       !reservation.amount.eq(settlement.netPayable)) throw new Error('NIDHI_SETTLEMENT_LIABILITY_REQUIRED');
+  if (unclaimed && !await tx.nidhiFinancialEvent.findFirst({ where: {
+    ...scope, kind: 'maturity_unclaimed', sourceRef: `settle-unclaimed-${settlement.id}`.slice(0, 128),
+    subjectRef: settlement.accountId, businessDate: { lte: date }, reversal: { is: null },
+  }, select: { id: true } })) throw new Error('NIDHI_SETTLEMENT_LIABILITY_REQUIRED');
 
   const { event: payoutEvent } = await postNidhiSandboxEventInTx(tx, actor, matrix, {
-    kind: 'maturity_paid',
+    kind,
     subjectRef: settlement.accountId,
-    sourceRef: `settle-pay-${settlement.id}`.slice(0, 128),
+    sourceRef: sourceRef.slice(0, 128),
     sequence: 1,
     businessDate: parsed.businessDate,
     decisionId: parsed.decisionId,
     settlementLineId: parsed.settlementLineId,
     components: { amount: settlement.netPayable.toFixed(2) },
-  });
+  }, { allowUnclaimedMaturityPayment: unclaimed });
 
   await releaseNidhiDepositReservationInTx(tx, actor, {
     accountId: settlement.accountId,
@@ -541,6 +583,11 @@ export async function settleNidhiMaturityPayoutInTx(
   });
 
   return { settlement: updated, replayed: false };
+}
+
+export function settleNidhiUnclaimedMaturity(actor: Actor, matrix: NidhiPostingMatrix, input: z.input<typeof unclaimedPayoutSchema>) {
+  const parsed = unclaimedPayoutSchema.parse(input);
+  return runNidhiLedgerTransaction((tx) => settleNidhiDepositPayableInTx(tx, actor, matrix, parsed));
 }
 
 export function settleNidhiMaturityPayout(
