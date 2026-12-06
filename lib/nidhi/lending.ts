@@ -1046,6 +1046,24 @@ export async function sanctionNidhiSecuredLoanInTx(
     },
   });
 
+  await tx.auditLog.create({
+    data: {
+      tenantId,
+      userId: actor.userId,
+      action: 'nidhi_secured_loan_sanctioned',
+      entityType: 'loan',
+      entityId: createdLoan.id,
+      newValue: JSON.stringify({
+        loanCode: createdLoan.loanCode,
+        collateralClass: input.collateralClass,
+        collateralId: input.collateralId,
+        principal: input.requestedPrincipal,
+        sanctionDecisionId: input.decisionId,
+        quoteHash,
+      }),
+    },
+  });
+
   return createdLoan;
 }
 
@@ -1121,6 +1139,23 @@ export async function fundNidhiSecuredLoanInTx(
       collateralDetails: JSON.stringify({ ...existingDetails, lienStatus: 'ACTIVE', fundingEventId: event.id }),
     },
   });
+
+  await tx.auditLog.create({
+    data: {
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      action: 'nidhi_secured_loan_funded',
+      entityType: 'loan',
+      entityId: loan.id,
+      oldValue: loan.status,
+      newValue: JSON.stringify({
+        loanCode: loan.loanCode,
+        fundingDecisionId: input.fundingDecisionId,
+        fundingEventId: event.id,
+        settlementLineId: input.settlementLineId,
+      }),
+    },
+  });
   return { loan: updatedLoan, event };
 }
 
@@ -1166,10 +1201,40 @@ export async function settleNidhiSecuredLoanInTx(
     where: { id: input.loanId, ...scope, deletedAt: null },
     include: { instalments: true },
   });
-  if (!loan || !['active', 'overdue'].includes(loan.status)) {
+  if (!loan) {
     throw new Error('NIDHI_LOAN_NOT_ACTIVE_FOR_SETTLEMENT');
   }
   await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
+
+  const securedLoan = await tx.nidhiSecuredLoan.findFirst({
+    where: { loanId: loan.id, ...scope },
+  });
+
+  if (loan.status === 'closed') {
+    if (
+      !securedLoan ||
+      securedLoan.collateralReleaseStatus !== 'RELEASED' ||
+      securedLoan.closureDecisionId !== input.closureDecisionId ||
+      securedLoan.releasedById !== input.releasedById ||
+      !securedLoan.fundingEventId
+    ) {
+      throw new Error('NIDHI_LOAN_CLOSURE_CONFLICT');
+    }
+    const replayIntentRef = buildNidhiLoanClosureIntent(actor, {
+      loanId: loan.id,
+      loanCode: loan.loanCode,
+      collateralClass: securedLoan.collateralClass,
+      collateralId: securedLoan.collateralId,
+      fundingEventId: securedLoan.fundingEventId,
+      releasedById: input.releasedById,
+    });
+    await requireNidhiSandboxDecision(tx, actor, input.closureDecisionId, loan.id, 'recoverLoan', replayIntentRef);
+    return loan;
+  }
+
+  if (!['active', 'overdue'].includes(loan.status)) {
+    throw new Error('NIDHI_LOAN_NOT_ACTIVE_FOR_SETTLEMENT');
+  }
   if ((loan.outstandingPrincipal ?? loan.principal).gt(0)) {
     throw new Error('NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS');
   }
@@ -1179,9 +1244,15 @@ export async function settleNidhiSecuredLoanInTx(
   );
   if (unpaid) throw new Error('NIDHI_LOAN_UNPAID_INSTALMENTS_REMAIN');
 
-  const securedLoan = await tx.nidhiSecuredLoan.findFirst({
-    where: { loanId: loan.id, ...scope },
+  const unpaidPenalties = await tx.penalty.count({
+    where: {
+      loanId: loan.id,
+      loan: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+      status: { notIn: ['paid', 'waived'] },
+    },
   });
+  if (unpaidPenalties > 0) throw new Error('NIDHI_LOAN_UNPAID_PENALTIES_REMAIN');
+
   if (!securedLoan || securedLoan.collateralReleaseStatus !== 'ACTIVE' || !securedLoan.fundingEventId) {
     throw new Error('NIDHI_COLLATERAL_RELEASE_STATE_INVALID');
   }
@@ -1232,7 +1303,7 @@ export async function settleNidhiSecuredLoanInTx(
   });
 
   const existingDetails = loan.collateralDetails ? (JSON.parse(loan.collateralDetails) as Record<string, unknown>) : {};
-  return tx.loan.update({
+  const closedLoan = await tx.loan.update({
     where: { id: loan.id },
     data: {
       status: 'closed',
@@ -1241,4 +1312,24 @@ export async function settleNidhiSecuredLoanInTx(
       collateralDetails: JSON.stringify({ ...existingDetails, lienStatus: 'RELEASED', releasedAt: releasedAt.toISOString() }),
     },
   });
+
+  await tx.auditLog.create({
+    data: {
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      action: 'nidhi_secured_loan_settled',
+      entityType: 'loan',
+      entityId: loan.id,
+      oldValue: loan.status,
+      newValue: JSON.stringify({
+        loanCode: loan.loanCode,
+        closureDecisionId: input.closureDecisionId,
+        collateralClass: securedLoan.collateralClass,
+        collateralId: securedLoan.collateralId,
+        releasedById: input.releasedById,
+      }),
+    },
+  });
+
+  return closedLoan;
 }

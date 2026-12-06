@@ -374,11 +374,25 @@ export async function computeEffectiveDepositLiabilityInTx(
     .minus(settledRenewed._sum.interestAlreadyPaid ?? 0);
 
   const net = gross.minus(paidInt).minus(settledPaidAmt).minus(settledRenewedAmt);
-  return (net.isNegative() ? new Prisma.Decimal(0) : net).toFixed(2);
+  return net.toFixed(2);
 }
 
 function extractEventComponentAmount(allocation: Prisma.JsonValue, keys: string[]): Prisma.Decimal {
-  if (!allocation || typeof allocation !== 'object' || Array.isArray(allocation)) return new Prisma.Decimal(0);
+  if (!allocation) return new Prisma.Decimal(0);
+  if (Array.isArray(allocation)) {
+    let sum = new Prisma.Decimal(0);
+    for (const item of allocation) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const entry = item as Record<string, unknown>;
+      const comp = entry.component;
+      const amt = entry.amount;
+      if (typeof comp === 'string' && keys.includes(comp) && (typeof amt === 'string' || typeof amt === 'number')) {
+        sum = sum.plus(amt);
+      }
+    }
+    return sum;
+  }
+  if (typeof allocation !== 'object') return new Prisma.Decimal(0);
   const obj = allocation as Record<string, unknown>;
   const comps = (obj.components && typeof obj.components === 'object' && !Array.isArray(obj.components)
     ? obj.components
@@ -536,54 +550,132 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
   const asOfDt = new Date(`${asOfDate}T00:00:00.000Z`);
 
   return prisma.$transaction(async (tx) => {
-    const [memberCount, policyVersion, approvedInput, activeLoans] = await Promise.all([
-      tx.nidhiMemberProfile.count({
-        where: { tenantId: actor.tenantId, appType: actor.appType, membershipStatus: 'approved' },
-      }),
-      tx.nidhiPolicyVersion.findFirst({
-        where: {
-          tenantId: actor.tenantId,
-          appType: actor.appType,
-          appliesFrom: { lte: now },
-          appliesUntil: { gt: now },
-          approval: { isNot: null },
-        },
-        orderBy: { appliesFrom: 'desc' },
-        select: { versionCode: true },
-      }),
-      tx.nidhiStatutoryInput.findFirst({
-        where: {
-          tenantId: actor.tenantId,
-          appType: actor.appType,
-          approvedAt: { not: null },
-          effectiveFrom: { lte: asOfDt },
-          effectiveTo: { gt: asOfDt },
-        },
-        orderBy: { approvedAt: 'desc' },
-      }),
-      tx.loan.findMany({
-        where: {
-          tenantId: actor.tenantId,
-          appType: actor.appType,
-          status: { in: ['active', 'overdue', 'npa'] },
-          deletedAt: null,
-        },
-        select: { principal: true, outstandingPrincipal: true, npaDaysOverdue: true, isSecured: true },
-      }),
-    ]);
+    const asOfEndOfDay = new Date(asOfDt.getTime() + 86_399_999);
+    const [memberCount, policyVersion, approvedInput, candidateLoans, effectiveLoanEvents, anyFundedLoanRefs] =
+      await Promise.all([
+        tx.nidhiMemberProfile.count({
+          where: { tenantId: actor.tenantId, appType: actor.appType, membershipStatus: 'approved' },
+        }),
+        tx.nidhiPolicyVersion.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            appliesFrom: { lte: now },
+            appliesUntil: { gt: now },
+            approval: { isNot: null },
+          },
+          orderBy: { appliesFrom: 'desc' },
+          select: { versionCode: true },
+        }),
+        tx.nidhiStatutoryInput.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            approvedAt: { not: null },
+            effectiveFrom: { lte: asOfDt },
+            effectiveTo: { gt: asOfDt },
+          },
+          orderBy: { approvedAt: 'desc' },
+        }),
+        tx.loan.findMany({
+          where: {
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            startDate: { lte: asOfEndOfDay },
+            status: { not: 'sanctioned' },
+            deletedAt: null,
+          },
+          select: {
+            id: true,
+            principal: true,
+            outstandingPrincipal: true,
+            npaDaysOverdue: true,
+            isSecured: true,
+            status: true,
+            instalments: {
+              orderBy: { instalmentNo: 'asc' },
+              select: { dueDate: true, dueAmount: true },
+            },
+          },
+        }),
+        tx.nidhiFinancialEvent.findMany({
+          where: {
+            ...effectiveNidhiEventWhere(actor.tenantId, actor.appType, asOfDt),
+            kind: { in: ['loan_funded', 'loan_repaid', 'mixed_collection'] },
+            reversesEventId: null,
+          },
+          select: { kind: true, subjectRef: true, allocation: true },
+        }),
+        tx.nidhiFinancialEvent.findMany({
+          where: {
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            kind: 'loan_funded',
+          },
+          select: { subjectRef: true },
+        }),
+      ]);
+
+    const everFundedLoanIds = new Set(anyFundedLoanRefs.map((r) => r.subjectRef));
+    const fundedAsOfByLoan = new Map<string, Prisma.Decimal>();
+    const repaidPrinAsOfByLoan = new Map<string, Prisma.Decimal>();
+    const repaidTotalAsOfByLoan = new Map<string, Prisma.Decimal>();
+    for (const ev of effectiveLoanEvents) {
+      if (ev.kind === 'loan_funded') {
+        const amt = extractEventComponentAmount(ev.allocation, ['principal']);
+        fundedAsOfByLoan.set(ev.subjectRef, (fundedAsOfByLoan.get(ev.subjectRef) ?? new Prisma.Decimal(0)).plus(amt));
+      } else {
+        const prin = extractEventComponentAmount(ev.allocation, ['principal']);
+        const intr = extractEventComponentAmount(ev.allocation, ['interest']);
+        repaidPrinAsOfByLoan.set(
+          ev.subjectRef,
+          (repaidPrinAsOfByLoan.get(ev.subjectRef) ?? new Prisma.Decimal(0)).plus(prin),
+        );
+        repaidTotalAsOfByLoan.set(
+          ev.subjectRef,
+          (repaidTotalAsOfByLoan.get(ev.subjectRef) ?? new Prisma.Decimal(0)).plus(prin).plus(intr),
+        );
+      }
+    }
 
     let derivedNpaGrossPaise = BigInt(0);
     let derivedNpaProvPaise = BigInt(0);
     let derivedLoanPrincipalPaise = BigInt(0);
-    for (const l of activeLoans) {
-      const outStr = (l.outstandingPrincipal ?? l.principal).toFixed(2);
+    for (const l of candidateLoans) {
+      let histOutstandingDec: Prisma.Decimal;
+      let histDaysOverdue = 0;
+
+      if (everFundedLoanIds.has(l.id)) {
+        const funded = fundedAsOfByLoan.get(l.id) ?? new Prisma.Decimal(0);
+        if (funded.lte(0)) continue; // Funded after asOfDt or reversed on/before asOfDt
+        const repaidPrin = repaidPrinAsOfByLoan.get(l.id) ?? new Prisma.Decimal(0);
+        histOutstandingDec = funded.minus(repaidPrin);
+        if (histOutstandingDec.lte(0)) continue; // Fully repaid by asOfDt
+
+        let remRepaid = repaidTotalAsOfByLoan.get(l.id) ?? new Prisma.Decimal(0);
+        for (const inst of l.instalments) {
+          if (inst.dueDate > asOfEndOfDay) break;
+          if (remRepaid.gte(inst.dueAmount)) {
+            remRepaid = remRepaid.minus(inst.dueAmount);
+            continue;
+          }
+          histDaysOverdue = Math.max(0, Math.floor((asOfDt.getTime() - inst.dueDate.getTime()) / 86_400_000));
+          break;
+        }
+      } else {
+        if (!['active', 'overdue', 'npa'].includes(l.status)) continue;
+        histOutstandingDec = l.outstandingPrincipal ?? l.principal;
+        histDaysOverdue = l.npaDaysOverdue;
+      }
+
+      const outStr = histOutstandingDec.toFixed(2);
       derivedLoanPrincipalPaise += parsePaise(outStr, 'outstandingPrincipal');
       const cls = classifyNidhiLoanNpa({
-        daysOverdue: l.npaDaysOverdue,
+        daysOverdue: histDaysOverdue,
         outstandingPrincipal: outStr,
         isSecured: l.isSecured,
       });
-      if (l.npaDaysOverdue > 90) {
+      if (histDaysOverdue > 90) {
         derivedNpaGrossPaise += parsePaise(outStr, 'outstandingPrincipal');
       }
       derivedNpaProvPaise += parsePaise(cls.provisionAmount, 'provisionAmount');
@@ -631,9 +723,31 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
     });
 
     const extraReasons: string[] = [];
+    if (
+      new Prisma.Decimal(currentEffectiveDeposits).isNegative() ||
+      new Prisma.Decimal(historicalEffectiveDeposits).isNegative()
+    ) {
+      extraReasons.push('NEGATIVE_DEPOSIT_LIABILITY_DETECTED');
+    }
     if (ledgerReconciliation.depositDiscrepancy) extraReasons.push('LEDGER_DEPOSIT_LIABILITY_DISCREPANCY');
     if (ledgerReconciliation.historicalDepositDiscrepancy) extraReasons.push('LEDGER_HISTORICAL_DEPOSIT_DISCREPANCY');
     if (ledgerReconciliation.loanPrincipalDiscrepancy) extraReasons.push('LEDGER_LOAN_PRINCIPAL_DISCREPANCY');
+
+    const derivedNpaGrossStr = formatPaise(derivedNpaGrossPaise);
+    const derivedNpaProvStr = formatPaise(derivedNpaProvPaise);
+    const npaGrossDifference = approvedInput
+      ? approvedInput.npaGrossAmount.minus(derivedNpaGrossStr).toFixed(2)
+      : '0.00';
+    const npaProvisionDifference = approvedInput
+      ? approvedInput.npaProvisionHeld.minus(derivedNpaProvStr).toFixed(2)
+      : '0.00';
+    if (approvedInput && npaGrossDifference !== '0.00') {
+      extraReasons.push('STATUTORY_NPA_DERIVED_DISCREPANCY');
+    }
+    if (approvedInput && npaProvisionDifference !== '0.00') {
+      extraReasons.push('STATUTORY_PROVISION_DERIVED_DISCREPANCY');
+    }
+
     const reviewReasons = [...snapshot.reviewReasons, ...extraReasons];
 
     return {
@@ -641,10 +755,14 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
       overallStatus: reviewReasons.length > 0 ? ('REVIEW_REQUIRED' as const) : ('COMPLIANT' as const),
       reviewReasons,
       ledgerReconciliation,
+      statutoryVsDerivedDifferences: {
+        npaGrossDifference,
+        npaProvisionDifference,
+      },
       statutoryInputId: approvedInput?.id ?? null,
       derivedLoanPrincipalOutstanding: formatPaise(derivedLoanPrincipalPaise),
-      derivedLoanNpaGross: formatPaise(derivedNpaGrossPaise),
-      derivedLoanProvision: formatPaise(derivedNpaProvPaise),
+      derivedLoanNpaGross: derivedNpaGrossStr,
+      derivedLoanProvision: derivedNpaProvStr,
       dataAvailable: Boolean(approvedInput),
       executionAllowed: false as const,
     };

@@ -504,6 +504,15 @@ export async function postNidhiLoanRepaymentInTx(
     let remainingToApply = totalPaidPaise;
     let paidCountDelta = 0;
     let allInstalmentsSettled = true;
+    let sumPrincipalApplied = BigInt(0);
+    let sumInterestApplied = BigInt(0);
+    const instalmentAllocations: Array<{
+      instalmentId: string;
+      instalmentNo: number;
+      appliedAmount: string;
+      principalApplied: string;
+      interestApplied: string;
+    }> = [];
     for (const inst of loan.instalments) {
       if (inst.status === 'paid' || inst.status === 'waived') continue;
       const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
@@ -515,6 +524,15 @@ export async function postNidhiLoanRepaymentInTx(
         continue;
       }
       const apply = remainingToApply < unpaid ? remainingToApply : unpaid;
+      const instInt = parsePaise(inst.interestComponent?.toFixed(2) ?? '0.00', 'interestComponent');
+      const alreadyPaidInt = recPaise < instInt ? recPaise : instInt;
+      const unpaidInt = instInt - alreadyPaidInt;
+      const clampedUnpaidInt = unpaid < unpaidInt ? unpaid : unpaidInt;
+      const intPortion = apply < clampedUnpaidInt ? apply : clampedUnpaidInt;
+      const prinPortion = apply - intPortion;
+      sumInterestApplied += intPortion;
+      sumPrincipalApplied += prinPortion;
+
       const newRec = recPaise + apply;
       const fullyPaid = newRec >= duePaise;
       if (fullyPaid) paidCountDelta += 1;
@@ -528,10 +546,23 @@ export async function postNidhiLoanRepaymentInTx(
           paymentMode: input.paymentMode ?? 'cash',
         },
       });
+      instalmentAllocations.push({
+        instalmentId: inst.id,
+        instalmentNo: inst.instalmentNo,
+        appliedAmount: formatPaise(apply),
+        principalApplied: formatPaise(prinPortion),
+        interestApplied: formatPaise(intPortion),
+      });
       remainingToApply -= apply;
     }
-    if (loan.instalments.length > 0 && remainingToApply !== BigInt(0)) {
-      throw new Error('NIDHI_ALLOCATION_BREAKDOWN_MISMATCH');
+    if (
+      loan.instalments.length > 0 &&
+      (remainingToApply !== BigInt(0) || sumPrincipalApplied !== pPaise || sumInterestApplied !== iPaise)
+    ) {
+      throw new Error('NIDHI_ALLOCATION_RECONCILIATION_ERROR');
+    }
+    if (nextOutstanding < BigInt(0)) {
+      throw new Error('NIDHI_ALLOCATION_RECONCILIATION_ERROR');
     }
 
     const securedLoan = loan.isSecured
@@ -559,6 +590,25 @@ export async function postNidhiLoanRepaymentInTx(
         paidCount: { increment: paidCountDelta },
         status: canCloseOnRepayment ? 'closed' : loan.status,
         closedAt: canCloseOnRepayment ? new Date() : loan.closedAt,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_loan_repayment_allocated',
+        entityType: 'loan',
+        entityId: loan.id,
+        newValue: JSON.stringify({
+          eventId: result.event.id,
+          journalEntryId: result.event.journalEntryId,
+          principal: input.principal,
+          interest: input.interest ?? '0.00',
+          paymentMode: input.paymentMode ?? 'cash',
+          businessDate: input.businessDate,
+          instalmentAllocations,
+        }),
       },
     });
   }

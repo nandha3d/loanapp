@@ -54,8 +54,24 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
   });
   await prisma.tenantSubscription.upsert({
     where: { tenantId },
-    update: { status: 'active', plan: 'pro' },
-    create: { tenantId, status: 'active', plan: 'pro', enabledModules: 'microlending' },
+    update: { status: 'active', plan: 'pro', premiumAccountingEnabled: true, enabledModules: '["microlending"]' },
+    create: { tenantId, status: 'active', plan: 'pro', premiumAccountingEnabled: true, enabledModules: '["microlending"]' },
+  });
+  await prisma.user.upsert({
+    where: { id: 'e2e-checker-user' },
+    update: { tenantId, appType, role: 'superadmin', status: 'active', deletedAt: null, passwordHash },
+    create: {
+      id: 'e2e-checker-user',
+      tenantId,
+      appType,
+      name: 'E2E Checker',
+      email: 'e2e-checker@synthetic.local',
+      phone: '9000000102',
+      username: 'e2e_checker',
+      passwordHash,
+      role: 'superadmin',
+      status: 'active',
+    },
   });
   const branch = await prisma.branch.upsert({
     where: { id: 'e2e-branch-north' },
@@ -69,6 +85,10 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       enabledModules: 'microlending',
       superadminId: 'e2e-checker-user',
     },
+  });
+  await prisma.user.update({
+    where: { id: 'e2e-checker-user' },
+    data: { branchId: branch.id },
   });
 
   await prisma.user.upsert({
@@ -85,23 +105,6 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       username: 'e2e_maker',
       passwordHash,
       role: 'admin',
-      status: 'active',
-    },
-  });
-  await prisma.user.upsert({
-    where: { id: 'e2e-checker-user' },
-    update: { tenantId, appType, branchId: branch.id, role: 'superadmin', status: 'active', deletedAt: null, passwordHash },
-    create: {
-      id: 'e2e-checker-user',
-      tenantId,
-      appType,
-      branchId: branch.id,
-      name: 'E2E Checker',
-      email: 'e2e-checker@synthetic.local',
-      phone: '9000000102',
-      username: 'e2e_checker',
-      passwordHash,
-      role: 'superadmin',
       status: 'active',
     },
   });
