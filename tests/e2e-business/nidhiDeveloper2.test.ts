@@ -39,13 +39,16 @@ import {
   quoteNidhiCollectionFromServer,
 } from '../../lib/nidhi/collections';
 import {
+  approveNidhiCashVarianceAndCloseInTx,
   buildNidhiDayCloseApprovalIntent,
+  buildNidhiDayReopenApprovalIntent,
   executeNidhiBusinessDayCloseInTx,
   openNidhiTellerSessionInTx,
   postNidhiCashHandoverInTx,
   presentNidhiChequeInstrumentInTx,
   receiveNidhiChequeInstrumentInTx,
   recordNidhiTellerMovementInTx,
+  reopenNidhiBusinessDayInTx,
   settleNidhiChequeInstrumentInTx,
 } from '../../lib/nidhi/teller';
 import { evaluateNidhiApprovalFromServer } from '../../lib/nidhi/approvals';
@@ -920,6 +923,76 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS/,
   );
 
+  // Concurrent identical sanction requests resolve cleanly without duplicate loan rows
+  const concurrentSanctions = await Promise.all([
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'NL-FD-001',
+        customerId: member.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 14.0,
+        startDate: date,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: version.id,
+        decisionId: sanctionDec.id,
+      }),
+    ),
+  ]);
+  assert.equal(concurrentSanctions[0].id, sanctionedLoan.id);
+  assert.equal(concurrentSanctions[1].id, sanctionedLoan.id);
+
+  // Duplicate FD pledge for another loan code is rejected while reservation is active
+  const dupFdIntent = buildNidhiLoanSanctionIntent(checkerActor, {
+    loanCode: 'NL-FD-DUP',
+    customerId: member.id,
+    collateralClass: 'FD_LIEN',
+    collateralId: fdAccount.id,
+    requestedPrincipal: '10000.00',
+    tenureMonths: 6,
+    annualRatePct: 14.0,
+    startDate: date,
+    lendingTermsId: fdTerms.id,
+    policyVersionId: version.id,
+  });
+  const dupFdDec = await makeDecision('NL-FD-DUP', 'sanctionSecuredLoan', dupFdIntent);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanCode: 'NL-FD-DUP',
+          customerId: member.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: fdAccount.id,
+          requestedPrincipal: '10000.00',
+          tenureMonths: 6,
+          annualRatePct: 14.0,
+          startDate: date,
+          lendingTermsId: fdTerms.id,
+          policyVersionId: version.id,
+          decisionId: dupFdDec.id,
+        }),
+      ),
+    /NIDHI_(DEPOSIT_ENCUMBERED|FD_ALREADY_LIENED_CONCURRENT_PLEDGE)/,
+  );
+
   // Pay off full loan obligations via actual repayment transaction; secured loan stays active until collateral release
   const fullPayoffTotal = sanctionedLoan.totalPayable!.toFixed(2);
   const fullAlloc = await prisma.$transaction((tx) =>
@@ -951,6 +1024,32 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   const securedBeforeRelease = await prisma.nidhiSecuredLoan.findUniqueOrThrow({ where: { loanId: sanctionedLoan.id } });
   assert.equal(securedBeforeRelease.collateralReleaseStatus, 'ACTIVE');
 
+  // Unpaid penalty blocks closure until settled/waived
+  const pendingPenalty = await prisma.penalty.create({
+    data: {
+      loanId: sanctionedLoan.id,
+      customerId: member.id,
+      missedDays: 5,
+      grossPenalty: '250.00',
+      status: 'pending',
+    },
+  });
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanId: sanctionedLoan.id,
+          closureDecisionId: closureDec.id,
+          releasedById: checker.id,
+        }),
+      ),
+    /NIDHI_LOAN_UNPAID_PENALTIES_REMAIN/,
+  );
+  await prisma.penalty.update({
+    where: { id: pendingPenalty.id },
+    data: { status: 'waived', waivedAmount: '250.00' },
+  });
+
   const closedLoan = await runNidhiLedgerTransaction((tx) =>
     settleNidhiSecuredLoanInTx(tx, checkerActor, {
       loanId: sanctionedLoan.id,
@@ -959,12 +1058,39 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(closedLoan.status, 'closed');
+  // Idempotent closure replay succeeds; conflicting closure actor fails
+  const replayedClose = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiSecuredLoanInTx(tx, checkerActor, {
+      loanId: sanctionedLoan.id,
+      closureDecisionId: closureDec.id,
+      releasedById: checker.id,
+    }),
+  );
+  assert.equal(replayedClose.status, 'closed');
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanId: sanctionedLoan.id,
+          closureDecisionId: closureDec.id,
+          releasedById: maker.id,
+        }),
+      ),
+    /NIDHI_LOAN_CLOSURE_CONFLICT/,
+  );
   const securedRecord = await prisma.nidhiSecuredLoan.findUniqueOrThrow({ where: { loanId: sanctionedLoan.id } });
   assert.equal(securedRecord.collateralReleaseStatus, 'RELEASED');
   const releasedRes = await prisma.nidhiDepositReservation.findFirst({
     where: { accountId: fdAccount.id, referenceId: sanctionedLoan.id },
   });
   assert.equal(releasedRes?.status, 'RELEASED');
+  const loanAudits = await prisma.auditLog.findMany({
+    where: { tenantId, entityType: 'loan', entityId: sanctionedLoan.id },
+  });
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_sanctioned'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_funded'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_loan_repayment_allocated'));
+  assert.ok(loanAudits.some((a) => a.action === 'nidhi_secured_loan_settled'));
 
   // B2 Findings 4-7: Same-member target validation, persistent receipt replay, no duplicate teller movements, derived loan obligations
   const branchCashAcct = await prisma.branchCashAccount.create({
@@ -1255,6 +1381,124 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_DUPLICATE_TELLER_MOVEMENT_CONFLICT/,
   );
 
+  // Partial instalment interest allocation: 1st partial pays interest first, 2nd partial does NOT re-allocate paid interest
+  const partialLoan = await prisma.loan.create({
+    data: {
+      tenantId,
+      appType,
+      branchId: north.id,
+      customerId: member.id,
+      loanCode: 'NL-PARTIAL-01',
+      principal: '10000.00',
+      outstandingPrincipal: '10000.00',
+      deduction: '0.00',
+      disbursed: '10000.00',
+      frequency: 'monthly',
+      startDate: date,
+      perInstalment: '5100.00',
+      penaltyRate: '0.00',
+      totalInstalments: 2,
+      tenure: 2,
+      status: 'active',
+      instalments: {
+        create: [
+          {
+            instalmentNo: 1,
+            dueDate: date,
+            dueAmount: '5100.00',
+            principalComponent: '5000.00',
+            interestComponent: '100.00',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+          {
+            instalmentNo: 2,
+            dueDate: date,
+            dueAmount: '5050.00',
+            principalComponent: '5000.00',
+            interestComponent: '50.00',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+        ],
+      },
+    },
+  });
+  const part1Alloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, partialLoan.id, '150.00'),
+  );
+  assert.equal(part1Alloc.interestAmt, '100.00');
+  assert.equal(part1Alloc.principalAmt, '50.00');
+  const part1Dec = await makeDecision(
+    partialLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'rep-part-1',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: partialLoan.id,
+      components: { principal: part1Alloc.principalAmt, interest: part1Alloc.interestAmt },
+    }),
+  );
+  await runNidhiLedgerTransaction((tx) =>
+    postNidhiLoanRepaymentInTx(tx, checkerActor, matrix, {
+      sourceRef: 'rep-part-1',
+      sequence: 1,
+      businessDate: day,
+      decisionId: part1Dec.id,
+      loanId: partialLoan.id,
+      principal: part1Alloc.principalAmt,
+      interest: part1Alloc.interestAmt,
+    }),
+  );
+  const part2Alloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, partialLoan.id, '200.00'),
+  );
+  assert.equal(part2Alloc.interestAmt, '0.00', 'Already-paid interest must not be re-allocated');
+  assert.equal(part2Alloc.principalAmt, '200.00');
+
+  // Multi-instalment spanning allocation (remaining inst 1 = 4950.00 + inst 2 partial 100.00 = 5050.00)
+  const multiAlloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, partialLoan.id, '5050.00'),
+  );
+  assert.equal(multiAlloc.interestAmt, '50.00');
+  assert.equal(multiAlloc.principalAmt, '5000.00');
+
+  // Cross-branch collection rejected
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiUnifiedBranchCashCollectionInTx(tx, { ...checkerActor, branchId: south.id }, matrix, {
+          memberProfileId: memberProfile.id,
+          requestId: 'nuc-cross-branch',
+          collectionDate: day,
+          children: [{ targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-xb-1', amount: '100.00', decisionId: colDec.id }],
+        }),
+      ),
+    /NIDHI_/,
+  );
+
+  // Atomic multi-item collection rollback: valid 1st item rolls back when 2nd item fails
+  const cashBeforeRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+          memberProfileId: memberProfile.id,
+          requestId: 'nuc-rollback-001',
+          collectionDate: day,
+          children: [
+            { targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-rb-1', amount: '100.00', decisionId: colDec.id },
+            { targetType: 'loan', targetId: 'nonexistent-loan-id', requestKey: 'nuc-rb-2', amount: '100.00', decisionId: colDec.id },
+          ],
+        }),
+      ),
+    /NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH/,
+  );
+  const cashAfterRollback = (await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } })).balance.toFixed(2);
+  assert.equal(cashAfterRollback, cashBeforeRollback);
+
   // B3/B4 Findings 8-10: Cheque persistence/clearance/compensating return, day-end derived totals & locking
   const cheque = await prisma.$transaction((tx) =>
     receiveNidhiChequeInstrumentInTx(tx, checkerActor, {
@@ -1279,6 +1523,49 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       status: 'unmatched',
     },
   });
+
+  // Cross-module bank line reuse rejected (FD funding bank line already has nidhiEvent)
+  const chqCrossModDec = await makeDecision(
+    colLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'chq-xmod-001',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: colLoan.id,
+      components: { principal: '500.00' },
+    }),
+  );
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+          chequeId: cheque.id,
+          sourceRef: 'chq-xmod-001',
+          sequence: 1,
+          businessDate: day,
+          decisionId: chqCrossModDec.id,
+          outcome: 'CLEARED',
+          settlementLineId: fdBankLine.id,
+        }),
+      ),
+    /NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED/,
+  );
+
+  // Concurrent cheque clearance on identical bank evidence: one clears, second rejects
+  const chqConc = await prisma.$transaction((tx) =>
+    receiveNidhiChequeInstrumentInTx(tx, checkerActor, {
+      chequeNumber: 'CHQ-D2-CONC',
+      bankName: 'Synthetic Bank',
+      chequeDate: day,
+      memberProfileId: memberProfile.id,
+      loanId: colLoan.id,
+      principalAmt: '500.00',
+      interestAmt: '0.00',
+    }),
+  );
+  await prisma.$transaction((tx) => presentNidhiChequeInstrumentInTx(tx, checkerActor, chqConc.id));
   const chqClearIntent = nidhiPostingIntentRef(checkerActor, matrix, {
     sourceRef: 'chq-clr-001',
     sequence: 1,
@@ -1288,17 +1575,49 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     components: { principal: '500.00' },
   });
   const chqClearDec = await makeDecision(colLoan.id, 'repayLoan', chqClearIntent);
-  const clearedCheque = await runNidhiLedgerTransaction((tx) =>
-    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
-      chequeId: cheque.id,
-      sourceRef: 'chq-clr-001',
+  const chqConcDec = await makeDecision(
+    colLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'chq-clr-conc',
       sequence: 1,
       businessDate: day,
-      decisionId: chqClearDec.id,
-      outcome: 'CLEARED',
-      settlementLineId: chqBankLine.id,
+      kind: 'loan_repaid',
+      subjectRef: colLoan.id,
+      components: { principal: '500.00' },
     }),
   );
+  const concClearResults = await Promise.allSettled([
+    runNidhiLedgerTransaction((tx) =>
+      settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+        chequeId: cheque.id,
+        sourceRef: 'chq-clr-001',
+        sequence: 1,
+        businessDate: day,
+        decisionId: chqClearDec.id,
+        outcome: 'CLEARED',
+        settlementLineId: chqBankLine.id,
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+        chequeId: chqConc.id,
+        sourceRef: 'chq-clr-conc',
+        sequence: 1,
+        businessDate: day,
+        decisionId: chqConcDec.id,
+        outcome: 'CLEARED',
+        settlementLineId: chqBankLine.id,
+      }),
+    ),
+  ]);
+  const fulfilledClear = concClearResults.filter((r) => r.status === 'fulfilled');
+  const rejectedClear = concClearResults.filter((r) => r.status === 'rejected');
+  assert.equal(fulfilledClear.length, 1);
+  assert.equal(rejectedClear.length, 1);
+  // Normalize deterministic cheque state if chqConc won the race by ensuring `cheque` vs `chqConc` handle
+  const activeClearedCheque = fulfilledClear[0].value.cheque;
+  const clearedCheque = fulfilledClear[0].value;
   assert.equal(clearedCheque.status, 'CLEARED');
   const consumedChqLine = await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: chqBankLine.id } });
   assert.equal(consumedChqLine.status, 'matched');
@@ -1344,7 +1663,7 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED/,
   );
 
-  // Compensating cheque return restores loan principal, totalCollected, and instalment allocations
+  // Compensating cheque return restores loan principal, totalCollected, and instalment allocations; exact replay succeeds; conflicting reason rejects
   const chqRevIntent = nidhiReversalIntentRef(checkerActor, {
     sourceRef: 'chq-ret-001',
     sequence: 1,
@@ -1354,7 +1673,7 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   const chqRevDec = await makeDecision(colLoan.id, 'correctFinancialEvent', chqRevIntent);
   const returnedCheque = await runNidhiLedgerTransaction((tx) =>
     settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
-      chequeId: cheque.id,
+      chequeId: activeClearedCheque.id,
       sourceRef: 'chq-ret-001',
       sequence: 1,
       businessDate: day,
@@ -1364,6 +1683,33 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(returnedCheque.status, 'RETURNED');
+  const replayedReturn = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: activeClearedCheque.id,
+      sourceRef: 'chq-ret-001',
+      sequence: 1,
+      businessDate: day,
+      decisionId: chqRevDec.id,
+      outcome: 'RETURNED',
+      returnReason: 'INSUFFICIENT_FUNDS',
+    }),
+  );
+  assert.equal(replayedReturn.replayed, true);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+          chequeId: activeClearedCheque.id,
+          sourceRef: 'chq-ret-001',
+          sequence: 1,
+          businessDate: day,
+          decisionId: chqRevDec.id,
+          outcome: 'RETURNED',
+          returnReason: 'DIFFERENT_REASON',
+        }),
+      ),
+    /NIDHI_CHEQUE_RETURN_CONFLICT/,
+  );
   const loanAfterChqRet = await prisma.loan.findUniqueOrThrow({
     where: { id: colLoan.id },
     include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
@@ -1457,7 +1803,196 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   assert.equal(loanAfterChq3Ret.outstandingPrincipal?.toFixed(2), '9100.00');
   assert.equal(loanAfterChq3Ret.totalCollected.toFixed(2), '1000.00');
 
-  // Day-end close: maker cannot self-approve; cash variance blocks; independent checker approval locks day
+  // Post-collateral-release cheque return: gold-backed loan paid by cheque, collateral released, then cheque returns -> recovery exception created without silently re-liening gold
+  const goldCollat = await prisma.goldLoanCollateral.create({
+    data: {
+      tenantId,
+      branchId: north.id,
+      customerId: member.id,
+      grossWeightGrams: '20.000',
+      netWeightGrams: '18.000',
+      purityKarat: '22K',
+      assessedValue: '60000.00',
+      valuationDate: date,
+    },
+  });
+  const goldLoanIntent = buildNidhiLoanSanctionIntent(checkerActor, {
+    loanCode: 'NL-GOLD-RET',
+    customerId: member.id,
+    collateralClass: 'GOLD',
+    collateralId: goldCollat.id,
+    requestedPrincipal: '10000.00',
+    tenureMonths: 1,
+    annualRatePct: 12.0,
+    startDate: date,
+    lendingTermsId: goldTerms.id,
+    policyVersionId: version.id,
+  });
+  const goldSanctDec = await makeDecision('NL-GOLD-RET', 'sanctionSecuredLoan', goldLoanIntent);
+  const goldLoan = await runNidhiLedgerTransaction((tx) =>
+    sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+      loanCode: 'NL-GOLD-RET',
+      customerId: member.id,
+      collateralClass: 'GOLD',
+      collateralId: goldCollat.id,
+      requestedPrincipal: '10000.00',
+      tenureMonths: 1,
+      annualRatePct: 12.0,
+      startDate: date,
+      lendingTermsId: goldTerms.id,
+      policyVersionId: version.id,
+      decisionId: goldSanctDec.id,
+    }),
+  );
+  const goldFundLine = await prisma.bankStatementLine.create({
+    data: {
+      statementId: stmt.id,
+      postingDate: date,
+      description: 'Gold loan disbursement',
+      reference: 'fund-gold-ret',
+      debit: '10000.00',
+      credit: '0.00',
+      status: 'unmatched',
+    },
+  });
+  const goldFundAppDec = await makeDecision(
+    goldLoan.id,
+    'fundSecuredLoan',
+    buildNidhiLoanFundingApprovalIntent(checkerActor, {
+      loanId: goldLoan.id,
+      loanCode: goldLoan.loanCode,
+      principal: '10000.00',
+      collateralClass: 'GOLD',
+      collateralId: goldCollat.id,
+      sanctionDecisionId: goldSanctDec.id,
+      settlementLineId: goldFundLine.id,
+      businessDate: day,
+    }),
+  );
+  const goldFundLedgDec = await makeDecision(
+    goldLoan.id,
+    'fundSecuredLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'fund-gold-ret',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_funded',
+      subjectRef: goldLoan.id,
+      components: { principal: '10000.00' },
+    }),
+  );
+  const fundedGoldLoan = await runNidhiLedgerTransaction((tx) =>
+    fundNidhiSecuredLoanInTx(tx, checkerActor, matrix, {
+      loanId: goldLoan.id,
+      sourceRef: 'fund-gold-ret',
+      sequence: 1,
+      businessDate: day,
+      fundingDecisionId: goldFundAppDec.id,
+      ledgerDecisionId: goldFundLedgDec.id,
+      settlementLineId: goldFundLine.id,
+    }),
+  );
+  const goldPayoffAlloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, goldLoan.id, goldLoan.totalPayable!.toFixed(2)),
+  );
+  const goldChq = await prisma.$transaction((tx) =>
+    receiveNidhiChequeInstrumentInTx(tx, checkerActor, {
+      chequeNumber: 'CHQ-GOLD-RET',
+      bankName: 'Synthetic Bank',
+      chequeDate: day,
+      memberProfileId: memberProfile.id,
+      loanId: goldLoan.id,
+      principalAmt: goldPayoffAlloc.principalAmt,
+      interestAmt: goldPayoffAlloc.interestAmt,
+    }),
+  );
+  await prisma.$transaction((tx) => presentNidhiChequeInstrumentInTx(tx, checkerActor, goldChq.id));
+  const goldChqLine = await prisma.bankStatementLine.create({
+    data: {
+      statementId: stmt.id,
+      postingDate: date,
+      description: 'Gold payoff cheque',
+      reference: 'chq-gold-clr',
+      debit: '0.00',
+      credit: goldLoan.totalPayable!.toFixed(2),
+      status: 'unmatched',
+    },
+  });
+  const goldChqClrDec = await makeDecision(
+    goldLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'chq-gold-clr',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: goldLoan.id,
+      components: { principal: goldPayoffAlloc.principalAmt, interest: goldPayoffAlloc.interestAmt },
+    }),
+  );
+  const clearedGoldChq = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: goldChq.id,
+      sourceRef: 'chq-gold-clr',
+      sequence: 1,
+      businessDate: day,
+      decisionId: goldChqClrDec.id,
+      outcome: 'CLEARED',
+      settlementLineId: goldChqLine.id,
+    }),
+  );
+  const goldCloseDec = await makeDecision(
+    goldLoan.id,
+    'recoverLoan',
+    buildNidhiLoanClosureIntent(checkerActor, {
+      loanId: goldLoan.id,
+      loanCode: goldLoan.loanCode,
+      collateralClass: 'GOLD',
+      collateralId: goldCollat.id,
+      fundingEventId: fundedGoldLoan.event.id,
+      releasedById: checker.id,
+    }),
+  );
+  await runNidhiLedgerTransaction((tx) =>
+    settleNidhiSecuredLoanInTx(tx, checkerActor, {
+      loanId: goldLoan.id,
+      closureDecisionId: goldCloseDec.id,
+      releasedById: checker.id,
+    }),
+  );
+  const goldChqRetDec = await makeDecision(
+    goldLoan.id,
+    'correctFinancialEvent',
+    nidhiReversalIntentRef(checkerActor, {
+      sourceRef: 'chq-gold-ret',
+      sequence: 1,
+      businessDate: day,
+      originalId: clearedGoldChq.event!.id,
+    }),
+  );
+  const postReleaseReturn = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: goldChq.id,
+      sourceRef: 'chq-gold-ret',
+      sequence: 1,
+      businessDate: day,
+      decisionId: goldChqRetDec.id,
+      outcome: 'RETURNED',
+      returnReason: 'CHEQUE_DISHONOURED_POST_RELEASE',
+    }),
+  );
+  assert.equal(postReleaseReturn.recoveryExceptionRequired, true);
+  const reopenedGoldLoan = await prisma.loan.findUniqueOrThrow({ where: { id: goldLoan.id } });
+  assert.equal(reopenedGoldLoan.status, 'overdue');
+  assert.equal(reopenedGoldLoan.outstandingPrincipal?.toFixed(2), '10000.00');
+  const goldSecuredAfterRet = await prisma.nidhiSecuredLoan.findUniqueOrThrow({ where: { loanId: goldLoan.id } });
+  assert.equal(goldSecuredAfterRet.collateralReleaseStatus, 'RELEASED', 'Must NOT silently recreate released collateral lien');
+  const recoveryReq = await prisma.approvalRequest.findFirst({
+    where: { tenantId, entityType: 'loan', entityId: goldLoan.id, requestType: 'post_release_recovery_exception' },
+  });
+  assert.ok(recoveryReq, 'Post-release recovery exception ApprovalRequest must be created');
+
+  // Day-end close: maker cannot self-approve; cash variance enters EXCEPTION_REVIEW; independent variance approval or balanced close locks day; authorized reopen re-opens day
   const openSession = await prisma.nidhiTellerSession.findFirstOrThrow({
     where: { tenantId, appType, branchId: north.id },
   });
@@ -1487,16 +2022,33 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
   assert.equal(varianceClose.status, 'EXCEPTION_REVIEW');
+  const sessionInReview = await prisma.nidhiTellerSession.findUniqueOrThrow({ where: { id: openSession.id } });
+  assert.equal(sessionInReview.status, 'EXCEPTION_REVIEW');
+  assert.equal(sessionInReview.variance?.toFixed(2), '-500.00');
 
-  const closedDay = await prisma.$transaction((tx) =>
-    executeNidhiBusinessDayCloseInTx(tx, checkerActor, {
+  // Independent checker approves cash variance and closes the day
+  const varCloseIntent = buildNidhiDayCloseApprovalIntent(checkerActor, {
+    sessionId: openSession.id,
+    businessDate: day,
+    openingCash: '1000.00',
+    collectedCash: '1000.00',
+    disbursedCash: '0.00',
+    expectedClosing: '2000.00',
+    countedClosing: '1500.00',
+    receiptCount: 1,
+  });
+  const varCloseDec = await makeDecision(openSession.id, 'transferBranchCash', varCloseIntent);
+  const approvedVarClose = await prisma.$transaction((tx) =>
+    approveNidhiCashVarianceAndCloseInTx(tx, checkerActor, {
       businessDate: day,
-      closeDecisionId: dayCloseDec.id,
-      counts: [{ denomination: 500, pieceCount: 4 }], // 2000 == 2000
+      closeDecisionId: varCloseDec.id,
+      counts: [{ denomination: 500, pieceCount: 3 }],
+      remarks: 'Approved ₹500 cash shortage for review',
     }),
   );
-  assert.equal(closedDay.status, 'CLOSED');
-  assert.equal(closedDay.dayClosingLog.collectedCash.toFixed(2), '1000.00');
+  assert.equal(approvedVarClose.status, 'CLOSED');
+  assert.equal(approvedVarClose.variance, '-500.00');
+  assert.equal(approvedVarClose.dayClosingLog.collectedCash.toFixed(2), '1000.00');
 
   // Post-close movement rejected
   await assert.rejects(
@@ -1511,4 +2063,53 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
       ),
     /NIDHI_BUSINESS_DAY_ALREADY_CLOSED/,
   );
+
+  // Authorized business day reopen allows concurrent collection to proceed cleanly
+  const reopenIntent = buildNidhiDayReopenApprovalIntent(checkerActor, {
+    sessionId: openSession.id,
+    businessDate: day,
+    reason: 'Late teller correction',
+  });
+  const reopenDec = await makeDecision(openSession.id, 'transferBranchCash', reopenIntent);
+  const reopened = await prisma.$transaction((tx) =>
+    reopenNidhiBusinessDayInTx(tx, checkerActor, {
+      businessDate: day,
+      reopenDecisionId: reopenDec.id,
+      reason: 'Late teller correction',
+    }),
+  );
+  assert.equal(reopened.status, 'OPEN');
+
+  const concColDec = await makeDecision(
+    colLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'nuc-conc-loan',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: colLoan.id,
+      components: { principal: '500.00' },
+    }),
+  );
+  const concUnified = await Promise.all([
+    runNidhiLedgerTransaction((tx) =>
+      postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+        memberProfileId: memberProfile.id,
+        requestId: 'nuc-conc-001',
+        collectionDate: day,
+        children: [{ targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-conc-loan', amount: '500.00', decisionId: concColDec.id }],
+      }),
+    ),
+    runNidhiLedgerTransaction((tx) =>
+      postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+        memberProfileId: memberProfile.id,
+        requestId: 'nuc-conc-001',
+        collectionDate: day,
+        children: [{ targetType: 'loan', targetId: colLoan.id, requestKey: 'nuc-conc-loan', amount: '500.00', decisionId: concColDec.id }],
+      }),
+    ),
+  ]);
+  assert.equal(concUnified[0].receiptRef, concUnified[1].receiptRef);
+  assert.ok(concUnified.some((r) => r.replayed === false) && concUnified.some((r) => r.replayed === true));
 });

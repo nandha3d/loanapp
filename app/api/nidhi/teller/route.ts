@@ -5,9 +5,11 @@ import { nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiEdition } from '@/lib/nidhi/edition';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import {
+  approveNidhiCashVarianceAndCloseInTx,
   executeNidhiBusinessDayCloseInTx,
   openNidhiTellerSessionInTx,
   previewNidhiDayCloseFromServer,
+  reopenNidhiBusinessDayInTx,
 } from '@/lib/nidhi/teller';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 
@@ -34,6 +36,19 @@ const commandSchema = z.discriminatedUnion('command', [
     counts: z.array(countSchema).min(1),
     remarks: z.string().trim().max(255).optional(),
   }).strict(),
+  z.object({
+    command: z.literal('approveCashVarianceClose'),
+    businessDate: z.iso.date(),
+    closeDecisionId: nidhiReference,
+    counts: z.array(countSchema).min(1),
+    remarks: z.string().trim().min(1).max(255),
+  }).strict(),
+  z.object({
+    command: z.literal('reopenBusinessDay'),
+    businessDate: z.iso.date(),
+    reopenDecisionId: nidhiReference,
+    reason: z.string().trim().min(1).max(255),
+  }).strict(),
 ]);
 
 export async function POST(request: Request) {
@@ -53,7 +68,12 @@ export async function POST(request: Request) {
   const input = parsed.data;
   const role = sandboxPolicyReviewerRole(actor.userId);
   if (!role) return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
-  if (input.command === 'executeDayClose' && role !== 'checker') {
+  if (
+    (input.command === 'executeDayClose' ||
+      input.command === 'approveCashVarianceClose' ||
+      input.command === 'reopenBusinessDay') &&
+    role !== 'checker'
+  ) {
     return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
   }
 
@@ -68,6 +88,20 @@ export async function POST(request: Request) {
     if (input.command === 'previewDayClose') {
       const preview = await previewNidhiDayCloseFromServer(actor, input);
       return ok(preview);
+    }
+    if (input.command === 'approveCashVarianceClose') {
+      const result = await prisma.$transaction(
+        (tx) => approveNidhiCashVarianceAndCloseInTx(tx, actor, input),
+        { isolationLevel: 'RepeatableRead' },
+      );
+      return ok(result);
+    }
+    if (input.command === 'reopenBusinessDay') {
+      const result = await prisma.$transaction(
+        (tx) => reopenNidhiBusinessDayInTx(tx, actor, input),
+        { isolationLevel: 'RepeatableRead' },
+      );
+      return ok(result);
     }
     const result = await prisma.$transaction(
       (tx) => executeNidhiBusinessDayCloseInTx(tx, actor, input),
