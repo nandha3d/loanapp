@@ -416,10 +416,13 @@ async function computeCanonicalLedgerBalancesFromEventsInTx(
   let loanPrincipal = new Prisma.Decimal(0);
   for (const ev of events) {
     if (ev.reversesEventId) continue;
-    if (ev.kind === 'deposit_funded') {
+    if (ev.kind === 'fd_receipt' || ev.kind === 'deposit_funded') {
       deposits = deposits.plus(extractEventComponentAmount(ev.allocation, ['principal']));
-    } else if (ev.kind === 'rd_installment_received') {
+    } else if (ev.kind === 'rd_receipt' || ev.kind === 'rd_branch_receipt' || ev.kind === 'rd_installment_received') {
       deposits = deposits.plus(extractEventComponentAmount(ev.allocation, ['deposit', 'principal']));
+    } else if (ev.kind === 'mixed_collection') {
+      deposits = deposits.plus(extractEventComponentAmount(ev.allocation, ['deposit']));
+      loanPrincipal = loanPrincipal.minus(extractEventComponentAmount(ev.allocation, ['principal']));
     } else if (ev.kind === 'interest_accrued') {
       deposits = deposits.plus(extractEventComponentAmount(ev.allocation, ['interest']));
     } else if (ev.kind === 'interest_accrual_reduction') {
