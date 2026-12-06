@@ -359,6 +359,59 @@ export function buildNidhiLoanRepaymentLedgerDraft(
   return { plan, intentReference };
 }
 
+function computeLoanRepaymentAllocationFromInstalments(
+  loan: {
+    principal: Prisma.Decimal;
+    outstandingPrincipal: Prisma.Decimal | null;
+    instalments: Array<{
+      dueAmount: Prisma.Decimal;
+      receivedAmount: Prisma.Decimal;
+      interestComponent: Prisma.Decimal | null;
+      status: string;
+    }>;
+  },
+  paymentPaise: bigint,
+): { principalPaise: bigint; interestPaise: bigint } {
+  const outstandingPaise = parsePaise((loan.outstandingPrincipal ?? loan.principal).toFixed(2), 'outstandingPrincipal');
+  if (loan.instalments.length === 0) {
+    if (paymentPaise > outstandingPaise) {
+      throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
+    }
+    return { principalPaise: paymentPaise, interestPaise: BigInt(0) };
+  }
+
+  let remaining = paymentPaise;
+  let interestApplied = BigInt(0);
+  let principalApplied = BigInt(0);
+  let totalUnpaidPaise = BigInt(0);
+
+  for (const inst of loan.instalments) {
+    if (inst.status === 'paid' || inst.status === 'waived') continue;
+    const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
+    const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
+    const unpaid = duePaise - recPaise;
+    if (unpaid <= BigInt(0)) continue;
+    totalUnpaidPaise += unpaid;
+
+    if (remaining <= BigInt(0)) continue;
+    const instInt = parsePaise(inst.interestComponent?.toFixed(2) ?? '0.00', 'interestComponent');
+    const alreadyPaidInt = recPaise < instInt ? recPaise : instInt;
+    const unpaidInt = instInt - alreadyPaidInt;
+    const clampedUnpaidInt = unpaid < unpaidInt ? unpaid : unpaidInt;
+    const applyToInst = remaining < unpaid ? remaining : unpaid;
+    const intPortion = applyToInst < clampedUnpaidInt ? applyToInst : clampedUnpaidInt;
+    interestApplied += intPortion;
+    principalApplied += applyToInst - intPortion;
+    remaining -= applyToInst;
+  }
+
+  if (paymentPaise > totalUnpaidPaise || remaining > BigInt(0) || principalApplied > outstandingPaise) {
+    throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
+  }
+
+  return { principalPaise: principalApplied, interestPaise: interestApplied };
+}
+
 export async function deriveLoanRepaymentAllocationInTx(
   tx: Prisma.TransactionClient,
   scope: { tenantId: string; appType: string; branchId: string },
@@ -375,36 +428,10 @@ export async function deriveLoanRepaymentAllocationInTx(
   const paymentPaise = parsePaise(paymentAmount, 'paymentAmount');
   if (paymentPaise <= BigInt(0)) throw new Error('NIDHI_COLLECTION_AMOUNT_MUST_BE_POSITIVE');
 
-  const outstandingPaise = parsePaise((loan.outstandingPrincipal ?? loan.principal).toFixed(2), 'outstandingPrincipal');
-  let unpaidInterestPaise = BigInt(0);
-  let unpaidPrincipalFromInstPaise = BigInt(0);
-  for (const inst of loan.instalments) {
-    if (inst.status === 'paid' || inst.status === 'waived') continue;
-    const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
-    const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
-    const unpaid = duePaise - recPaise;
-    if (unpaid <= BigInt(0)) continue;
-    const instInt = parsePaise(inst.interestComponent?.toFixed(2) ?? '0.00', 'interestComponent');
-    const intPortion = unpaid < instInt ? unpaid : instInt;
-    unpaidInterestPaise += intPortion;
-    unpaidPrincipalFromInstPaise += unpaid - intPortion;
-  }
-
-  const maxPrincipalPaise = loan.instalments.length > 0
-    ? (outstandingPaise < unpaidPrincipalFromInstPaise ? outstandingPaise : unpaidPrincipalFromInstPaise)
-    : outstandingPaise;
-  if (paymentPaise > maxPrincipalPaise + unpaidInterestPaise) {
-    throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
-  }
-
-  const interestApplied = paymentPaise < unpaidInterestPaise ? paymentPaise : unpaidInterestPaise;
-  const principalApplied = paymentPaise - interestApplied;
-  if (principalApplied > outstandingPaise) {
-    throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
-  }
+  const { principalPaise, interestPaise } = computeLoanRepaymentAllocationFromInstalments(loan, paymentPaise);
   return {
-    principalAmt: formatPaise(principalApplied),
-    interestAmt: formatPaise(interestApplied),
+    principalAmt: formatPaise(principalPaise),
+    interestAmt: formatPaise(interestPaise),
   };
 }
 
@@ -446,71 +473,94 @@ export async function postNidhiLoanRepaymentInTx(
       },
       include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
     });
-    if (loan) {
-      if (!['active', 'overdue'].includes(loan.status)) {
-        throw new Error('NIDHI_LOAN_NOT_COLLECTIBLE');
+    if (!loan) {
+      throw new Error('NIDHI_LOAN_NOT_FOUND');
+    }
+    if (!['active', 'overdue'].includes(loan.status)) {
+      throw new Error('NIDHI_LOAN_NOT_COLLECTIBLE');
+    }
+    await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
+    const pPaise = parsePaise(input.principal, 'principal');
+    const iPaise = parsePaise(input.interest ?? '0.00', 'interest');
+    const totalPaidPaise = pPaise + iPaise;
+    if (pPaise < BigInt(0) || iPaise < BigInt(0) || totalPaidPaise <= BigInt(0)) {
+      throw new Error('NIDHI_COLLECTION_AMOUNT_MUST_BE_POSITIVE');
+    }
+
+    const outstandingPaise = parsePaise(
+      (loan.outstandingPrincipal ?? loan.principal).toFixed(2),
+      'outstandingPrincipal',
+    );
+    if (pPaise > outstandingPaise) throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
+
+    const reconciled = computeLoanRepaymentAllocationFromInstalments(loan, totalPaidPaise);
+    if (reconciled.principalPaise !== pPaise || reconciled.interestPaise !== iPaise) {
+      throw new Error('NIDHI_ALLOCATION_BREAKDOWN_MISMATCH');
+    }
+
+    const nextOutstanding = outstandingPaise - pPaise;
+    const nextCollected = parsePaise(loan.totalCollected.toFixed(2), 'totalCollected') + totalPaidPaise;
+
+    let remainingToApply = totalPaidPaise;
+    let paidCountDelta = 0;
+    let allInstalmentsSettled = true;
+    for (const inst of loan.instalments) {
+      if (inst.status === 'paid' || inst.status === 'waived') continue;
+      const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
+      const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
+      const unpaid = duePaise - recPaise;
+      if (unpaid <= BigInt(0)) continue;
+      if (remainingToApply <= BigInt(0)) {
+        allInstalmentsSettled = false;
+        continue;
       }
-      await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
-      const pPaise = parsePaise(input.principal, 'principal');
-      const iPaise = parsePaise(input.interest ?? '0.00', 'interest');
-      const totalPaidPaise = pPaise + iPaise;
-
-      const outstandingPaise = parsePaise(
-        (loan.outstandingPrincipal ?? loan.principal).toFixed(2),
-        'outstandingPrincipal',
-      );
-      if (pPaise > outstandingPaise) throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
-      if (loan.instalments.length > 0) {
-        const totalUnpaidInstPaise = loan.instalments.reduce((acc, inst) => {
-          if (inst.status === 'paid' || inst.status === 'waived') return acc;
-          const unpaid = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount') -
-            parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
-          return unpaid > BigInt(0) ? acc + unpaid : acc;
-        }, BigInt(0));
-        if (totalPaidPaise > totalUnpaidInstPaise) {
-          throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
-        }
-      }
-
-      const nextOutstanding = outstandingPaise - pPaise;
-      const nextCollected = parsePaise(loan.totalCollected.toFixed(2), 'totalCollected') + totalPaidPaise;
-
-      let remainingToApply = totalPaidPaise;
-      let paidCountDelta = 0;
-      for (const inst of loan.instalments) {
-        if (remainingToApply <= BigInt(0)) break;
-        if (inst.status === 'paid' || inst.status === 'waived') continue;
-        const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
-        const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
-        const unpaid = duePaise - recPaise;
-        if (unpaid <= BigInt(0)) continue;
-        const apply = remainingToApply < unpaid ? remainingToApply : unpaid;
-        const newRec = recPaise + apply;
-        const fullyPaid = newRec >= duePaise;
-        if (fullyPaid) paidCountDelta += 1;
-        await tx.instalment.update({
-          where: { id: inst.id },
-          data: {
-            receivedAmount: formatPaise(newRec),
-            status: fullyPaid ? 'paid' : 'partial',
-            receivedAt: new Date(`${input.businessDate}T00:00:00.000Z`),
-            paymentMode: input.paymentMode ?? 'cash',
-          },
-        });
-        remainingToApply -= apply;
-      }
-
-      await tx.loan.update({
-        where: { id: loan.id },
+      const apply = remainingToApply < unpaid ? remainingToApply : unpaid;
+      const newRec = recPaise + apply;
+      const fullyPaid = newRec >= duePaise;
+      if (fullyPaid) paidCountDelta += 1;
+      else allInstalmentsSettled = false;
+      await tx.instalment.update({
+        where: { id: inst.id },
         data: {
-          outstandingPrincipal: formatPaise(nextOutstanding),
-          totalCollected: formatPaise(nextCollected),
-          paidCount: { increment: paidCountDelta },
-          status: nextOutstanding === BigInt(0) ? 'closed' : loan.status,
-          closedAt: nextOutstanding === BigInt(0) ? new Date() : loan.closedAt,
+          receivedAmount: formatPaise(newRec),
+          status: fullyPaid ? 'paid' : 'partial',
+          receivedAt: new Date(`${input.businessDate}T00:00:00.000Z`),
+          paymentMode: input.paymentMode ?? 'cash',
         },
       });
+      remainingToApply -= apply;
     }
+    if (loan.instalments.length > 0 && remainingToApply !== BigInt(0)) {
+      throw new Error('NIDHI_ALLOCATION_BREAKDOWN_MISMATCH');
+    }
+
+    const securedLoan = loan.isSecured
+      ? await tx.nidhiSecuredLoan.findFirst({
+          where: {
+            loanId: loan.id,
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            branchId: actor.branchId,
+          },
+          select: { id: true },
+        })
+      : null;
+    const canCloseOnRepayment =
+      nextOutstanding === BigInt(0) &&
+      allInstalmentsSettled &&
+      !loan.isSecured &&
+      !securedLoan;
+
+    await tx.loan.update({
+      where: { id: loan.id },
+      data: {
+        outstandingPrincipal: formatPaise(nextOutstanding),
+        totalCollected: formatPaise(nextCollected),
+        paidCount: { increment: paidCountDelta },
+        status: canCloseOnRepayment ? 'closed' : loan.status,
+        closedAt: canCloseOnRepayment ? new Date() : loan.closedAt,
+      },
+    });
   }
 
   return result;

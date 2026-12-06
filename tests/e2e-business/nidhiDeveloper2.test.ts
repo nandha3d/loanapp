@@ -33,6 +33,7 @@ import {
   settleNidhiSecuredLoanInTx,
 } from '../../lib/nidhi/lending';
 import {
+  deriveLoanRepaymentAllocationInTx,
   postNidhiLoanRepaymentInTx,
   postNidhiUnifiedBranchCashCollectionInTx,
   quoteNidhiCollectionFromServer,
@@ -372,7 +373,67 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_LEDGER_SOURCE_CONFLICT/,
   );
 
+  // Missing-loan repayment rejected
+  const missingRepayIntent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'rep-nl-missing-001',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: 'loan-nl-missing-001',
+    components: { principal: '1000.00', interest: '229.17' },
+  });
+  const missingRepayDec = await makeDecision('loan-nl-missing-001', 'repayLoan', missingRepayIntent);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiLoanRepaymentInTx(tx, checkerActor, matrix, {
+          sourceRef: 'rep-nl-missing-001',
+          sequence: 1,
+          businessDate: day,
+          decisionId: missingRepayDec.id,
+          loanId: 'loan-nl-missing-001',
+          principal: '1000.00',
+          interest: '229.17',
+        }),
+      ),
+    /NIDHI_LOAN_NOT_FOUND/,
+  );
+
   // Loan repayment + cash handover
+  await prisma.loan.create({
+    data: {
+      id: 'loan-nl-d2-001',
+      ...scope,
+      customerId: member.id,
+      loanCode: 'NL-D2-REPAY-001',
+      loanType: 'gold',
+      principal: '80000.00',
+      outstandingPrincipal: '80000.00',
+      interestRate: '14.00',
+      deduction: '0.00',
+      disbursed: '80000.00',
+      frequency: 'monthly',
+      startDate: date,
+      perInstalment: '1229.17',
+      penaltyRate: '0.00',
+      totalInstalments: 1,
+      tenure: 1,
+      status: 'active',
+      instalments: {
+        create: [
+          {
+            instalmentNo: 1,
+            dueDate: date,
+            dueAmount: '1229.17',
+            principalComponent: '1000.00',
+            interestComponent: '229.17',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+        ],
+      },
+    },
+  });
   const repayIntent = nidhiPostingIntentRef(checkerActor, matrix, {
     sourceRef: 'rep-nl-001',
     sequence: 1,
@@ -737,6 +798,62 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
 
+  // Exact sanction replay succeeds; tampered contractual intent is rejected
+  const replayedSanction = await runNidhiLedgerTransaction((tx) =>
+    sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+      loanCode: 'NL-FD-001',
+      customerId: member.id,
+      collateralClass: 'FD_LIEN',
+      collateralId: fdAccount.id,
+      requestedPrincipal: '50000.00',
+      tenureMonths: 6,
+      annualRatePct: 14.0,
+      startDate: date,
+      lendingTermsId: fdTerms.id,
+      policyVersionId: version.id,
+      decisionId: sanctionDec.id,
+    }),
+  );
+  assert.equal(replayedSanction.id, sanctionedLoan.id);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanCode: 'NL-FD-001',
+          customerId: member.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: fdAccount.id,
+          requestedPrincipal: '50000.00',
+          tenureMonths: 12,
+          annualRatePct: 14.0,
+          startDate: date,
+          lendingTermsId: fdTerms.id,
+          policyVersionId: version.id,
+          decisionId: sanctionDec.id,
+        }),
+      ),
+    /NIDHI_LOAN_SANCTION_CONFLICT/,
+  );
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanCode: 'NL-FD-001',
+          customerId: member.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: 'tampered-fd-id',
+          requestedPrincipal: '50000.00',
+          tenureMonths: 6,
+          annualRatePct: 14.0,
+          startDate: date,
+          lendingTermsId: fdTerms.id,
+          policyVersionId: version.id,
+          decisionId: sanctionDec.id,
+        }),
+      ),
+    /NIDHI_LOAN_SANCTION_CONFLICT/,
+  );
+
   const fdLoanBankLine = await prisma.bankStatementLine.create({
     data: {
       statementId: stmt.id,
@@ -803,15 +920,37 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS/,
   );
 
-  // Mark loan & instalments settled, then close & verify collateral release consistency
-  await prisma.loan.update({
-    where: { id: sanctionedLoan.id },
-    data: { outstandingPrincipal: '0.00' },
+  // Pay off full loan obligations via actual repayment transaction; secured loan stays active until collateral release
+  const fullPayoffTotal = sanctionedLoan.totalPayable!.toFixed(2);
+  const fullAlloc = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, sanctionedLoan.id, fullPayoffTotal),
+  );
+  const fullRepayIntent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'rep-fd-full-001',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: sanctionedLoan.id,
+    components: { principal: fullAlloc.principalAmt, interest: fullAlloc.interestAmt },
   });
-  await prisma.instalment.updateMany({
-    where: { loanId: sanctionedLoan.id },
-    data: { status: 'paid', receivedAmount: '10000.00' },
-  });
+  const fullRepayDec = await makeDecision(sanctionedLoan.id, 'repayLoan', fullRepayIntent);
+  await runNidhiLedgerTransaction((tx) =>
+    postNidhiLoanRepaymentInTx(tx, checkerActor, matrix, {
+      sourceRef: 'rep-fd-full-001',
+      sequence: 1,
+      businessDate: day,
+      decisionId: fullRepayDec.id,
+      loanId: sanctionedLoan.id,
+      principal: fullAlloc.principalAmt,
+      interest: fullAlloc.interestAmt,
+    }),
+  );
+  const loanBeforeRelease = await prisma.loan.findUniqueOrThrow({ where: { id: sanctionedLoan.id } });
+  assert.equal(loanBeforeRelease.status, 'active');
+  assert.equal(loanBeforeRelease.outstandingPrincipal?.toFixed(2), '0.00');
+  const securedBeforeRelease = await prisma.nidhiSecuredLoan.findUniqueOrThrow({ where: { loanId: sanctionedLoan.id } });
+  assert.equal(securedBeforeRelease.collateralReleaseStatus, 'ACTIVE');
+
   const closedLoan = await runNidhiLedgerTransaction((tx) =>
     settleNidhiSecuredLoanInTx(tx, checkerActor, {
       loanId: sanctionedLoan.id,
@@ -1002,14 +1141,40 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     /NIDHI_LOAN_OVERPAYMENT_PROHIBITED/,
   );
 
-  // Unified collection derives principal/interest (1000 = 150 int + 850 prin), persists receipt, updates teller once
+  // Mismatched principal/interest allocation rejected
+  const badAllocIntent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'nuc-bad-alloc-1',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: colLoan.id,
+    components: { principal: '950.00', interest: '50.00' },
+  });
+  const badAllocDec = await makeDecision(colLoan.id, 'repayLoan', badAllocIntent);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiLoanRepaymentInTx(tx, checkerActor, matrix, {
+          sourceRef: 'nuc-bad-alloc-1',
+          sequence: 1,
+          businessDate: day,
+          decisionId: badAllocDec.id,
+          loanId: colLoan.id,
+          principal: '950.00',
+          interest: '50.00',
+        }),
+      ),
+    /NIDHI_ALLOCATION_BREAKDOWN_MISMATCH/,
+  );
+
+  // Unified collection derives principal/interest (1000 = 100 int + 900 prin on Inst 1), persists receipt, updates teller once
   const colIntent = nidhiPostingIntentRef(checkerActor, matrix, {
     sourceRef: 'nuc-loan-1',
     sequence: 1,
     businessDate: day,
     kind: 'loan_repaid',
     subjectRef: colLoan.id,
-    components: { principal: '850.00', interest: '150.00' },
+    components: { principal: '900.00', interest: '100.00' },
   });
   const colDec = await makeDecision(colLoan.id, 'repayLoan', colIntent);
   const firstUnified = await runNidhiLedgerTransaction((tx) =>
