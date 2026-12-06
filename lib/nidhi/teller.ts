@@ -736,23 +736,60 @@ export async function settleNidhiChequeInstrumentInTx(
 
     const loan = await tx.loan.findFirst({
       where: { id: cheque.targetId, ...scope, deletedAt: null },
+      include: { instalments: { orderBy: { instalmentNo: 'desc' } } },
     });
-    if (loan) {
-      await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
-      const nextOut = parsePaise((loan.outstandingPrincipal ?? loan.principal).toFixed(2), 'outstandingPrincipal') +
-        parsePaise(cheque.principalAmt.toFixed(2), 'principalAmt');
-      const nextColl = parsePaise(loan.totalCollected.toFixed(2), 'totalCollected') -
-        parsePaise(cheque.amount.toFixed(2), 'amount');
-      await tx.loan.update({
-        where: { id: loan.id },
+    if (!loan) throw new Error('NIDHI_LOAN_NOT_FOUND');
+
+    await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
+    const chequePrincipalPaise = parsePaise(cheque.principalAmt.toFixed(2), 'principalAmt');
+    const chequeInterestPaise = parsePaise(cheque.interestAmt.toFixed(2), 'interestAmt');
+    const chequeTotalPaise = parsePaise(cheque.amount.toFixed(2), 'amount');
+    if (chequePrincipalPaise + chequeInterestPaise !== chequeTotalPaise) {
+      throw new Error('NIDHI_CHEQUE_RETURN_RECONCILIATION_ERROR');
+    }
+
+    let remainingToReverse = chequeTotalPaise;
+    let paidCountDecrement = 0;
+    for (const inst of loan.instalments) {
+      if (remainingToReverse <= BigInt(0)) break;
+      if (inst.status === 'waived') continue;
+      const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
+      if (recPaise <= BigInt(0)) continue;
+      const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
+      const revert = remainingToReverse < recPaise ? remainingToReverse : recPaise;
+      const newRec = recPaise - revert;
+      const wasPaid = inst.status === 'paid';
+      const newStatus = newRec <= BigInt(0) ? 'upcoming' : newRec >= duePaise ? 'paid' : 'partial';
+      if (wasPaid && newStatus !== 'paid') paidCountDecrement += 1;
+      await tx.instalment.update({
+        where: { id: inst.id },
         data: {
-          outstandingPrincipal: formatPaise(nextOut),
-          totalCollected: formatPaise(nextColl < BigInt(0) ? BigInt(0) : nextColl),
-          status: 'active',
-          closedAt: null,
+          receivedAmount: formatPaise(newRec),
+          status: newStatus,
+          receivedAt: newRec <= BigInt(0) ? null : inst.receivedAt,
+          paymentMode: newRec <= BigInt(0) ? null : inst.paymentMode,
         },
       });
+      remainingToReverse -= revert;
     }
+    if (loan.instalments.length > 0 && remainingToReverse !== BigInt(0)) {
+      throw new Error('NIDHI_CHEQUE_RETURN_RECONCILIATION_ERROR');
+    }
+
+    const nextOut = parsePaise((loan.outstandingPrincipal ?? loan.principal).toFixed(2), 'outstandingPrincipal') +
+      chequePrincipalPaise;
+    const nextColl = parsePaise(loan.totalCollected.toFixed(2), 'totalCollected') - chequeTotalPaise;
+    await tx.loan.update({
+      where: { id: loan.id },
+      data: {
+        outstandingPrincipal: formatPaise(nextOut),
+        totalCollected: formatPaise(nextColl < BigInt(0) ? BigInt(0) : nextColl),
+        paidCount: Math.max(0, loan.paidCount - paidCountDecrement),
+        status: loan.status === 'closed' ? 'active' : loan.status,
+        closedAt: null,
+        closureType: null,
+      },
+    });
 
     const updated = await tx.nidhiChequeInstrument.update({
       where: { id: cheque.id },
@@ -769,13 +806,21 @@ export async function settleNidhiChequeInstrumentInTx(
   transitionChequeStatus(cheque.status as NidhiChequeStatus, 'CLEARED');
   if (!input.settlementLineId) throw new Error('NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED');
 
+  const bDate = sandboxLedgerBusinessDay(input.businessDate);
+  await tx.$queryRaw`SELECT id FROM bank_statement_lines WHERE id = ${input.settlementLineId} FOR UPDATE`;
   const bankLine = await tx.bankStatementLine.findFirst({
     where: {
       id: input.settlementLineId,
       status: 'unmatched',
       matchedJournalLineId: null,
       credit: cheque.amount,
-      statement: { bankAccount: { ...scope, isActive: true } },
+      debit: new Prisma.Decimal(0),
+      postingDate: bDate,
+      statement: {
+        statementFrom: { lte: bDate },
+        statementTo: { gte: bDate },
+        bankAccount: { ...scope, isActive: true },
+      },
     },
     select: { id: true },
   });
@@ -791,6 +836,29 @@ export async function settleNidhiChequeInstrumentInTx(
     interest: cheque.interestAmt.toFixed(2),
     paymentMode: 'cheque',
   });
+
+  const receiptLine = await tx.journalLine.findFirst({
+    where: { entryId: event.journalEntryId, debit: { gt: 0 } },
+    orderBy: { lineNo: 'asc' },
+    select: { id: true },
+  });
+  if (!receiptLine) throw new Error('NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED');
+
+  const consumed = await tx.bankStatementLine.updateMany({
+    where: {
+      id: bankLine.id,
+      status: 'unmatched',
+      matchedJournalLineId: null,
+      credit: cheque.amount,
+    },
+    data: {
+      matchedJournalLineId: receiptLine.id,
+      status: 'matched',
+      matchedAt: new Date(),
+      matchedById: actor.userId,
+    },
+  });
+  if (consumed.count !== 1) throw new Error('NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED');
 
   const updated = await tx.nidhiChequeInstrument.update({
     where: { id: cheque.id },

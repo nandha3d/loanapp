@@ -778,18 +778,33 @@ export async function sanctionNidhiSecuredLoanInTx(
     where: { tenantId, appType, loanCode: input.loanCode, deletedAt: null },
     include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
   });
+  const intentRef = buildNidhiLoanSanctionIntent(actor, input);
   if (existing) {
+    const existingSecured = await tx.nidhiSecuredLoan.findFirst({
+      where: { loanId: existing.id, ...scope },
+      include: { lendingTerms: { select: { policyVersionId: true } } },
+    });
     if (
       existing.branchId !== branchId ||
       existing.customerId !== input.customerId ||
-      !existing.principal.eq(input.requestedPrincipal)
+      existing.status !== 'sanctioned' ||
+      !existing.principal.eq(input.requestedPrincipal) ||
+      existing.tenure !== input.tenureMonths ||
+      !existing.interestRate?.eq(input.annualRatePct) ||
+      existing.startDate.toISOString().slice(0, 10) !== input.startDate.toISOString().slice(0, 10) ||
+      !existingSecured ||
+      existingSecured.collateralClass !== input.collateralClass ||
+      existingSecured.collateralId !== input.collateralId ||
+      existingSecured.lendingTermsId !== input.lendingTermsId ||
+      existingSecured.lendingTerms.policyVersionId !== input.policyVersionId ||
+      existingSecured.sanctionDecisionId !== input.decisionId
     ) {
       throw new Error('NIDHI_LOAN_SANCTION_CONFLICT');
     }
+    await requireNidhiSandboxDecision(tx, actor, input.decisionId, input.loanCode, 'sanctionSecuredLoan', intentRef);
     return existing;
   }
 
-  const intentRef = buildNidhiLoanSanctionIntent(actor, input);
   await requireNidhiSandboxDecision(tx, actor, input.decisionId, input.loanCode, 'sanctionSecuredLoan', intentRef);
 
   const profile = await tx.nidhiMemberProfile.findFirst({
@@ -1154,6 +1169,7 @@ export async function settleNidhiSecuredLoanInTx(
   if (!loan || !['active', 'overdue'].includes(loan.status)) {
     throw new Error('NIDHI_LOAN_NOT_ACTIVE_FOR_SETTLEMENT');
   }
+  await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
   if ((loan.outstandingPrincipal ?? loan.principal).gt(0)) {
     throw new Error('NIDHI_LOAN_OUTSTANDING_PRINCIPAL_REMAINS');
   }
