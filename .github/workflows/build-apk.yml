@@ -15,6 +15,17 @@ on:
         description: "New Play version code"
         type: number
         required: false
+      upload_to_play:
+        description: "Automatically upload signed bundle to Google Play Console"
+        type: boolean
+        default: false
+      play_track:
+        description: "Google Play release track (internal or production)"
+        type: choice
+        options:
+          - internal
+          - production
+        default: internal
   pull_request:
     paths:
       - "mobile/**"
@@ -90,6 +101,16 @@ jobs:
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Upload signed bundle to Google Play Console
+        if: ${{ inputs.upload_to_play && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.zolofund.app
+          releaseFiles: mobile/build/app/outputs/bundle/release/app-release.aab
+          mappingFile: mobile/build/app/outputs/mapping/release/mapping.txt
+          track: ${{ inputs.play_track || 'internal' }}
+          status: completed
 
   play-checks:
     if: github.event_name == 'pull_request' || inputs.play_bundle
@@ -244,3 +265,13 @@ jobs:
             play-evidence/
           if-no-files-found: error
           retention-days: 30
+      - name: Upload signed bundle to Google Play Console
+        if: ${{ inputs.upload_to_play && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.zolofund.app
+          releaseFiles: mobile/build/app/outputs/bundle/release/app-release.aab
+          mappingFile: mobile/build/app/outputs/mapping/release/mapping.txt
+          track: ${{ inputs.play_track || 'internal' }}
+          status: completed

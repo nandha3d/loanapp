@@ -196,3 +196,7 @@
 - Added `public/llms.txt` and `public/llms-full.txt` for ChatGPT, Gemini, Claude, and Perplexity discovery.
 - Updated `app/robots.ts` to explicitly allow `OAI-SearchBot`, `ChatGPT-User`, `GPTBot`, `Google-Extended`, `ClaudeBot`, `Claude-Web`, `PerplexityBot`, and `Applebot-Extended` on public pages & `/llms*.txt`.
 - Added `FAQPage` JSON-LD schema to `app/layout.tsx`.
+
+### 2026-12-06 — Automated Google Play CI Upload Setup (`merged-all-branches`)
+- Created Google Cloud Service Account `zolofund-ci-publisher@loantrack-498601.iam.gserviceaccount.com` (JSON key downloaded locally) and invited it to Google Play Console (`com.zolofund.app`) with production + testing release permissions.
+- Added `upload_to_play` and `play_track` (`internal` / `production`) inputs plus `r0adkll/upload-google-play@v1` step (gated on `inputs.upload_to_play && secrets.PLAY_SERVICE_ACCOUNT_JSON != ''`) to `.github/workflows/build-apk.yml`.
