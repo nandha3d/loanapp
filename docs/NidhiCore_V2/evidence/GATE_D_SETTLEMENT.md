@@ -16,3 +16,7 @@ The [corrective review](./V3_DEVELOPER_1_CORRECTIVE_REVIEW.md) records the lates
 
 - Verified `npm run test:ci:nidhi` on fresh `nidhi_sandbox_ci` (9 SQL migrations, zero Prisma drift, all ledger/maturity/settlement/renewal/lien tests passing).
 - **Open blockers**: Production financial execution remains disabled; signed CA/CS/client early-closure, deceased-claim, and tax withholding rules are required before live activation.
+
+## Unclaimed maturity claim
+
+The sandbox can pay an unclaimed maturity to the verified original depositor. The claim decision binds the scoped member and settlement, document hash, value date, amount and exact bank statement line. The transaction consumes the unclaimed payable and reservation, posts the bank debit, and closes the account. Duplicate confirmations share one posting. Deceased and disputed claims, settlement withholding and excess-interest recovery remain under review pending approved rules and evidence.

@@ -15,3 +15,9 @@ The [corrective review](./V3_DEVELOPER_1_CORRECTIVE_REVIEW.md) records the lates
 
 - Verified `npm run typecheck`, `npm run i18n:check`, and 12-migration SQL apply with zero drift + `test:e2e-nidhi-ledger` (19/19) on `nidhi_sandbox_ci`.
 - **Open blockers**: Production financial execution remains disabled; CS/CA approved share forms, Rule 8 transfer applicability, exit/transmission legal forms, and board dividend declarations are required before live activation.
+
+## Sandbox dividend payment workbench
+
+The maker selects an unpaid member entitlement in the declaring branch and records the documented synthetic withholding amount and evidence hash. The checker reviews the exact gross, tax and net, approves with the matching maker decision and can download the synthetic bank artifact. The ledger service verifies the beneficiary and exact debit evidence before confirming. An approved bank return restores the liability. The sandbox still requires the existing policy decision service for decisions and the offline ledger service for confirmation and returns.
+
+Cross-branch entitlements remain outstanding until an interbranch posting treatment is approved. Share redemption still requires signed CS/legal rules, a CA posting matrix and verified return-of-capital evidence. Automatic tax determination for dividends requires signed tax rules and disclosure of the configured treatment.

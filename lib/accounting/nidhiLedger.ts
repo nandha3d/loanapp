@@ -211,8 +211,13 @@ async function persistEvent(
 /** Offline only. The caller may write its product subledger in the same transaction. */
 export async function postNidhiSandboxEventInTx(
   tx: Tx, actor: Actor, matrix: NidhiPostingMatrix, input: Posting,
+  options?: { allowDividendPayment?: boolean; allowUnclaimedMaturityPayment?: boolean },
 ) {
   await lockSandboxLedger(tx, actor);
+  if (input.kind === 'dividend_paid' && !options?.allowDividendPayment) throw new Error('NIDHI_DIVIDEND_OBLIGATION_REQUIRED');
+  if (input.kind === 'unclaimed_maturity_paid' && !options?.allowUnclaimedMaturityPayment) {
+    throw new Error('NIDHI_UNCLAIMED_APPROVED_CLAIM_REQUIRED');
+  }
   const source = sourceSchema.parse(input);
   const subjectRef = subjectSchema.parse(input.subjectRef);
   const matrixHash = requireSandboxMatrix(matrix);
@@ -251,7 +256,8 @@ export async function postNidhiSandboxEventInTx(
 }
 
 export async function reverseNidhiSandboxEventInTx(
-  tx: Tx, actor: Actor, input: Reversal, options?: { allowDepositAccrualCorrection?: boolean; allowPayoutSplitReversal?: boolean },
+  tx: Tx, actor: Actor, input: Reversal,
+  options?: { allowDepositAccrualCorrection?: boolean; allowPayoutSplitReversal?: boolean; allowDividendReturn?: boolean },
 ) {
   await lockSandboxLedger(tx, actor);
   const source = sourceSchema.parse(input);
@@ -273,10 +279,14 @@ export async function reverseNidhiSandboxEventInTx(
     },
   });
   if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
+  if (original.kind === 'dividend_declared' || (original.kind === 'dividend_paid' && !options?.allowDividendReturn)) {
+    throw new Error('NIDHI_DIVIDEND_REVERSAL_REVIEW_REQUIRED');
+  }
   if (original.splitPayoutAttempts.length && !options?.allowPayoutSplitReversal) throw new Error('NIDHI_BANK_SPLIT_RETURN_REQUIRED');
   if (original.settlementLiability || original.settlementPayout) throw new Error('NIDHI_SETTLEMENT_REVERSAL_REVIEW_REQUIRED');
   if (original.kind === 'maturity_unclaimed' && await tx.nidhiDepositSettlement.findFirst({ where: {
-    ...scope(actor), accountId: original.subjectRef, status: 'UNCLAIMED', id: original.sourceRef.slice('settle-unclaimed-'.length),
+    ...scope(actor), accountId: original.subjectRef, status: { in: ['UNCLAIMED', 'PAID'] },
+    id: original.sourceRef.slice('settle-unclaimed-'.length),
   }, select: { id: true } })) throw new Error('NIDHI_SETTLEMENT_REVERSAL_REVIEW_REQUIRED');
   if (!options?.allowDepositAccrualCorrection && original.depositContribution && (
     await tx.nidhiDepositAccrual.count({

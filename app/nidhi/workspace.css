@@ -53,6 +53,11 @@
 .nidhi-policy-item ul { padding-inline-start: 1.2rem; margin-block: .5rem 0; }
 .nidhi-policy-form { display: grid; gap: .6rem; margin-top: .65rem; }
 .nidhi-policy-form .form-control { margin-top: .3rem; }
+.nidhi-dividend-totals { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; margin-block: .75rem; }
+.nidhi-dividend-totals dt, .nidhi-dividend-references dt { color: var(--text-secondary); }
+.nidhi-dividend-references dd { overflow-wrap: anywhere; }
+.nidhi-policy-item > .nidhi-search { min-width: 0; }
+.nidhi-filter select { max-width: 100%; }
 
 @media (max-width: 480px) {
   .nidhi-filter label { width: 100%; min-width: 0; }

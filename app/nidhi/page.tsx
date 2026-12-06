@@ -8,9 +8,11 @@ import { getDictionary } from '@/lib/i18n';
 import type { NidhiMaturityRow } from '@/lib/nidhi/deposits/maturities';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import {
-  getNidhiEdition, isNidhiStaffScope, NIDHI_LOGIN_PATH, NIDHI_OPERATIONS_PATH, NIDHI_POLICY_PATH, NIDHI_PRODUCT_NAME, NIDHI_WORKSPACE_PATH,
+  getNidhiEdition, isNidhiStaffScope, NIDHI_DIVIDEND_PATH, NIDHI_LOGIN_PATH, NIDHI_OPERATIONS_PATH, NIDHI_POLICY_PATH,
+  NIDHI_PRODUCT_NAME, NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import SignOutButton from './SignOutButton';
+import SandboxOperationsWork from './operations/SandboxOperationsWork';
 
 type Customer = { id: string; customerCode: string; name: string; phone: string };
 type Loan = { id: string; loanCode: string; customer: { name: string }; principalDisplay: string };
@@ -57,7 +59,8 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const { view, branch, q, cursor, account, schedulePage, asOf, through, kind } = await searchParams;
   const query = typeof q === 'string' ? q.trim() : '';
   const loans = view === 'loans';
-  const mayReadMembers = Boolean(sandboxPolicyReviewerRole(user.id)) && user.role !== 'agent';
+  const reviewer = sandboxPolicyReviewerRole(user.id);
+  const mayReadMembers = Boolean(reviewer) && user.role !== 'agent';
   if ((view === 'members' || view === 'deposits' || view === 'maturities' || view === 'accrual-corrections' || view === 'settlements' || view === 'payouts' || view === 'banking' || view === 'share-lifecycle') && !mayReadMembers) notFound();
   const members = view === 'members';
   const deposits = view === 'deposits';
@@ -169,6 +172,8 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
         {mayReadMembers && <Link className="btn btn-secondary" href={href('share-lifecycle', activeBranch)} aria-current={shareLifecycle ? 'page' : undefined}>
           {dict.nidhi.shareLifecycle}
         </Link>}
+        {mayReadMembers && shareLifecycle && activeBranch && process.env.NODE_ENV !== 'production' &&
+          <Link className="btn btn-primary" href={`${NIDHI_DIVIDEND_PATH}?branch=${encodeURIComponent(activeBranch)}`}>{dict.nidhi.dividendPayments}</Link>}
         <Link className="btn btn-secondary" href={href('loans', activeBranch)} aria-current={loans ? 'page' : undefined}>
           {dict.loansList.title}
         </Link>
@@ -279,6 +284,18 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
           <Link className="btn btn-secondary" href={href(resource, activeBranch, nextCursor)}>{dict.nidhi.next}</Link>
         </div>}
       </section>
+      {mayReadMembers && process.env.NODE_ENV !== 'production' && reviewer && activeBranch &&
+        (accrualCorrections || settlements || payouts || banking) && (
+        <SandboxOperationsWork
+          view={accrualCorrections ? 'accrual-corrections' : settlements ? 'settlements' : payouts ? 'payouts' : 'banking'}
+          reviewer={reviewer}
+          branchId={activeBranch}
+          today={today}
+          copy={dict.nidhi}
+          dateLabel={dict.loanDetail.date}
+          principalLabel={dict.loansList.principal}
+        />
+      )}
       {scheduleId && <section className="card" id="deposit-schedule" aria-labelledby="deposit-schedule-title">
         <div className="card-header"><h2 id="deposit-schedule-title">{dict.loanDetail.paymentSchedule}</h2></div>
         {schedule?.data?.length ? <div className="table-wrapper">

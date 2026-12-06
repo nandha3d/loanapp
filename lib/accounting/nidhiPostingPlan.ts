@@ -45,6 +45,8 @@ const rules = {
   maturity_paid: { command: 'closeDeposit', components: { amount: ['matured_payable', 'bank_account'] },
     cash: ['bank_account', 'payment', 'bank'] },
   maturity_unclaimed: { command: 'closeDeposit', components: { amount: ['matured_payable', 'unclaimed_payable'] } },
+  unclaimed_maturity_paid: { command: 'closeDeposit', components: { amount: ['unclaimed_payable', 'bank_account'] },
+    cash: ['bank_account', 'payment', 'bank'] },
   deposit_renewal_transfer: { command: 'renewDeposit', components: { principal: ['matured_payable', 'fd_liability'] } },
   cash_handover: { command: 'transferBranchCash', components: { amount: ['branch_cash', 'agent_cash'] } },
   branch_transfer_out: { command: 'transferBranchCash', components: { amount: ['interbranch_clearing', 'branch_cash'] } },

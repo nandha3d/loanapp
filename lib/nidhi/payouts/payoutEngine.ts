@@ -21,6 +21,7 @@ import { getNidhiDepositPositionInTx } from '../deposits/settlement';
 import { requireNidhiMember } from '../membership/members';
 import { depositCalendarDay } from '../deposits/calculation';
 import { DepositDecimal } from '../deposits/terms';
+import { loadDividendBeneficiary, readDividendPayoutSnapshot } from '../membership/dividendPayouts';
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -313,7 +314,10 @@ export function createNidhiPayoutBatch(actor: Actor, input: z.input<typeof creat
       where: { tenantId_appType_branchId_batchKey: { ...scope, batchKey: parsed.batchKey } },
       include: { attempts: true },
     });
-    if (existingBatch) return existingBatch;
+    if (existingBatch) {
+      if (existingBatch.payoutType !== 'PERIODIC_INTEREST') throw new Error('NIDHI_PAYOUT_BATCH_CONFLICT');
+      return existingBatch;
+    }
 
     const accounts = await tx.nidhiDepositAccount.findMany({
       where: { ...scope, kind: 'FD', status: 'active' },
@@ -442,23 +446,27 @@ export function createNidhiPayoutBatch(actor: Actor, input: z.input<typeof creat
   });
 }
 
+function payoutCommand(payoutType: string | undefined) {
+  return payoutType === 'DIVIDEND' ? 'payDividend' as const : 'payInterest' as const;
+}
+
 export function nidhiPayoutBatchIntentRef(
   actor: Actor,
-  batch: { id: string; batchKey: string; payloadHash: string; totalNet: Prisma.Decimal | string },
+  batch: { id: string; batchKey: string; payloadHash: string; totalNet: Prisma.Decimal | string; payoutType?: string },
 ) {
-  return nidhiApprovalIntentRef(actor, 'payInterest', batch.id, [
+  return nidhiApprovalIntentRef(actor, payoutCommand(batch.payoutType), batch.id, [
     batch.batchKey,
     batch.payloadHash,
     typeof batch.totalNet === 'string' ? batch.totalNet : batch.totalNet.toFixed(2),
   ]);
 }
 
-export function approveNidhiPayoutBatch(actor: Actor, batchId: string, expectedPayloadHash: string, decisionId: string) {
+export function approveNidhiPayoutBatch(actor: Actor, batchId: string, expectedPayloadHash: string, decisionId: string, payoutType?: 'DIVIDEND') {
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor);
     const batch = await tx.nidhiPayoutBatch.findFirstOrThrow({
-      where: { id: batchId, ...scope },
+      where: { id: batchId, ...scope, payoutType },
       include: { attempts: true },
     });
     if (batch.payloadHash !== expectedPayloadHash) throw new Error('NIDHI_PAYOUT_BATCH_TAMPERED');
@@ -470,7 +478,7 @@ export function approveNidhiPayoutBatch(actor: Actor, batchId: string, expectedP
       actor,
       decisionId,
       batch.id,
-      'payInterest',
+      payoutCommand(batch.payoutType),
       nidhiPayoutBatchIntentRef(actor, batch),
     );
 
@@ -496,8 +504,8 @@ const payoutOutcomeSchema = z.object({
   decisionId: nidhiReference,
 }).strict();
 
-export function nidhiPayoutOutcomeIntentRef(actor: Actor, outcome: Omit<z.infer<typeof payoutOutcomeSchema>, 'decisionId'>) {
-  return nidhiApprovalIntentRef(actor, 'payInterest', outcome.attemptId, [outcome.result, outcome.observedOn, outcome.evidenceHash]);
+export function nidhiPayoutOutcomeIntentRef(actor: Actor, outcome: Omit<z.infer<typeof payoutOutcomeSchema>, 'decisionId'>, payoutType?: string) {
+  return nidhiApprovalIntentRef(actor, payoutCommand(payoutType), outcome.attemptId, [outcome.result, outcome.observedOn, outcome.evidenceHash]);
 }
 
 export function recordNidhiPayoutOutcome(actor: Actor, input: z.input<typeof payoutOutcomeSchema>) {
@@ -525,7 +533,7 @@ export function recordNidhiPayoutOutcome(actor: Actor, input: z.input<typeof pay
       where: { attemptId: attempt.id, result: 'UNKNOWN', observedOn: { gt: observedOn } }, select: { id: true },
     })) throw new Error('NIDHI_PAYOUT_OUTCOME_STATE');
     const makerId = await requireNidhiSandboxDecision(tx, actor, outcome.decisionId, attempt.id,
-      'payInterest', nidhiPayoutOutcomeIntentRef(actor, outcome));
+      payoutCommand(attempt.batch.payoutType), nidhiPayoutOutcomeIntentRef(actor, outcome, attempt.batch.payoutType));
     const result = await tx.nidhiPayoutAttemptOutcome.create({ data: {
       ...scope, attemptId: attempt.id, result: outcome.result, observedOn, evidenceHash: outcome.evidenceHash,
       decisionId: outcome.decisionId, makerId, checkerId: actor.userId,
@@ -555,7 +563,7 @@ export function createNidhiPayoutRetryBatch(actor: Actor, input: z.input<typeof 
     await lockSandboxLedger(tx, actor, 'make');
     const date = sandboxLedgerBusinessDay(request.businessDate);
     const failed = await tx.nidhiPayoutAttempt.findFirstOrThrow({
-      where: { ...scope, id: request.failedAttemptId }, include: { obligation: true },
+      where: { ...scope, id: request.failedAttemptId }, include: { obligation: true, batch: true },
     });
     const failure = await tx.nidhiPayoutAttemptOutcome.findUnique({
       where: { attemptId_result: { attemptId: failed.id, result: 'FAILED' } },
@@ -574,10 +582,10 @@ export function createNidhiPayoutRetryBatch(actor: Actor, input: z.input<typeof 
     if (failed.obligation.status !== 'APPROVED' || await tx.nidhiPayoutAttempt.findFirst({
       where: { ...scope, obligationId: failed.obligationId, attemptNo: { gte: nextAttemptNo } }, select: { id: true },
     })) throw new Error('NIDHI_PAYOUT_RETRY_NOT_AVAILABLE');
-    await requirePayoutAttemptBacking(tx, actor, failed, date);
+    await requireIndividualPayoutBacking(tx, actor, failed, date);
     return tx.nidhiPayoutBatch.create({
       data: {
-        ...scope, batchKey: request.batchKey, payoutType: 'PERIODIC_INTEREST', businessDate: date, status: 'DRAFT',
+        ...scope, batchKey: request.batchKey, payoutType: failed.batch.payoutType, businessDate: date, status: 'DRAFT',
         totalGross: failed.grossAmount, totalTax: failed.taxAmount, totalNet: failed.netAmount, itemCount: 1,
         payloadHash, makerId: actor.userId,
         attempts: { create: {
@@ -612,6 +620,23 @@ export async function requirePayoutAttemptBacking(
     attempt.obligation.periodCutoff.toISOString().slice(0, 10), attempt.grossAmount.toFixed(2), date);
   const snapshot = attempt.obligation.beneficiarySnapshot as Record<string, unknown>;
   if (Object.entries(verified).some(([key, value]) => snapshot[key] !== value)) throw new Error('NIDHI_PAYOUT_BENEFICIARY_CHANGED');
+}
+
+async function requireIndividualPayoutBacking(
+  tx: Tx, actor: Actor,
+  attempt: { grossAmount: Prisma.Decimal; obligation: {
+    accountId: string | null; sourceType: string; periodCutoff: Date; beneficiarySnapshot: Prisma.JsonValue;
+    memberProfileId: string;
+  } },
+  date: Date,
+) {
+  if (attempt.obligation.sourceType !== 'DIVIDEND') return requirePayoutAttemptBacking(tx, actor, attempt, date);
+  const snapshot = readDividendPayoutSnapshot(attempt.obligation.beneficiarySnapshot);
+  if (attempt.obligation.periodCutoff > date) throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
+  const beneficiary = await loadDividendBeneficiary(tx, actor, attempt.obligation.memberProfileId);
+  if (Object.entries(beneficiary).some(([key, value]) => snapshot.beneficiary[key as keyof typeof beneficiary] !== value)) {
+    throw new Error('NIDHI_PAYOUT_BENEFICIARY_CHANGED');
+  }
 }
 
 export async function confirmNidhiPayoutAttemptInTx(
@@ -652,21 +677,26 @@ export async function confirmNidhiPayoutAttemptInTx(
   await openSandboxLedgerPeriod(tx, actor, bDate);
 
   if (!['APPROVED', 'UNKNOWN'].includes(attempt.obligation.status)) throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
-  await requirePayoutAttemptBacking(tx, actor, attempt, bDate);
+  const dividend = attempt.obligation.sourceType === 'DIVIDEND';
+  if (dividend && (attempt.status === 'CREATED' || bDate < attempt.batch.businessDate)) {
+    throw new Error('NIDHI_PAYOUT_ATTEMPT_STATE');
+  }
+  await requireIndividualPayoutBacking(tx, actor, attempt, bDate);
 
   const components: Record<string, string> = { net: attempt.netAmount.toFixed(2) };
   if (attempt.taxAmount.gt(0)) components.withholding = attempt.taxAmount.toFixed(2);
 
   const { event } = await postNidhiSandboxEventInTx(tx, actor, matrix, {
-    kind: 'interest_paid',
-    subjectRef: attempt.obligation.accountId ?? attempt.obligation.sourceId,
+    kind: dividend ? 'dividend_paid' : 'interest_paid',
+    subjectRef: dividend ? readDividendPayoutSnapshot(attempt.obligation.beneficiarySnapshot).declarationId
+      : attempt.obligation.accountId ?? attempt.obligation.sourceId,
     sourceRef: `payout-att-${attempt.id}`.slice(0, 128),
     sequence: attempt.attemptNo,
     businessDate: input.businessDate,
     decisionId: input.decisionId,
     settlementLineId: input.settlementLineId,
     components,
-  });
+  }, { allowDividendPayment: dividend });
 
   await tx.nidhiPayoutObligation.update({
     where: { id: attempt.obligationId },
@@ -724,7 +754,7 @@ export async function recordNidhiPayoutReturnInTx(
     originalId: attempt.financialEventId,
     decisionId: input.decisionId,
     settlementLineId: input.settlementLineId,
-  });
+  }, { allowDividendReturn: attempt.obligation.sourceType === 'DIVIDEND' });
 
   await tx.nidhiPayoutObligation.update({
     where: { id: attempt.obligationId },

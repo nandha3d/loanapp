@@ -5,7 +5,7 @@ import { issueMobileToken, requireMobileContext } from '@/lib/api/v1-auth';
 import { getNidhiEdition, isNidhiStaffScope } from './edition';
 import { sandboxPolicyReviewerRole, type NidhiPolicyActor } from './policyStore';
 
-export async function getNidhiWebPolicyActor(): Promise<NidhiPolicyActor | null> {
+export async function getNidhiWebPolicyActor(branchId?: string): Promise<NidhiPolicyActor | null> {
   const edition = getNidhiEdition();
   if (!edition) return null;
   const user = (await auth())?.user;
@@ -16,8 +16,8 @@ export async function getNidhiWebPolicyActor(): Promise<NidhiPolicyActor | null>
     appType: user.appType, role: user.role,
   });
   const { context } = await requireMobileContext(new NextRequest(new URL('/api/v1/auth/me', edition.origin), {
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${token}`, ...(branchId ? { 'x-branch-id': branchId } : {}) },
   }));
-  if (!context?.branchId) return null;
+  if (!context?.branchId || (branchId && context.branchId !== branchId)) return null;
   return { ...context, branchId: context.branchId };
 }
