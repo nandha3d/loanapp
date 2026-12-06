@@ -4602,3 +4602,35 @@ model NidhiCollectionReceiptItem {
   @@unique([receiptId, targetType, targetId], map: "nidhi_collection_receipt_item_target_key")
   @@map("nidhi_collection_receipt_items")
 }
+
+model NidhiChequeInstrument {
+  id               String    @id @default(cuid()) @db.VarChar(128)
+  tenantId         String    @map("tenant_id")
+  appType          String    @map("app_type") @db.VarChar(32)
+  branchId         String    @map("branch_id")
+  chequeNumber     String    @map("cheque_number") @db.VarChar(64)
+  bankName         String    @map("bank_name") @db.VarChar(128)
+  chequeDate       DateTime  @map("cheque_date") @db.Date
+  targetType       String    @map("target_type") @db.VarChar(32)
+  targetId         String    @map("target_id") @db.VarChar(128)
+  memberProfileId  String    @map("member_profile_id") @db.VarChar(128)
+  amount           Decimal   @db.Decimal(18, 2)
+  principalAmt     Decimal   @map("principal_amt") @db.Decimal(18, 2)
+  interestAmt      Decimal   @map("interest_amt") @db.Decimal(18, 2)
+  status           String    @default("RECEIVED") @db.VarChar(32)
+  receivedEventId  String?   @map("received_event_id")
+  clearedEventId   String?   @unique(map: "nidhi_cheque_cleared_evt_key") @map("cleared_event_id")
+  returnEventId    String?   @unique(map: "nidhi_cheque_return_evt_key") @map("return_event_id")
+  settlementLineId String?   @map("settlement_line_id")
+  returnReason     String?   @map("return_reason") @db.VarChar(255)
+  presentedAt      DateTime? @map("presented_at")
+  clearedAt        DateTime? @map("cleared_at")
+  returnedAt       DateTime? @map("returned_at")
+  createdById      String    @map("created_by_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, appType, branchId, chequeNumber], map: "nidhi_cheque_number_scope_key")
+  @@index([tenantId, appType, branchId, status], map: "nidhi_cheque_status_idx")
+  @@map("nidhi_cheque_instruments")
+}
