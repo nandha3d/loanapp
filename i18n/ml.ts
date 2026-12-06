@@ -58,6 +58,11 @@ export const ml = {
     netDelta: 'ആകെ വ്യത്യാസം',
     correctionReason: 'കാരണവും അവലോകകനും',
     noAccrualCorrections: 'പലിശ തിരുത്തലുകൾ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.',
+    settlements: 'സെറ്റിൽമെന്റും പുതുക്കലും',
+    settlementType: 'സെറ്റിൽമെന്റ് തരം',
+    grossInterest: 'മൊത്തം പലിശ',
+    netPayable: 'അറ്റ തുക',
+    noSettlements: 'സെറ്റിൽമെന്റ് അഭ്യർത്ഥനകൾ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.',
   },
   playStaff: {
     "organisation": "സ്ഥാപന ഐഡി",

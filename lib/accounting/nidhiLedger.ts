@@ -267,9 +267,15 @@ export async function reverseNidhiSandboxEventInTx(
       cashEntry: true, reversal: { select: { id: true } },
       bankEvidence: { select: { matchedJournalLine: { select: { accountId: true } } } },
       depositContribution: { select: { accountId: true, valueDate: true } },
+      settlementLiability: { select: { id: true } },
+      settlementPayout: { select: { id: true } },
     },
   });
   if (!original || original.reversesEventId || original.reversal) throw new Error('NIDHI_LEDGER_NOT_REVERSIBLE');
+  if (original.settlementLiability || original.settlementPayout) throw new Error('NIDHI_SETTLEMENT_REVERSAL_REVIEW_REQUIRED');
+  if (original.kind === 'maturity_unclaimed' && await tx.nidhiDepositSettlement.findFirst({ where: {
+    ...scope(actor), accountId: original.subjectRef, status: 'UNCLAIMED', id: original.sourceRef.slice('settle-unclaimed-'.length),
+  }, select: { id: true } })) throw new Error('NIDHI_SETTLEMENT_REVERSAL_REVIEW_REQUIRED');
   if (!options?.allowDepositAccrualCorrection && original.depositContribution && (
     await tx.nidhiDepositAccrual.count({
       where: { ...scope(actor), accountId: original.depositContribution.accountId, through: { gt: original.depositContribution.valueDate },

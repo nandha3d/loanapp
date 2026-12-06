@@ -3619,6 +3619,8 @@ model NidhiFinancialEvent {
   accrualCorrection   NidhiDepositAccrualCorrection? @relation("NidhiAccrualCorrectionEvent")
   accrualRevisions    NidhiDepositAccrualRevision[]  @relation("NidhiAccrualRevisionEvent")
   supersededRevisions NidhiDepositAccrualRevision[]  @relation("NidhiAccrualRevisionSupersedes")
+  settlementLiability NidhiDepositSettlement?        @relation("NidhiSettlementLiabilityEvent")
+  settlementPayout    NidhiDepositSettlement?        @relation("NidhiSettlementPayoutEvent")
 
   @@unique([tenantId, appType, kind, sourceRef, sequence], map: "nidhi_event_source_key")
   @@index([tenantId, appType, branchId, businessDate], map: "nidhi_event_branch_day_idx")
@@ -3901,6 +3903,9 @@ model NidhiDepositAccount {
   accrualCorrections NidhiDepositAccrualCorrection[]
   accrualRevisions   NidhiDepositAccrualRevision[]
   installments       NidhiDepositInstallment[]
+  reservations       NidhiDepositReservation[]
+  settlements        NidhiDepositSettlement[]       @relation("NidhiSettlementAccount")
+  renewedFrom        NidhiDepositSettlement?        @relation("NidhiSettlementRenewedAccount")
 
   @@unique([tenantId, appType, accountNumber], map: "nidhi_deposit_account_number_key")
   @@unique([tenantId, appType, branchId, requestKey], map: "nidhi_deposit_account_request_key")
@@ -4009,6 +4014,77 @@ model NidhiDepositAccrualRevision {
   @@unique([correctionId, through], map: "nidhi_accrual_revision_correction_cutoff_key")
   @@index([tenantId, appType, branchId, accountId, through], map: "nidhi_accrual_revision_lookup_idx")
   @@map("nidhi_deposit_accrual_revisions")
+}
+
+model NidhiDepositReservation {
+  id              String    @id @default(cuid()) @db.VarChar(128)
+  tenantId        String    @map("tenant_id")
+  appType         String    @map("app_type") @db.VarChar(32)
+  branchId        String    @map("branch_id")
+  accountId       String    @map("account_id") @db.VarChar(128)
+  activeAccountId String?   @unique @map("active_account_id") @db.VarChar(128)
+  reservationType String    @map("reservation_type") @db.VarChar(32)
+  status          String    @db.VarChar(32)
+  referenceId     String    @map("reference_id") @db.VarChar(128)
+  amount          Decimal   @db.Decimal(18, 2)
+  expiresAt       DateTime? @map("expires_at")
+  makerId         String    @map("maker_id")
+  checkerId       String?   @map("checker_id")
+  releaseRef      String?   @map("release_ref") @db.VarChar(128)
+  releasedAt      DateTime? @map("released_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  account NidhiDepositAccount @relation(fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, reservationType, referenceId], map: "nidhi_deposit_reservation_ref_key")
+  @@index([tenantId, appType, branchId, accountId, status], map: "nidhi_deposit_reservation_lookup_idx")
+  @@map("nidhi_deposit_reservations")
+}
+
+model NidhiDepositSettlement {
+  id                     String    @id @default(cuid()) @db.VarChar(128)
+  tenantId               String    @map("tenant_id")
+  appType                String    @map("app_type") @db.VarChar(32)
+  branchId               String    @map("branch_id")
+  accountId              String    @map("account_id") @db.VarChar(128)
+  requestKey             String    @map("request_key") @db.VarChar(128)
+  settlementType         String    @map("settlement_type") @db.VarChar(32)
+  status                 String    @db.VarChar(32)
+  requestedDate          DateTime  @map("requested_date") @db.Date
+  businessDate           DateTime  @map("business_date") @db.Date
+  fundedPrincipal        Decimal   @map("funded_principal") @db.Decimal(18, 2)
+  grossEarnedInterest    Decimal   @map("gross_earned_interest") @db.Decimal(18, 2)
+  interestAlreadyPaid    Decimal   @map("interest_already_paid") @db.Decimal(18, 2)
+  excessInterestRecovery Decimal   @map("excess_interest_recovery") @db.Decimal(18, 2)
+  taxWithheld            Decimal   @map("tax_withheld") @db.Decimal(18, 2)
+  netPayable             Decimal   @map("net_payable") @db.Decimal(18, 2)
+  eligibleRate           Decimal   @map("eligible_rate") @db.Decimal(9, 6)
+  elapsedDays            Int       @map("elapsed_days")
+  elapsedMonths          Int       @map("elapsed_months")
+  policyVersionId        String    @map("policy_version_id")
+  quoteHash              String    @map("quote_hash") @db.Char(64)
+  evidenceHash           String    @map("evidence_hash") @db.Char(64)
+  reviewReason           String?   @map("review_reason") @db.VarChar(255)
+  claimantName           String?   @map("claimant_name") @db.VarChar(191)
+  claimantRelation       String?   @map("claimant_relation") @db.VarChar(64)
+  nomineeRevision        String?   @map("nominee_revision") @db.VarChar(191)
+  makerId                String    @map("maker_id")
+  checkerId              String?   @map("checker_id")
+  approvalDecisionId     String?   @unique @map("approval_decision_id")
+  liabilityEventId       String?   @unique @map("liability_event_id")
+  payoutEventId          String?   @unique @map("payout_event_id")
+  renewedAccountId       String?   @unique @map("renewed_account_id") @db.VarChar(128)
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  account        NidhiDepositAccount  @relation("NidhiSettlementAccount", fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+  renewedAccount NidhiDepositAccount? @relation("NidhiSettlementRenewedAccount", fields: [renewedAccountId], references: [id], onDelete: Restrict)
+  liabilityEvent NidhiFinancialEvent? @relation("NidhiSettlementLiabilityEvent", fields: [liabilityEventId], references: [id], onDelete: Restrict)
+  payoutEvent    NidhiFinancialEvent? @relation("NidhiSettlementPayoutEvent", fields: [payoutEventId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, accountId, requestKey], map: "nidhi_deposit_settlement_request_key")
+  @@index([tenantId, appType, branchId, status, requestedDate], map: "nidhi_deposit_settlement_status_idx")
+  @@map("nidhi_deposit_settlements")
 }
 
 model NidhiDepositInstallment {
