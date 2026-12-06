@@ -3,9 +3,12 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
-import { nidhiPostingIntentRef, postNidhiSandboxEventInTx } from '@/lib/accounting/nidhiLedger';
+import { nidhiPostingIntentRef, postNidhiSandboxEventInTx, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { buildDedupKey, NIDHI_JOURNAL_SOURCE } from '@/lib/accounting/postingKeys';
+import { postNidhiRecurringReceiptInTx } from '@/lib/nidhi/deposits/recurring';
+import { requireNidhiMember } from '@/lib/nidhi/membership/members';
+import { recordNidhiTellerMovementInTx, requireOpenTellerSessionInTx } from '@/lib/nidhi/teller';
 
 export type NidhiPaymentMode = 'cash' | 'verified_upi' | 'cheque' | 'bank_transfer';
 export type NidhiCollectionTargetType = 'loan' | 'rd_installment' | 'fd_installment' | 'fee';
@@ -356,6 +359,55 @@ export function buildNidhiLoanRepaymentLedgerDraft(
   return { plan, intentReference };
 }
 
+export async function deriveLoanRepaymentAllocationInTx(
+  tx: Prisma.TransactionClient,
+  scope: { tenantId: string; appType: string; branchId: string },
+  loanId: string,
+  paymentAmount: string,
+): Promise<{ principalAmt: string; interestAmt: string }> {
+  const loan = await tx.loan.findFirst({
+    where: { id: loanId, ...scope, deletedAt: null },
+    include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
+  });
+  if (!loan || !['active', 'overdue'].includes(loan.status)) {
+    throw new Error('NIDHI_LOAN_NOT_COLLECTIBLE');
+  }
+  const paymentPaise = parsePaise(paymentAmount, 'paymentAmount');
+  if (paymentPaise <= BigInt(0)) throw new Error('NIDHI_COLLECTION_AMOUNT_MUST_BE_POSITIVE');
+
+  const outstandingPaise = parsePaise((loan.outstandingPrincipal ?? loan.principal).toFixed(2), 'outstandingPrincipal');
+  let unpaidInterestPaise = BigInt(0);
+  let unpaidPrincipalFromInstPaise = BigInt(0);
+  for (const inst of loan.instalments) {
+    if (inst.status === 'paid' || inst.status === 'waived') continue;
+    const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
+    const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
+    const unpaid = duePaise - recPaise;
+    if (unpaid <= BigInt(0)) continue;
+    const instInt = parsePaise(inst.interestComponent?.toFixed(2) ?? '0.00', 'interestComponent');
+    const intPortion = unpaid < instInt ? unpaid : instInt;
+    unpaidInterestPaise += intPortion;
+    unpaidPrincipalFromInstPaise += unpaid - intPortion;
+  }
+
+  const maxPrincipalPaise = loan.instalments.length > 0
+    ? (outstandingPaise < unpaidPrincipalFromInstPaise ? outstandingPaise : unpaidPrincipalFromInstPaise)
+    : outstandingPaise;
+  if (paymentPaise > maxPrincipalPaise + unpaidInterestPaise) {
+    throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
+  }
+
+  const interestApplied = paymentPaise < unpaidInterestPaise ? paymentPaise : unpaidInterestPaise;
+  const principalApplied = paymentPaise - interestApplied;
+  if (principalApplied > outstandingPaise) {
+    throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
+  }
+  return {
+    principalAmt: formatPaise(principalApplied),
+    interestAmt: formatPaise(interestApplied),
+  };
+}
+
 export async function postNidhiLoanRepaymentInTx(
   tx: Prisma.TransactionClient,
   actor: NidhiPolicyActor,
@@ -368,11 +420,12 @@ export async function postNidhiLoanRepaymentInTx(
     loanId: string;
     principal: string;
     interest?: string;
+    paymentMode?: string;
   },
 ) {
   const components: Record<string, string> = { principal: input.principal };
   if (input.interest && input.interest !== '0.00') components.interest = input.interest;
-  return postNidhiSandboxEventInTx(tx, actor, matrix, {
+  const result = await postNidhiSandboxEventInTx(tx, actor, matrix, {
     sourceRef: input.sourceRef,
     sequence: input.sequence,
     businessDate: input.businessDate,
@@ -381,6 +434,317 @@ export async function postNidhiLoanRepaymentInTx(
     subjectRef: input.loanId,
     components,
   });
+
+  if (!result.replayed) {
+    const loan = await tx.loan.findFirst({
+      where: {
+        id: input.loanId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        deletedAt: null,
+      },
+      include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
+    });
+    if (loan) {
+      if (!['active', 'overdue'].includes(loan.status)) {
+        throw new Error('NIDHI_LOAN_NOT_COLLECTIBLE');
+      }
+      await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
+      const pPaise = parsePaise(input.principal, 'principal');
+      const iPaise = parsePaise(input.interest ?? '0.00', 'interest');
+      const totalPaidPaise = pPaise + iPaise;
+
+      const outstandingPaise = parsePaise(
+        (loan.outstandingPrincipal ?? loan.principal).toFixed(2),
+        'outstandingPrincipal',
+      );
+      if (pPaise > outstandingPaise) throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
+      if (loan.instalments.length > 0) {
+        const totalUnpaidInstPaise = loan.instalments.reduce((acc, inst) => {
+          if (inst.status === 'paid' || inst.status === 'waived') return acc;
+          const unpaid = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount') -
+            parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
+          return unpaid > BigInt(0) ? acc + unpaid : acc;
+        }, BigInt(0));
+        if (totalPaidPaise > totalUnpaidInstPaise) {
+          throw new Error('NIDHI_LOAN_OVERPAYMENT_PROHIBITED');
+        }
+      }
+
+      const nextOutstanding = outstandingPaise - pPaise;
+      const nextCollected = parsePaise(loan.totalCollected.toFixed(2), 'totalCollected') + totalPaidPaise;
+
+      let remainingToApply = totalPaidPaise;
+      let paidCountDelta = 0;
+      for (const inst of loan.instalments) {
+        if (remainingToApply <= BigInt(0)) break;
+        if (inst.status === 'paid' || inst.status === 'waived') continue;
+        const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
+        const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
+        const unpaid = duePaise - recPaise;
+        if (unpaid <= BigInt(0)) continue;
+        const apply = remainingToApply < unpaid ? remainingToApply : unpaid;
+        const newRec = recPaise + apply;
+        const fullyPaid = newRec >= duePaise;
+        if (fullyPaid) paidCountDelta += 1;
+        await tx.instalment.update({
+          where: { id: inst.id },
+          data: {
+            receivedAmount: formatPaise(newRec),
+            status: fullyPaid ? 'paid' : 'partial',
+            receivedAt: new Date(`${input.businessDate}T00:00:00.000Z`),
+            paymentMode: input.paymentMode ?? 'cash',
+          },
+        });
+        remainingToApply -= apply;
+      }
+
+      await tx.loan.update({
+        where: { id: loan.id },
+        data: {
+          outstandingPrincipal: formatPaise(nextOutstanding),
+          totalCollected: formatPaise(nextCollected),
+          paidCount: { increment: paidCountDelta },
+          status: nextOutstanding === BigInt(0) ? 'closed' : loan.status,
+          closedAt: nextOutstanding === BigInt(0) ? new Date() : loan.closedAt,
+        },
+      });
+    }
+  }
+
+  return result;
+}
+
+export interface NidhiUnifiedBranchCashChildInput {
+  targetType: 'rd_installment' | 'loan';
+  targetId: string;
+  requestKey: string;
+  amount: string;
+  principalAmt?: string;
+  interestAmt?: string;
+  decisionId: string;
+}
+
+export async function postNidhiUnifiedBranchCashCollectionInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  matrix: NidhiPostingMatrix,
+  input: {
+    memberProfileId: string;
+    requestId: string;
+    collectionDate: string;
+    children: NidhiUnifiedBranchCashChildInput[];
+  },
+) {
+  if (!Array.isArray(input.children) || input.children.length === 0) {
+    throw new Error('NIDHI_COLLECTION_ALLOCATIONS_REQUIRED');
+  }
+  const { session } = await requireOpenTellerSessionInTx(tx, actor, input.collectionDate);
+  await tx.$queryRaw`SELECT id FROM nidhi_member_profiles WHERE id = ${input.memberProfileId} FOR UPDATE`;
+  const member = await requireNidhiMember(tx, actor, input.memberProfileId);
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+
+  const seen = new Set<string>();
+  const sorted = [...input.children].sort((a, b) =>
+    `${a.targetType}:${a.targetId}`.localeCompare(`${b.targetType}:${b.targetId}`),
+  );
+  const intentHash = createHash('sha256')
+    .update(JSON.stringify({
+      ...scope,
+      memberProfileId: member.id,
+      requestId: input.requestId.trim(),
+      collectionDate: input.collectionDate,
+      children: sorted.map((c) => ({
+        targetType: c.targetType,
+        targetId: c.targetId,
+        requestKey: c.requestKey,
+        amount: c.amount,
+        principalAmt: c.principalAmt ?? null,
+        interestAmt: c.interestAmt ?? null,
+        decisionId: c.decisionId,
+      })),
+    }))
+    .digest('hex');
+
+  const existingReceipt = await tx.nidhiCollectionReceipt.findUnique({
+    where: {
+      tenantId_appType_branchId_requestId: {
+        ...scope,
+        requestId: input.requestId.trim(),
+      },
+    },
+    include: { items: true },
+  });
+  if (existingReceipt) {
+    if (existingReceipt.intentHash !== intentHash || existingReceipt.memberProfileId !== member.id) {
+      throw new Error('NIDHI_COLLECTION_REPLAY_CONFLICT');
+    }
+    return {
+      receiptRef: existingReceipt.receiptRef,
+      memberNumber: member.memberNumber,
+      collectionDate: input.collectionDate,
+      totalAmount: existingReceipt.totalAmount.toFixed(2),
+      eventIds: existingReceipt.items.map((i) => i.eventId),
+      replayed: true as const,
+      executionAllowed: false as const,
+    };
+  }
+
+  let totalPaise = BigInt(0);
+  const eventIds: string[] = [];
+  const receiptItems: Array<{
+    targetType: string;
+    targetId: string;
+    requestKey: string;
+    amount: string;
+    principalAmt: string;
+    interestAmt: string;
+    penaltyAmt: string;
+    eventId: string;
+    decisionId: string;
+  }> = [];
+
+  for (let idx = 0; idx < sorted.length; idx++) {
+    const child = sorted[idx];
+    const key = `${child.targetType}:${child.targetId}`;
+    if (seen.has(key)) throw new Error('NIDHI_DUPLICATE_COLLECTION_TARGET');
+    seen.add(key);
+
+    const amtPaise = parsePaise(child.amount, `children[${idx}].amount`);
+    if (amtPaise <= BigInt(0)) throw new Error('NIDHI_COLLECTION_AMOUNT_MUST_BE_POSITIVE');
+    const amtStr = formatPaise(amtPaise);
+    totalPaise += amtPaise;
+
+    if (child.targetType === 'rd_installment') {
+      const rdAccount = await tx.nidhiDepositAccount.findFirst({
+        where: { ...scope, id: child.targetId, memberProfileId: member.id, kind: 'RD', status: 'active' },
+        select: { id: true },
+      });
+      if (!rdAccount) throw new Error('NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH');
+
+      const contribution = await postNidhiRecurringReceiptInTx(
+        tx,
+        actor,
+        matrix,
+        {
+          accountId: child.targetId,
+          requestKey: child.requestKey,
+          valueDate: input.collectionDate,
+          amount: amtStr,
+          mode: 'BRANCH_CASH',
+        },
+        child.decisionId,
+      );
+      eventIds.push(contribution.eventId);
+      await recordNidhiTellerMovementInTx(tx, actor, {
+        businessDate: input.collectionDate,
+        eventId: contribution.eventId,
+        direction: 'IN',
+        amount: amtStr,
+      });
+      receiptItems.push({
+        targetType: child.targetType,
+        targetId: child.targetId,
+        requestKey: child.requestKey,
+        amount: amtStr,
+        principalAmt: amtStr,
+        interestAmt: '0.00',
+        penaltyAmt: '0.00',
+        eventId: contribution.eventId,
+        decisionId: child.decisionId,
+      });
+    } else {
+      const ownedLoan = await tx.loan.findFirst({
+        where: {
+          ...scope,
+          id: child.targetId,
+          customerId: member.customerId,
+          status: { in: ['active', 'overdue'] },
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!ownedLoan) throw new Error('NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH');
+
+      const derived =
+        child.principalAmt === undefined && child.interestAmt === undefined
+          ? await deriveLoanRepaymentAllocationInTx(tx, scope, child.targetId, amtStr)
+          : {
+              principalAmt: child.principalAmt ?? amtStr,
+              interestAmt: child.interestAmt ?? '0.00',
+            };
+      if (parsePaise(derived.principalAmt, 'principalAmt') + parsePaise(derived.interestAmt, 'interestAmt') !== amtPaise) {
+        throw new Error('NIDHI_ALLOCATION_BREAKDOWN_MISMATCH');
+      }
+
+      const { event, replayed } = await postNidhiLoanRepaymentInTx(tx, actor, matrix, {
+        sourceRef: child.requestKey,
+        sequence: idx + 1,
+        businessDate: input.collectionDate,
+        decisionId: child.decisionId,
+        loanId: child.targetId,
+        principal: derived.principalAmt,
+        interest: derived.interestAmt,
+        paymentMode: 'cash',
+      });
+      eventIds.push(event.id);
+      if (!replayed) {
+        await recordNidhiTellerMovementInTx(tx, actor, {
+          businessDate: input.collectionDate,
+          eventId: event.id,
+          direction: 'IN',
+          amount: amtStr,
+        });
+      }
+      receiptItems.push({
+        targetType: child.targetType,
+        targetId: child.targetId,
+        requestKey: child.requestKey,
+        amount: amtStr,
+        principalAmt: derived.principalAmt,
+        interestAmt: derived.interestAmt,
+        penaltyAmt: '0.00',
+        eventId: event.id,
+        decisionId: child.decisionId,
+      });
+    }
+  }
+
+  const receiptHash = createHash('sha256')
+    .update(JSON.stringify([actor.tenantId, actor.branchId, member.id, input.requestId, input.collectionDate, eventIds]))
+    .digest('hex')
+    .slice(0, 16)
+    .toUpperCase();
+  const receiptRef = `NUC-${receiptHash}`;
+
+  await tx.nidhiCollectionReceipt.create({
+    data: {
+      ...scope,
+      memberProfileId: member.id,
+      customerId: member.customerId,
+      collectorId: actor.userId,
+      tellerSessionId: session.id,
+      requestId: input.requestId.trim(),
+      receiptRef,
+      collectionDate: sandboxLedgerBusinessDay(input.collectionDate),
+      paymentMode: 'cash',
+      totalAmount: formatPaise(totalPaise),
+      intentHash,
+      status: 'POSTED',
+      items: { create: receiptItems },
+    },
+  });
+
+  return {
+    receiptRef,
+    memberNumber: member.memberNumber,
+    collectionDate: input.collectionDate,
+    totalAmount: formatPaise(totalPaise),
+    eventIds,
+    replayed: false as const,
+    executionAllowed: false as const,
+  };
 }
 
 export function recordCollection(
