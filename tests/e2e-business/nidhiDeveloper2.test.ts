@@ -732,6 +732,62 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     }),
   );
 
+  // Exact sanction replay succeeds; tampered contractual intent is rejected
+  const replayedSanction = await runNidhiLedgerTransaction((tx) =>
+    sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+      loanCode: 'NL-FD-001',
+      customerId: member.id,
+      collateralClass: 'FD_LIEN',
+      collateralId: fdAccount.id,
+      requestedPrincipal: '50000.00',
+      tenureMonths: 6,
+      annualRatePct: 14.0,
+      startDate: date,
+      lendingTermsId: fdTerms.id,
+      policyVersionId: version.id,
+      decisionId: sanctionDec.id,
+    }),
+  );
+  assert.equal(replayedSanction.id, sanctionedLoan.id);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanCode: 'NL-FD-001',
+          customerId: member.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: fdAccount.id,
+          requestedPrincipal: '50000.00',
+          tenureMonths: 12,
+          annualRatePct: 14.0,
+          startDate: date,
+          lendingTermsId: fdTerms.id,
+          policyVersionId: version.id,
+          decisionId: sanctionDec.id,
+        }),
+      ),
+    /NIDHI_LOAN_SANCTION_CONFLICT/,
+  );
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+          loanCode: 'NL-FD-001',
+          customerId: member.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: 'tampered-fd-id',
+          requestedPrincipal: '50000.00',
+          tenureMonths: 6,
+          annualRatePct: 14.0,
+          startDate: date,
+          lendingTermsId: fdTerms.id,
+          policyVersionId: version.id,
+          decisionId: sanctionDec.id,
+        }),
+      ),
+    /NIDHI_LOAN_SANCTION_CONFLICT/,
+  );
+
   const fdLoanBankLine = await prisma.bankStatementLine.create({
     data: {
       statementId: stmt.id,
