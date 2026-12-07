@@ -1,5 +1,18 @@
 export const en = {
   nidhi: {
+    customerDemo: 'Local demo · synthetic data',
+    customerOpenMenu: 'Open navigation',
+    customerCloseMenu: 'Close navigation',
+    customerCollapseMenu: 'Collapse sidebar',
+    customerExpandMenu: 'Expand sidebar',
+    customerLanguage: 'Language',
+    customerActiveMembers: 'Active members',
+    customerActiveFixed: 'Active fixed deposits',
+    customerActiveRecurring: 'Active recurring deposits',
+    customerAccessDenied: 'You do not have access to this workspace.',
+    customerSummaryUnavailable: 'Operational summaries are unavailable for your role.',
+    customerMaker: 'Maker',
+    customerChecker: 'Checker',
     opsAccountId: 'Deposit account ID',
     opsRequestRef: 'Request reference',
     opsBackdatedContribution: 'Backdated contribution',

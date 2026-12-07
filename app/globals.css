@@ -27,6 +27,8 @@
   --radius: 12px; --radius-sm: 8px; --shadow: 0 1px 3px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.04);
   --shadow-lg: 0 4px 24px rgba(0,0,0,.1); --sidebar-w: 260px; --topbar-h: 64px;
   --transition: .2s cubic-bezier(.4,0,.2,1);
+  --space-xs: 4px; --space-sm: 8px; --space-md: 12px; --space-lg: 16px; --space-xl: 24px;
+  --surface-border: 1px solid var(--border);
 
   /* Login screen background tokens */
   --login-bg: linear-gradient(135deg, #1A1D23 0%, #2A0F2B 50%, #1A1D23 100%);

@@ -10,6 +10,7 @@ import { parseModulePath } from '@/types/modules';
 import { formatNotificationTime } from '@/lib/utils';
 import { renderNotificationText } from '@/lib/notificationText';
 import { useBreadcrumbLabels } from './BreadcrumbLabelContext';
+import { TopbarFrame } from './WorkspaceFrames';
 
 interface BreadcrumbItem {
   label: string;
@@ -173,8 +174,7 @@ export default function Topbar({
   };
 
   return (
-    <header className="topbar" id="topbar">
-      <div className="topbar-left">
+    <TopbarFrame heading={<>
         <button className="btn-menu material-icons-outlined" onClick={handleMenuClick}>
           menu
         </button>
@@ -195,9 +195,7 @@ export default function Topbar({
             </div>
           )}
         </div>
-      </div>
-
-      <div className="topbar-right">
+    </>} controls={<>
         {branchSwitcher}
 
         <select
@@ -304,7 +302,6 @@ export default function Topbar({
         >
           <span className="material-icons-outlined" style={{ fontSize: '20px' }}>logout</span>
         </button>
-      </div>
-    </header>
+    </>} />
   );
 }

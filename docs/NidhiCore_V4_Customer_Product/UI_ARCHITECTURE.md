@@ -21,8 +21,8 @@ Enable the tenant flag with `npm run nidhi:provision-sandbox -- --customer-works
 | Route | Method | Effect |
 | --- | --- | --- |
 | `/api/nidhi/customer/context` | GET, HEAD | Returns the selected authorized branch and customer workspace capability snapshot. An absent profile or tenant opt-in returns 404. Invalid or absent staff scope returns 403. |
-| `/nidhi/app` | Planned | WP03 customer dashboard and application shell. Enable with the customer login and sandbox separation changes. |
-| `/nidhi` and existing workbench routes | Existing methods | Retained in the loopback engineering workspace. WP03 and the future hosted profiles must enforce customer admission separately from workbench access. |
+| `/nidhi/app` | GET, HEAD | WP03 customer dashboard and shared application shell. Local demo login selects this landing route. |
+| `/nidhi` and existing workbench routes | Existing methods | Retained in the loopback engineering workspace. The customer runtime rejects these paths and their command APIs. |
 
 The endpoint accepts the existing `x-branch-id` selector. The authenticated home branch is used when there is no selection. The response includes company name, selected branch, India business date, staff role, financial authority, and effective capabilities. This version requires an active synthetic subscription for the microlending module. It exposes `viewDashboard` as the admission capability for the future dashboard and reports production execution disabled. It performs no financial operation or profile mutation. Its response is private and uncached.
 
@@ -31,6 +31,8 @@ The endpoint accepts the existing `x-branch-id` selector. The authenticated home
 Server code resolves current staff identity, tenant, module and branch before querying operational data. Use the existing Nidhi session-to-context validation and authority service. A branch supplied by a URL, client selection or cookie is a request to select that branch. Bind the resulting context to queries on the server and reject unauthorized branches. Business date comes from the server's India calendar helper. SCOPE-15 applies regardless of profile or role.
 
 The shell receives company identity, authorized branch context, language, theme, and capabilities for the current user. Navigation consults one route registry and shows entries whose required capabilities the server reports as available. Every route and command independently checks admission and permissions. Staff administration and financial maker, checker and teller authority stay separate.
+
+The initial dashboard shows current approved members, active fixed and recurring deposit accounts, and the existing branch operational queue counts for authorized reviewers. Staff without financial review authority see the selected branch and their role with an unavailable summary state. The branch, language and approved theme selections travel in the current workspace URL. The branch authorization is evaluated on each request. The desktop collapse preference is local to the browser.
 
 ## Component and data boundaries
 

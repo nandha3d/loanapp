@@ -1,5 +1,18 @@
 export const te = {
   nidhi: {
+    customerDemo: 'స్థానిక నమూనా · కృత్రిమ డేటా',
+    customerOpenMenu: 'నావిగేషన్ తెరవండి',
+    customerCloseMenu: 'నావిగేషన్ మూసివేయండి',
+    customerCollapseMenu: 'పక్క పట్టీని కుదించండి',
+    customerExpandMenu: 'పక్క పట్టీని విస్తరించండి',
+    customerLanguage: 'భాష',
+    customerActiveMembers: 'క్రియాశీల సభ్యులు',
+    customerActiveFixed: 'క్రియాశీల స్థిర డిపాజిట్లు',
+    customerActiveRecurring: 'క్రియాశీల ఆవర్తన డిపాజిట్లు',
+    customerAccessDenied: 'ఈ కార్యస్థలానికి మీకు ప్రవేశం లేదు.',
+    customerSummaryUnavailable: 'మీ పాత్రకు కార్యకలాపాల సారాంశాలు అందుబాటులో లేవు.',
+    customerMaker: 'రూపొందించేవారు',
+    customerChecker: 'సమీక్షకులు',
     opsAccountId: 'డిపాజిట్ ఖాతా ఐడీ',
     opsRequestRef: 'అభ్యర్థన సూచన',
     opsBackdatedContribution: 'గత తేదీ జమ',

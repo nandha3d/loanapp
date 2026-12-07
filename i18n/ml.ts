@@ -1,5 +1,18 @@
 export const ml = {
   nidhi: {
+    customerDemo: 'പ്രാദേശിക ഡെമോ · കൃത്രിമ ഡാറ്റ',
+    customerOpenMenu: 'നാവിഗേഷൻ തുറക്കുക',
+    customerCloseMenu: 'നാവിഗേഷൻ അടയ്ക്കുക',
+    customerCollapseMenu: 'പാർശ്വപ്പട്ടിക ചുരുക്കുക',
+    customerExpandMenu: 'പാർശ്വപ്പട്ടിക വികസിപ്പിക്കുക',
+    customerLanguage: 'ഭാഷ',
+    customerActiveMembers: 'സജീവ അംഗങ്ങൾ',
+    customerActiveFixed: 'സജീവ സ്ഥിര നിക്ഷേപങ്ങൾ',
+    customerActiveRecurring: 'സജീവ ആവർത്തന നിക്ഷേപങ്ങൾ',
+    customerAccessDenied: 'ഈ പ്രവർത്തനമേഖലയിലേക്ക് നിങ്ങൾക്ക് പ്രവേശനമില്ല.',
+    customerSummaryUnavailable: 'നിങ്ങളുടെ ചുമതലയ്ക്ക് പ്രവർത്തന സംഗ്രഹങ്ങൾ ലഭ്യമല്ല.',
+    customerMaker: 'തയ്യാറാക്കുന്നയാൾ',
+    customerChecker: 'പരിശോധകൻ',
     opsAccountId: 'നിക്ഷേപ അക്കൗണ്ട് ഐഡി',
     opsRequestRef: 'അഭ്യർത്ഥന റഫറൻസ്',
     opsBackdatedContribution: 'മുൻ തീയതിയിലെ അടവ്',

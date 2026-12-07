@@ -7,6 +7,7 @@ import { getAppConfig } from '@/lib/appConfig';
 import { MODULE_ROUTES, parseModulePath, prefixDashboardHref, type ModuleKey } from '@/types/modules';
 import AppLogo from '@/components/ui/AppLogo';
 import type { StaffPermissions } from '@/lib/staffPermissions';
+import { SidebarFrame } from './WorkspaceFrames';
 
 interface NavItem {
   section?: string;
@@ -164,7 +165,7 @@ export default function Sidebar({
     <>
       {/* Colours inherit from the .app-layout wrapper so the tenant theme
           (Settings → Theme) wins over the static per-module palette. */}
-      <aside className={`sidebar ${isOpen ? 'open' : ''}`} id="sidebar">
+      <SidebarFrame isOpen={isOpen}>
         <div className="sidebar-brand" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Link
             href={prefixDashboardHref('/dashboard', hrefModule)}
@@ -252,7 +253,7 @@ export default function Sidebar({
             </Link>
           )}
         </div>
-      </aside>
+      </SidebarFrame>
 
       {/* Mobile overlay */}
       <div

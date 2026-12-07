@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server';
 import { parseModulePath } from '@/types/modules';
 import { corsHeadersFor } from '@/lib/cors';
 import { fail } from '@/lib/api/v1-envelope';
-import { getNidhiEdition, isNidhiSandboxRoute, isNidhiWebAuthRoute, isNidhiWorkspaceRoute } from '@/lib/nidhi/edition';
+import { getNidhiCustomerProfile, getNidhiEdition, isNidhiCustomerHttpRoute, isNidhiSandboxRoute, isNidhiWebAuthRoute, isNidhiWorkspaceRoute } from '@/lib/nidhi/edition';
 import {
   canStaffVisitPage,
   decodePermissionClaims,
@@ -310,7 +310,8 @@ export async function proxy(request: NextRequest) {
     if (incomingHost !== origin.host || host !== origin.host) {
       return new NextResponse(null, { status: 404 });
     }
-    if (!isNidhiSandboxRoute(pathname, request.method)) {
+    if (!isNidhiSandboxRoute(pathname, request.method) ||
+        (getNidhiCustomerProfile() && !isNidhiCustomerHttpRoute(pathname, request.method))) {
       return pathname.startsWith('/api/v1/')
         ? fail('NIDHI_ROUTE_DISABLED', 404)
         : new NextResponse(null, { status: 404 });

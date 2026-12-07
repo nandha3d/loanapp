@@ -18,3 +18,7 @@ Captured with Playwright against the running ZoloFund edition at `9dfc3193`, usi
 The branch picker updated the server's active branch cookie. Subsequent pages displayed the selected branch. The mobile menu opened the existing sidebar. Desktop pages matched the tested viewport width. At 390 px the legacy superadmin dashboard document measured 481 px wide. The field agent dashboard fit the viewport, but the mobile navigation landmark was hidden despite being present in the DOM. The V4 shell needs its own overflow and navigation verification against the acceptance viewport matrix.
 
 This audit covers selected legacy surfaces and interactions. V4 financial execution, record details, errors, role coverage and six-language screenshots need evidence from the customer workspace itself.
+
+## Customer dashboard foundation
+
+The [desktop dashboard](evidence/customer-shell/dashboard-1440.png), [390 px dashboard](evidence/customer-shell/dashboard-390.png), [320 px dashboard](evidence/customer-shell/dashboard-320.png) and [320 px drawer](evidence/customer-shell/drawer-320.png) show the running customer runtime with synthetic branch data. The [responsive report](RESPONSIVE_VALIDATION_REPORT.md) and [localization report](LOCALIZATION_VALIDATION_REPORT.md) link the complete captured viewport and locale sets for this dashboard.
