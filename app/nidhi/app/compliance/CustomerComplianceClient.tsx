@@ -18,9 +18,17 @@ type ComplianceData = {
     id: string;
     asOfDate: string;
     sourceDocumentRef: string;
+    evidenceHash: string | null;
+    effectiveFrom: string;
+    effectiveTo: string;
+    paidUpEquityShareCapital: string;
     netOwnedFunds: string;
+    eligibleUnencumberedReserve: string;
+    approvedReserveReferenceDate: string;
     npaGrossAmount: string;
     npaProvisionHeld: string;
+    caReviewerId: string;
+    csReviewerId: string | null;
     approved: boolean;
   }[];
   snapshot: {
@@ -69,7 +77,6 @@ export default function CustomerComplianceClient({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
-  const [approveHash, setApproveHash] = useState('a'.repeat(64));
   const numbers = new Intl.NumberFormat(language);
 
   async function proposeInput(event: FormEvent<HTMLFormElement>) {
@@ -111,7 +118,7 @@ export default function CustomerComplianceClient({
     }
   }
 
-  async function approveInput(statutoryInputId: string) {
+  async function approveInput(statutoryInputId: string, evidenceHash: string) {
     setBusy(true);
     setNotice(undefined);
     try {
@@ -124,7 +131,7 @@ export default function CustomerComplianceClient({
         body: JSON.stringify({
           command: 'approveStatutoryInput',
           statutoryInputId,
-          evidenceHash: approveHash.trim(),
+          evidenceHash,
         }),
       });
       const json = await res.json().catch(() => null);
@@ -288,16 +295,6 @@ export default function CustomerComplianceClient({
       <section className="card workspace-panel" aria-labelledby="customer-statutory-inputs-title">
         <div className="card-header">
           <h2 id="customer-statutory-inputs-title">{copy.customerStatutoryInputsTitle}</h2>
-          {reviewerRole === 'checker' && (
-            <input
-              type="text"
-              className="form-control"
-              aria-label={copy.customerApproveHashPrompt}
-              value={approveHash}
-              onChange={(e) => setApproveHash(e.target.value)}
-              style={{ maxWidth: '18rem' }}
-            />
-          )}
         </div>
         <div className="table-container">
           <table className="table">
@@ -327,15 +324,31 @@ export default function CustomerComplianceClient({
                   </td>
                   {reviewerRole === 'checker' && (
                     <td>
-                      {!item.approved ? (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          disabled={busy}
-                          onClick={() => void approveInput(item.id)}
-                        >
-                          {copy.customerApproveInputBtn}
-                        </button>
+                      {item.evidenceHash ? (
+                        <details>
+                          <summary>{copy.customerReviewEvidence}</summary>
+                          <dl className="workspace-kv-list">
+                            <div><dt>{copy.customerPeriodFromLabel}</dt><dd>{item.effectiveFrom}</dd></div>
+                            <div><dt>{copy.customerPeriodToLabel}</dt><dd>{item.effectiveTo}</dd></div>
+                            <div><dt>{copy.customerPaidUpEquityLabel}</dt><dd>{item.paidUpEquityShareCapital}</dd></div>
+                            <div><dt>{copy.customerReserveHeldLabel}</dt><dd>{item.eligibleUnencumberedReserve}</dd></div>
+                            <div><dt>{copy.rule14ReferenceDate}</dt><dd>{item.approvedReserveReferenceDate}</dd></div>
+                            <div><dt>{copy.customerNpaProvisionLabel}</dt><dd>{item.npaProvisionHeld}</dd></div>
+                            <div><dt>{copy.customerCaReviewerLabel}</dt><dd>{item.caReviewerId}</dd></div>
+                            {item.csReviewerId && <div><dt>{copy.customerCsReviewerLabel}</dt><dd>{item.csReviewerId}</dd></div>}
+                            <div><dt>{copy.fileChecksum}</dt><dd><code>{item.evidenceHash}</code></dd></div>
+                          </dl>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              if (item.evidenceHash) void approveInput(item.id, item.evidenceHash);
+                            }}
+                          >
+                            {copy.customerApproveInputBtn}
+                          </button>
+                        </details>
                       ) : copy.customerNone}
                     </td>
                   )}

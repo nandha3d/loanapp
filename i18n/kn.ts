@@ -39,6 +39,11 @@ export const kn = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "ಸಾಕ್ಷ್ಯವನ್ನು ಪರಿಶೀಲಿಸಿ",
+    customerCsReviewerLabel: "CS ಪರಿಶೀಲಕರ ಐಡಿ",
+    customerLoadComplianceReport: "ಅನುಸರಣೆ ವರದಿ ನೋಡಿ",
+    customerDownloadComplianceReport: "ಅನುಸರಣೆ CSV ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ",
+    customerInvalidReportDate: "ಪ್ರಸ್ತುತ ವ್ಯವಹಾರ ದಿನಾಂಕ ಅಥವಾ ಅದಕ್ಕೂ ಹಿಂದಿನ ಮಾನ್ಯ ವರದಿ ದಿನಾಂಕವನ್ನು ಆರಿಸಿ.",
     customerDemo: 'ಸ್ಥಳೀಯ ಮಾದರಿ · ಕೃತಕ ದತ್ತಾಂಶ',
     customerOpenMenu: 'ಸಂಚರಣೆಯನ್ನು ತೆರೆಯಿರಿ',
     customerCloseMenu: 'ಸಂಚರಣೆಯನ್ನು ಮುಚ್ಚಿರಿ',

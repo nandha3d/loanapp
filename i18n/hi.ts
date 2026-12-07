@@ -39,6 +39,11 @@ export const hi = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "साक्ष्य की समीक्षा करें",
+    customerCsReviewerLabel: "CS समीक्षक आईडी",
+    customerLoadComplianceReport: "अनुपालन रिपोर्ट देखें",
+    customerDownloadComplianceReport: "अनुपालन CSV डाउनलोड करें",
+    customerInvalidReportDate: "वर्तमान कारोबारी तारीख या उससे पहले की मान्य रिपोर्ट तारीख चुनें।",
     customerDemo: 'स्थानीय डेमो · कृत्रिम डेटा',
     customerOpenMenu: 'नेविगेशन खोलें',
     customerCloseMenu: 'नेविगेशन बंद करें',

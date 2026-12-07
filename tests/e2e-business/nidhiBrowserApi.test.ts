@@ -1666,6 +1666,23 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       adminCompany: false,
     });
     assert.equal(workspaceData.productionFinancialExecution, false);
+    const governanceUrl = customerOrigin + NIDHI_CUSTOMER_GOVERNANCE_API_PATH;
+    const statutoryRef = 'SYNTHETIC-CUSTOMER-STATUTORY-REVIEW';
+    const reportAddress = new URL(governanceUrl);
+    reportAddress.search = new URLSearchParams({ report: 'compliance', asOf: day, branchId: branch.id }).toString();
+    assert.equal((await makerDemo.customerContext.request.get(reportAddress.toString())).status(), 403);
+    const statutoryDraft = await makerDemo.customerContext.request.post(governanceUrl, {
+      headers: { origin: customerOrigin, 'x-branch-id': branch.id },
+      data: {
+        command: 'proposeStatutoryInput', asOfDate: day, effectiveFrom: day, effectiveTo: day,
+        paidUpEquityShareCapital: '1000000.00', netOwnedFunds: '2000000.00',
+        eligibleUnencumberedReserve: '200000.00', approvedReserveReferenceDate: day,
+        npaGrossAmount: '0.00', npaProvisionHeld: '0.00', evidenceHash: 'd'.repeat(64),
+        sourceDocumentRef: statutoryRef, caReviewerId: 'synthetic-ca',
+      },
+    });
+    assert.equal(statutoryDraft.status(), 200);
+    const statutoryId = String((await statutoryDraft.json()).data.id);
     assert.equal((await makerDemo.customerContext.request.get(customerOrigin + NIDHI_CUSTOMER_STAFF_API_PATH)).status(), 403);
     assert.equal((await makerDemo.customerContext.request.get(customerOrigin + NIDHI_CUSTOMER_COMPANY_API_PATH)).status(), 403);
     assert.equal((await makerDemo.customerContext.request.get(customerOrigin + NIDHI_CUSTOMER_PROFILE_API_PATH)).status(), 200);
@@ -1788,6 +1805,26 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, `${slug}-390.png`), animations: 'disabled' });
       await customerPage.setViewportSize({ width: 1440, height: 900 });
     }
+
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_COMPLIANCE_PATH + '?branch=' + encodeURIComponent(branch.id));
+    const statutoryRow = customerPage.getByRole('row').filter({ hasText: statutoryRef });
+    await statutoryRow.getByText(getDictionarySync('en').nidhi.customerReviewEvidence).click();
+    const [approval] = await Promise.all([
+      customerPage.waitForResponse((response) => response.url() === governanceUrl && response.request().method() === 'POST'),
+      statutoryRow.getByRole('button', { name: getDictionarySync('en').nidhi.customerApproveInputBtn }).click(),
+    ]);
+    assert.equal(approval.status(), 200);
+    assert.equal(await prisma.nidhiStatutoryInput.count({
+      where: { id: statutoryId, tenantId, appType, checkerId: 'e2e-checker-user', approvedAt: { not: null } },
+    }), 1);
+    const report = await customerContext.request.get(reportAddress.toString());
+    assert.equal(report.status(), 200);
+    assert.match(report.headers()['content-type'], /text\/csv/);
+    const reportText = await report.text();
+    assert.ok(reportText.includes(`"asOfDate","${day}"`));
+    assert.ok(reportText.includes('"executionAllowed","false"'));
+    reportAddress.searchParams.set('asOf', '9999-12-31');
+    assert.equal((await customerContext.request.get(reportAddress.toString())).status(), 400);
 
     const wp05Username = 'wp05_customer_staff';
     await prisma.user.deleteMany({ where: { tenantId, username: wp05Username } });

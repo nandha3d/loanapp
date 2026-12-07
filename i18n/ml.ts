@@ -39,6 +39,11 @@ export const ml = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "തെളിവ് പരിശോധിക്കുക",
+    customerCsReviewerLabel: "CS നിരൂപകന്റെ ഐഡി",
+    customerLoadComplianceReport: "അനുസരണ റിപ്പോർട്ട് കാണുക",
+    customerDownloadComplianceReport: "അനുസരണ CSV ഡൗൺലോഡ് ചെയ്യുക",
+    customerInvalidReportDate: "നിലവിലെ ബിസിനസ് തീയതിയോ അതിനുമുമ്പുള്ള സാധുവായ റിപ്പോർട്ട് തീയതിയോ തിരഞ്ഞെടുക്കുക.",
     customerDemo: 'പ്രാദേശിക ഡെമോ · കൃത്രിമ ഡാറ്റ',
     customerOpenMenu: 'നാവിഗേഷൻ തുറക്കുക',
     customerCloseMenu: 'നാവിഗേഷൻ അടയ്ക്കുക',

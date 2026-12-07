@@ -39,6 +39,11 @@ export const ta = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "ஆதாரத்தை ஆய்வு செய்யவும்",
+    customerCsReviewerLabel: "CS மதிப்பாய்வாளர் அடையாளம்",
+    customerLoadComplianceReport: "இணக்க அறிக்கையைப் பார்க்கவும்",
+    customerDownloadComplianceReport: "இணக்க CSV ஐப் பதிவிறக்கவும்",
+    customerInvalidReportDate: "நடப்பு வணிகத் தேதி அல்லது அதற்கு முந்தைய செல்லுபடியாகும் அறிக்கைத் தேதியைத் தேர்வு செய்யவும்.",
     customerDemo: 'உள்ளூர் மாதிரி · செயற்கைத் தரவு',
     customerOpenMenu: 'வழிசெலுத்தலைத் திற',
     customerCloseMenu: 'வழிசெலுத்தலை மூடு',

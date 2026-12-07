@@ -39,6 +39,11 @@ export const en = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "Review evidence",
+    customerCsReviewerLabel: "CS reviewer ID",
+    customerLoadComplianceReport: "Load compliance report",
+    customerDownloadComplianceReport: "Download compliance CSV",
+    customerInvalidReportDate: "Choose a valid report date on or before the current business date.",
     customerDemo: 'Local demo · synthetic data',
     customerOpenMenu: 'Open navigation',
     customerCloseMenu: 'Close navigation',

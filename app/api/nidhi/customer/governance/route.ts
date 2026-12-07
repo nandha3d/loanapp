@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
-import { getNidhiCustomerApprovalsData, getNidhiCustomerComplianceData } from '@/lib/nidhi/customerGovernance';
+import { getNidhiCustomerApprovalsData, getNidhiCustomerComplianceData, getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
-import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
+import { approveNidhiStatutoryInput, buildAuthoritativeEntityComplianceSnapshot, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -36,16 +36,55 @@ function withNoStore(res: Response) {
 }
 
 export async function GET(request: Request) {
-  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
+  const query = new URL(request.url).searchParams;
+  const download = query.get('report') === 'compliance';
+  const result = await getNidhiCustomerWorkspace(
+    request.headers.get('x-branch-id') ?? (download ? query.get('branchId') : null) ?? undefined,
+  );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+  const asOf = getNidhiCustomerReportDate(query.get('asOf'), result.workspace.businessDate);
+  if (!asOf) return withNoStore(fail('NIDHI_GOVERNANCE_DATE_INVALID', 400));
+  const reviewer = result.workspace.financialAuthority.reviewer;
+
+  if (download) {
+    if (result.staff.role !== 'superadmin' || reviewer !== 'checker') {
+      return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+    }
+    try {
+      const snapshot = await buildAuthoritativeEntityComplianceSnapshot(result.staff, asOf);
+      const rows = [
+        ['report', 'nidhi_local_compliance'],
+        ['asOfDate', snapshot.asOfDate],
+        ['overallStatus', snapshot.overallStatus],
+        ['dataAvailable', snapshot.dataAvailable],
+        ['executionAllowed', snapshot.executionAllowed],
+        ...Object.entries(snapshot.metrics),
+        ...snapshot.reviewReasons.map((reason) => ['reviewReason', reason]),
+      ];
+      const text = ['field,value', ...rows.map((cells) => cells.map((cell) => {
+        const value = String(cell ?? '');
+        const safe = /^[=+@\t\r-]/.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value) ? `'${value}` : value;
+        return `"${safe.replaceAll('"', '""')}"`;
+      }).join(','))].join('\r\n');
+      return withNoStore(new Response(text, {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="nidhi-local-compliance-${asOf}.csv"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    } catch {
+      return withNoStore(fail('NIDHI_COMPLIANCE_REPORT_UNAVAILABLE', 409));
+    }
+  }
 
   const [approvals, compliance] = await Promise.all([
     getNidhiCustomerApprovalsData(result.staff),
     getNidhiCustomerComplianceData(
       result.staff,
-      result.workspace.businessDate,
-      result.workspace.financialAuthority.reviewer,
+      asOf,
+      reviewer,
     ),
   ]);
   return withNoStore(ok({ approvals, compliance }));
