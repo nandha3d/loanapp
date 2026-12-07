@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
+import prisma from '@/lib/db';
 import { nidhiReference } from '@/lib/nidhi/approvalIntent';
 import {
   exportNidhiBankPayoutFile,
@@ -27,9 +28,38 @@ function withNoStore(res: Response) {
 }
 
 export async function GET(request: Request) {
-  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
+  const query = new URL(request.url).searchParams;
+  const artifact = query.get('artifact');
+  const result = await getNidhiCustomerWorkspace(
+    request.headers.get('x-branch-id') ?? (artifact ? query.get('branchId') : null) ?? undefined,
+  );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+
+  if (artifact !== null) {
+    if (result.workspace.financialAuthority.reviewer !== 'checker') {
+      return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    }
+    const id = nidhiReference.safeParse(query.get('id'));
+    if (!id.success || (artifact !== 'bank' && artifact !== 'tally')) {
+      return withNoStore(fail('NIDHI_FINANCE_COMMAND_INVALID', 400));
+    }
+    const { tenantId, appType, branchId } = result.staff;
+    const where = { id: id.data, tenantId, appType, branchId };
+    const bank = artifact === 'bank';
+    const payload = bank
+      ? (await prisma.nidhiBankExportBatch.findFirst({ where, select: { artifactBody: true } }))?.artifactBody
+      : (await prisma.nidhiTallyExportManifest.findFirst({ where, select: { xmlPayload: true } }))?.xmlPayload;
+    if (payload == null) return withNoStore(fail('NIDHI_EXPORT_NOT_FOUND', 404));
+    const filename = bank ? 'nidhi-bank-payout-sandbox.txt' : 'nidhi-tally-sandbox.xml';
+    return withNoStore(new Response(payload, {
+      headers: {
+        'Content-Type': bank ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    }));
+  }
 
   return withNoStore(ok(await getNidhiCustomerFinanceData(result.staff)));
 }

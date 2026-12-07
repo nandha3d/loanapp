@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -1793,26 +1794,74 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       await customerPage.setViewportSize({ width: 1440, height: 900 });
     }
 
-    const wp05Username = 'wp05_customer_staff';
-    await prisma.user.deleteMany({ where: { tenantId, username: wp05Username } });
-    const customerInvite = await customerContext.request.post(customerOrigin + NIDHI_CUSTOMER_STAFF_API_PATH, {
-      headers: { origin: customerOrigin, 'content-type': 'application/json' },
-      data: {
-        command: 'inviteStaff',
-        name: 'WP05 Customer Staff',
-        username: wp05Username,
-        phone: '9000000899',
-        email: 'wp05-staff@synthetic.local',
-        role: 'admin',
-        branchId: branch.id,
-      },
+    const financeUrl = customerOrigin + NIDHI_CUSTOMER_FINANCE_API_PATH;
+    const tallyExport = await customerContext.request.post(financeUrl, {
+      headers: { origin: customerOrigin, 'x-branch-id': branch.id },
+      data: { command: 'exportTallyManifest', manifest: { from: day, to: day } },
     });
+    assert.equal(tallyExport.status(), 200);
+    const tally = (await tallyExport.json()).data;
+    assert.ok(tally.voucherCount > 0, 'The existing synthetic ledger should yield Tally vouchers');
+    const artifact = new URL(financeUrl);
+    artifact.search = new URLSearchParams({ artifact: 'tally', id: tally.manifestId, branchId: branch.id }).toString();
+    const download = await customerContext.request.get(artifact.toString());
+    assert.equal(download.status(), 200);
+    assert.equal(download.headers()['content-type'], 'application/xml; charset=utf-8');
+    assert.match(download.headers()['cache-control'], /no-store/);
+    assert.equal(createHash('sha256').update(await download.body()).digest('hex'), tally.fileHash);
+    artifact.searchParams.set('branchId', secondBranchId);
+    assert.equal((await customerContext.request.get(artifact.toString())).status(), 404);
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_ACCOUNTING_PATH + '?branch=' + encodeURIComponent(branch.id));
+    const [tallyDownload] = await Promise.all([
+      customerPage.waitForEvent('download'),
+      customerPage.getByRole('link', { name: getDictionarySync('en').nidhi.customerDownloadTallyFile }).first().click(),
+    ]);
+    assert.equal(tallyDownload.suggestedFilename(), 'nidhi-tally-sandbox.xml');
+
+    const wp05Username = 'wp05_customer_staff';
+    const syntheticInbox = `wp05-${randomUUID().slice(0, 8)}@synthetic.test`;
+    await prisma.user.deleteMany({ where: { tenantId, username: wp05Username } });
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_STAFF_PATH);
+    const inviteForm = customerPage.locator('form[data-hydrated="1"]').filter({ has: customerPage.locator('input[name="email"]') });
+    await inviteForm.locator('input[name="name"]').fill('WP05 Customer Staff');
+    await inviteForm.locator('input[name="username"]').fill(wp05Username);
+    await inviteForm.locator('input[name="phone"]').fill('9000000899');
+    await inviteForm.locator('input[name="email"]').fill(syntheticInbox);
+    const [customerInvite] = await Promise.all([
+      customerPage.waitForResponse((res) => res.url() === customerOrigin + NIDHI_CUSTOMER_STAFF_API_PATH &&
+        res.request().method() === 'POST'),
+      inviteForm.locator('button[type="submit"]').click(),
+    ]);
     assert.equal(customerInvite.status(), 200);
     const customerInviteJson = (await customerInvite.json()).data as Record<string, unknown>;
-    assert.equal(customerInviteJson.inviteSent, true);
+    const mailpitHttpPort = Number(process.env.NIDHI_TEST_MAILPIT_HTTP_PORT);
+    const captureInvitations = Number.isInteger(mailpitHttpPort) && mailpitHttpPort > 0;
+    assert.equal(customerInviteJson.inviteSent, captureInvitations);
     assert.equal('inviteCode' in customerInviteJson, false, 'Customer API must not expose inviteCode');
     assert.equal('invitePath' in customerInviteJson, false, 'Customer API must not expose invitePath');
     const wp05UserId = String(customerInviteJson.userId);
+    if (captureInvitations) {
+      const mailboxOrigin = `http://127.0.0.1:${mailpitHttpPort}`;
+      const mailboxSearch = new URL('/api/v1/search', mailboxOrigin);
+      mailboxSearch.searchParams.set('query', `to:${syntheticInbox}`);
+      const matches = await (await fetch(mailboxSearch)).json() as { messages: Array<{ ID: string }> };
+      assert.equal(matches.messages.length, 1);
+      const messageUrl = new URL(`/api/v1/message/${encodeURIComponent(matches.messages[0].ID)}`, mailboxOrigin);
+      const mail = await (await fetch(messageUrl)).json() as { HTML: string };
+      const code = mail.HTML.match(/<strong>([A-F0-9]{12})<\/strong>/)?.[1];
+      assert.ok(code, 'The isolated inbox must contain the synthetic invitation code');
+      const invitee = await browser.newPage();
+      try {
+        await gotoStable(invitee, `${customerOrigin}/nidhi/reset-password?identifier=${wp05Username}`);
+        await invitee.waitForSelector('form[data-hydrated="1"]');
+        await invitee.locator('#nidhi-rp-code').fill(code);
+        await invitee.locator('#nidhi-rp-password').fill(passwordPlain);
+        await invitee.locator('button[type="submit"]').click();
+        await invitee.locator('.nidhi-status').waitFor();
+      } finally {
+        await invitee.close();
+      }
+    }
 
     const selfGrant = await customerContext.request.post(customerOrigin + NIDHI_CUSTOMER_STAFF_API_PATH, {
       headers: { origin: customerOrigin, 'content-type': 'application/json' },
