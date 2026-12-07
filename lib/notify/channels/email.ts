@@ -30,6 +30,20 @@ function bool(v: string | undefined | null, fallback: boolean): boolean {
   return /^(1|true|yes|on)$/i.test(v.trim());
 }
 
+export function resolvePlatformEmailConfig(): ResolvedEmailConfig {
+  const host = (process.env.SMTP_HOST || '').trim();
+  const port = Number((process.env.SMTP_PORT || '587').toString().trim()) || 587;
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = process.env.SMTP_PASS || '';
+  const fromName = (process.env.SMTP_FROM_NAME || 'ZoloFunds').trim();
+  const fromAddr = (process.env.SMTP_FROM || user).trim();
+  const secure = bool(process.env.SMTP_SECURE, port === 465);
+  const requireTLS = bool(process.env.SMTP_REQUIRE_TLS, !secure);
+  const rejectUnauthorized = bool(process.env.SMTP_TLS_REJECT_UNAUTHORIZED, true);
+  const configured = Boolean(host && user && pass);
+  return { host, port, user, pass, fromName, fromAddr, secure, requireTLS, rejectUnauthorized, configured };
+}
+
 /**
  * Resolve the SMTP config for a tenant. Per-tenant settings win; otherwise the
  * platform SMTP from env. For `system` (auth) mail the tenant's
@@ -37,19 +51,21 @@ function bool(v: string | undefined | null, fallback: boolean): boolean {
  * out even if the tenant never touched their notification settings.
  */
 export async function resolveEmailConfig(tenantId: string): Promise<ResolvedEmailConfig> {
-  const [tHost, tPort, tUser, tPass, tFromName] = await Promise.all([
-    getSetting(tenantId, 'smtp_host', ''),
-    getSetting(tenantId, 'smtp_port', ''),
-    getSetting(tenantId, 'smtp_user', ''),
-    getSetting(tenantId, 'smtp_pass', ''),
-    getSetting(tenantId, 'smtp_from_name', ''),
-  ]);
+  const [tHost, tPort, tUser, tPass, tFromName] = tenantId
+    ? await Promise.all([
+        getSetting(tenantId, 'smtp_host', ''),
+        getSetting(tenantId, 'smtp_port', ''),
+        getSetting(tenantId, 'smtp_user', ''),
+        getSetting(tenantId, 'smtp_pass', ''),
+        getSetting(tenantId, 'smtp_from_name', ''),
+      ])
+    : ['', '', '', '', ''];
 
   const host = (tHost || process.env.SMTP_HOST || '').trim();
   const port = Number((tPort || process.env.SMTP_PORT || '587').toString().trim()) || 587;
   const user = (tUser || process.env.SMTP_USER || '').trim();
   const pass = decryptField(tPass) || tPass || process.env.SMTP_PASS || '';
-  const fromName = (tFromName || process.env.SMTP_FROM_NAME || 'ZoloFund').trim();
+  const fromName = (tFromName || process.env.SMTP_FROM_NAME || 'ZoloFunds').trim();
   // Many providers (Brevo/SES/Mailgun) require a verified From that differs from
   // the SMTP username, so allow an explicit override; otherwise reuse the user.
   const fromAddr = (process.env.SMTP_FROM || user).trim();
@@ -114,7 +130,8 @@ export async function sendEmail(
   opts?: { system?: boolean }
 ): Promise<EmailResult> {
   const isProd = process.env.NODE_ENV === 'production';
-  const cfg = await resolveEmailConfig(tenantId);
+  const platformCfg = opts?.system ? resolvePlatformEmailConfig() : null;
+  const cfg = platformCfg?.configured ? platformCfg : await resolveEmailConfig(tenantId);
 
   // Tenant notification mail still respects the opt-in toggle; system/auth mail
   // does not. (Checked only when SMTP is actually configured.)
