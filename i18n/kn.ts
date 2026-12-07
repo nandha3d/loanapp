@@ -1857,6 +1857,7 @@ export const kn = {
     portalMyChitsDesc: 'ನಿಮ್ಮ ಕಂತುಗಳು, ಪ್ರತಿ ಆವರ್ತದಲ್ಲಿ ಗಳಿಸಿದ ಡಿವಿಡೆಂಡ್ ಮತ್ತು ಸಂಪೂರ್ಣ ಚೀಟಿ ಇತ್ಯರ್ಥ ವಿವರಗಳನ್ನು ನೋಡಿ.',
     portalNoMemberships: 'ನೀವು ಇನ್ನೂ ಯಾವುದೇ ಚೀಟಿ ಗುಂಪಿನಲ್ಲಿ ಸೇರಿಲ್ಲ.',
     portalStatementsTitle: 'ವಿವರವಾದ ಚೀಟಿ ಮತ್ತು ಡಿವಿಡೆಂಡ್ ವರದಿಗಳು',
+    portalAuctionsTitle: 'ಹರಾಜುಗಳು, ಸ್ಮಾರ್ಟ್ ಆಟೋ-ಬಿಡ್ ಮತ್ತು ಅವಧಿ ವರದಿಗಳು',
     printLedger: 'ಮುದ್ರಿಸಿ',
     prizedPremium: 'ವಿಜೇತ ಸದಸ್ಯರ ಪ್ರೀಮಿಯಂ',
     regulatoryTier: 'ನಿಯಂತ್ರಣ ಹಂತ',

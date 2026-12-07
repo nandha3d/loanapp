@@ -1857,6 +1857,7 @@ export const te = {
     portalMyChitsDesc: 'వాయిదాలు, ప్రతి చక్రంలో వచ్చిన డివిడెండ్ మరియు పూర్తి చిట్ సెటిల్‌మెంట్ వివరాలను చూడండి.',
     portalNoMemberships: 'మీరు ఇంకా ఏ చిట్ ఫండ్ గ్రూపులోనూ చేరలేదు.',
     portalStatementsTitle: 'వివరణాత్మక చిట్ & డివిడెండ్ నివేదికలు',
+    portalAuctionsTitle: 'వేలాలు, స్మార్ట్ ఆటో-బిడ్ & పీరియడ్ నివేదికలు',
     printLedger: 'ప్రింట్ చేయండి',
     prizedPremium: 'విజేత సభ్యుని ప్రీమియం',
     regulatoryTier: 'నియంత్రణ స్థాయి',

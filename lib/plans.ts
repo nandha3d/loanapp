@@ -113,3 +113,12 @@ export function getTrialEndsAt(plan: string): Date | null {
   d.setHours(23, 59, 59, 999);
   return d;
 }
+
+const HIGHER_CHIT_WHATSAPP_DOC_PLANS = new Set(['business', 'enterprise', 'lifetime']);
+
+/** WhatsApp PDF document broadcasting for Chit Funds is gated to higher plans. */
+export function canSendChitWhatsAppDocuments(plan: string | null | undefined): boolean {
+  const normalized = String(plan ?? '').toLowerCase();
+  if (!HIGHER_CHIT_WHATSAPP_DOC_PLANS.has(normalized)) return false;
+  return Boolean(PLAN_FEATURES[normalized]?.modules?.includes('chitfunds'));
+}

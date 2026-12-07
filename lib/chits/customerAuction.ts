@@ -9,6 +9,7 @@ import { roundMoney } from './calculations';
 import { calculateReserveFloor } from './engineCalculator';
 import { parseChitEngineConfig, resolveEngineTypeFromGroup } from './engineTypes';
 import { startingDiscountAmount, computeAutomatedBidBounds } from './validation';
+import { autoBidSettingKey, parseStoredAutoBidRule } from './autoBid';
 
 export async function findOwnLiveAuction(
   customerId: string,
@@ -63,12 +64,27 @@ export async function buildCustomerLiveState(groupId: string, auctionId: string,
 
   const member = await prisma.chitMember.findUnique({
     where: { id: memberId },
-    select: { id: true, ticketNo: true, hasWon: true, subscriberStatus: true },
+    select: { id: true, customerId: true, ticketNo: true, hasWon: true, subscriberStatus: true },
   });
   const attendance = await prisma.chitAuctionAttendance.findUnique({
     where: { auctionId_memberId: { auctionId, memberId } },
     select: { admissionStatus: true },
   });
+  const autoBidSetting = await prisma.appSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId: auction.chitGroup.tenantId,
+        key: autoBidSettingKey(auctionId, memberId),
+      },
+    },
+  });
+  const myAutoBid = member
+    ? parseStoredAutoBidRule(autoBidSetting?.value, {
+      id: member.id,
+      customerId: member.customerId,
+      ticketNo: member.ticketNo,
+    })
+    : null;
 
   const now = new Date();
   const sealed = auction.chitGroup.auctionType === 'sealed' && auction.roomStatus !== 'closed';
@@ -179,12 +195,28 @@ export async function buildCustomerLiveState(groupId: string, auctionId: string,
     allowMemberChange: Boolean(engineCfg.voiceSettings?.allowMemberChange),
   };
 
+  const commissionPctNum = auction.chitGroup.commissionPct != null ? Number(auction.chitGroup.commissionPct) : 0;
+  const currentDiscNum = highestBid ? Number(highestBid.bidDiscount) : 0;
+  const totalMembersNum = Math.max(1, auction.chitGroup.totalMembers || auction.chitGroup.members.length || 1);
+  const monthlyContribNum = Number(auction.chitGroup.monthlyContrib);
+  const commissionAmt = roundMoney((chitValueNum * commissionPctNum) / 100);
+  const distributablePool = Math.max(0, roundMoney(currentDiscNum - commissionAmt));
+  const estimatedDividendPerMember = roundMoney(distributablePool / totalMembersNum);
+  const estimatedNetPayable = Math.max(0, roundMoney(monthlyContribNum - estimatedDividendPerMember));
+
   return {
     roomStatus: auction.roomStatus,
     auctionStatus: auction.status,
     auctionType: auction.chitGroup.auctionType,
     roomAdmission: auction.chitGroup.roomAdmission,
     voiceSettings,
+    autoBiddingEnabled: Boolean(engineCfg.autoBidding?.enabled),
+    myAutoBid,
+    dividendPreview: {
+      monthlyContrib: monthlyContribNum,
+      estimatedDividendPerMember,
+      estimatedNetPayable,
+    },
     serverTime: now,
     biddingClosesAt: auction.biddingClosesAt,
     secondsRemaining: secondsRemaining(auction, now),

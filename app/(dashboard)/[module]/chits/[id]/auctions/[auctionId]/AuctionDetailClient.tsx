@@ -36,6 +36,8 @@ import {
   submitChitSecurity,
   updateChitBellIntervalAction,
   updateChitGroupRepeatSelfBid,
+  updateChitAutoBiddingAction,
+  broadcastChitPeriodReportWhatsAppAction,
   updateChitRoomVoiceSettings,
   updateLiveAuctionBidMultiplier,
   updatePayoutDenominationsAction,
@@ -238,6 +240,10 @@ export default function AuctionDetailClient({
     const [allowConsecutiveSelfBid, setAllowConsecutiveSelfBid] = useState<boolean>(() =>
       Boolean(engineCfg.discountRules.allowConsecutiveSelfBid),
     );
+    const [autoBiddingEnabled, setAutoBiddingEnabled] = useState<boolean>(() =>
+      Boolean(engineCfg.autoBidding?.enabled),
+    );
+    const [waBroadcastMsg, setWaBroadcastMsg] = useState<string>('');
     const [liveMultiplierInput, setLiveMultiplierInput] = useState<number>(() => {
       const grpInc = group.bidIncrement ? Number(group.bidIncrement) : 0;
       const engInc = engineCfg.discountRules.bidIncrementMultiple > 0 ? engineCfg.discountRules.bidIncrementMultiple : 0;
@@ -314,6 +320,26 @@ export default function AuctionDetailClient({
       }));
       if (res && 'ok' in res && res.ok === false) {
         setError(res.error || 'Failed to save repeat self-bid setting');
+      }
+    };
+
+    const handleToggleAutoBidding = async (nextValue: boolean) => {
+      setAutoBiddingEnabled(nextValue);
+      const res = await run('toggle-auto-bid', () =>
+        updateChitAutoBiddingAction(group.id, nextValue, auction.id),
+      );
+      if (!res) {
+        setAutoBiddingEnabled(!nextValue);
+      }
+    };
+
+    const handleBroadcastWhatsAppPdf = async () => {
+      setWaBroadcastMsg('');
+      const res = await run('wa-pdf-broadcast', () =>
+        broadcastChitPeriodReportWhatsAppAction(auction.id, pdfLang),
+      );
+      if (res && typeof res === 'object' && 'sent' in res) {
+        setWaBroadcastMsg(`Sent PDF to ${res.sent} member(s)${res.skipped ? `, ${res.skipped} skipped` : ''}${res.failed ? `, ${res.failed} failed` : ''}`);
       }
     };
 
@@ -1081,6 +1107,20 @@ export default function AuctionDetailClient({
                     : `Repeat Self-Bid: OFF (${eligibleSeatTotal} Unique Members)`}
                 </button>
               )}
+              {!isDrawType && !isSealed && !locked && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleAutoBidding(!autoBiddingEnabled)}
+                  disabled={busy === 'toggle-auto-bid'}
+                  className={`chit-room-light-pill${autoBiddingEnabled ? ' chit-room-light-pill--active' : ''}`}
+                  title="Allow absent members to configure automatic proxy bidding (Max Cap or Compulsory Win) from their portal."
+                >
+                  <span className="material-icons-outlined" style={{ fontSize: '16px', color: autoBiddingEnabled ? 'var(--primary-dark)' : 'var(--text-secondary)' }}>
+                    smart_toy
+                  </span>
+                  {autoBiddingEnabled ? 'Auto-Bid: ON' : 'Auto-Bid: OFF'}
+                </button>
+              )}
               {isBiddingRoom && (
                 <button
                   type="button"
@@ -1094,7 +1134,21 @@ export default function AuctionDetailClient({
                 className={`chit-room-light-lang-group${voiceEnabled ? ' chit-room-light-lang-group--active' : ''}`}
                 title="Connected Voice Callout & Chat Room Language Control"
               >
-                {isBiddingRoom && (
+                {!isDrawType && !isSealed && !locked && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleAutoBidding(!autoBiddingEnabled)}
+                  disabled={busy === 'toggle-auto-bid'}
+                  className={`chit-room-light-pill${autoBiddingEnabled ? ' chit-room-light-pill--active' : ''}`}
+                  title="Allow absent members to configure automatic proxy bidding (Max Cap or Compulsory Win) from their portal."
+                >
+                  <span className="material-icons-outlined" style={{ fontSize: '16px', color: autoBiddingEnabled ? 'var(--primary-dark)' : 'var(--text-secondary)' }}>
+                    smart_toy
+                  </span>
+                  {autoBiddingEnabled ? 'Auto-Bid: ON' : 'Auto-Bid: OFF'}
+                </button>
+              )}
+              {isBiddingRoom && (
                   <button
                     type="button"
                     className="chit-room-light-lang-btn"
@@ -1928,6 +1982,18 @@ export default function AuctionDetailClient({
               <a href={periodReportUrl} download className="btn btn-primary btn-sm">
                 Download PDF with Notes
               </a>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={busy === 'wa-pdf-broadcast'}
+                onClick={() => void handleBroadcastWhatsAppPdf()}
+                title="Broadcast Period Report PDF via WhatsApp (Business, Enterprise, Lifetime plans)"
+              >
+                {busy === 'wa-pdf-broadcast' ? 'Sending PDF…' : 'WhatsApp PDF'}
+              </button>
+              {waBroadcastMsg && (
+                <span style={{ fontSize: '0.78rem', color: 'var(--success)', fontWeight: 700 }}>{waBroadcastMsg}</span>
+              )}
             </div>
           )}
 
@@ -3124,6 +3190,15 @@ export default function AuctionDetailClient({
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPdfPreviewOpen(true)}>👁 Preview PDF</button>
                           <a href={periodReportUrl} download className="btn btn-primary btn-sm">📄 Download PDF</a>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={busy === 'wa-pdf-broadcast'}
+                            onClick={() => void handleBroadcastWhatsAppPdf()}
+                            title="Broadcast Period Report PDF via WhatsApp (Business, Enterprise, Lifetime plans)"
+                          >
+                            {busy === 'wa-pdf-broadcast' ? 'Sending…' : '📲 WhatsApp PDF'}
+                          </button>
                           <button type="button" className="btn btn-secondary btn-sm" onClick={copyWinnerSummary}>Copy</button>
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>Print</button>
                         </div>

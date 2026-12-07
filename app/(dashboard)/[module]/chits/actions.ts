@@ -54,6 +54,8 @@ import { syncRoom, ringBellManually, buildBellState } from '@/lib/chits/bell';
 import { buildAuctionTimeline } from '@/lib/chits/timeline';
 import { buildWinnerSummary } from '@/lib/chits/winnerSummary';
 import { placeChitBid } from '@/lib/chits/bidService';
+import { evaluateAndRunAutoBidsInTx } from '@/lib/chits/autoBid';
+import { broadcastChitPeriodReportWhatsApp } from '@/lib/chits/whatsappReport';
 import {
   getCashDenominationMode,
   normalizeCashDenominations,
@@ -895,7 +897,7 @@ export async function addAuctionBid(
     if (!member) throw new Error('Member not found in this chit group');
 
     const bid = await prisma.$transaction(async (tx) => {
-      return placeChitBid(tx, {
+      const placed = await placeChitBid(tx, {
         auction,
         member,
         prizeAmount,
@@ -907,6 +909,12 @@ export async function addAuctionBid(
         tenantId: scope.tenantId,
         blockConsecutiveSelfBid: Boolean(opts?.blockConsecutiveSelfBid),
       });
+      await evaluateAndRunAutoBidsInTx(tx, {
+        tenantId: scope.tenantId,
+        auctionId: auction.id,
+        createdById: scope.userId || undefined,
+      });
+      return placed;
     });
     revalidatePath(modulePath(scope.appType, `/chits/${auction.chitGroupId}`));
     revalidatePath(modulePath(scope.appType, `/chits/${auction.chitGroupId}/auctions/${auction.id}`));
@@ -963,6 +971,84 @@ export async function updateChitGroupRepeatSelfBid(
       }
     }
     return { allowConsecutiveSelfBid: Boolean(allowConsecutiveSelfBid) };
+  });
+}
+
+export async function updateChitAutoBiddingAction(
+  chitGroupId: string,
+  enabled: boolean,
+  auctionId?: string,
+) {
+  return wrapChitAction(async () => {
+    const scope = await getWebChitScope();
+    assertChitCapability(canConductChitAuction(scope.role, scope.staffPermissions));
+    const group = await prisma.chitGroup.findFirst({
+      where: { id: chitGroupId, ...scopedChitGroupWhere(scope) },
+    });
+    if (!group) throw new Error('Chit group not found');
+
+    const engineType = resolveEngineTypeFromGroup(group);
+    const parsedCfg = parseChitEngineConfig(group.engineConfig, engineType);
+    const nextCfg = {
+      ...parsedCfg,
+      autoBidding: { enabled: Boolean(enabled) },
+    };
+
+    await prisma.$transaction(async (tx) => {
+      await tx.chitGroup.update({
+        where: { id: group.id },
+        data: { engineConfig: serializeChitEngineConfig(nextCfg) },
+      });
+      await createChitAudit(tx, {
+        tenantId: scope.tenantId,
+        userId: scope.userId,
+        action: 'update_chit_auto_bidding',
+        entityType: 'chit_group',
+        entityId: group.id,
+        newValue: { autoBiddingEnabled: Boolean(enabled) },
+      });
+      if (enabled && auctionId) {
+        await evaluateAndRunAutoBidsInTx(tx, {
+          tenantId: scope.tenantId,
+          auctionId,
+          createdById: scope.userId || undefined,
+        });
+      }
+    });
+
+    revalidatePath(modulePath(scope.appType, `/chits/${group.id}`));
+    if (group.groupCode) {
+      revalidatePath(modulePath(scope.appType, `/chits/${group.groupCode}`));
+    }
+    if (auctionId) {
+      revalidatePath(modulePath(scope.appType, `/chits/${group.id}/auctions/${auctionId}`));
+    }
+    return { autoBiddingEnabled: Boolean(enabled) };
+  });
+}
+
+export async function broadcastChitPeriodReportWhatsAppAction(
+  auctionId: string,
+  lang?: string,
+) {
+  return wrapChitAction(async () => {
+    const scope = await getWebChitScope();
+    assertChitCapability(canConductChitAuction(scope.role, scope.staffPermissions));
+    const auction = await prisma.chitAuction.findFirst({
+      where: { id: auctionId, chitGroup: scopedChitGroupWhere(scope) },
+      select: { id: true, chitGroupId: true },
+    });
+    if (!auction) throw new Error('Auction not found');
+
+    const result = await broadcastChitPeriodReportWhatsApp({
+      tenantId: scope.tenantId,
+      auctionId: auction.id,
+      userId: scope.userId || undefined,
+      lang: lang || 'en',
+    });
+
+    revalidatePath(modulePath(scope.appType, `/chits/${auction.chitGroupId}/auctions/${auction.id}`));
+    return result;
   });
 }
 
@@ -1946,6 +2032,11 @@ export async function openLiveRoom(
       if (fresh && ['open', 'extended'].includes(fresh.roomStatus)) throw new Error('Room is already open');
       if (fresh?.roomStatus === 'paused') throw new Error('Auction is paused — click Resume instead of Start Live.');
       await openAuctionRoom(tx, { auctionId, durationMinutes, autoExtendSeconds, openedById: scope.userId });
+      await evaluateAndRunAutoBidsInTx(tx, {
+        tenantId: scope.tenantId,
+        auctionId,
+        createdById: scope.userId || undefined,
+      });
       await createChitAudit(tx, {
         tenantId: scope.tenantId,
         userId: scope.userId,

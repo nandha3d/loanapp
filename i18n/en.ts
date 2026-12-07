@@ -1857,6 +1857,7 @@ export const en = {
     portalMyChitsDesc: 'Track subscriptions, dividends earned per cycle, and complete chit settlement details.',
     portalNoMemberships: 'You are not enrolled in any chit fund groups yet.',
     portalStatementsTitle: 'Detailed Chit & Dividend Statements',
+    portalAuctionsTitle: 'Auctions, Smart Auto-Bid & Period Reports',
     printLedger: 'Print',
     prizedPremium: 'Prized Member Premium',
     regulatoryTier: 'Regulatory Tier',

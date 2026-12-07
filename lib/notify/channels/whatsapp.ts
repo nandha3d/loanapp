@@ -9,7 +9,15 @@ export async function sendWhatsApp(
   phone: string,
   templateName: string,
   variables: string[],
-  meta?: { entityType?: string; entityId?: string; event?: string; appType?: string | null; branchId?: string | null }
+  meta?: {
+    entityType?: string;
+    entityId?: string;
+    event?: string;
+    appType?: string | null;
+    branchId?: string | null;
+    headerDocumentUrl?: string;
+    headerFilename?: string;
+  }
 ): Promise<WaResult> {
   const [authKey, waNumber, enabled] = await Promise.all([
     getSetting(tenantId, 'msg91_auth_key', ''),
@@ -42,10 +50,26 @@ export async function sendWhatsApp(
             template: {
               name: templateName,
               language: { code: 'en' },
-              components: variables.length > 0 ? [{
-                type: 'body',
-                parameters: variables.map(v => ({ type: 'text', text: v })),
-              }] : [],
+              components: [
+                ...(meta?.headerDocumentUrl
+                  ? [{
+                      type: 'header',
+                      parameters: [{
+                        type: 'document',
+                        document: {
+                          link: meta.headerDocumentUrl,
+                          ...(meta.headerFilename ? { filename: meta.headerFilename } : {}),
+                        },
+                      }],
+                    }]
+                  : []),
+                ...(variables.length > 0
+                  ? [{
+                      type: 'body',
+                      parameters: variables.map(v => ({ type: 'text', text: v })),
+                    }]
+                  : []),
+              ],
             },
           },
         }),

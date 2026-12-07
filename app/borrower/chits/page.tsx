@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { getBorrowerSession } from '@/lib/borrowerAuth';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import { getMyChitContributionsGrouped, getMyChitReceipts, type GroupedChitContributions } from '@/lib/chits/customerPortal';
+import Link from 'next/link';
+import { getMyChitAuctionsOverview, getMyChitContributionsGrouped, getMyChitReceipts, type GroupedChitContributions } from '@/lib/chits/customerPortal';
 import { buildMemberChitDividendStatement } from '@/lib/chits/memberDividendLedger';
 import { getDictionary } from '@/lib/i18n';
 import { getSetting } from '@/lib/tenant';
@@ -131,10 +132,11 @@ export default async function BorrowerChitsPage() {
   const session = await getBorrowerSession();
   if (!session) redirect('/borrower/login');
 
-  const [groups, receipts, statements, dict, currencySymbol] = await Promise.all([
+  const [groups, receipts, statements, auctions, dict, currencySymbol] = await Promise.all([
     getMyChitContributionsGrouped(session.customerId, session.tenantId),
     getMyChitReceipts(session.customerId, session.tenantId),
     buildMemberChitDividendStatement(session.customerId, session.tenantId),
+    getMyChitAuctionsOverview(session.customerId, session.tenantId),
     getDictionary(session.tenantId),
     getSetting(session.tenantId, 'currency_symbol', '₹'),
   ]);
@@ -148,6 +150,86 @@ export default async function BorrowerChitsPage() {
         </h1>
         <TopbarLiveAuctionBar mode="borrower" dict={dict} />
       </div>
+
+      {auctions.length > 0 && (
+        <section>
+          <h2 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', marginBottom: '10px' }}>
+            {dc.portalAuctionsTitle || 'Auctions, Smart Auto-Bid & Period Reports'}
+          </h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {auctions.map((a) => (
+              <div
+                key={a.auctionId}
+                style={{
+                  background: 'var(--surface)',
+                  borderRadius: '14px',
+                  border: '1px solid var(--border)',
+                  padding: '14px 16px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+                    {a.groupName} · Period #{a.periodNumber}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    {formatDate(a.auctionDate)} · Status: <strong>{a.status}</strong>
+                    {a.prizeAmount != null ? ` · Prize ${formatCurrency(a.prizeAmount, currencySymbol)}` : ''}
+                  </div>
+                  {a.myAutoBid?.enabled && a.autoBiddingEnabled && (
+                    <div style={{ fontSize: '0.74rem', color: 'var(--primary-dark)', fontWeight: 700, marginTop: '4px' }}>
+                      🤖 {a.myAutoBid.mode === 'COMPULSORY_WIN'
+                        ? 'Auto-Bid Active: Compulsory Win'
+                        : `Auto-Bid Active: Max Cap ${formatCurrency(Number(a.myAutoBid.maxDiscount ?? 0), currencySymbol)}`}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {a.auctionType === 'open_live' && !['confirmed', 'paid', 'cancelled'].includes(a.status) && (
+                    <Link
+                      href={`/borrower/chits/${a.groupId}/auctions/${a.auctionId}`}
+                      style={{
+                        padding: '7px 12px',
+                        borderRadius: '8px',
+                        background: 'var(--primary)',
+                        color: '#fff',
+                        textDecoration: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {a.canConfigureAutoBid ? 'Live Room & Auto-Bid' : 'Open Live Room'}
+                    </Link>
+                  )}
+                  {a.hasReport && (
+                    <a
+                      href={`/api/borrower/chits/${a.groupId}/auctions/${a.auctionId}/report`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        padding: '7px 12px',
+                        borderRadius: '8px',
+                        background: 'var(--bg)',
+                        color: 'var(--text)',
+                        border: '1px solid var(--border)',
+                        textDecoration: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      📄 Period PDF
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {statements.length > 0 && (
         <section>

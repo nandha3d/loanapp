@@ -55,6 +55,20 @@ export default function BorrowerChitRoomClient({
   const [customerVoiceOverride, setCustomerVoiceOverride] = useState<BidVoiceLanguageCode | null>(() =>
     getCustomerVoiceLanguageOverride(),
   );
+  const [autoBidEnabled, setAutoBidEnabled] = useState<boolean>(() =>
+    Boolean(initialState?.myAutoBid?.enabled),
+  );
+  const [autoBidMode, setAutoBidMode] = useState<'MAX_CAP' | 'COMPULSORY_WIN'>(() =>
+    initialState?.myAutoBid?.mode === 'COMPULSORY_WIN' ? 'COMPULSORY_WIN' : 'MAX_CAP',
+  );
+  const [autoBidMaxDisc, setAutoBidMaxDisc] = useState<number>(() =>
+    Number(
+      initialState?.myAutoBid?.maxDiscount ??
+        initialState?.bidBounds?.maxDiscount ??
+        initialState?.bidBounds?.nextValidDiscount ??
+        0,
+    ),
+  );
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -193,6 +207,39 @@ export default function BorrowerChitRoomClient({
       await poll();
     } catch (e: any) {
       setError(e.message || 'Bid failed');
+    }
+    setBusy('');
+  };
+
+  const handleSaveAutoBid = async (nextEnabled?: boolean) => {
+    const enabledVal = nextEnabled ?? autoBidEnabled;
+    setBusy('auto_bid');
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch(`/api/borrower/chits/${groupId}/auctions/${auctionId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'auto_bid',
+          enabled: enabledVal,
+          mode: autoBidMode,
+          maxDiscount: autoBidMode === 'MAX_CAP' ? autoBidMaxDisc : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save auto-bid');
+      setAutoBidEnabled(enabledVal);
+      if (data?.state) setState(data.state);
+      setNotice(
+        enabledVal
+          ? autoBidMode === 'COMPULSORY_WIN'
+            ? 'Auto-Bid active: Compulsory Win (up to group ceiling)'
+            : `Auto-Bid active: Max Discount ${formatCurrency(autoBidMaxDisc, currencySymbol)}`
+          : 'Auto-Bid paused',
+      );
+    } catch (e: any) {
+      setError(e.message || 'Failed to save auto-bid');
     }
     setBusy('');
   };
@@ -561,6 +608,181 @@ export default function BorrowerChitRoomClient({
           {me?.hasWon && (
             <div style={{ padding: '12px', borderRadius: '10px', background: '#F0FDF4', color: '#166534', fontWeight: 600 }}>
               You have already won a pot in this group — watching in spectator mode.
+            </div>
+          )}
+
+          {/* Dividend & Net Installment Preview */}
+          {state?.dividendPreview && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px', padding: '12px', borderRadius: '10px', background: 'var(--bg)', border: '1px solid var(--border)' }}>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Base Installment</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text)' }}>
+                  {formatCurrency(Number(state.dividendPreview.monthlyContrib ?? 0), currencySymbol)}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Est. Dividend</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--success)' }}>
+                  +{formatCurrency(Number(state.dividendPreview.estimatedDividendPerMember ?? 0), currencySymbol)}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Est. Net Payable</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--primary-dark)' }}>
+                  {formatCurrency(Number(state.dividendPreview.estimatedNetPayable ?? 0), currencySymbol)}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Intelligent Auto-Bid Proxy Setup */}
+          {!me?.hasWon && me?.subscriberStatus === 'active' && !['confirmed', 'paid', 'cancelled'].includes(state?.auctionStatus) && (
+            <div style={{ border: '1px solid var(--primary-border)', borderRadius: '12px', padding: '14px', background: 'var(--surface)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text)' }}>
+                    🤖 Smart Auto-Bid (Proxy Bidding)
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    {state?.autoBiddingEnabled
+                      ? 'Can’t attend live? Set a max discount cap or compulsory win and the system bids only the minimum winning step for you.'
+                      : 'Auto-bidding is currently turned off by the chit administrator for this group.'}
+                  </div>
+                </div>
+                {state?.myAutoBid?.enabled && state?.autoBiddingEnabled && (
+                  <span style={{ padding: '4px 10px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: 'var(--primary-light)', color: 'var(--primary-dark)' }}>
+                    {state.myAutoBid.mode === 'COMPULSORY_WIN'
+                      ? 'Active · Compulsory Win'
+                      : `Active · Cap ${formatCurrency(Number(state.myAutoBid.maxDiscount ?? 0), currencySymbol)}`}
+                  </span>
+                )}
+              </div>
+
+              {state?.autoBiddingEnabled && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setAutoBidMode('MAX_CAP')}
+                      style={{
+                        flex: '1 1 160px',
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        border: autoBidMode === 'MAX_CAP' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                        background: autoBidMode === 'MAX_CAP' ? 'var(--primary-light)' : 'var(--bg)',
+                        color: autoBidMode === 'MAX_CAP' ? 'var(--primary-dark)' : 'var(--text)',
+                        fontWeight: 700,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Max Discount Cap
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAutoBidMode('COMPULSORY_WIN')}
+                      style={{
+                        flex: '1 1 160px',
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        border: autoBidMode === 'COMPULSORY_WIN' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                        background: autoBidMode === 'COMPULSORY_WIN' ? 'var(--primary-light)' : 'var(--bg)',
+                        color: autoBidMode === 'COMPULSORY_WIN' ? 'var(--primary-dark)' : 'var(--text)',
+                        fontWeight: 700,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Bid Until End (Compulsory Win)
+                    </button>
+                  </div>
+
+                  {autoBidMode === 'MAX_CAP' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <label style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                        Maximum Discount Cap ({currencySymbol}) — Ceiling: {formatCurrency(Number(bounds?.maxDiscount ?? 0), currencySymbol)}
+                      </label>
+                      <input
+                        type="number"
+                        min={Number(bounds?.minDiscount ?? 0)}
+                        max={Number(bounds?.maxDiscount ?? 0)}
+                        value={autoBidMaxDisc}
+                        onChange={(e) => setAutoBidMaxDisc(Math.max(0, Number(e.target.value)))}
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border)',
+                          fontSize: '0.95rem',
+                          fontWeight: 700,
+                          color: 'var(--text)',
+                          background: 'var(--surface)',
+                        }}
+                      />
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                        Minimum Prize You Will Accept: <strong>{formatCurrency(Math.max(0, Number(state?.chitValue ?? 0) - autoBidMaxDisc), currencySymbol)}</strong>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '0.78rem', padding: '8px 10px', borderRadius: '8px', background: 'var(--primary-tint)', color: 'var(--primary-dark)', fontWeight: 600 }}>
+                      System will automatically outbid competitors up to the group maximum discount ({formatCurrency(Number(bounds?.maxDiscount ?? 0), currencySymbol)}) to win this auction compulsorily.
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      disabled={busy === 'auto_bid'}
+                      onClick={() => void handleSaveAutoBid(true)}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        background: 'var(--primary)',
+                        color: '#fff',
+                        border: 'none',
+                        fontWeight: 700,
+                        fontSize: '0.84rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {busy === 'auto_bid' ? 'Saving…' : 'Enable & Save Auto-Bid'}
+                    </button>
+                    {state?.myAutoBid?.enabled && (
+                      <button
+                        type="button"
+                        disabled={busy === 'auto_bid'}
+                        onClick={() => void handleSaveAutoBid(false)}
+                        style={{
+                          padding: '8px 14px',
+                          borderRadius: '8px',
+                          background: 'var(--bg)',
+                          color: 'var(--text)',
+                          border: '1px solid var(--border)',
+                          fontWeight: 700,
+                          fontSize: '0.84rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Pause Auto-Bid
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Period Report PDF for Completed / Confirmed Auctions */}
+          {(['confirmed', 'paid'].includes(state?.auctionStatus) || state?.winner) && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: '10px', background: 'var(--bg)', border: '1px solid var(--border)' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text)' }}>Auction Period Report PDF</span>
+              <a
+                href={`/api/borrower/chits/${groupId}/auctions/${auctionId}/report`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ padding: '6px 12px', borderRadius: '8px', background: 'var(--primary)', color: '#fff', textDecoration: 'none', fontSize: '0.8rem', fontWeight: 700 }}
+              >
+                📄 Download PDF
+              </a>
             </div>
           )}
 

@@ -6,6 +6,12 @@ import { findOwnLiveAuction, buildCustomerLiveState } from '@/lib/chits/customer
 import { placeChitBid, type ChitBidSource } from '@/lib/chits/bidService';
 import { joinAuctionRoomAttendance } from '@/lib/chits/attendanceAuto';
 import {
+  evaluateAndRunAutoBidsInTx,
+  saveMemberAutoBidRule,
+  type AutoBidMode,
+} from '@/lib/chits/autoBid';
+import { parseChitEngineConfig, resolveEngineTypeFromGroup } from '@/lib/chits/engineTypes';
+import {
   ALLOWED_UPLOAD_MIME_TYPES,
   detectMimeTypeFromBytes,
   isAudioMime,
@@ -215,8 +221,8 @@ export async function POST(
         }
       }
 
-      const bid = await prisma.$transaction((tx) =>
-        placeChitBid(tx, {
+      const bid = await prisma.$transaction(async (tx) => {
+        const placed = await placeChitBid(tx, {
           auction,
           member,
           prizeAmount,
@@ -225,8 +231,14 @@ export async function POST(
           idempotencyKey,
           createdById: null,
           tenantId: session.tenantId,
-        }),
-      );
+        });
+        await evaluateAndRunAutoBidsInTx(tx, {
+          tenantId: session.tenantId,
+          auctionId,
+          createdById: null,
+        });
+        return placed;
+      });
       return NextResponse.json({
         ok: true,
         bid: {
@@ -236,6 +248,77 @@ export async function POST(
           bidDiscount: Number(bid.bidDiscount),
           status: bid.status,
         },
+      });
+    }
+
+    if (action === 'auto_bid') {
+      if (['confirmed', 'paid', 'cancelled'].includes(auction.status)) {
+        return NextResponse.json({ error: 'Auction is locked' }, { status: 400 });
+      }
+      if (member.hasWon) {
+        return NextResponse.json({ error: 'Winning ticket cannot use auto-bid' }, { status: 400 });
+      }
+      if (member.subscriberStatus !== 'active') {
+        return NextResponse.json({ error: 'Member ticket is not active' }, { status: 403 });
+      }
+
+      const engineType = resolveEngineTypeFromGroup(auction.chitGroup);
+      const engineCfg = parseChitEngineConfig(auction.chitGroup.engineConfig, engineType);
+      if (!engineCfg.autoBidding?.enabled) {
+        return NextResponse.json(
+          { error: 'Auto-bidding is disabled by the chit administrator for this group' },
+          { status: 403 },
+        );
+      }
+
+      const enabled = Boolean(body?.enabled);
+      const mode: AutoBidMode = body?.mode === 'COMPULSORY_WIN' ? 'COMPULSORY_WIN' : 'MAX_CAP';
+      const maxDiscountRaw = body?.maxDiscount != null ? Number(body.maxDiscount) : null;
+
+      if (enabled && mode === 'MAX_CAP') {
+        if (maxDiscountRaw == null || !Number.isFinite(maxDiscountRaw) || maxDiscountRaw <= 0) {
+          return NextResponse.json(
+            { error: 'Valid maximum discount cap is required for Max Cap auto-bid' },
+            { status: 400 },
+          );
+        }
+        const chitValueNum = Number(auction.chitGroup.chitValue);
+        const maxPct = auction.chitGroup.maxDiscountPct != null ? Number(auction.chitGroup.maxDiscountPct) : null;
+        if (maxPct != null && !engineCfg.discountRules.uncapped) {
+          const ceiling = (chitValueNum * maxPct) / 100;
+          if (maxDiscountRaw > ceiling) {
+            return NextResponse.json(
+              { error: `Maximum discount cap cannot exceed group limit (${ceiling.toLocaleString('en-IN')})` },
+              { status: 400 },
+            );
+          }
+        }
+      }
+
+      const result = await prisma.$transaction(async (tx) => {
+        await saveMemberAutoBidRule(tx, {
+          tenantId: session.tenantId,
+          auctionId,
+          memberId: member.id,
+          enabled,
+          mode,
+          maxDiscount: mode === 'COMPULSORY_WIN' ? null : maxDiscountRaw,
+        });
+        if (enabled) {
+          return evaluateAndRunAutoBidsInTx(tx, {
+            tenantId: session.tenantId,
+            auctionId,
+            createdById: null,
+          });
+        }
+        return { placedBids: [] };
+      });
+
+      const state = await buildCustomerLiveState(id, auctionId, member.id);
+      return NextResponse.json({
+        ok: true,
+        placedBidsCount: result.placedBids.length,
+        state,
       });
     }
 

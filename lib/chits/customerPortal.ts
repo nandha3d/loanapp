@@ -5,6 +5,7 @@
 import prisma from '@/lib/db';
 import { isRoomOpen, secondsRemaining } from './liveAuction';
 import { syncRoom } from './bell';
+import { autoBidSettingKey, parseStoredAutoBidRule } from './autoBid';
 import { parseFrequency, periodWindow } from './frequency';
 import { computeSubscriptionBalances } from './engineCalculator';
 import {
@@ -365,4 +366,82 @@ export async function getMyChitReceipts(customerId: string, tenantId: string) {
     entityId: r.entityId,
     issuedAt: r.issuedAt.toISOString(),
   }));
+}
+
+export async function getMyChitAuctionsOverview(customerId: string, tenantId: string) {
+  const members = await prisma.chitMember.findMany({
+    where: { customerId, chitGroup: { tenantId, appType: 'chitfunds', deletedAt: null } },
+    include: {
+      chitGroup: {
+        include: {
+          auctions: {
+            orderBy: { periodNumber: 'desc' },
+            take: 12,
+          },
+        },
+      },
+    },
+    orderBy: [{ hasWon: 'asc' }, { memberNumber: 'asc' }],
+  });
+
+  const rows: Array<{
+    groupId: string;
+    groupName: string;
+    auctionId: string;
+    periodNumber: number;
+    auctionDate: string;
+    status: string;
+    roomStatus: string;
+    auctionType: string;
+    chitValue: number;
+    prizeAmount: number | null;
+    autoBiddingEnabled: boolean;
+    myAutoBid: ReturnType<typeof parseStoredAutoBidRule>;
+    canConfigureAutoBid: boolean;
+    hasReport: boolean;
+  }> = [];
+
+  for (const m of members) {
+    const engineType = resolveEngineTypeFromGroup(m.chitGroup);
+    const cfg = parseChitEngineConfig(m.chitGroup.engineConfig, engineType);
+    const autoBiddingEnabled = Boolean(cfg.autoBidding?.enabled);
+    const auctionIds = m.chitGroup.auctions.map((a) => a.id);
+    const keys = auctionIds.map((aid) => autoBidSettingKey(aid, m.id));
+    const settings = keys.length
+      ? await prisma.appSetting.findMany({ where: { tenantId, key: { in: keys } } })
+      : [];
+    const byKey = new Map(settings.map((s) => [s.key, s.value]));
+
+    for (const a of m.chitGroup.auctions) {
+      const rule = parseStoredAutoBidRule(byKey.get(autoBidSettingKey(a.id, m.id)), {
+        id: m.id,
+        customerId: m.customerId,
+        ticketNo: Number(m.ticketNo) || m.memberNumber,
+      });
+      const isCompleted = ['confirmed', 'paid'].includes(a.status);
+      rows.push({
+        groupId: m.chitGroupId,
+        groupName: m.chitGroup.name,
+        auctionId: a.id,
+        periodNumber: a.periodNumber,
+        auctionDate: a.auctionDate.toISOString(),
+        status: a.status,
+        roomStatus: a.roomStatus,
+        auctionType: m.chitGroup.auctionType,
+        chitValue: Number(m.chitGroup.chitValue),
+        prizeAmount: a.prizeAmount != null ? Number(a.prizeAmount) : null,
+        autoBiddingEnabled,
+        myAutoBid: rule,
+        canConfigureAutoBid:
+          autoBiddingEnabled &&
+          m.chitGroup.auctionType === 'open_live' &&
+          !m.hasWon &&
+          m.subscriberStatus === 'active' &&
+          !['confirmed', 'paid', 'cancelled'].includes(a.status),
+        hasReport: isCompleted || Boolean(a.winnerMemberId),
+      });
+    }
+  }
+
+  return rows;
 }

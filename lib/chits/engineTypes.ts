@@ -245,6 +245,9 @@ export type ChitEngineConfig = {
     enabled: boolean;
     allowWinnerSettleAfterAuction?: boolean;
   };
+  autoBidding?: {
+    enabled: boolean;
+  };
 };
 
 export type ChitEngineCatalogItem = {
@@ -783,6 +786,13 @@ export function parseChitEngineConfig(
           tableCash: {
             enabled: Boolean(obj.tableCash.enabled),
             allowWinnerSettleAfterAuction: obj.tableCash.allowWinnerSettleAfterAuction !== false,
+          },
+        }
+      : {}),
+    ...(obj.autoBidding && typeof obj.autoBidding === 'object'
+      ? {
+          autoBidding: {
+            enabled: Boolean(obj.autoBidding.enabled),
           },
         }
       : {}),

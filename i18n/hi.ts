@@ -1857,6 +1857,7 @@ export const hi = {
     portalMyChitsDesc: 'अपनी किस्तें, प्रत्येक चक्र का लाभांश और पूर्ण चिट निपटान विवरण देखें।',
     portalNoMemberships: 'आप अभी तक किसी भी चिट फंड समूह में नामांकित नहीं हैं।',
     portalStatementsTitle: 'विस्तृत चिट और लाभांश विवरण',
+    portalAuctionsTitle: 'नीलामी, स्मार्ट ऑटो-बिड और अवधि रिपोर्ट',
     printLedger: 'प्रिंट करें',
     prizedPremium: 'विजेता सदस्य प्रीमियम',
     regulatoryTier: 'नियामक स्तर',
