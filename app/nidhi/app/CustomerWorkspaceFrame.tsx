@@ -1,0 +1,169 @@
+import type { CSSProperties, ReactNode } from 'react';
+import { notFound, redirect } from 'next/navigation';
+import ModuleThemeSync from '@/components/layout/ModuleThemeSync';
+import WorkspacePreference from '@/components/layout/WorkspacePreference';
+import WorkspaceShell from '@/components/layout/WorkspaceShell';
+import { getAppConfig } from '@/lib/appConfig';
+import { auth } from '@/lib/auth';
+import { getCurrentLanguage, getDictionarySync, supportedLanguages } from '@/lib/i18n';
+import { getNidhiCustomerBranches } from '@/lib/nidhi/customerDashboard';
+import { getNidhiCustomerNavigation } from '@/lib/nidhi/customerNavigation';
+import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import {
+  getNidhiCustomerProfile,
+  NIDHI_APP_TYPE,
+  NIDHI_CUSTOMER_APP_PATH,
+  NIDHI_LOGIN_PATH,
+  NIDHI_PRODUCT_NAME,
+} from '@/lib/nidhi/edition';
+import { getSetting } from '@/lib/tenant';
+import { getThemePreset, THEME_PRESETS, THEME_SETTING_KEY } from '@/lib/themes';
+import SignOutButton from '../SignOutButton';
+import './customer.css';
+
+export type CustomerPreferences = { branch?: string; lang?: string; theme?: string };
+
+export async function loadCustomerWorkspaceContext(requested: CustomerPreferences) {
+  const profile = getNidhiCustomerProfile();
+  if (!profile) notFound();
+  const session = await auth();
+  if (!session?.user?.id) redirect(NIDHI_LOGIN_PATH);
+
+  const language = supportedLanguages.find((option) => option.code === requested.lang)?.code ??
+    await getCurrentLanguage(profile.tenantId);
+  const dict = getDictionarySync(language);
+  const result = await getNidhiCustomerWorkspace(requested.branch);
+  if (result.status === 'unavailable') notFound();
+  if (result.status === 'denied') {
+    return { status: 'denied' as const, language, dict };
+  }
+
+  const [branches, defaultTheme] = await Promise.all([
+    getNidhiCustomerBranches(result),
+    getSetting(profile.tenantId, THEME_SETTING_KEY, 'default'),
+  ]);
+  const workspace = result.workspace;
+  const configured = getThemePreset(requested.theme) ??
+    (requested.theme === 'default' ? null : getThemePreset(defaultTheme));
+  const base = getAppConfig(NIDHI_APP_TYPE);
+  const theme = {
+    primary: configured?.primary ?? base.primaryColor,
+    primaryDark: configured?.primaryDark ?? base.primaryDark,
+    primaryLight: configured?.primaryLight ?? base.primaryLight,
+    accent: configured?.accent ?? base.accentColor,
+  };
+  const variables = {
+    '--primary': theme.primary,
+    '--primary-dark': theme.primaryDark,
+    '--primary-light': theme.primaryLight,
+    '--accent': theme.accent,
+    '--primary-border': `color-mix(in srgb, ${theme.primary} 28%, var(--surface))`,
+    '--primary-tint': `color-mix(in srgb, ${theme.primary} 12%, var(--surface))`,
+    '--primary-glow': `color-mix(in srgb, ${theme.primary} 28%, transparent)`,
+  } as CSSProperties;
+  const scopeQuery = '?' + new URLSearchParams({
+    branch: workspace.activeBranch.id,
+    lang: language,
+    theme: configured?.key ?? 'default',
+  }).toString();
+  const formattedDate = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'UTC' })
+    .format(new Date(workspace.businessDate + 'T00:00:00Z'));
+
+  return {
+    status: 'ready' as const,
+    profile,
+    session,
+    language,
+    dict,
+    result,
+    workspace,
+    branches,
+    theme,
+    themeKey: configured?.key ?? 'default',
+    variables,
+    scopeQuery,
+    formattedDate,
+  };
+}
+
+export type ReadyCustomerContext = Extract<Awaited<ReturnType<typeof loadCustomerWorkspaceContext>>, { status: 'ready' }>;
+
+export function CustomerDeniedView({
+  language,
+  dict,
+}: {
+  language: string;
+  dict: ReturnType<typeof getDictionarySync>;
+}) {
+  return (
+    <main lang={language} className="page-content">
+      <section className="card">
+        <h1>{dict.nidhi.customerAccessDenied}</h1>
+        <SignOutButton label={dict.nidhi.signOut} error={dict.nidhi.readError} />
+      </section>
+    </main>
+  );
+}
+
+export default function CustomerWorkspaceFrame({
+  ctx,
+  title,
+  activePath,
+  children,
+}: {
+  ctx: ReadyCustomerContext;
+  title: string;
+  activePath: string;
+  children: ReactNode;
+}) {
+  const { language, dict, workspace, branches, theme, themeKey, variables, scopeQuery } = ctx;
+  const label = dict.nidhi;
+
+  return (
+    <div lang={language} style={variables} className="nidhi-customer">
+      <ModuleThemeSync {...theme} />
+      <WorkspaceShell
+        brand={NIDHI_PRODUCT_NAME}
+        home={NIDHI_CUSTOMER_APP_PATH + scopeQuery}
+        title={title}
+        activeHref={activePath + scopeQuery}
+        navigation={getNidhiCustomerNavigation(dict, workspace.capabilities, scopeQuery)}
+        labels={{
+          navigation: label.workspace,
+          menu: label.customerOpenMenu,
+          close: label.customerCloseMenu,
+          collapse: label.customerCollapseMenu,
+          expand: label.customerExpandMenu,
+        }}
+        controls={<>
+          {branches.length > 1 && (
+            <WorkspacePreference
+              name="branch"
+              label={label.branch}
+              value={workspace.activeBranch.id}
+              options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
+            />
+          )}
+          <WorkspacePreference
+            name="lang"
+            label={label.customerLanguage}
+            value={language}
+            options={supportedLanguages.map((option) => ({ value: option.code, label: option.nativeName }))}
+          />
+          <WorkspacePreference
+            name="theme"
+            label={dict.settings.themeTitle}
+            value={themeKey}
+            options={[
+              { value: 'default', label: dict.settings.themeDefault },
+              ...THEME_PRESETS.map((preset) => ({ value: preset.key, label: preset.name })),
+            ]}
+          />
+          <SignOutButton label={label.signOut} error={label.readError} />
+        </>}
+      >
+        {children}
+      </WorkspaceShell>
+    </div>
+  );
+}

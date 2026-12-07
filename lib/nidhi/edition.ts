@@ -2,6 +2,18 @@ export const NIDHI_APP_TYPE = 'microlending';
 export const NIDHI_PRODUCT_NAME = 'NidhiCore Finance';
 export const NIDHI_WORKSPACE_PATH = '/nidhi';
 export const NIDHI_CUSTOMER_APP_PATH = '/nidhi/app';
+export const NIDHI_CUSTOMER_MEMBERS_PATH = '/nidhi/app/members';
+export const NIDHI_CUSTOMER_SHARES_PATH = '/nidhi/app/shares';
+export const NIDHI_CUSTOMER_DEPOSITS_PATH = '/nidhi/app/deposits';
+export const NIDHI_CUSTOMER_LENDING_PATH = '/nidhi/app/lending';
+export const NIDHI_CUSTOMER_COLLECTIONS_PATH = '/nidhi/app/collections';
+export const NIDHI_CUSTOMER_TELLER_PATH = '/nidhi/app/teller';
+export const NIDHI_CUSTOMER_ACCOUNTING_PATH = '/nidhi/app/accounting';
+export const NIDHI_CUSTOMER_APPROVALS_PATH = '/nidhi/app/approvals';
+export const NIDHI_CUSTOMER_COMPLIANCE_PATH = '/nidhi/app/compliance';
+export const NIDHI_CUSTOMER_STAFF_PATH = '/nidhi/app/staff';
+export const NIDHI_CUSTOMER_COMPANY_PATH = '/nidhi/app/company';
+export const NIDHI_CUSTOMER_PROFILE_PATH = '/nidhi/app/profile';
 export const NIDHI_LOGIN_PATH = '/nidhi/login';
 export const NIDHI_POLICY_PATH = '/nidhi/policy';
 export const NIDHI_OPERATIONS_PATH = '/nidhi/operations';
@@ -23,6 +35,17 @@ export const NIDHI_STAFF_COMMAND_PATH = '/api/nidhi/staff';
 export const NIDHI_ACTIVATION_PATH = '/nidhi/activation';
 export const NIDHI_ACTIVATION_COMMAND_PATH = '/api/nidhi/activation';
 export const NIDHI_CUSTOMER_CONTEXT_PATH = '/api/nidhi/customer/context';
+export const NIDHI_CUSTOMER_MEMBERS_API_PATH = '/api/nidhi/customer/members';
+export const NIDHI_CUSTOMER_SHARES_API_PATH = '/api/nidhi/customer/shares';
+export const NIDHI_CUSTOMER_DEPOSITS_API_PATH = '/api/nidhi/customer/deposits';
+export const NIDHI_CUSTOMER_LENDING_API_PATH = '/api/nidhi/customer/lending';
+export const NIDHI_CUSTOMER_COLLECTIONS_API_PATH = '/api/nidhi/customer/collections';
+export const NIDHI_CUSTOMER_TELLER_API_PATH = '/api/nidhi/customer/teller';
+export const NIDHI_CUSTOMER_FINANCE_API_PATH = '/api/nidhi/customer/finance';
+export const NIDHI_CUSTOMER_GOVERNANCE_API_PATH = '/api/nidhi/customer/governance';
+export const NIDHI_CUSTOMER_STAFF_API_PATH = '/api/nidhi/customer/staff';
+export const NIDHI_CUSTOMER_COMPANY_API_PATH = '/api/nidhi/customer/company';
+export const NIDHI_CUSTOMER_PROFILE_API_PATH = '/api/nidhi/customer/profile';
 export const NIDHI_CUSTOMER_WORKSPACE_FLAG = 'nidhi_customer_workspace_enabled';
 
 type NidhiEdition = Readonly<{
@@ -85,12 +108,48 @@ export function getNidhiWorkspaceLandingPath() {
 export function isNidhiCustomerHttpRoute(path: string, method: string) {
   return ((method === 'GET' || method === 'HEAD') && [
     NIDHI_CUSTOMER_APP_PATH,
+    NIDHI_CUSTOMER_MEMBERS_PATH,
+    NIDHI_CUSTOMER_SHARES_PATH,
+    NIDHI_CUSTOMER_DEPOSITS_PATH,
+    NIDHI_CUSTOMER_LENDING_PATH,
+    NIDHI_CUSTOMER_COLLECTIONS_PATH,
+    NIDHI_CUSTOMER_TELLER_PATH,
+    NIDHI_CUSTOMER_ACCOUNTING_PATH,
+    NIDHI_CUSTOMER_APPROVALS_PATH,
+    NIDHI_CUSTOMER_COMPLIANCE_PATH,
+    NIDHI_CUSTOMER_STAFF_PATH,
+    NIDHI_CUSTOMER_COMPANY_PATH,
+    NIDHI_CUSTOMER_PROFILE_PATH,
     NIDHI_CUSTOMER_CONTEXT_PATH,
+    NIDHI_CUSTOMER_MEMBERS_API_PATH,
+    NIDHI_CUSTOMER_SHARES_API_PATH,
+    NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+    NIDHI_CUSTOMER_LENDING_API_PATH,
+    NIDHI_CUSTOMER_COLLECTIONS_API_PATH,
+    NIDHI_CUSTOMER_TELLER_API_PATH,
+    NIDHI_CUSTOMER_FINANCE_API_PATH,
+    NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
+    NIDHI_CUSTOMER_STAFF_API_PATH,
+    NIDHI_CUSTOMER_COMPANY_API_PATH,
+    NIDHI_CUSTOMER_PROFILE_API_PATH,
     NIDHI_LOGIN_PATH,
     NIDHI_FORGOT_PASSWORD_PATH,
     NIDHI_RESET_PASSWORD_PATH,
   ].includes(path)) ||
-    (method === 'POST' && path === NIDHI_AUTH_RESET_COMMAND_PATH) ||
+    (method === 'POST' && [
+      NIDHI_AUTH_RESET_COMMAND_PATH,
+      NIDHI_CUSTOMER_MEMBERS_API_PATH,
+      NIDHI_CUSTOMER_SHARES_API_PATH,
+      NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+      NIDHI_CUSTOMER_LENDING_API_PATH,
+      NIDHI_CUSTOMER_COLLECTIONS_API_PATH,
+      NIDHI_CUSTOMER_TELLER_API_PATH,
+      NIDHI_CUSTOMER_FINANCE_API_PATH,
+      NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
+      NIDHI_CUSTOMER_STAFF_API_PATH,
+      NIDHI_CUSTOMER_COMPANY_API_PATH,
+      NIDHI_CUSTOMER_PROFILE_API_PATH,
+    ].includes(path)) ||
     isNidhiWebAuthRoute(path, method);
 }
 
@@ -127,8 +186,38 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 }
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
-  if (path === NIDHI_CUSTOMER_CONTEXT_PATH || path === NIDHI_CUSTOMER_APP_PATH) {
+  if ([
+    NIDHI_CUSTOMER_CONTEXT_PATH,
+    NIDHI_CUSTOMER_APP_PATH,
+    NIDHI_CUSTOMER_MEMBERS_PATH,
+    NIDHI_CUSTOMER_SHARES_PATH,
+    NIDHI_CUSTOMER_DEPOSITS_PATH,
+    NIDHI_CUSTOMER_LENDING_PATH,
+    NIDHI_CUSTOMER_COLLECTIONS_PATH,
+    NIDHI_CUSTOMER_TELLER_PATH,
+    NIDHI_CUSTOMER_ACCOUNTING_PATH,
+    NIDHI_CUSTOMER_APPROVALS_PATH,
+    NIDHI_CUSTOMER_COMPLIANCE_PATH,
+    NIDHI_CUSTOMER_STAFF_PATH,
+    NIDHI_CUSTOMER_COMPANY_PATH,
+    NIDHI_CUSTOMER_PROFILE_PATH,
+  ].includes(path)) {
     return (method === 'GET' || method === 'HEAD') && Boolean(getNidhiCustomerProfile());
+  }
+  if ([
+    NIDHI_CUSTOMER_MEMBERS_API_PATH,
+    NIDHI_CUSTOMER_SHARES_API_PATH,
+    NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+    NIDHI_CUSTOMER_LENDING_API_PATH,
+    NIDHI_CUSTOMER_COLLECTIONS_API_PATH,
+    NIDHI_CUSTOMER_TELLER_API_PATH,
+    NIDHI_CUSTOMER_FINANCE_API_PATH,
+    NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
+    NIDHI_CUSTOMER_STAFF_API_PATH,
+    NIDHI_CUSTOMER_COMPANY_API_PATH,
+    NIDHI_CUSTOMER_PROFILE_API_PATH,
+  ].includes(path)) {
+    return (method === 'GET' || method === 'HEAD' || method === 'POST') && Boolean(getNidhiCustomerProfile());
   }
   return ((method === 'GET' || method === 'HEAD') &&
     [

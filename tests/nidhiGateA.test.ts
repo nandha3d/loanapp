@@ -8,7 +8,20 @@ import { disburseFromAgent, disburseFromBranch } from '../lib/wallet';
 import { runNidhiLedgerTransaction } from '../lib/accounting/nidhiLedger';
 import {
   getNidhiCustomerProfile, getNidhiEdition, hasNidhiSandboxCapability, isNidhiSandboxRoute,
-  NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_CONTEXT_PATH,
+  NIDHI_CUSTOMER_ACCOUNTING_PATH, NIDHI_CUSTOMER_APP_PATH,
+  NIDHI_CUSTOMER_APPROVALS_PATH,
+  NIDHI_CUSTOMER_COLLECTIONS_API_PATH, NIDHI_CUSTOMER_COLLECTIONS_PATH,
+  NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_COMPANY_PATH,
+  NIDHI_CUSTOMER_COMPLIANCE_PATH,
+  NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_DEPOSITS_API_PATH, NIDHI_CUSTOMER_DEPOSITS_PATH,
+  NIDHI_CUSTOMER_FINANCE_API_PATH,
+  NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
+  NIDHI_CUSTOMER_LENDING_API_PATH, NIDHI_CUSTOMER_LENDING_PATH,
+  NIDHI_CUSTOMER_MEMBERS_API_PATH, NIDHI_CUSTOMER_MEMBERS_PATH,
+  NIDHI_CUSTOMER_PROFILE_API_PATH, NIDHI_CUSTOMER_PROFILE_PATH,
+  NIDHI_CUSTOMER_SHARES_API_PATH, NIDHI_CUSTOMER_SHARES_PATH,
+  NIDHI_CUSTOMER_STAFF_API_PATH, NIDHI_CUSTOMER_STAFF_PATH,
+  NIDHI_CUSTOMER_TELLER_API_PATH, NIDHI_CUSTOMER_TELLER_PATH,
 } from '../lib/nidhi/edition';
 import { assessNidhiPolicy, type NidhiPolicyFacts, type NidhiPolicyVersion } from '../lib/nidhi/policy';
 
@@ -76,13 +89,38 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/share-lifecycle', 'POST'), false);
     assert.equal(isNidhiSandboxRoute('/nidhi', 'GET'), true);
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'GET'), false);
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_STAFF_PATH, 'GET'), false);
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_STAFF_API_PATH, 'POST'), false);
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_COMPANY_API_PATH, 'GET'), false);
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_PROFILE_API_PATH, 'POST'), false);
     process.env.NODE_ENV = 'test';
     process.env.NIDHI_CUSTOMER_WORKSPACE = 'local_demo';
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'GET'), true);
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'POST'), false);
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH + '/extra', 'GET'), false);
+    for (const p of [NIDHI_CUSTOMER_MEMBERS_PATH, NIDHI_CUSTOMER_SHARES_PATH, NIDHI_CUSTOMER_DEPOSITS_PATH, NIDHI_CUSTOMER_LENDING_PATH, NIDHI_CUSTOMER_COLLECTIONS_PATH, NIDHI_CUSTOMER_TELLER_PATH, NIDHI_CUSTOMER_ACCOUNTING_PATH, NIDHI_CUSTOMER_APPROVALS_PATH, NIDHI_CUSTOMER_COMPLIANCE_PATH, NIDHI_CUSTOMER_STAFF_PATH, NIDHI_CUSTOMER_COMPANY_PATH, NIDHI_CUSTOMER_PROFILE_PATH]) {
+      assert.equal(isNidhiSandboxRoute(p, 'GET'), true);
+      assert.equal(isNidhiSandboxRoute(p, 'POST'), false);
+    }
+    for (const api of [NIDHI_CUSTOMER_MEMBERS_API_PATH, NIDHI_CUSTOMER_SHARES_API_PATH, NIDHI_CUSTOMER_DEPOSITS_API_PATH, NIDHI_CUSTOMER_LENDING_API_PATH, NIDHI_CUSTOMER_COLLECTIONS_API_PATH, NIDHI_CUSTOMER_TELLER_API_PATH, NIDHI_CUSTOMER_FINANCE_API_PATH, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, NIDHI_CUSTOMER_STAFF_API_PATH, NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_PROFILE_API_PATH]) {
+      assert.equal(isNidhiSandboxRoute(api, 'GET'), true);
+      assert.equal(isNidhiSandboxRoute(api, 'POST'), true);
+      assert.equal(isNidhiSandboxRoute(api, 'DELETE'), false);
+    }
     const customerHeaders = { host: new URL(sandbox.NIDHI_ORIGIN).host };
     assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_APP_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_MEMBERS_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_SHARES_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_DEPOSITS_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_LENDING_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_COLLECTIONS_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_TELLER_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_ACCOUNTING_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_APPROVALS_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_COMPLIANCE_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_STAFF_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_COMPANY_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_PROFILE_PATH, { headers: customerHeaders }))).status, 200);
     for (const path of ['/nidhi', '/nidhi/operations', '/api/v1/customers', '/microlending/loans']) {
       assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + path, { headers: customerHeaders }))).status, 404, path);
     }
