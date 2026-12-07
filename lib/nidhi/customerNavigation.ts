@@ -2,6 +2,7 @@ import type { getDictionarySync } from '@/lib/i18n';
 import {
   NIDHI_CUSTOMER_APP_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
+  NIDHI_CUSTOMER_DEPOSITS_PATH,
   NIDHI_CUSTOMER_MEMBERS_PATH,
   NIDHI_CUSTOMER_PROFILE_PATH,
   NIDHI_CUSTOMER_SHARES_PATH,
@@ -12,6 +13,7 @@ export type NidhiCustomerCapabilities = {
   viewDashboard: boolean;
   viewMembers: boolean;
   viewShares: boolean;
+  viewDeposits: boolean;
   manageProfile: boolean;
   adminStaff: boolean;
   adminCompany: boolean;
@@ -32,6 +34,9 @@ export function getNidhiCustomerNavigation(
   }
   if (capabilities.viewShares) {
     mainItems.push({ href: NIDHI_CUSTOMER_SHARES_PATH + scopeQuery, label: dict.nidhi.customerNavShares, icon: 'pie_chart' });
+  }
+  if (capabilities.viewDeposits) {
+    mainItems.push({ href: NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery, label: dict.nidhi.customerNavDeposits, icon: 'savings' });
   }
   if (mainItems.length > 0) {
     sections.push({ label: dict.sidebar.sections.main, items: mainItems });

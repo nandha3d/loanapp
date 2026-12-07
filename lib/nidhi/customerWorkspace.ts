@@ -53,6 +53,7 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
         viewDashboard: true as const,
         viewMembers: true as const,
         viewShares: true as const,
+        viewDeposits: true as const,
         manageProfile: true as const,
         adminStaff: staff.role === 'superadmin',
         adminCompany: staff.role === 'superadmin',
