@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
+
+const subscribeToHydration = () => () => {};
 
 type ComplianceData = {
   policyVersions: {
@@ -75,6 +77,7 @@ export default function CustomerComplianceClient({
   data: ComplianceData;
 }) {
   const router = useRouter();
+  const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const numbers = new Intl.NumberFormat(language);
@@ -281,7 +284,7 @@ export default function CustomerComplianceClient({
                 <input name="evidenceHash" className="form-control" defaultValue={'a'.repeat(64)} required />
               </label>
               <div className="workspace-form-actions">
-                <button type="submit" className="btn btn-primary" disabled={busy}>
+                <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                   {copy.customerProposeInputTitle}
                 </button>
               </div>
@@ -341,7 +344,7 @@ export default function CustomerComplianceClient({
                           <button
                             type="button"
                             className="btn btn-secondary"
-                            disabled={busy}
+                            disabled={busy || !ready}
                             onClick={() => {
                               if (item.evidenceHash) void approveInput(item.id, item.evidenceHash);
                             }}
