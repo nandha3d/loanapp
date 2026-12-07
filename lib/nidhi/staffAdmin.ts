@@ -425,7 +425,11 @@ export async function listNidhiStaffAuditLogs(actor: SuperadminActor, limit = 25
   }));
 }
 
-export async function reissueNidhiStaffInvite(actor: SuperadminActor, targetUserId: string) {
+export async function reissueNidhiStaffInvite(
+  actor: SuperadminActor,
+  targetUserId: string,
+  deliveryScope?: { branchId: string; email: string },
+) {
   const edition = assertSuperadminActor(actor);
   return prisma.$transaction(async (tx) => {
     const target = await tx.user.findFirst({
@@ -436,6 +440,7 @@ export async function reissueNidhiStaffInvite(actor: SuperadminActor, targetUser
         role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
         status: 'active',
         deletedAt: null,
+        ...deliveryScope,
       },
       select: { id: true, username: true },
     });
