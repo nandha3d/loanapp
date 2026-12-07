@@ -1,6 +1,7 @@
 import { AGENT_PRECLOSE_FLAG } from './loanPreclosePolicy';
 import { LOAN_FUNDING_ALERTS_FLAG } from './loanFundingPolicy';
 import { getSetting } from '@/lib/tenant';
+import { NIDHI_CUSTOMER_WORKSPACE_FLAG } from './nidhi/edition';
 
 /**
  * Per-tenant feature opt-ins.
@@ -26,6 +27,10 @@ export const BULLET_TERM_FLAG = 'bullet_term_enabled';
  * add new flags here as they land.
  */
 export const FEATURE_FLAG_KEYS: readonly string[] = [INTEREST_ONLY_FLAG, BULLET_TERM_FLAG, AGENT_PRECLOSE_FLAG, LOAN_FUNDING_ALERTS_FLAG];
+
+export async function isNidhiCustomerWorkspaceEnabled(tenantId: string): Promise<boolean> {
+  return (await getSetting(tenantId, NIDHI_CUSTOMER_WORKSPACE_FLAG, '0')) === '1';
+}
 
 /**
  * Interest-Only (Check/Gold Base) repayment model: monthly dues are interest only

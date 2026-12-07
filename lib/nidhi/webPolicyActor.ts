@@ -6,7 +6,7 @@ import { resolveNidhiAuthorityRole } from './authority';
 import { getNidhiEdition, isNidhiStaffScope } from './edition';
 import { type NidhiPolicyActor } from './policyStore';
 
-export async function getNidhiWebPolicyActor(branchId?: string): Promise<NidhiPolicyActor | null> {
+export async function getNidhiWebStaffContext(branchId?: string) {
   const edition = getNidhiEdition();
   if (!edition) return null;
   const user = (await auth())?.user;
@@ -20,13 +20,17 @@ export async function getNidhiWebPolicyActor(branchId?: string): Promise<NidhiPo
     headers: { authorization: `Bearer ${token}`, ...(branchId ? { 'x-branch-id': branchId } : {}) },
   }));
   if (!context?.branchId || (branchId && context.branchId !== branchId)) return null;
+  return { ...context, branchId: context.branchId };
+}
+
+export async function getNidhiWebPolicyActor(branchId?: string): Promise<NidhiPolicyActor | null> {
+  const context = await getNidhiWebStaffContext(branchId);
+  if (!context) return null;
 
   const authority = await resolveNidhiAuthorityRole({
     tenantId: context.tenantId,
     branchId: context.branchId,
     userId: context.userId,
   });
-  if (!authority) return null;
-
-  return { ...context, branchId: context.branchId };
+  return authority ? context : null;
 }

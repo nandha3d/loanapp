@@ -7,7 +7,7 @@ import { hash } from 'bcryptjs';
 import prisma from '../../lib/db';
 import { nidhiPostingIntentRef, nidhiReversalIntentRef } from '../../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../../lib/nidhi/activation';
-import { getNidhiEdition } from '../../lib/nidhi/edition';
+import { getNidhiEdition, NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../../lib/nidhi/edition';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
@@ -62,6 +62,11 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     where: { id: tenantId },
     update: { status: 'active', deletedAt: null },
     create: { id: tenantId, slug: tenantId, name: 'Nidhi Browser E2E', status: 'active' },
+  });
+  await prisma.appSetting.upsert({
+    where: { tenantId_key: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG } },
+    create: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG, value: '1', group: 'features' },
+    update: { value: '1' },
   });
   await prisma.tenantSubscription.upsert({
     where: { tenantId },
@@ -627,6 +632,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       ...process.env,
       NODE_ENV: 'development',
       NEXT_DIST_DIR: distDir,
+      NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
       DEPLOYMENT_EDITION: 'NIDHI_CORE',
       NIDHI_ENVIRONMENT: 'sandbox',
       NIDHI_TENANT_ID: tenantId,
@@ -661,6 +667,10 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
   } catch (err) {
     throw new Error(`${err instanceof Error ? err.message : String(err)}\nServer logs:\n${serverLogs.slice(-2000)}`);
   }
+
+  const customerContextUrl = origin + NIDHI_CUSTOMER_CONTEXT_PATH;
+  assert.equal((await fetch(customerContextUrl)).status, 403);
+  assert.equal((await fetch(customerContextUrl, { method: 'POST' })).status, 404);
 
   // 1. Unauthenticated API calls fail closed
   for (const endpoint of ['/api/nidhi/loans', '/api/nidhi/collections', '/api/nidhi/teller', '/api/nidhi/operations']) {
@@ -719,6 +729,21 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       page.waitForURL(`${origin}/nidhi`, { timeout: 35_000 }),
       page.click('button[type="submit"]'),
     ]);
+
+    const workspace = await context.request.get(customerContextUrl);
+    assert.equal(workspace.status(), 200);
+    assert.match(workspace.headers()['cache-control'], /no-store/);
+    const workspaceData = (await workspace.json()).data;
+    assert.equal(workspaceData.mode, 'local_demo');
+    assert.equal(workspaceData.activeBranch.id, branch.id);
+    assert.equal(workspaceData.role, 'admin');
+    assert.deepEqual(workspaceData.financialAuthority, { reviewer: 'maker', teller: false });
+    assert.deepEqual(workspaceData.capabilities, { viewDashboard: true });
+    assert.equal(workspaceData.productionFinancialExecution, false);
+    for (const blockedBranch of ['all', 'unknown-branch']) {
+      const denied = await context.request.get(customerContextUrl, { headers: { 'x-branch-id': blockedBranch } });
+      assert.equal(denied.status(), 403);
+    }
 
     // Verify all V3/navigable workbenches return HTTP 200 (not 404) for Maker
     for (const path of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy']) {
@@ -1277,6 +1302,11 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       return { status: r.status, body: await r.json() };
     });
     assert.equal(branchRes.status, 200, JSON.stringify(branchRes.body));
+    const secondBranchHeaders = { 'x-branch-id': branchRes.body.data.id as string };
+    assert.equal((await context.request.get(customerContextUrl, { headers: secondBranchHeaders })).status(), 403);
+    const checkerWorkspace = await checkerCtx.request.get(customerContextUrl, { headers: secondBranchHeaders });
+    assert.equal(checkerWorkspace.status(), 200);
+    assert.equal((await checkerWorkspace.json()).data.activeBranch.id, secondBranchHeaders['x-branch-id']);
     const acctRes = await checkerPage.evaluate(async () => {
       const r = await fetch('/api/nidhi/activation', {
         method: 'POST',
