@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/build-apk.yml
       - .github/workflows/nidhi-integration.yml
+      - scripts/test-nidhi-migrated-ledger.ts
 
 permissions:
   contents: read
