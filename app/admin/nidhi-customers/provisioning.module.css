@@ -1,0 +1,89 @@
+.workspace {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 76rem;
+}
+
+.developerHome {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  :global(.app-layout):has(.workspace) > :global(.sidebar) {
+    display: none;
+  }
+
+  .developerHome {
+    display: inline-flex;
+    justify-self: start;
+    color: var(--text);
+  }
+}
+
+.hero {
+  display: grid;
+  gap: .4rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  background: var(--primary-light);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.hero p, .notice {
+  margin: 0;
+}
+
+.notice {
+  padding: 1rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.form, .request dl {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.form > label, .form > div {
+  display: grid;
+  align-content: start;
+  gap: .35rem;
+}
+
+.form button {
+  justify-self: start;
+  grid-column: 1 / -1;
+}
+
+.request {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.request summary {
+  cursor: pointer;
+}
+
+.request summary span {
+  margin-inline-start: .75rem;
+  color: var(--text-secondary);
+}
+
+.request dl {
+  margin-block: 1rem;
+}
+
+.request dd {
+  margin: 0;
+}

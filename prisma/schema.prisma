@@ -39,6 +39,7 @@ model Tenant {
   notifications         SystemNotification[]
   subscription          TenantSubscription?
   users                 User[]
+  nidhiProvisioningRequests NidhiProvisioningRequest[]
   vehicles              Vehicle[]
   accountEntries        AccountEntry[]
   cashHandovers         CashHandover[]
@@ -119,6 +120,29 @@ model Branch {
   @@unique([tenantId, code])
   @@index([superadminId], map: "branches_superadmin_id_fkey")
   @@map("branches")
+}
+
+model NidhiProvisioningRequest {
+  id          String   @id @db.Char(36)
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  edition     String   @db.VarChar(24)
+  slug        String   @db.VarChar(40)
+  legalName   String   @map("legal_name") @db.VarChar(160)
+  companyId   String   @map("company_id") @db.VarChar(48)
+  domain      String?  @db.VarChar(253)
+  contact     String   @db.VarChar(254)
+  environment String   @db.VarChar(24)
+  plan        String   @db.VarChar(48)
+  branchCount Int      @map("branch_count")
+  state       String   @default("draft") @db.VarChar(32)
+  requestHash String   @map("request_hash") @db.Char(64)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, slug], map: "nidhi_provisioning_tenant_slug_key")
+  @@index([tenantId, createdAt], map: "nidhi_provisioning_tenant_created_idx")
+  @@map("nidhi_provisioning_requests")
 }
 
 model AppSetting {

@@ -24,6 +24,8 @@ export const NIDHI_ACTIVATION_PATH = '/nidhi/activation';
 export const NIDHI_ACTIVATION_COMMAND_PATH = '/api/nidhi/activation';
 export const NIDHI_CUSTOMER_CONTEXT_PATH = '/api/nidhi/customer/context';
 export const NIDHI_CUSTOMER_WORKSPACE_FLAG = 'nidhi_customer_workspace_enabled';
+export const NIDHI_DEVELOPER_LOGIN_PATH = '/login/nidhi-developer';
+export const NIDHI_DEVELOPER_CUSTOMERS_PATH = '/admin/nidhi-customers';
 
 type NidhiEdition = Readonly<{
   id: 'NIDHI_CORE';
