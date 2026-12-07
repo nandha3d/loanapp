@@ -2,7 +2,7 @@ export const ml = {
   nidhiProvisioning: {
     requestId: "അഭ്യർത്ഥന ഐഡി",
     resourcesPrepared: "വിഭവങ്ങൾ തയ്യാറായി",
-    adminInvitePending: "ആദ്യ അഡ്മിനിസ്ട്രേറ്ററുടെ ക്ഷണം തീർപ്പാകാനുണ്ട്.",
+    adminInviteLocalOperator: "ആദ്യ അഡ്മിനിസ്ട്രേറ്റർക്ക് ക്ഷണം അയയ്ക്കാൻ ലോക്കൽ ഓപ്പറേറ്റർ കമാൻഡ് ഉപയോഗിക്കുക.",
     developerHome: "ഡെവലപ്പർ ഹോം",
     authenticatorCode: "ഓതന്റിക്കേറ്റർ കോഡ്",
     reauthenticate: "ഓതന്റിക്കേറ്റർ ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യുക",

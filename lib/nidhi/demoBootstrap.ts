@@ -1,13 +1,26 @@
 import { createHash } from 'node:crypto';
 import { Prisma, type NidhiProvisioningRequest, type PrismaClient } from '@prisma/client';
 import { ensureNidhiSandboxCoaAndPeriodInTx } from './activation';
-import { getNidhiEdition, NIDHI_APP_TYPE } from './edition';
+import { issueNidhiRecoveryTokenInTx } from './authRecovery';
+import { getNidhiEdition, NIDHI_APP_TYPE, NIDHI_CUSTOMER_WORKSPACE_FLAG } from './edition';
 
 const editionId = 'NIDHI_CORE';
 const bootstrapKey = 'nidhi_customer_demo_bootstrap';
+const firstAdminKey = 'nidhi_customer_demo_first_admin';
 export const NIDHI_DEMO_RESOURCES_PREPARED = 'resources_prepared';
 
 type DemoRequest = Pick<NidhiProvisioningRequest, 'id' | 'slug' | 'legalName' | 'requestHash' | 'plan' | 'branchCount'>;
+type DemoTarget = { origin: string; headOfficeName: string; targetIdentity: string[] };
+
+function demoTargetReference({ targetIdentity, origin, headOfficeName }: DemoTarget) {
+  return createHash('sha256')
+    .update(JSON.stringify({ location: targetIdentity, origin, headOfficeName: headOfficeName.trim() }))
+    .digest('hex');
+}
+
+function demoTargetBinding(request: DemoRequest, targetReference: string) {
+  return JSON.stringify({ requestId: request.id, requestHash: request.requestHash, targetReference });
+}
 
 export function validateDemoRegistry(registry: string) {
   if (process.env.NODE_ENV === 'production') throw new Error('NIDHI_DEMO_REQUIRES_NON_PRODUCTION');
@@ -60,16 +73,14 @@ export async function prepareDemoResources(
   target: PrismaClient,
   controlTenantId: string,
   request: DemoRequest,
-  input: { origin: string; headOfficeName: string; targetIdentity: string[] },
+  input: DemoTarget,
 ) {
   if (process.env.NODE_ENV === 'production') throw new Error('NIDHI_DEMO_REQUIRES_NON_PRODUCTION');
   const tenantId = request.slug;
   const headOfficeName = input.headOfficeName.trim();
   if (headOfficeName.length < 2 || headOfficeName.length > 100) throw new Error('NIDHI_DEMO_BRANCH_NAME_INVALID');
-  const targetReference = createHash('sha256')
-    .update(JSON.stringify({ location: input.targetIdentity, origin: input.origin, headOfficeName }))
-    .digest('hex');
-  const binding = JSON.stringify({ requestId: request.id, requestHash: request.requestHash, targetReference });
+  const targetReference = demoTargetReference(input);
+  const binding = demoTargetBinding(request, targetReference);
   const enabledModules = JSON.stringify([NIDHI_APP_TYPE]);
   const key = { tenantId_key: { tenantId, key: bootstrapKey } };
   const registryScope = {
@@ -138,4 +149,73 @@ export async function prepareDemoResources(
   });
 
   return { requestId: request.id, tenantId, state: NIDHI_DEMO_RESOURCES_PREPARED, productionFinancialExecution: false };
+}
+
+export async function issueFirstDemoAdminInvite(
+  registry: PrismaClient,
+  target: PrismaClient,
+  controlTenantId: string,
+  request: DemoRequest,
+  input: DemoTarget,
+  administrator: { name: string; username: string; phone: string; email: string },
+) {
+  if (process.env.NODE_ENV === 'production') throw new Error('NIDHI_DEMO_REQUIRES_NON_PRODUCTION');
+  const tenantId = request.slug;
+  const targetReference = demoTargetReference(input);
+  const confirmed = await registry.nidhiProvisioningRequest.findFirst({
+    where: {
+      id: request.id, tenantId: controlTenantId, edition: editionId, environment: 'local_demo',
+      requestHash: request.requestHash, state: NIDHI_DEMO_RESOURCES_PREPARED, targetReference,
+    },
+    select: { id: true },
+  });
+  if (!confirmed) throw new Error('NIDHI_DEMO_PREPARED_REQUEST_REQUIRED');
+  const enabledModules = JSON.stringify([NIDHI_APP_TYPE]);
+  return target.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`;
+    const marker = await tx.appSetting.findUnique({ where: { tenantId_key: { tenantId, key: bootstrapKey } } });
+    const branch = await tx.branch.findFirst({
+      where: { tenantId, code: 'HO', name: input.headOfficeName.trim(), status: 'active', deletedAt: null },
+    });
+    if (marker?.value !== demoTargetBinding(request, targetReference) || !branch) {
+      throw new Error('NIDHI_DEMO_TARGET_ALREADY_ASSIGNED');
+    }
+
+    const firstAdmin = await tx.appSetting.findUnique({ where: { tenantId_key: { tenantId, key: firstAdminKey } } });
+    let userId: string;
+    if (firstAdmin) {
+      const user = await tx.user.findFirst({
+        where: { id: firstAdmin.value, ...administrator, tenantId, appType: NIDHI_APP_TYPE,
+          branchId: branch.id, role: 'superadmin', isPrimaryAdmin: true, status: 'active', deletedAt: null },
+        select: { id: true, passwordHash: true },
+      });
+      if (!user || branch.superadminId !== user.id) throw new Error('NIDHI_DEMO_FIRST_ADMIN_ALREADY_ASSIGNED');
+      if (user.passwordHash) return { accepted: true as const };
+      userId = user.id;
+    } else {
+      if (branch.superadminId || await tx.user.count({ where: { tenantId } }) > 0) {
+        throw new Error('NIDHI_DEMO_FIRST_ADMIN_ALREADY_ASSIGNED');
+      }
+      const user = await tx.user.create({
+        data: { ...administrator, tenantId, appType: NIDHI_APP_TYPE, branchId: branch.id,
+          role: 'superadmin', status: 'active', isPrimaryAdmin: true },
+        select: { id: true },
+      });
+      userId = user.id;
+      await tx.branch.update({ where: { id: branch.id }, data: { superadminId: user.id } });
+      await tx.userBranchModule.create({ data: { userId, branchId: branch.id, enabledModules } });
+      await tx.appSetting.create({
+        data: { tenantId, key: firstAdminKey, group: 'nidhi_provisioning', value: userId },
+      });
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG } },
+        create: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG, group: 'features', value: '1' },
+        update: { value: '1' },
+      });
+    }
+
+    const invite = await issueNidhiRecoveryTokenInTx(tx, { tenantId, userId, kind: 'invite', issuedBy: null, ttlMinutes: 1440 });
+    const locale = await tx.appSetting.findUnique({ where: { tenantId_key: { tenantId, key: 'language' } } });
+    return { accepted: false as const, code: invite.code, language: locale?.value };
+  });
 }

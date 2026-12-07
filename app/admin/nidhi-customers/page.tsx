@@ -99,7 +99,7 @@ export default async function NidhiCustomersPage({
               <div><dt>{copy.plan}</dt><dd>{plans.find((plan) => plan.plan === request.plan)?.displayName ?? request.plan}</dd></div>
               <div><dt>{copy.branches}</dt><dd>{request.branchCount}</dd></div>
             </dl>
-            {request.state === 'resources_prepared' && <p>{copy.adminInvitePending}</p>}
+            {request.state === 'resources_prepared' && <p>{copy.adminInviteLocalOperator}</p>}
             {request.environment === 'hosted_uat' ? <p>{copy.results.hostedBlocked}</p> :
               request.state === 'draft' && (
                 <form action={validateDraft}>

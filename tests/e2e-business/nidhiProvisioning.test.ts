@@ -10,12 +10,15 @@ import { hash } from 'bcryptjs';
 import { generateSecret, generateSync } from 'otplib';
 import { chromium } from 'playwright';
 import prisma from '../../lib/db';
-import { NIDHI_DEVELOPER_CUSTOMERS_PATH, NIDHI_DEVELOPER_LOGIN_PATH } from '../../lib/nidhi/edition';
+import {
+  NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_DEVELOPER_CUSTOMERS_PATH,
+  NIDHI_CUSTOMER_PROFILE_PATH, NIDHI_DEVELOPER_LOGIN_PATH, NIDHI_LOGIN_PATH, NIDHI_RESET_PASSWORD_PATH,
+} from '../../lib/nidhi/edition';
 
 const require = createRequire(import.meta.url);
 const run = promisify(execFile);
 
-test('Developer registry request bootstraps a separate synthetic demo database', { timeout: 240_000 }, async (t) => {
+test('Developer registry request bootstraps a separate synthetic demo database', { timeout: 300_000 }, async (t) => {
   const database = new URL(process.env.DATABASE_URL ?? '');
   assert.equal(database.protocol, 'mysql:');
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(database.hostname));
@@ -160,13 +163,14 @@ test('Developer registry request bootstraps a separate synthetic demo database',
     await page.screenshot({ path: process.env.NIDHI_PROVISIONING_MOBILE_SCREENSHOT_PATH, ...captureOptions });
   }
 
-  function prepare(overrides: NodeJS.ProcessEnv = {}) {
-    return run(process.execPath, [require.resolve('tsx/cli'), 'scripts/prepare-nidhi-customer-demo.ts', id], {
+  const targetOrigin = 'http://127.0.0.1:3112';
+  function prepare(overrides: NodeJS.ProcessEnv = {}, args: string[] = []) {
+    return run(process.execPath, [require.resolve('tsx/cli'), 'scripts/prepare-nidhi-customer-demo.ts', id, ...args], {
       timeout: 60_000,
       env: { ...process.env,
         NIDHI_DEMO_REGISTRY_DATABASE_URL: database.href,
         NIDHI_DEMO_TARGET_DATABASE_URL: targetDatabase.href,
-        NIDHI_DEMO_TARGET_ORIGIN: 'http://127.0.0.1:3112',
+        NIDHI_DEMO_TARGET_ORIGIN: targetOrigin,
         NIDHI_DEMO_HEAD_OFFICE_NAME: 'Synthetic Head Office',
         NIDHI_CONTROL_PLANE_TENANT_ID: tenantId, ...overrides,
       },
@@ -194,9 +198,114 @@ test('Developer registry request bootstraps a separate synthetic demo database',
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByText('Resources prepared', { exact: true }).waitFor();
   await page.getByText('Synthetic Cooperative', { exact: true }).click();
-  await page.getByText('The first administrator invitation is pending.').waitFor();
+  await page.getByText('Use the local operator command to send the first administrator invitation.').waitFor();
   if (process.env.NIDHI_DEMO_PREPARED_SCREENSHOT_PATH) {
     await viewportAtTop();
     await page.screenshot({ path: process.env.NIDHI_DEMO_PREPARED_SCREENSHOT_PATH, ...captureOptions });
   }
+
+  const adminUsername = 'synthetic_first_admin';
+  const adminEmail = `demo-${randomBytes(6).toString('hex')}@synthetic.test`;
+  const inviteEnv = {
+    NIDHI_DEMO_FIRST_ADMIN_NAME: 'Synthetic First Administrator',
+    NIDHI_DEMO_FIRST_ADMIN_USERNAME: adminUsername,
+    NIDHI_DEMO_FIRST_ADMIN_PHONE: '9000001328',
+    NIDHI_DEMO_FIRST_ADMIN_EMAIL: adminEmail,
+  };
+  const sendInvite = (overrides: NodeJS.ProcessEnv = {}) =>
+    prepare({ ...inviteEnv, ...overrides }, ['--invite-first-admin']);
+  await assert.rejects(() => sendInvite({ NIDHI_DEMO_FIRST_ADMIN_EMAIL: 'outside@external.test' }),
+    /NIDHI_LOCAL_INVITATION_EMAIL_REQUIRED/);
+
+  const mailpitHttpPort = Number(process.env.NIDHI_TEST_MAILPIT_HTTP_PORT);
+  if (!Number.isInteger(mailpitHttpPort) || mailpitHttpPort < 1) {
+    await assert.rejects(() => sendInvite({ NIDHI_CUSTOMER_MAILPIT_SMTP_PORT: '' }), /NIDHI_DEMO_MAILPIT_REQUIRED/);
+    return;
+  }
+
+  const inviteResult = JSON.parse((await sendInvite()).stdout);
+  assert.deepEqual(inviteResult, { requestId: id, tenantId: customerSlug, state: 'first_admin_invited', productionFinancialExecution: false });
+  await assert.rejects(() => sendInvite({ NIDHI_DEMO_FIRST_ADMIN_USERNAME: 'other_admin' }),
+    /NIDHI_DEMO_FIRST_ADMIN_ALREADY_ASSIGNED/);
+  const mailbox = `http://127.0.0.1:${mailpitHttpPort}`;
+  const search = new URL('/api/v1/search', mailbox);
+  search.searchParams.set('query', `to:${adminEmail}`);
+  const items = await (await fetch(search)).json() as { messages: { ID: string }[] };
+  assert.equal(items.messages.length, 1);
+  const mail = await (await fetch(new URL(`/api/v1/message/${encodeURIComponent(items.messages[0].ID)}`, mailbox))).json() as { HTML: string };
+  const code = mail.HTML.match(/<strong>([A-F0-9]{12})<\/strong>/)?.[1];
+  assert.ok(code, 'The isolated inbox must contain a one-time administrator code');
+
+  const customerServer = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'dev', '--webpack', '-p', '3112', '-H', '127.0.0.1'], {
+    env: {
+      ...process.env, NODE_ENV: 'development', NEXT_DIST_DIR: '.next/nidhi-provisioned-customer-e2e',
+      DEPLOYMENT_EDITION: 'NIDHI_CORE', NIDHI_ENVIRONMENT: 'sandbox', NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
+      NIDHI_TENANT_ID: customerSlug, NIDHI_ORIGIN: targetOrigin, DATABASE_URL: targetDatabase.href,
+      AUTH_URL: targetOrigin, NEXTAUTH_URL: targetOrigin,
+    },
+    stdio: 'ignore',
+  });
+  t.after(() => { customerServer.kill(); });
+  const targetLogin = targetOrigin + NIDHI_LOGIN_PATH;
+  const targetDeadline = Date.now() + 90_000;
+  let targetReady = false;
+  do {
+    targetReady = await fetch(targetLogin, { signal: AbortSignal.timeout(12_000) })
+      .then((response) => response.ok, () => false);
+    if (!targetReady) await delay(500);
+  } while (!targetReady && customerServer.exitCode === null && Date.now() < targetDeadline);
+  assert.ok(targetReady, 'The independently provisioned customer runtime should start');
+  const firstAdminPage = await browser.newPage();
+  const resetUrl = new URL(NIDHI_RESET_PASSWORD_PATH, targetOrigin);
+  resetUrl.searchParams.set('identifier', adminUsername);
+  await firstAdminPage.goto(resetUrl.href);
+  await firstAdminPage.locator('form[data-hydrated="1"]').waitFor();
+  const adminPassword = randomBytes(24).toString('hex');
+  await firstAdminPage.locator('input[name="code"]').fill(code);
+  await firstAdminPage.locator('input[name="newPassword"]').fill(adminPassword);
+  await firstAdminPage.locator('button[type="submit"]').click();
+  await firstAdminPage.locator('.nidhi-status').waitFor();
+  await firstAdminPage.goto(targetLogin);
+  await firstAdminPage.locator('form[data-hydrated="1"]').waitFor();
+  await firstAdminPage.locator('input[name="username"]').fill(adminUsername);
+  await firstAdminPage.locator('input[name="password"]').fill(adminPassword);
+  await Promise.all([
+    firstAdminPage.waitForURL(targetOrigin + NIDHI_CUSTOMER_APP_PATH, { timeout: 60_000 }),
+    firstAdminPage.locator('button[type="submit"]').click(),
+  ]);
+  const contextResponse = await firstAdminPage.request.get(targetOrigin + NIDHI_CUSTOMER_CONTEXT_PATH);
+  assert.equal(contextResponse.status(), 200);
+  const context = (await contextResponse.json()).data;
+  assert.equal(context.activeBranch.name, 'Synthetic Head Office');
+  assert.equal(context.role, 'superadmin');
+  assert.equal(context.financialAuthority.reviewer, null);
+  assert.equal(context.productionFinancialExecution, false);
+  assert.equal(JSON.parse((await sendInvite()).stdout).state, 'first_admin_accepted');
+
+  await firstAdminPage.goto(targetOrigin + NIDHI_CUSTOMER_PROFILE_PATH);
+  const authenticator = firstAdminPage.locator('section[aria-labelledby="customer-authenticator-title"]');
+  await authenticator.locator('input[name="currentPassword"]').fill(adminPassword);
+  await authenticator.locator('button[type="submit"]').click();
+  const setupKey = authenticator.getByTestId('nidhi-authenticator-key');
+  await setupKey.waitFor();
+  const firstAdminSecret = (await setupKey.innerText()).trim();
+  async function nextAuthenticatorCode() {
+    const timeRemaining = 30_000 - Date.now() % 30_000;
+    if (timeRemaining < 8_000) await delay(timeRemaining + 200);
+    return generateSync({ secret: firstAdminSecret });
+  }
+  await authenticator.locator('input[name="code"]').fill(await nextAuthenticatorCode());
+  await Promise.all([
+    firstAdminPage.waitForURL(targetLogin),
+    authenticator.locator('button[type="submit"]').click(),
+  ]);
+  assert.equal((await firstAdminPage.request.get(targetOrigin + NIDHI_CUSTOMER_CONTEXT_PATH)).status(), 403);
+  await firstAdminPage.locator('form[data-hydrated="1"]').waitFor();
+  await firstAdminPage.locator('input[name="username"]').fill(adminUsername);
+  await firstAdminPage.locator('input[name="password"]').fill(adminPassword);
+  await firstAdminPage.locator('input[name="totpCode"]').fill(await nextAuthenticatorCode());
+  await Promise.all([
+    firstAdminPage.waitForURL(targetOrigin + NIDHI_CUSTOMER_APP_PATH, { timeout: 60_000 }),
+    firstAdminPage.locator('button[type="submit"]').click(),
+  ]);
 });
