@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { signIn } from 'next-auth/react';
 import {
@@ -8,8 +8,11 @@ import {
   NIDHI_RESET_PASSWORD_PATH,
 } from '@/lib/nidhi/edition';
 
-export default function LoginForm({ copy, workspacePath }: {
+const subscribeToHydration = () => () => {};
+
+export default function LoginForm({ copy, workspacePath, requireAuthenticator = false }: {
   workspacePath: string;
+  requireAuthenticator?: boolean;
   copy: {
     username: string;
     password: string;
@@ -20,13 +23,9 @@ export default function LoginForm({ copy, workspacePath }: {
     resetPasswordLink: string;
   };
 }) {
-  const [ready, setReady] = useState(false);
+  const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setReady(true);
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,13 +65,13 @@ export default function LoginForm({ copy, workspacePath }: {
       </div>
       <div className="form-group">
         <label className="form-label" htmlFor="nidhi-code">{copy.code}</label>
-        <input id="nidhi-code" name="totpCode" className="form-control" inputMode="numeric" autoComplete="one-time-code" />
+        <input id="nidhi-code" name="totpCode" className="form-control" inputMode="numeric" autoComplete="one-time-code" required={requireAuthenticator} />
       </div>
       <button type="submit" className="btn btn-primary nidhi-submit" disabled={pending || !ready}>{copy.signIn}</button>
-      <div className="nidhi-auth-links">
+      {!requireAuthenticator && <div className="nidhi-auth-links">
         <Link href={NIDHI_FORGOT_PASSWORD_PATH}>{copy.forgotPasswordLink}</Link>
         <Link href={NIDHI_RESET_PASSWORD_PATH}>{copy.resetPasswordLink}</Link>
-      </div>
+      </div>}
     </form>
   );
 }

@@ -7,6 +7,9 @@ import prisma from '@/lib/db';
 import { countOpenDeletionRequests } from '@/lib/deletionRequests';
 import { getDefaultTenantId } from '@/lib/tenant';
 import { getSubscription, getTenantSubscriptionAccessState } from '@/lib/subscription';
+import { getDictionary } from '@/lib/i18n';
+import { isNidhiProvisioningDeveloper } from '@/lib/nidhi/provisioning';
+import { NIDHI_DEVELOPER_CUSTOMERS_PATH } from '@/lib/nidhi/edition';
 
 export default async function AdminLayout({
   children,
@@ -31,6 +34,9 @@ export default async function AdminLayout({
 
   const userName = session?.user?.name || (userRole === 'developer' ? 'Developer' : userRole === 'superadmin' ? 'Super Admin' : 'Branch Admin');
   const avatarInitials = userRole === 'developer' ? 'DEV' : userRole === 'superadmin' ? 'SA' : 'BA';
+  const nidhiProvisioningLabel = isNidhiProvisioningDeveloper(session?.user)
+    ? (await getDictionary(session.user.tenantId)).nidhiProvisioning.title
+    : null;
 
   // Fetch counts for developer
   let pendingModuleRequestCount = 0;
@@ -166,6 +172,12 @@ export default async function AdminLayout({
                     {openDeletionCount}
                   </span>
                 )}
+              </Link>
+            )}
+            {nidhiProvisioningLabel && (
+              <Link href={NIDHI_DEVELOPER_CUSTOMERS_PATH}>
+                <span className="material-icons-outlined" aria-hidden="true">business</span>
+                {nidhiProvisioningLabel}
               </Link>
             )}
             {/* Fix 12: Billing link visible only for developer */}

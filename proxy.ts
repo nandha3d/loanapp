@@ -4,7 +4,10 @@ import type { NextRequest } from 'next/server';
 import { parseModulePath } from '@/types/modules';
 import { corsHeadersFor } from '@/lib/cors';
 import { fail } from '@/lib/api/v1-envelope';
-import { getNidhiCustomerProfile, getNidhiEdition, isNidhiCustomerHttpRoute, isNidhiSandboxRoute, isNidhiWebAuthRoute, isNidhiWorkspaceRoute } from '@/lib/nidhi/edition';
+import {
+  getNidhiCustomerProfile, getNidhiEdition, isNidhiCustomerHttpRoute, isNidhiSandboxRoute,
+  isNidhiWebAuthRoute, isNidhiWorkspaceRoute, NIDHI_DEVELOPER_LOGIN_PATH,
+} from '@/lib/nidhi/edition';
 import {
   canStaffVisitPage,
   decodePermissionClaims,
@@ -111,6 +114,7 @@ export function isPublicPath(pathname: string): boolean {
     pathname === '/favicon.ico' ||
     pathname === '/firebase-messaging-sw.js' ||
     pathname === '/login' ||
+    pathname === NIDHI_DEVELOPER_LOGIN_PATH ||
     pathname === '/register' ||
     pathname === '/subscribe' ||
     pathname === '/subscribe/success' ||

@@ -47,6 +47,8 @@ export const NIDHI_CUSTOMER_STAFF_API_PATH = '/api/nidhi/customer/staff';
 export const NIDHI_CUSTOMER_COMPANY_API_PATH = '/api/nidhi/customer/company';
 export const NIDHI_CUSTOMER_PROFILE_API_PATH = '/api/nidhi/customer/profile';
 export const NIDHI_CUSTOMER_WORKSPACE_FLAG = 'nidhi_customer_workspace_enabled';
+export const NIDHI_DEVELOPER_LOGIN_PATH = '/login/nidhi-developer';
+export const NIDHI_DEVELOPER_CUSTOMERS_PATH = '/admin/nidhi-customers';
 
 type NidhiEdition = Readonly<{
   id: 'NIDHI_CORE';

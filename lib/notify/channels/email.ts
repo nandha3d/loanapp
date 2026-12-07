@@ -97,8 +97,8 @@ export async function verifyEmailTransport(tenantId: string): Promise<EmailResul
   try {
     await buildTransport(cfg).verify();
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'SMTP verification failed' };
+  } catch (err) {
+    return { success: false, error: (err as { message?: string } | null)?.message || 'SMTP verification failed' };
   }
 }
 
@@ -111,10 +111,11 @@ export async function sendEmail(
   // `system: true` for auth mail (password reset, verification) — uses the
   // platform SMTP and ignores the tenant's notify_channel_email toggle, so
   // critical mail always goes out even if the tenant never set up SMTP.
-  opts?: { system?: boolean }
+  opts?: { system?: boolean; privateMessage?: boolean }
 ): Promise<EmailResult> {
   const isProd = process.env.NODE_ENV === 'production';
   const cfg = await resolveEmailConfig(tenantId);
+  const loggableHtml = opts?.privateMessage ? null : html;
 
   // Tenant notification mail still respects the opt-in toggle; system/auth mail
   // does not. (Checked only when SMTP is actually configured.)
@@ -127,7 +128,7 @@ export async function sendEmail(
 
   // ── Not configured ────────────────────────────────────────────────────────
   if (!cfg.configured) {
-    if (!isProd) {
+    if (!isProd && !opts?.privateMessage) {
       // Dev fallback: print the message (and any links) so local flows — signup
       // verification, password reset — work without a real SMTP server.
       const links = Array.from(html.matchAll(/href="([^"]+)"/g)).map((m) => m[1]);
@@ -140,8 +141,8 @@ export async function sendEmail(
       return { success: true, dev: true };
     }
     const error = 'Email not sent: SMTP is not configured (set SMTP_HOST, SMTP_USER, SMTP_PASS).';
-    console.error(`[EMAIL] ${error} (to=${to}, subject="${subject}")`);
-    await logNotification(tenantId, to, subject, html, { success: false, notConfigured: true, error }, 'smtp', meta);
+    if (!opts?.privateMessage) console.error(`[EMAIL] ${error} (to=${to}, subject="${subject}")`);
+    await logNotification(tenantId, to, subject, loggableHtml, { success: false, notConfigured: true, error }, 'smtp', meta);
     return { success: false, notConfigured: true, error };
   }
 
@@ -155,12 +156,13 @@ export async function sendEmail(
       html,
     });
     result = { success: true };
-  } catch (err: any) {
-    result = { success: false, error: err?.message || 'SMTP send failed' };
-    console.error(`[EMAIL] send failed (to=${to}, subject="${subject}"): ${result.error}`);
+  } catch (err) {
+    const fallback = 'SMTP send failed';
+    result = { success: false, error: opts?.privateMessage ? fallback : (err as { message?: string } | null)?.message || fallback };
+    if (!opts?.privateMessage) console.error(`[EMAIL] send failed (to=${to}, subject="${subject}"): ${result.error}`);
   }
 
-  await logNotification(tenantId, to, subject, html, result, 'smtp', meta);
+  await logNotification(tenantId, to, subject, loggableHtml, result, 'smtp', meta);
   return result;
 }
 
@@ -189,8 +191,8 @@ export async function sendPlatformEmail(
       ...(opts?.replyTo ? { replyTo: opts.replyTo } : {}),
     });
     return { success: true };
-  } catch (err: any) {
-    const error = err?.message || 'SMTP send failed';
+  } catch (err) {
+    const error = (err as { message?: string } | null)?.message || 'SMTP send failed';
     console.error(`[EMAIL:platform] send failed (to=${to}, subject="${subject}"): ${error}`);
     return { success: false, error };
   }
@@ -200,7 +202,7 @@ async function logNotification(
   tenantId: string,
   to: string,
   subject: string,
-  html: string,
+  html: string | null,
   result: EmailResult,
   provider: string,
   meta?: { entityType?: string; entityId?: string; event?: string; appType?: string | null; branchId?: string | null },
@@ -219,7 +221,7 @@ async function logNotification(
         event: meta?.event ?? null,
         appType: meta?.appType ?? null,
         branchId: meta?.branchId ?? null,
-        messageBody: `Subject: ${subject}\n\n${html}`,
+        messageBody: html === null ? null : `Subject: ${subject}\n\n${html}`,
       },
     })
     .catch((e) => {

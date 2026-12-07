@@ -19,6 +19,7 @@ type AuthorizedUser = {
   branchId?: string | null;
   phone?: string;
   username?: string;
+  nidhiProvisioningMfa?: boolean;
 };
 
 /**
@@ -271,6 +272,8 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             phone: user.phone,
             username: user.username,
             rememberMe: credentials.rememberMe === 'true',
+            nidhiProvisioningMfa: user.role === 'developer' && !isWhatsappAuth && Boolean(user.totpSecret) &&
+              user.tenantId === process.env.NIDHI_CONTROL_PLANE_TENANT_ID,
           };
         } catch (error: any) {
           console.error('[AUTH_ERROR_DETAILS] Authorize failed:', error.message || error);
@@ -559,7 +562,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       }
       return true;
     },
-    async jwt({ token, user }: any) {
+    async jwt({ token, user, account }: any) {
       const edition = getNidhiEdition();
       if (edition) {
         if (user?.id && isNidhiStaffScope(edition, user)) {
@@ -599,6 +602,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
         // Only store minimal essential data in JWT for authorization
         // Sensitive data (tenantId, branchId, phone, username) are fetched server-side in session callback
         token.userId = user.id;
+        token.nidhiProvisioningMfa = account?.provider === 'credentials' && user.nidhiProvisioningMfa === true;
 
         let role = (user as AuthorizedUser).role;
         let tenantId = (user as AuthorizedUser).tenantId;
@@ -877,6 +881,9 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
           (session.user as any).customRoleName = (dbUser as any).customRoleName || (dbUser as any).customRole?.name || null;
           (session.user as any).staffPermissions = effStaffPerms;
           (session.user as any).isMonitoring = isMonitoring;
+          if (!isMonitoring && dbUser.role === 'developer' && token.nidhiProvisioningMfa === true) {
+            (session.user as AuthorizedUser).nidhiProvisioningMfa = true;
+          }
           (session.user as any).monitorTargetName = monitorTargetName;
 
           // Expose the API token in the session object

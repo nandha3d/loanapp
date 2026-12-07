@@ -15,3 +15,11 @@ Playwright sign-in reached the existing superadmin dashboard, developer administ
 A focused local Chromium run verified customer login, scoped branch selection, denial of direct engineering workbench routes, sidebar collapse across reload, mobile drawer controls, rendering in all six locales, and session denial after sign-out. Dashboard width matched the viewport at all seven requested sizes. It ran against the isolated migrated synthetic fixture. See the [visual captures](VISUAL_ACCEPTANCE_EVIDENCE.md).
 
 The first combined Windows run stopped with a development server header timeout before the customer phase. A fresh migrated MySQL rerun passed the full Chromium suite with separate engineering and customer runtimes. The run applied 19 Nidhi migrations with zero drift and completed its scenario without skips. J01–J13 require further customer workflow implementation and acceptance across the operational modules.
+
+At the final shell revision `d5dbc711`, the customer process used both engineering recovery test switches and still returned only the usual reset confirmation. The audit entry confirmed that the request reached the actual recovery handler. [Exact-head CI](https://github.com/nandha3d/loanapp/actions/runs/47800024840/attempts/2) and [post-merge CI](https://github.com/nandha3d/loanapp/actions/runs/47802532254) passed.
+
+## Developer customer registry
+
+The first part of J01 ran in local Chromium using two disposable MySQL schemas. A Developer with an enrolled authenticator created and validated a local synthetic draft. An identical request replay reused the row, a duplicate slug was rejected, a hosted request stayed in draft, and a Developer from another tenant could not open the registry. The test also checked the 390 px layout without horizontal overflow.
+
+The operator command prepared the target company, branch, subscription, chart of accounts and period. The test verified the target rows, repeated the command and checked that reservation and preparation each generated one central audit event. The registry reflected the prepared state. Provisioning a hosted deployment and accepting an administrator invitation remain outside this result.

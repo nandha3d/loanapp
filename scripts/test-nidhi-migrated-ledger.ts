@@ -14,35 +14,53 @@ const migrations = readdirSync('prisma/migrations', { withFileTypes: true })
 const schema = 'prisma/schema.prisma';
 const require = createRequire(import.meta.url);
 
+function syntheticDatabaseUrl(value: string | undefined | null) {
+  const url = URL.parse(value ?? '');
+  if (!url || url.protocol !== 'mysql:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
+      !/^\/nidhi_sandbox_[a-z0-9_]+$/.test(url.pathname) || process.env.NODE_ENV === 'production') {
+    throw new Error('Nidhi migration tests require fresh loopback nidhi_sandbox_* MySQL databases.');
+  }
+  return url;
+}
+
 async function main() {
   const suite = process.argv[2] ?? 'test:e2e-nidhi-ledger';
-  if (suite !== 'test:e2e-nidhi-ledger' && suite !== 'test:e2e-nidhi-dev2' && suite !== 'test:e2e-nidhi-browser') {
+  if (!['test:e2e-nidhi-ledger', 'test:e2e-nidhi-dev2', 'test:e2e-nidhi-browser', 'test:e2e-nidhi-provisioning'].includes(suite)) {
     throw new Error('Use a registered Nidhi integration suite.');
   }
   if (migrations[0] !== firstMigration) throw new Error('The Nidhi governance migration is required.');
-  const databaseUrl = suite === 'test:e2e-nidhi-browser'
+  const databaseUrl = suite === 'test:e2e-nidhi-provisioning'
+    ? process.env.NIDHI_PROVISIONING_TEST_DATABASE_URL
+    : suite === 'test:e2e-nidhi-browser'
     ? process.env.NIDHI_BROWSER_TEST_DATABASE_URL ?? process.env.NIDHI_DEV2_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
     : suite === 'test:e2e-nidhi-dev2'
       ? process.env.NIDHI_DEV2_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
       : process.env.NIDHI_LEDGER_TEST_DATABASE_URL;
-  const url = new URL(databaseUrl ?? '');
-  if (url.protocol !== 'mysql:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
-      !/^\/nidhi_sandbox_[a-z0-9_]+$/.test(url.pathname) || process.env.NODE_ENV === 'production') {
-    throw new Error('Use a fresh loopback nidhi_sandbox_* MySQL database for NIDHI_LEDGER_TEST_DATABASE_URL.');
+  const url = syntheticDatabaseUrl(databaseUrl);
+  const databases = [url];
+  if (suite === 'test:e2e-nidhi-provisioning') {
+    const target = syntheticDatabaseUrl(process.env.NIDHI_PROVISIONING_TARGET_DATABASE_URL);
+    if (url.pathname === target.pathname) throw new Error('The Developer registry and demo target require separate schemas.');
+    databases.push(target);
   }
   if (!process.env.npm_execpath) throw new Error('Start the Nidhi integration gate from its npm script.');
   process.env.DATABASE_URL = url.href;
   const prismaCli = require.resolve('prisma');
-  const runPrisma = (...args: string[]) => execFileSync(process.execPath, [prismaCli, ...args], { stdio: 'inherit' });
+  const runPrisma = (database: URL, ...args: string[]) => execFileSync(process.execPath, [prismaCli, ...args], {
+    stdio: 'inherit', env: { ...process.env, DATABASE_URL: database.href },
+  });
   // Generate before loading the client, which keeps its engine DLL open on Windows.
-  runPrisma('generate', '--schema', schema);
-  const { default: prisma } = await import('../lib/db');
-  try {
-    const [row] = await prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(*) AS count FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()`;
-    if (row?.count !== BigInt(0)) throw new Error('The Nidhi migration test requires an empty database schema.');
-  } finally {
-    await prisma.$disconnect();
+  runPrisma(url, 'generate', '--schema', schema);
+  const { PrismaClient } = await import('@prisma/client');
+  for (const database of databases) {
+    const prisma = new PrismaClient({ datasourceUrl: database.href });
+    try {
+      const [row] = await prisma.$queryRaw<{ count: bigint }[]>`
+        SELECT COUNT(*) AS count FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()`;
+      if (row?.count !== BigInt(0)) throw new Error('The Nidhi migration test requires an empty database schema.');
+    } finally {
+      await prisma.$disconnect();
+    }
   }
 
   const priorSchema = execFileSync('git', ['show', `${baseline}:${schema}`], { encoding: 'utf8' });
@@ -54,15 +72,18 @@ async function main() {
     const ddl = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty',
       '--to-schema-datamodel', baselineSchema, '--script'], { encoding: 'utf8' });
     writeFileSync(baselineSql, ddl, 'utf8');
-    runPrisma('db', 'execute', '--schema', schema, '--file', baselineSql);
-    for (const migration of migrations) {
-      console.log(`Applying ${migration}`);
-      const file = `prisma/migrations/${migration}/migration.sql`;
-      // Use SQL migrations because schema push alone cannot install immutability triggers.
-      runPrisma('db', 'execute', '--schema', schema, '--file', file);
+    for (const [index, database] of databases.entries()) {
+      console.log(`Checking disposable schema ${index + 1} of ${databases.length}`);
+      runPrisma(database, 'db', 'execute', '--schema', schema, '--file', baselineSql);
+      for (const migration of migrations) {
+        console.log(`Applying ${migration}`);
+        const file = `prisma/migrations/${migration}/migration.sql`;
+        // Use SQL migrations because schema push alone cannot install immutability triggers.
+        runPrisma(database, 'db', 'execute', '--schema', schema, '--file', file);
+      }
+      runPrisma(database, 'migrate', 'diff', '--from-schema-datasource', schema, '--to-schema-datamodel', schema, '--exit-code');
     }
-    runPrisma('migrate', 'diff', '--from-schema-datasource', schema, '--to-schema-datamodel', schema, '--exit-code');
-    runPrisma('validate', '--schema', schema);
+    runPrisma(url, 'validate', '--schema', schema);
     // Recovery and browser sessions share one disposable signing secret per suite.
     const authSecret = randomBytes(32).toString('hex');
     execFileSync(process.execPath, [process.env.npm_execpath, 'run', suite], {

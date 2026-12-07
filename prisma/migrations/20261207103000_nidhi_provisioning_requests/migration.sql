@@ -1,0 +1,21 @@
+CREATE TABLE `nidhi_provisioning_requests` (
+    `id` CHAR(36) NOT NULL,
+    `tenant_id` VARCHAR(191) NOT NULL,
+    `edition` VARCHAR(24) NOT NULL,
+    `slug` VARCHAR(40) NOT NULL,
+    `legal_name` VARCHAR(160) NOT NULL,
+    `company_id` VARCHAR(48) NOT NULL,
+    `domain` VARCHAR(253) NULL,
+    `contact` VARCHAR(254) NOT NULL,
+    `environment` VARCHAR(24) NOT NULL,
+    `plan` VARCHAR(48) NOT NULL,
+    `branch_count` INTEGER NOT NULL,
+    `state` VARCHAR(32) NOT NULL DEFAULT 'draft',
+    `request_hash` CHAR(64) NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL,
+    UNIQUE INDEX `nidhi_provisioning_tenant_slug_key`(`tenant_id`, `slug`),
+    INDEX `nidhi_provisioning_tenant_created_idx`(`tenant_id`, `created_at`),
+    PRIMARY KEY (`id`),
+    CONSTRAINT `nidhi_provisioning_requests_tenant_id_fkey` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
