@@ -38,9 +38,14 @@ import {
   quoteNidhiCollectionFromServer,
 } from '../../lib/nidhi/collections';
 import {
+  buildNidhiDayCloseApprovalIntent,
+  executeNidhiBusinessDayCloseInTx,
   openNidhiTellerSessionInTx,
   postNidhiCashHandoverInTx,
+  presentNidhiChequeInstrumentInTx,
+  receiveNidhiChequeInstrumentInTx,
   recordNidhiTellerMovementInTx,
+  settleNidhiChequeInstrumentInTx,
 } from '../../lib/nidhi/teller';
 import { evaluateNidhiApprovalFromServer } from '../../lib/nidhi/approvals';
 import { buildNidhiComplianceSnapshotFromServer } from '../../lib/nidhi/reports';
@@ -1083,5 +1088,131 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
         }),
       ),
     /NIDHI_DUPLICATE_TELLER_MOVEMENT_CONFLICT/,
+  );
+
+  // B3/B4 Findings 8-10: Cheque persistence/clearance/compensating return, day-end derived totals & locking
+  const cheque = await prisma.$transaction((tx) =>
+    receiveNidhiChequeInstrumentInTx(tx, checkerActor, {
+      chequeNumber: 'CHQ-D2-001',
+      bankName: 'Synthetic Bank',
+      chequeDate: day,
+      memberProfileId: memberProfile.id,
+      loanId: colLoan.id,
+      principalAmt: '500.00',
+      interestAmt: '0.00',
+    }),
+  );
+  await prisma.$transaction((tx) => presentNidhiChequeInstrumentInTx(tx, checkerActor, cheque.id));
+  const chqBankLine = await prisma.bankStatementLine.create({
+    data: {
+      statementId: stmt.id,
+      postingDate: date,
+      description: 'Cheque clearing',
+      reference: 'CHQ-CLR-001',
+      debit: '0.00',
+      credit: '500.00',
+      status: 'unmatched',
+    },
+  });
+  const chqClearIntent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'chq-clr-001',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: colLoan.id,
+    components: { principal: '500.00' },
+  });
+  const chqClearDec = await makeDecision(colLoan.id, 'repayLoan', chqClearIntent);
+  const clearedCheque = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: cheque.id,
+      sourceRef: 'chq-clr-001',
+      sequence: 1,
+      businessDate: day,
+      decisionId: chqClearDec.id,
+      outcome: 'CLEARED',
+      settlementLineId: chqBankLine.id,
+    }),
+  );
+  assert.equal(clearedCheque.status, 'CLEARED');
+  const loanAfterChqClear = await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } });
+  assert.equal(loanAfterChqClear.outstandingPrincipal?.toFixed(2), '8650.00');
+
+  // Compensating cheque return restores loan principal
+  const chqRevIntent = nidhiReversalIntentRef(checkerActor, {
+    sourceRef: 'chq-ret-001',
+    sequence: 1,
+    businessDate: day,
+    originalId: clearedCheque.event!.id,
+  });
+  const chqRevDec = await makeDecision(colLoan.id, 'correctFinancialEvent', chqRevIntent);
+  const returnedCheque = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: cheque.id,
+      sourceRef: 'chq-ret-001',
+      sequence: 1,
+      businessDate: day,
+      decisionId: chqRevDec.id,
+      outcome: 'RETURNED',
+      returnReason: 'INSUFFICIENT_FUNDS',
+    }),
+  );
+  assert.equal(returnedCheque.status, 'RETURNED');
+  const loanAfterChqRet = await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } });
+  assert.equal(loanAfterChqRet.outstandingPrincipal?.toFixed(2), '9150.00');
+
+  // Day-end close: maker cannot self-approve; cash variance blocks; independent checker approval locks day
+  const openSession = await prisma.nidhiTellerSession.findFirstOrThrow({
+    where: { tenantId, appType, branchId: north.id },
+  });
+  // Re-point session teller to maker so checker is independent
+  await prisma.nidhiTellerSession.update({
+    where: { id: openSession.id },
+    data: { tellerUserId: maker.id, openedById: maker.id },
+  });
+
+  const dayCloseIntent = buildNidhiDayCloseApprovalIntent(checkerActor, {
+    sessionId: openSession.id,
+    businessDate: day,
+    openingCash: '1000.00',
+    collectedCash: '1000.00',
+    disbursedCash: '0.00',
+    expectedClosing: '2000.00',
+    countedClosing: '2000.00',
+    receiptCount: 1,
+  });
+  const dayCloseDec = await makeDecision(openSession.id, 'transferBranchCash', dayCloseIntent);
+
+  const varianceClose = await prisma.$transaction((tx) =>
+    executeNidhiBusinessDayCloseInTx(tx, checkerActor, {
+      businessDate: day,
+      closeDecisionId: dayCloseDec.id,
+      counts: [{ denomination: 500, pieceCount: 3 }], // 1500 != 2000
+    }),
+  );
+  assert.equal(varianceClose.status, 'EXCEPTION_REVIEW');
+
+  const closedDay = await prisma.$transaction((tx) =>
+    executeNidhiBusinessDayCloseInTx(tx, checkerActor, {
+      businessDate: day,
+      closeDecisionId: dayCloseDec.id,
+      counts: [{ denomination: 500, pieceCount: 4 }], // 2000 == 2000
+    }),
+  );
+  assert.equal(closedDay.status, 'CLOSED');
+  assert.equal(closedDay.dayClosingLog.collectedCash.toFixed(2), '1000.00');
+
+  // Post-close movement rejected
+  await assert.rejects(
+    () =>
+      prisma.$transaction((tx) =>
+        recordNidhiTellerMovementInTx(tx, checkerActor, {
+          businessDate: day,
+          eventId: chqRevDec.id,
+          direction: 'IN',
+          amount: '100.00',
+        }),
+      ),
+    /NIDHI_BUSINESS_DAY_ALREADY_CLOSED/,
   );
 });

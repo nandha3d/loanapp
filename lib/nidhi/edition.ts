@@ -9,6 +9,8 @@ export const NIDHI_LOANS_PATH = '/nidhi/loans';
 export const NIDHI_LOANS_COMMAND_PATH = '/api/nidhi/loans';
 export const NIDHI_COLLECTIONS_PATH = '/nidhi/collections';
 export const NIDHI_COLLECTIONS_COMMAND_PATH = '/api/nidhi/collections';
+export const NIDHI_TELLER_PATH = '/nidhi/teller';
+export const NIDHI_TELLER_COMMAND_PATH = '/api/nidhi/teller';
 export const NIDHI_DIVIDEND_PATH = '/nidhi/dividends';
 export const NIDHI_DIVIDEND_COMMAND_PATH = '/api/nidhi/dividends';
 export const NIDHI_OPERATIONS_COMMAND_PATH = '/api/nidhi/operations';
@@ -92,8 +94,8 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
   return ((method === 'GET' || method === 'HEAD') &&
-    [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH, NIDHI_OPERATIONS_PATH, NIDHI_DIVIDEND_PATH, NIDHI_LOANS_PATH, NIDHI_COLLECTIONS_PATH].includes(path)) ||
-    (method === 'POST' && [NIDHI_POLICY_APPROVAL_PATH, NIDHI_DIVIDEND_COMMAND_PATH, NIDHI_OPERATIONS_COMMAND_PATH, NIDHI_LOANS_COMMAND_PATH, NIDHI_COLLECTIONS_COMMAND_PATH].includes(path));
+    [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH, NIDHI_POLICY_PATH, NIDHI_OPERATIONS_PATH, NIDHI_DIVIDEND_PATH, NIDHI_LOANS_PATH, NIDHI_COLLECTIONS_PATH, NIDHI_TELLER_PATH].includes(path)) ||
+    (method === 'POST' && [NIDHI_POLICY_APPROVAL_PATH, NIDHI_DIVIDEND_COMMAND_PATH, NIDHI_OPERATIONS_COMMAND_PATH, NIDHI_LOANS_COMMAND_PATH, NIDHI_COLLECTIONS_COMMAND_PATH, NIDHI_TELLER_COMMAND_PATH].includes(path));
 }
 
 /** Default-deny HTTP surface. Authentication and scope are checked at each entry point. */

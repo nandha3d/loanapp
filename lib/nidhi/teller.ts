@@ -2,8 +2,17 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { startOfBusinessDate, startOfBusinessDayUtc } from '@/lib/businessTime';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
-import { type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
-import { nidhiPostingIntentRef, postNidhiSandboxEventInTx, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
+import {
+  nidhiPostingIntentRef,
+  postNidhiSandboxEventInTx,
+  requireNidhiSandboxDecision,
+  reverseNidhiSandboxEventInTx,
+  sandboxLedgerBusinessDay,
+} from '@/lib/accounting/nidhiLedger';
+import { nidhiApprovalIntentRef } from '@/lib/nidhi/approvalIntent';
+import { postNidhiLoanRepaymentInTx } from '@/lib/nidhi/collections';
+import { requireNidhiMember } from '@/lib/nidhi/membership/members';
+import { sandboxPolicyReviewerRole, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
 export type NidhiBusinessDayStatus = 'OPEN' | 'CLOSING' | 'EXCEPTION_REVIEW' | 'CLOSED';
@@ -468,4 +477,329 @@ export async function recordNidhiTellerMovementInTx(
     },
   });
   return { cashAccount: updated, eventId: event.id, balance: balanceAfter, replayed: false };
+}
+
+export function buildNidhiDayCloseApprovalIntent(
+  actor: NidhiPolicyActor,
+  input: {
+    sessionId: string;
+    businessDate: string;
+    openingCash: string;
+    collectedCash: string;
+    disbursedCash: string;
+    expectedClosing: string;
+    countedClosing: string;
+    receiptCount: number;
+  },
+) {
+  return nidhiApprovalIntentRef(actor, 'transferBranchCash', input.sessionId, [
+    input.businessDate,
+    input.openingCash,
+    input.collectedCash,
+    input.disbursedCash,
+    input.expectedClosing,
+    input.countedClosing,
+    input.receiptCount,
+  ]);
+}
+
+export async function executeNidhiBusinessDayCloseInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  input: {
+    businessDate: string;
+    closeDecisionId: string;
+    counts: Array<{ denomination: number; pieceCount: number }>;
+    remarks?: string;
+  },
+) {
+  const { tenantId, appType, branchId, userId } = actor;
+  if (sandboxPolicyReviewerRole(userId) !== 'checker') {
+    throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
+  }
+  const day = sandboxLedgerBusinessDay(input.businessDate);
+
+  const existingClose = await tx.dayClosingLog.findFirst({
+    where: { tenantId, appType, branchId, businessDate: day },
+  });
+  if (existingClose) {
+    return { status: 'CLOSED' as const, dayClosingLog: existingClose, replayed: true };
+  }
+
+  const { session, cashAccount } = await requireOpenTellerSessionInTx(tx, actor, input.businessDate);
+  if (session.openedById === userId || session.tellerUserId === userId) {
+    throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+  }
+
+  const movements = await tx.nidhiTellerMovement.findMany({
+    where: { tenantId, appType, branchId, tellerSessionId: session.id },
+    select: { direction: true, amount: true },
+  });
+  let inPaise = BigInt(0);
+  let outPaise = BigInt(0);
+  let receiptCount = 0;
+  for (const m of movements) {
+    const amt = parsePaise(m.amount.toFixed(2), 'movement.amount');
+    if (m.direction === 'IN') {
+      inPaise += amt;
+      receiptCount += 1;
+    } else {
+      outPaise += amt;
+    }
+  }
+  const openingPaise = parsePaise(session.openingBalance.toFixed(2), 'openingBalance');
+  const expectedPaise = openingPaise + inPaise - outPaise;
+  if (expectedPaise !== parsePaise(cashAccount.balance.toFixed(2), 'cashAccount.balance')) {
+    throw new Error('NIDHI_TELLER_SUBLEDGER_MISMATCH');
+  }
+
+  const counted = countCashDenominations(input.counts);
+  const variancePaise = counted.totalPaise - expectedPaise;
+  const pendingHandovers = await tx.cashHandover.count({
+    where: { tenantId, appType, branchId, status: 'pending' },
+  });
+
+  if (variancePaise !== BigInt(0) || pendingHandovers > 0) {
+    return {
+      status: 'EXCEPTION_REVIEW' as const,
+      replayed: false,
+      expectedClosing: formatPaise(expectedPaise),
+      countedClosing: counted.totalAmount,
+      variance: formatPaise(variancePaise),
+      blockers: [
+        ...(variancePaise !== BigInt(0) ? ['CASH_VARIANCE'] : []),
+        ...(pendingHandovers > 0 ? ['AGENT_HANDOVER_PENDING'] : []),
+      ],
+    };
+  }
+
+  const intentRef = buildNidhiDayCloseApprovalIntent(actor, {
+    sessionId: session.id,
+    businessDate: input.businessDate,
+    openingCash: formatPaise(openingPaise),
+    collectedCash: formatPaise(inPaise),
+    disbursedCash: formatPaise(outPaise),
+    expectedClosing: formatPaise(expectedPaise),
+    countedClosing: counted.totalAmount,
+    receiptCount,
+  });
+  await requireNidhiSandboxDecision(tx, actor, input.closeDecisionId, session.id, 'transferBranchCash', intentRef);
+
+  const closedAt = new Date();
+  const log = await tx.dayClosingLog.create({
+    data: {
+      tenantId,
+      appType,
+      branchId,
+      businessDate: day,
+      openingCash: formatPaise(openingPaise),
+      collectedCash: formatPaise(inPaise),
+      disbursedCash: formatPaise(outPaise),
+      expectedClosing: formatPaise(expectedPaise),
+      countedClosing: counted.totalAmount,
+      variance: '0.00',
+      receiptCount,
+      remarks: input.remarks ?? null,
+      closedById: userId,
+      closedAt,
+    },
+  });
+
+  await tx.nidhiTellerSession.update({
+    where: { id: session.id },
+    data: {
+      derivedReceiptsIn: formatPaise(inPaise),
+      derivedDisbursalsOut: formatPaise(outPaise),
+      derivedExpectedClosing: formatPaise(expectedPaise),
+      countedClosing: counted.totalAmount,
+      variance: '0.00',
+      receiptCount,
+      denominationCountsJson: input.counts,
+      status: 'CLOSED',
+      makerId: session.tellerUserId,
+      checkerId: userId,
+      closeDecisionId: input.closeDecisionId,
+      dayClosingLogId: log.id,
+      closedAt,
+    },
+  });
+
+  return { status: 'CLOSED' as const, dayClosingLog: log, replayed: false };
+}
+
+export async function receiveNidhiChequeInstrumentInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  input: {
+    chequeNumber: string;
+    bankName: string;
+    chequeDate: string;
+    memberProfileId: string;
+    loanId: string;
+    principalAmt: string;
+    interestAmt?: string;
+  },
+) {
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+  const member = await requireNidhiMember(tx, actor, input.memberProfileId);
+  const loan = await tx.loan.findFirst({
+    where: {
+      id: input.loanId,
+      ...scope,
+      customerId: member.customerId,
+      status: { in: ['active', 'overdue'] },
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  if (!loan) throw new Error('NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH');
+
+  const pPaise = parsePaise(input.principalAmt, 'principalAmt');
+  const iPaise = parsePaise(input.interestAmt ?? '0.00', 'interestAmt');
+  const totalPaise = pPaise + iPaise;
+  if (totalPaise <= BigInt(0)) throw new Error('NIDHI_COLLECTION_AMOUNT_MUST_BE_POSITIVE');
+
+  return tx.nidhiChequeInstrument.create({
+    data: {
+      ...scope,
+      chequeNumber: input.chequeNumber.trim(),
+      bankName: input.bankName.trim(),
+      chequeDate: sandboxLedgerBusinessDay(input.chequeDate),
+      targetType: 'loan',
+      targetId: loan.id,
+      memberProfileId: member.id,
+      amount: formatPaise(totalPaise),
+      principalAmt: formatPaise(pPaise),
+      interestAmt: formatPaise(iPaise),
+      status: 'RECEIVED',
+      createdById: actor.userId,
+    },
+  });
+}
+
+export async function presentNidhiChequeInstrumentInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  chequeId: string,
+) {
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+  await tx.$queryRaw`SELECT id FROM nidhi_cheque_instruments WHERE id = ${chequeId} FOR UPDATE`;
+  const cheque = await tx.nidhiChequeInstrument.findFirst({ where: { id: chequeId, ...scope } });
+  if (!cheque) throw new Error('NIDHI_CHEQUE_NOT_FOUND');
+  transitionChequeStatus(cheque.status as NidhiChequeStatus, 'PRESENTED');
+  return tx.nidhiChequeInstrument.update({
+    where: { id: cheque.id },
+    data: { status: 'PRESENTED', presentedAt: new Date() },
+  });
+}
+
+export async function settleNidhiChequeInstrumentInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  matrix: NidhiPostingMatrix,
+  input: {
+    chequeId: string;
+    sourceRef: string;
+    sequence: number;
+    businessDate: string;
+    decisionId: string;
+    outcome: 'CLEARED' | 'RETURNED';
+    settlementLineId?: string;
+    returnReason?: string;
+  },
+) {
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+  await tx.$queryRaw`SELECT id FROM nidhi_cheque_instruments WHERE id = ${input.chequeId} FOR UPDATE`;
+  const cheque = await tx.nidhiChequeInstrument.findFirst({ where: { id: input.chequeId, ...scope } });
+  if (!cheque) throw new Error('NIDHI_CHEQUE_NOT_FOUND');
+
+  if (input.outcome === 'RETURNED') {
+    if (!input.returnReason?.trim()) throw new Error('NIDHI_CHEQUE_RETURN_REASON_REQUIRED');
+    if (cheque.status === 'PRESENTED') {
+      const updated = await tx.nidhiChequeInstrument.update({
+        where: { id: cheque.id },
+        data: { status: 'RETURNED', returnReason: input.returnReason.trim(), returnedAt: new Date() },
+      });
+      return { cheque: updated, status: 'RETURNED' as const, event: null };
+    }
+    if (cheque.status !== 'CLEARED' || !cheque.clearedEventId) {
+      throw new Error(`NIDHI_INVALID_CHEQUE_TRANSITION:${cheque.status}->RETURNED`);
+    }
+
+    const { event } = await reverseNidhiSandboxEventInTx(tx, actor, {
+      sourceRef: input.sourceRef,
+      sequence: input.sequence,
+      businessDate: input.businessDate,
+      decisionId: input.decisionId,
+      originalId: cheque.clearedEventId,
+    });
+
+    const loan = await tx.loan.findFirst({
+      where: { id: cheque.targetId, ...scope, deletedAt: null },
+    });
+    if (loan) {
+      await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loan.id} FOR UPDATE`;
+      const nextOut = parsePaise((loan.outstandingPrincipal ?? loan.principal).toFixed(2), 'outstandingPrincipal') +
+        parsePaise(cheque.principalAmt.toFixed(2), 'principalAmt');
+      const nextColl = parsePaise(loan.totalCollected.toFixed(2), 'totalCollected') -
+        parsePaise(cheque.amount.toFixed(2), 'amount');
+      await tx.loan.update({
+        where: { id: loan.id },
+        data: {
+          outstandingPrincipal: formatPaise(nextOut),
+          totalCollected: formatPaise(nextColl < BigInt(0) ? BigInt(0) : nextColl),
+          status: 'active',
+          closedAt: null,
+        },
+      });
+    }
+
+    const updated = await tx.nidhiChequeInstrument.update({
+      where: { id: cheque.id },
+      data: {
+        status: 'RETURNED',
+        returnEventId: event.id,
+        returnReason: input.returnReason.trim(),
+        returnedAt: new Date(),
+      },
+    });
+    return { cheque: updated, status: 'RETURNED' as const, event };
+  }
+
+  transitionChequeStatus(cheque.status as NidhiChequeStatus, 'CLEARED');
+  if (!input.settlementLineId) throw new Error('NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED');
+
+  const bankLine = await tx.bankStatementLine.findFirst({
+    where: {
+      id: input.settlementLineId,
+      status: 'unmatched',
+      matchedJournalLineId: null,
+      credit: cheque.amount,
+      statement: { bankAccount: { ...scope, isActive: true } },
+    },
+    select: { id: true },
+  });
+  if (!bankLine) throw new Error('NIDHI_CHEQUE_CLEARING_BANK_EVIDENCE_REQUIRED');
+
+  const { event, replayed } = await postNidhiLoanRepaymentInTx(tx, actor, matrix, {
+    sourceRef: input.sourceRef,
+    sequence: input.sequence,
+    businessDate: input.businessDate,
+    decisionId: input.decisionId,
+    loanId: cheque.targetId,
+    principal: cheque.principalAmt.toFixed(2),
+    interest: cheque.interestAmt.toFixed(2),
+    paymentMode: 'cheque',
+  });
+
+  const updated = await tx.nidhiChequeInstrument.update({
+    where: { id: cheque.id },
+    data: {
+      status: 'CLEARED',
+      clearedEventId: event.id,
+      settlementLineId: bankLine.id,
+      clearedAt: new Date(),
+    },
+  });
+  return { cheque: updated, status: 'CLEARED' as const, event, replayed };
 }
