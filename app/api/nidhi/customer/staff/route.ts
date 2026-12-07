@@ -1,0 +1,138 @@
+import { z } from 'zod';
+import { fail, ok } from '@/lib/api/v1-envelope';
+import { nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { grantNidhiFinancialAuthority, revokeNidhiFinancialAuthority } from '@/lib/nidhi/authority';
+import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
+import {
+  inviteNidhiStaffMember,
+  listNidhiStaffAuditLogs,
+  listNidhiStaffWorkspace,
+  reissueNidhiStaffInvite,
+  revokeNidhiStaffSessions,
+  toggleNidhiStaffStatus,
+  updateNidhiStaffRole,
+} from '@/lib/nidhi/staffAdmin';
+
+const roleSchema = z.enum(['superadmin', 'admin', 'agent']);
+
+const commandSchema = z.discriminatedUnion('command', [
+  z.object({
+    command: z.literal('inviteStaff'),
+    name: z.string().trim().min(2).max(80),
+    username: z.string().trim().regex(/^[a-z0-9_.-]{3,40}$/i),
+    phone: z.string().trim().regex(/^[0-9]{10,15}$/),
+    email: z.string().trim().email().optional(),
+    role: roleSchema,
+    branchId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('updateStaffRole'),
+    targetUserId: nidhiReference,
+    role: roleSchema,
+    branchId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('toggleStaffStatus'),
+    targetUserId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('reissueInvite'),
+    targetUserId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('revokeSessions'),
+    targetUserId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('grantFinancialAuthority'),
+    targetUserId: nidhiReference,
+    authorityRole: z.enum(['maker', 'checker', 'teller']),
+    branchId: nidhiReference,
+    reason: z.string().trim().min(2).max(200),
+    expiresAt: z.string().trim().max(64).optional(),
+    isDelegation: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('revokeFinancialAuthority'),
+    grantId: nidhiReference,
+    reason: z.string().trim().min(2).max(200),
+  }).strict(),
+]);
+
+function withNoStore(res: Response) {
+  res.headers.set('Cache-Control', 'private, no-store');
+  return res;
+}
+
+export async function GET(request: Request) {
+  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
+  if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
+  if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+  if (result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
+
+  const [workspace, auditLogs] = await Promise.all([
+    listNidhiStaffWorkspace(result.staff),
+    listNidhiStaffAuditLogs(result.staff, 25),
+  ]);
+  return withNoStore(ok({ ...workspace, auditLogs }));
+}
+
+export async function POST(request: Request) {
+  const profile = getNidhiCustomerProfile();
+  if (!profile) return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
+  if (
+    request.headers.get('origin') !== profile.origin ||
+    request.headers.get('content-type')?.split(';')[0] !== 'application/json'
+  ) {
+    return withNoStore(fail('NIDHI_POLICY_ORIGIN_DENIED', 403));
+  }
+
+  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
+  if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
+  if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+  if (result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
+
+  const parsed = commandSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return withNoStore(fail('NIDHI_STAFF_COMMAND_INVALID', 400));
+
+  try {
+    const input = parsed.data;
+    if (input.command === 'inviteStaff') {
+      const invited = await inviteNidhiStaffMember(result.staff, input);
+      return withNoStore(ok({
+        userId: invited.userId,
+        username: invited.username,
+        role: invited.role,
+        branchId: invited.branchId,
+        expiresAt: invited.expiresAt,
+        inviteSent: true as const,
+      }));
+    }
+    if (input.command === 'reissueInvite') {
+      const reissued = await reissueNidhiStaffInvite(result.staff, input.targetUserId);
+      return withNoStore(ok({
+        userId: reissued.userId,
+        username: reissued.username,
+        expiresAt: reissued.expiresAt,
+        inviteSent: true as const,
+      }));
+    }
+    if (input.command === 'updateStaffRole') {
+      return withNoStore(ok(await updateNidhiStaffRole(result.staff, input)));
+    }
+    if (input.command === 'toggleStaffStatus') {
+      return withNoStore(ok(await toggleNidhiStaffStatus(result.staff, input.targetUserId)));
+    }
+    if (input.command === 'revokeSessions') {
+      return withNoStore(ok(await revokeNidhiStaffSessions(result.staff, input.targetUserId)));
+    }
+    if (input.command === 'grantFinancialAuthority') {
+      return withNoStore(ok(await grantNidhiFinancialAuthority(result.staff, input)));
+    }
+    return withNoStore(ok(await revokeNidhiFinancialAuthority(result.staff, input)));
+  } catch (err) {
+    const code = err instanceof Error ? err.message : 'NIDHI_STAFF_COMMAND_FAILED';
+    return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
+  }
+}

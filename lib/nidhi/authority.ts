@@ -136,6 +136,9 @@ export async function grantNidhiFinancialAuthority(
   if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
+  if (input.targetUserId === actor.userId) {
+    throw new Error('NIDHI_SELF_GRANT_FORBIDDEN');
+  }
   const cleanReason = input.reason.trim();
   if (!cleanReason) throw new Error('NIDHI_AUTHORITY_REASON_REQUIRED');
 

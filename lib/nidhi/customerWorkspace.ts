@@ -49,7 +49,12 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
       businessDate: formatBusinessDate(new Date()),
       role: staff.role,
       financialAuthority: { reviewer: authority.reviewerRole, teller: authority.isTeller },
-      capabilities: { viewDashboard: true as const },
+      capabilities: {
+        viewDashboard: true as const,
+        manageProfile: true as const,
+        adminStaff: staff.role === 'superadmin',
+        adminCompany: staff.role === 'superadmin',
+      },
       productionFinancialExecution: false as const,
     },
   };
