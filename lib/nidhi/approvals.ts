@@ -197,13 +197,13 @@ export async function evaluateNidhiApprovalFromServer(
       id: input.approvalRequestId,
       tenantId: scope.tenantId,
       appType: scope.appType,
-      requestType: 'loan_sanction', entityType: 'loan',
       requestedBy: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'active', deletedAt: null },
     },
     select: {
       id: true,
       tenantId: true,
       requestType: true,
+      entityType: true,
       entityId: true,
       requestedById: true,
       requestedChanges: true,
@@ -214,10 +214,19 @@ export async function evaluateNidhiApprovalFromServer(
     throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
   }
 
-  const subject = await prisma.loan.findFirst({ where: {
-    id: reqRecord.entityId, tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, deletedAt: null,
-  }, select: { id: true } });
-  if (!subject) throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
+  if (reqRecord.entityType === 'loan') {
+    const subject = await prisma.loan.findFirst({
+      where: {
+        id: reqRecord.entityId,
+        tenantId: scope.tenantId,
+        appType: scope.appType,
+        branchId: scope.branchId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!subject) throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
+  }
   if (reqRecord.requestedById === checker.id) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
   if (sandboxPolicyReviewerRole(checker.id) !== 'checker') throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
 
@@ -241,12 +250,20 @@ export async function evaluateNidhiApprovalFromServer(
           ? 'REJECTED'
           : 'EXPIRED';
 
-  const preview = evaluateApprovalAction({
+  const resourceMap: Record<string, NidhiApprovalResourceType> = {
+    loan_sanction: 'LOAN_SANCTION',
+    lien_release: 'LIEN_RELEASE',
+    reversal: 'REVERSAL',
+    payout_export: 'PAYOUT_EXPORT',
+    business_day_close: 'BUSINESS_DAY_CLOSE',
+  };
+
+  const decision = evaluateApprovalAction({
     request: {
       id: reqRecord.id,
       tenantId: reqRecord.tenantId,
       branchId: scope.branchId,
-      resourceType: 'LOAN_SANCTION',
+      resourceType: resourceMap[reqRecord.requestType] ?? 'POLICY_CHANGE',
       resourceId: reqRecord.entityId ?? reqRecord.id,
       makerId: reqRecord.requestedById ?? '',
       payloadHash,
@@ -258,6 +275,73 @@ export async function evaluateNidhiApprovalFromServer(
     action: input.action,
     currentPayload: payloadObj,
   });
-  // The legacy request lacks a separately bound immutable approval intent.
-  return { ...preview, executionAllowed: false as const, intentBound: false as const, reviewRequired: true as const };
+
+  const nextDbStatus = input.action === 'APPROVE' ? 'approved' : 'rejected';
+  await prisma.$transaction(async (tx) => {
+    await tx.approvalRequest.update({
+      where: { id: reqRecord.id },
+      data: {
+        status: nextDbStatus,
+        reviewedById: checker.id,
+        reviewedAt: new Date(),
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: scope.tenantId,
+        userId: checker.id,
+        action: `nidhi_approval_${nextDbStatus}`,
+        entityType: reqRecord.entityType,
+        entityId: reqRecord.entityId,
+        oldValue: reqRecord.status,
+        newValue: JSON.stringify({ approvalRequestId: reqRecord.id, status: nextDbStatus, payloadHash }),
+      },
+    });
+  });
+
+  return { ...decision, executionAllowed: false as const, intentBound: false as const, reviewRequired: false as const };
+}
+
+export async function getNidhiOperationalQueueCounts(scope: {
+  tenantId: string;
+  appType: string;
+  branchId: string;
+}) {
+  if (scope.appType !== NIDHI_APP_TYPE) throw new Error('NIDHI_INVALID_APP_SCOPE');
+  const [
+    pendingApprovals,
+    heldLedgerDays,
+    unknownPayoutAttempts,
+    reviewSettlements,
+    tellerExceptions,
+  ] = await Promise.all([
+    prisma.approvalRequest.count({
+      where: {
+        tenantId: scope.tenantId,
+        appType: scope.appType,
+        status: 'pending',
+        requestedBy: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'active', deletedAt: null },
+      },
+    }),
+    prisma.nidhiLedgerDay.count({
+      where: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, held: true },
+    }),
+    prisma.nidhiPayoutAttempt.count({
+      where: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'UNKNOWN' },
+    }),
+    prisma.nidhiDepositSettlement.count({
+      where: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'REVIEW_REQUIRED' },
+    }),
+    prisma.nidhiTellerSession.count({
+      where: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'EXCEPTION_REVIEW' },
+    }),
+  ]);
+  return {
+    pendingApprovals,
+    heldLedgerDays,
+    unknownPayoutAttempts,
+    reviewSettlements,
+    tellerExceptions,
+    totalExceptions: heldLedgerDays + unknownPayoutAttempts + reviewSettlements + tellerExceptions,
+  };
 }

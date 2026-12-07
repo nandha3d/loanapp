@@ -1,5 +1,8 @@
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
+import { assertSandboxPolicyAuthority, sandboxPolicyReviewerRole, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 
 export type NidhiReportCategory =
   | 'MEMBERS_AND_SHARES'
@@ -204,6 +207,235 @@ export async function buildNidhiComplianceSnapshotFromServer(
   return { ...preview, dataAvailable: false as const, executionAllowed: false as const,
     overallStatus: 'REVIEW_REQUIRED' as const,
     reviewReasons: ['AUTHORITATIVE_FINANCIAL_FACTS_REQUIRED', ...preview.reviewReasons] };
+}
+
+export async function proposeNidhiStatutoryInput(
+  actor: NidhiPolicyActor,
+  input: {
+    asOfDate: string;
+    effectiveFrom: string;
+    effectiveTo: string;
+    paidUpEquityShareCapital: string;
+    netOwnedFunds: string;
+    eligibleUnencumberedReserve: string;
+    approvedReserveReferenceDate: string;
+    npaGrossAmount: string;
+    npaProvisionHeld: string;
+    evidenceHash: string;
+    sourceDocumentRef: string;
+    caReviewerId: string;
+    csReviewerId?: string;
+  },
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'make');
+    if (sandboxPolicyReviewerRole(actor.userId) !== 'maker') {
+      throw new Error('NIDHI_POLICY_MAKER_REQUIRED');
+    }
+    if (!/^[a-f0-9]{64}$/i.test(input.evidenceHash)) {
+      throw new Error('NIDHI_STATUTORY_EVIDENCE_HASH_REQUIRED');
+    }
+    return tx.nidhiStatutoryInput.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        asOfDate: new Date(`${input.asOfDate}T00:00:00.000Z`),
+        effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
+        effectiveTo: new Date(`${input.effectiveTo}T00:00:00.000Z`),
+        paidUpEquityShareCapital: input.paidUpEquityShareCapital,
+        netOwnedFunds: input.netOwnedFunds,
+        eligibleUnencumberedReserve: input.eligibleUnencumberedReserve,
+        approvedReserveReferenceDate: new Date(`${input.approvedReserveReferenceDate}T00:00:00.000Z`),
+        npaGrossAmount: input.npaGrossAmount,
+        npaProvisionHeld: input.npaProvisionHeld,
+        evidenceHash: input.evidenceHash.toLowerCase(),
+        sourceDocumentRef: input.sourceDocumentRef.trim(),
+        caReviewerId: input.caReviewerId.trim(),
+        csReviewerId: input.csReviewerId?.trim() || null,
+        makerId: actor.userId,
+      },
+    });
+  });
+}
+
+export async function approveNidhiStatutoryInput(
+  actor: NidhiPolicyActor,
+  statutoryInputId: string,
+  evidenceHash: string,
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'check');
+    if (sandboxPolicyReviewerRole(actor.userId) !== 'checker') {
+      throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
+    }
+    const existing = await tx.nidhiStatutoryInput.findFirst({
+      where: { id: statutoryInputId, tenantId: actor.tenantId, appType: actor.appType },
+    });
+    if (!existing) throw new Error('NIDHI_STATUTORY_INPUT_NOT_FOUND');
+    if (existing.approvedAt) throw new Error('NIDHI_STATUTORY_INPUT_ALREADY_APPROVED');
+    if (existing.makerId === actor.userId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    if (existing.evidenceHash !== evidenceHash.toLowerCase()) {
+      throw new Error('NIDHI_STATUTORY_EVIDENCE_MISMATCH');
+    }
+    return tx.nidhiStatutoryInput.update({
+      where: { id: existing.id },
+      data: { checkerId: actor.userId, approvedAt: new Date() },
+    });
+  });
+}
+
+async function computeEffectiveDepositLiabilityInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  appType: string,
+  asOfDt: Date,
+): Promise<string> {
+  const [contribs, accruals, revisions, settlements] = await Promise.all([
+    tx.nidhiDepositContribution.aggregate({
+      where: {
+        tenantId,
+        appType,
+        valueDate: { lte: asOfDt },
+        event: { businessDate: { lte: asOfDt }, reversal: { is: null } },
+      },
+      _sum: { amount: true },
+    }),
+    tx.nidhiDepositAccrual.aggregate({
+      where: {
+        tenantId,
+        appType,
+        through: { lte: asOfDt },
+        event: { businessDate: { lte: asOfDt }, reversal: { is: null } },
+      },
+      _sum: { amount: true },
+    }),
+    tx.nidhiDepositAccrualRevision.aggregate({
+      where: {
+        tenantId,
+        appType,
+        through: { lte: asOfDt },
+        event: { businessDate: { lte: asOfDt }, reversal: { is: null } },
+      },
+      _sum: { deltaAmount: true },
+    }),
+    tx.nidhiDepositSettlement.aggregate({
+      where: {
+        tenantId,
+        appType,
+        status: 'SETTLED',
+        businessDate: { lte: asOfDt },
+      },
+      _sum: { fundedPrincipal: true, grossEarnedInterest: true },
+    }),
+  ]);
+
+  const gross = new Prisma.Decimal(contribs._sum.amount ?? 0)
+    .plus(accruals._sum.amount ?? 0)
+    .plus(revisions._sum.deltaAmount ?? 0);
+  const settled = new Prisma.Decimal(settlements._sum.fundedPrincipal ?? 0)
+    .plus(settlements._sum.grossEarnedInterest ?? 0);
+  const net = gross.minus(settled);
+  return (net.isNegative() ? new Prisma.Decimal(0) : net).toFixed(2);
+}
+
+export async function buildAuthoritativeEntityComplianceSnapshot(
+  actor: NidhiPolicyActor,
+  asOfDate: string,
+) {
+  if (actor.appType !== NIDHI_APP_TYPE || actor.role !== 'superadmin' || sandboxPolicyReviewerRole(actor.userId) !== 'checker') {
+    throw new Error('NIDHI_ENTITY_COMPLIANCE_FORBIDDEN');
+  }
+  const now = new Date();
+  const asOfDt = new Date(`${asOfDate}T00:00:00.000Z`);
+
+  return prisma.$transaction(async (tx) => {
+    const [memberCount, policyVersion, approvedInput, activeLoans] = await Promise.all([
+      tx.nidhiMemberProfile.count({
+        where: { tenantId: actor.tenantId, appType: actor.appType, membershipStatus: 'approved' },
+      }),
+      tx.nidhiPolicyVersion.findFirst({
+        where: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          appliesFrom: { lte: now },
+          appliesUntil: { gt: now },
+          approval: { isNot: null },
+        },
+        orderBy: { appliesFrom: 'desc' },
+        select: { versionCode: true },
+      }),
+      tx.nidhiStatutoryInput.findFirst({
+        where: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          approvedAt: { not: null },
+          effectiveFrom: { lte: asOfDt },
+          effectiveTo: { gt: asOfDt },
+        },
+        orderBy: { approvedAt: 'desc' },
+      }),
+      tx.loan.findMany({
+        where: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          status: { in: ['active', 'overdue', 'npa'] },
+          deletedAt: null,
+        },
+        select: { principal: true, outstandingPrincipal: true, npaDaysOverdue: true, isSecured: true },
+      }),
+    ]);
+
+    let derivedNpaGrossPaise = BigInt(0);
+    let derivedNpaProvPaise = BigInt(0);
+    for (const l of activeLoans) {
+      const outStr = (l.outstandingPrincipal ?? l.principal).toFixed(2);
+      const cls = classifyNidhiLoanNpa({
+        daysOverdue: l.npaDaysOverdue,
+        outstandingPrincipal: outStr,
+        isSecured: l.isSecured,
+      });
+      if (l.npaDaysOverdue > 90) {
+        derivedNpaGrossPaise += parsePaise(outStr, 'outstandingPrincipal');
+      }
+      derivedNpaProvPaise += parsePaise(cls.provisionAmount, 'provisionAmount');
+    }
+
+    const refDateStr = approvedInput
+      ? approvedInput.approvedReserveReferenceDate.toISOString().slice(0, 10)
+      : computeRule14ReferenceDate(asOfDate);
+    const refDt = new Date(`${refDateStr}T00:00:00.000Z`);
+
+    const [currentEffectiveDeposits, historicalEffectiveDeposits] = await Promise.all([
+      computeEffectiveDepositLiabilityInTx(tx, actor.tenantId, actor.appType, asOfDt),
+      computeEffectiveDepositLiabilityInTx(tx, actor.tenantId, actor.appType, refDt),
+    ]);
+
+    const snapshot = buildNidhiComplianceSnapshot({
+      asOfDate,
+      memberCount,
+      paidUpEquityShareCapital: approvedInput?.paidUpEquityShareCapital.toFixed(2) ?? '0.00',
+      netOwnedFunds: approvedInput?.netOwnedFunds.toFixed(2) ?? '0.00',
+      currentDepositsOutstanding: currentEffectiveDeposits,
+      referenceDepositsOutstanding: historicalEffectiveDeposits,
+      eligibleUnencumberedReserve: approvedInput?.eligibleUnencumberedReserve.toFixed(2) ?? '0.00',
+      reserveReferenceDate: approvedInput ? refDateStr : null,
+      approvedReserveReferenceDate: approvedInput ? refDateStr : undefined,
+      npaGrossAmount: approvedInput ? approvedInput.npaGrossAmount.toFixed(2) : formatPaise(derivedNpaGrossPaise),
+      npaProvisionHeld: approvedInput ? approvedInput.npaProvisionHeld.toFixed(2) : formatPaise(derivedNpaProvPaise),
+      signedCaInputsPresent: Boolean(approvedInput),
+      policyVersionStatus: policyVersion ? 'approved' : 'draft',
+      policyVersionCode: policyVersion?.versionCode ?? 'UNAPPROVED',
+    });
+
+    return {
+      ...snapshot,
+      statutoryInputId: approvedInput?.id ?? null,
+      derivedLoanNpaGross: formatPaise(derivedNpaGrossPaise),
+      derivedLoanProvision: formatPaise(derivedNpaProvPaise),
+      dataAvailable: Boolean(approvedInput),
+      executionAllowed: false as const,
+    };
+  });
 }
 
 export interface NidhiBranchOperationalSummary {

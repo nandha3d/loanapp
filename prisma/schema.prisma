@@ -4634,3 +4634,31 @@ model NidhiChequeInstrument {
   @@index([tenantId, appType, branchId, status], map: "nidhi_cheque_status_idx")
   @@map("nidhi_cheque_instruments")
 }
+
+model NidhiStatutoryInput {
+  id                           String    @id @default(cuid()) @db.VarChar(128)
+  tenantId                     String    @map("tenant_id")
+  appType                      String    @map("app_type") @db.VarChar(32)
+  asOfDate                     DateTime  @map("as_of_date") @db.Date
+  effectiveFrom                DateTime  @map("effective_from") @db.Date
+  effectiveTo                  DateTime  @map("effective_to") @db.Date
+  paidUpEquityShareCapital     Decimal   @map("paid_up_equity_share_capital") @db.Decimal(18, 2)
+  netOwnedFunds                Decimal   @map("net_owned_funds") @db.Decimal(18, 2)
+  eligibleUnencumberedReserve  Decimal   @map("eligible_unencumbered_reserve") @db.Decimal(18, 2)
+  approvedReserveReferenceDate DateTime  @map("approved_reserve_reference_date") @db.Date
+  npaGrossAmount               Decimal   @map("npa_gross_amount") @db.Decimal(18, 2)
+  npaProvisionHeld             Decimal   @map("npa_provision_held") @db.Decimal(18, 2)
+  evidenceHash                 String    @map("evidence_hash") @db.Char(64)
+  sourceDocumentRef            String    @map("source_document_ref") @db.VarChar(191)
+  caReviewerId                 String    @map("ca_reviewer_id")
+  csReviewerId                 String?   @map("cs_reviewer_id")
+  makerId                      String    @map("maker_id")
+  checkerId                    String?   @map("checker_id")
+  decisionId                   String?   @unique(map: "nidhi_statutory_input_dec_key") @map("decision_id")
+  approvedAt                   DateTime? @map("approved_at")
+  createdAt                    DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, asOfDate, evidenceHash], map: "nidhi_statutory_input_hash_key")
+  @@index([tenantId, appType, effectiveFrom, effectiveTo], map: "nidhi_statutory_input_eff_idx")
+  @@map("nidhi_statutory_inputs")
+}
