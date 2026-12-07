@@ -39,6 +39,11 @@ export const en = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "Review evidence",
+    customerCsReviewerLabel: "CS reviewer ID",
+    customerLoadComplianceReport: "Load compliance report",
+    customerDownloadComplianceReport: "Download compliance CSV",
+    customerInvalidReportDate: "Choose a valid report date on or before the current business date.",
     customerInvitationMailSubject: "Staff invitation",
     customerInvitationSyntheticEmail: "Use an address ending in @synthetic.test or @synthetic.local.",
     customerInvitationAwaitingDelivery: "The invitation is ready. Start EnvKit Mailpit and reissue it to deliver the code.",

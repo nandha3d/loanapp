@@ -71,6 +71,7 @@
 .workspace-kv-list > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); padding-block: var(--space-xs); border-block-end: var(--surface-border); }
 .workspace-kv-list dt { color: var(--text-secondary); }
 .workspace-kv-list dd { margin: 0; font-weight: 600; }
+.workspace-kv-list code { overflow-wrap: anywhere; }
 .workspace-denied-card { border: var(--surface-border); padding: var(--space-xl); display: grid; gap: var(--space-sm); }
 .workspace-alert { padding: var(--space-md) var(--space-lg); border-radius: var(--radius-sm); border: var(--surface-border); font-weight: 500; }
 .workspace-alert--ok { background: var(--primary-tint); color: var(--primary-dark); border-color: var(--primary-border); }
