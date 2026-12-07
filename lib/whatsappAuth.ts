@@ -141,7 +141,7 @@ export async function getMsg91Config(tenantId?: string | null): Promise<Msg91Res
   const templateName =
     tenantTemplate ||
     process.env.MSG91_WHATSAPP_OTP_TEMPLATE ||
-    'zolofund_auth';
+    'zolofund_otp_auth';
 
   const templateId =
     tenantTemplateId ||
@@ -219,7 +219,7 @@ export async function sendWhatsAppAuthOtp(options: SendWhatsAppOtpOptions): Prom
 
     // 3c. Tenant daily budget cap (default 50 OTPs/day)
     if (tenantId) {
-      const maxDaily = Number(process.env.MSG91_MAX_DAILY_OTP || 50);
+      const maxDaily = Number(process.env.MSG91_MAX_DAILY_OTP || 500);
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
 
@@ -301,6 +301,15 @@ export async function sendWhatsAppAuthOtp(options: SendWhatsAppOtpOptions): Prom
                       type: 'text',
                       value: otpCode,
                     },
+                    ...(config.templateName === 'zolofund_otp_auth'
+                      ? {
+                          button_1: {
+                            subtype: 'url',
+                            type: 'text',
+                            value: otpCode,
+                          },
+                        }
+                      : {}),
                   },
                 },
               ],
@@ -335,6 +344,16 @@ export async function sendWhatsAppAuthOtp(options: SendWhatsAppOtpOptions): Prom
                     type: 'body',
                     parameters: [{ type: 'text', text: otpCode }],
                   },
+                  ...(config.templateName === 'zolofund_otp_auth'
+                    ? [
+                        {
+                          type: 'button',
+                          sub_type: 'url',
+                          index: '0',
+                          parameters: [{ type: 'text', text: otpCode }],
+                        },
+                      ]
+                    : []),
                 ],
               },
             },

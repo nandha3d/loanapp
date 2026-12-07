@@ -200,3 +200,8 @@
 ### 2026-12-06 — Automated Google Play CI Upload Setup (`merged-all-branches`)
 - Created Google Cloud Service Account `zolofund-ci-publisher@loantrack-498601.iam.gserviceaccount.com` (JSON key downloaded locally) and invited it to Google Play Console (`com.zolofund.app`) with production + testing release permissions.
 - Added `upload_to_play` and `play_track` (`internal` / `production`) inputs plus `r0adkll/upload-google-play@v1` step (gated on `inputs.upload_to_play && secrets.PLAY_SERVICE_ACCOUNT_JSON != ''`) to `.github/workflows/build-apk.yml`.
+
+### 2026-12-07 — MSG91 + Meta WhatsApp OTP Live Setup (`merged-all-branches`)
+- Activated `Titan (WhatsApp - 15559636218)` plan in MSG91 (`₹100` prepaid balance) and verified `ANIMAZON` Business Portfolio in Meta (`Dec 06, 2026`).
+- Created & activated Authentication template `zolofund_otp_auth` (`template_id: 2671418716694459`, `Active - Quality pending`) in both MSG91 and Meta WABA `1480286536913398`.
+- Updated `lib/whatsappAuth.ts` default template to `zolofund_otp_auth`, added `button_1` Copy-Code OTP parameter for `zolofund_otp_auth`, and raised default `MSG91_MAX_DAILY_OTP` to `500`.
