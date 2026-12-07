@@ -1412,12 +1412,21 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(forgotPasswordResponse.status(), 200);
     const rpPageRes = await gotoStable(invitedPage, `${origin}${invitePath}`);
     assert.equal(rpPageRes?.status(), 200);
+    await invitedPage.waitForLoadState('load');
     await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 30_000 });
     await invitedPage.fill('#nidhi-rp-password', 'NidhiInvitePass#2026');
-    await invitedPage.click('button[type="submit"]');
+    const [resetApiRes] = await Promise.all([
+      invitedPage.waitForResponse(
+        (r) => r.url().includes(NIDHI_AUTH_RESET_COMMAND_PATH) && r.request().method() === 'POST',
+        { timeout: 45_000 },
+      ),
+      invitedPage.click('button[type="submit"]'),
+    ]);
+    assert.equal(resetApiRes.status(), 200);
     await invitedPage.waitForSelector('.nidhi-status', { timeout: 45_000 });
 
     await gotoStable(invitedPage, `${origin}/nidhi/login`);
+    await invitedPage.waitForLoadState('load');
     await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 30_000 });
     await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
     await invitedPage.fill('#nidhi-password', 'NidhiInvitePass#2026');
@@ -1430,6 +1439,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const staleCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const stalePage = await staleCtx.newPage();
     await gotoStable(stalePage, `${origin}/nidhi/login`);
+    await stalePage.waitForLoadState('load');
     await stalePage.waitForSelector('form[data-hydrated="1"]', { timeout: 30_000 });
     await stalePage.fill('#nidhi-username', 'e2e_invited_staff');
     await stalePage.fill('#nidhi-password', 'NidhiInvitePass#2026');
