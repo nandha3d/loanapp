@@ -6,6 +6,7 @@ export type SetupClaims = {
   userId: string;
   version: string;
   secret: string;
+  purpose?: 'nidhi-customer';
 };
 
 function key(): Uint8Array {
@@ -25,7 +26,7 @@ export async function sealSetup(claims: SetupClaims): Promise<string> {
 export async function openSetup(token: string, expected: Omit<SetupClaims, 'secret'>): Promise<string> {
   const { payload } = await jwtDecrypt(token, key());
   if (payload.tenantId !== expected.tenantId || payload.userId !== expected.userId ||
-      payload.version !== expected.version || typeof payload.secret !== 'string') {
+      payload.version !== expected.version || payload.purpose !== expected.purpose || typeof payload.secret !== 'string') {
     throw new Error('Setup token does not match user');
   }
   return payload.secret;

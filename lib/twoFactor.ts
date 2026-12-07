@@ -1,4 +1,6 @@
 import { generateSecret, generateURI, verifySync } from 'otplib';
+import { compare } from 'bcryptjs';
+import type { Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 import prisma from '@/lib/db';
 import { getSetting } from '@/lib/tenant';
@@ -19,7 +21,7 @@ async function userFor(actor: TwoFactorActor) {
   requireManager(actor);
   const user = await prisma.user.findFirst({
     where: { id: actor.userId, tenantId: actor.tenantId, status: 'active' },
-    select: { id: true, username: true, totpSecret: true, updatedAt: true, role: true },
+    select: { id: true, username: true, totpSecret: true, updatedAt: true, role: true, passwordHash: true },
   });
   if (!user || !['admin', 'superadmin', 'developer'].includes(user.role)) {
     throw new TwoFactorError('Forbidden', 403);
@@ -32,9 +34,18 @@ export async function twoFactorStatus(actor: TwoFactorActor) {
   return { enabled: Boolean(user.totpSecret) };
 }
 
-export async function startTwoFactorSetup(actor: TwoFactorActor) {
+export async function startTwoFactorSetup(actor: TwoFactorActor, customer?: { currentPassword: string }) {
   const user = await userFor(actor);
   if (user.totpSecret) throw new TwoFactorError('2FA is already enabled', 409);
+  if (customer) {
+    const rate = await checkRateLimit(`nidhi:2fa:password:${actor.tenantId}:${actor.userId}`, {
+      limit: 5, windowMs: 15 * 60 * 1000,
+    });
+    if (!rate.allowed) throw new TwoFactorError('NIDHI_AUTHENTICATOR_RATE_LIMITED', 429);
+    if (!user.passwordHash || !await compare(customer.currentPassword, user.passwordHash)) {
+      throw new TwoFactorError('NIDHI_CURRENT_PASSWORD_INVALID', 400);
+    }
+  }
   const secret = generateSecret();
   const issuer = await getSetting(actor.tenantId, 'app_name', 'ZoloFund');
   const uri = generateURI({ secret, label: user.username, issuer });
@@ -43,11 +54,17 @@ export async function startTwoFactorSetup(actor: TwoFactorActor) {
     userId: user.id,
     version: user.updatedAt.toISOString(),
     secret,
+    purpose: customer ? 'nidhi-customer' : undefined,
   });
   return { secret, qrCodeUrl: await QRCode.toDataURL(uri), setupToken };
 }
 
-export async function verifyTwoFactorSetup(actor: TwoFactorActor, setupToken: string, code: string) {
+export async function verifyTwoFactorSetup(
+  actor: TwoFactorActor,
+  setupToken: string,
+  code: string,
+  customer?: { revokeSessions: (tx: Prisma.TransactionClient) => Promise<void> },
+) {
   const user = await userFor(actor);
   if (user.totpSecret) throw new TwoFactorError('2FA is already enabled', 409);
   const rate = await checkRateLimit(`2fa:setup:${actor.tenantId}:${actor.userId}`, {
@@ -59,6 +76,7 @@ export async function verifyTwoFactorSetup(actor: TwoFactorActor, setupToken: st
   try {
     secret = await openSetup(setupToken, {
       tenantId: actor.tenantId, userId: user.id, version: user.updatedAt.toISOString(),
+      purpose: customer ? 'nidhi-customer' : undefined,
     });
   } catch {
     throw new TwoFactorError('Setup expired. Start again.', 400);
@@ -71,6 +89,7 @@ export async function verifyTwoFactorSetup(actor: TwoFactorActor, setupToken: st
       data: { totpSecret: secret },
     });
     if (changed.count !== 1) throw new TwoFactorError('Setup expired. Start again.', 409);
+    await customer?.revokeSessions(tx);
     await tx.auditLog.create({
       data: { tenantId: actor.tenantId, userId: user.id, action: 'enable', entityType: 'two_factor', entityId: user.id },
     });

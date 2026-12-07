@@ -8,6 +8,11 @@ async function main() {
   assert.equal(await openSetup(token, claims), claims.secret);
   await assert.rejects(openSetup(token, { ...claims, tenantId: 'tenant-b' }));
   await assert.rejects(openSetup(`${token}x`, claims));
+  const customerClaims = { ...claims, purpose: 'nidhi-customer' } as const;
+  const customerToken = await sealSetup(customerClaims);
+  assert.equal(await openSetup(customerToken, customerClaims), claims.secret);
+  await assert.rejects(openSetup(token, customerClaims));
+  await assert.rejects(openSetup(customerToken, claims));
   console.log('2FA setup token binding passed');
 }
 
