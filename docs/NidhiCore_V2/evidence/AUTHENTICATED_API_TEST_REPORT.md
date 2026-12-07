@@ -27,7 +27,11 @@
 | **Maker** (`e2e_maker`, `admin`) | `POST /api/nidhi/teller` (`openSession`) | Opens teller session (`openingBalance: '500.00'`), returns `200` | PASS |
 | **Maker** (`e2e_maker`, `admin`) | `POST /api/nidhi/teller` (`executeDayClose`) | Checker-only guard blocks maker execution | `403` PASS |
 | **Maker** (`e2e_maker`, `admin`) | `POST /api/nidhi/operations` (`approvePayoutBatch`) | Checker-only guard blocks maker approval | `403` PASS |
+| **Maker** (`e2e_maker`, `admin`) | `POST /api/nidhi/loans` (`sanctionLoan`) | Checker-only guard blocks maker sanctioning | `403` PASS |
 | **Checker** (`e2e_checker`, `superadmin`) | `POST /api/nidhi/loans` (`sanctionLoan`) | Validates bound sanction decision and creates loan (`status: 'sanctioned'`), returns `200` | PASS |
 | **Checker** (`e2e_checker`, `superadmin`) | `POST /api/nidhi/loans` (`sanctionLoan` tampered `tenureMonths: 12`) | Rejects conflicting replay with `400` and `NIDHI_LOAN_SANCTION_CONFLICT` | PASS |
+| **Checker** (`e2e_checker`, `superadmin`) | `POST /api/nidhi/activation` (`createSandboxBranch`, `ensureOpenPeriodAndCoa`) | Creates scoped sandbox branch `E2EB2` and ensures 17 Nidhi COA accounts + open period | `200` PASS |
+| **Checker** (`e2e_checker`, `superadmin`) | `POST /api/nidhi/staff` (`inviteStaff`, `updateStaffRole`, `toggleStaffStatus`) | Creates `e2e_invited_staff`, issues single-use invite token, updates role `agent` → `admin`, toggles `active` → `inactive` | `200` PASS |
+| **Public / Recovery** | `POST /api/nidhi/auth/password-reset` (`requestReset`, `completeReset`) | Rate-limited tenant-scoped OTP issuance and single-use `timingSafeEqual` password update for invited/recovering staff | `200` PASS |
 
-All `/api/nidhi/teller` extensions (`approveCashVarianceClose`, `reopenBusinessDay`) enforce checker-only authorization, same-origin JSON headers, active branch scope, and `NODE_ENV !== 'production'` guards.
+All `/api/nidhi/teller` extensions (`approveCashVarianceClose`, `reopenBusinessDay`) and `/api/nidhi/{staff,activation,auth/password-reset}` enforce role/origin/content-type scoping, active branch scope, and `NODE_ENV !== 'production'` guards.

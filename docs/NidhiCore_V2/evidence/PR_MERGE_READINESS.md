@@ -9,10 +9,10 @@
 
 | PR | Branch | Synchronized Commit | Migrated MySQL Check | Decision |
 |---|---|---|---|---|
-| **#17** | `feature/nidhi-v3-secured-lending` | `e0f19a56` | 16 SQL migrations, 0 drift, `test:ci:nidhi-dev2` PASS | **GO** (first to merge into `nidhi-care`) |
-| **#18** | `feature/nidhi-unified-collections` | `ba5b1e1c` | 17 SQL migrations, 0 drift, `test:ci:nidhi-dev2` PASS | **GO** (merge second, after retargeting to updated `nidhi-care`) |
-| **#19** | `feature/nidhi-teller-day-end` | `90227a10` | 18 SQL migrations, 0 drift, `test:ci:nidhi-dev2` PASS | **GO** (merge third, after PR #18) |
-| **#20** | `feature/nidhi-compliance-operations` | Head on `feature/nidhi-compliance-operations` | 19 SQL migrations, 0 drift, `test:ci:nidhi` 20/20 + `test:ci:nidhi-dev2` PASS + `nidhiBrowserApi` 1/1 PASS + `test:ci` PASS | **GO** (merge fourth, after PR #19) |
+| **#17** | `feature/nidhi-v3-secured-lending` | `def96995` | 16 SQL migrations, 0 drift, `test:ci:nidhi-dev2` PASS | **GO** (first to merge into `nidhi-care`) |
+| **#18** | `feature/nidhi-unified-collections` | `062ec94c` | 17 SQL migrations, 0 drift, `test:ci:nidhi-dev2` PASS | **GO** (merge second, after retargeting to updated `nidhi-care`) |
+| **#19** | `feature/nidhi-teller-day-end` | `d9f5d0c4` | 18 SQL migrations, 0 drift, `test:ci:nidhi-dev2` PASS | **GO** (merge third, after PR #18) |
+| **#20** | `feature/nidhi-compliance-operations` | Head on `feature/nidhi-compliance-operations` | 19 SQL migrations, 0 drift, `test:ci:nidhi` 20/20 + `test:ci:nidhi-dev2` PASS + `nidhiBrowserApi` 1/1 PASS + `nidhi:provision-sandbox` PASS + `test:ci` PASS + webpack build PASS | **GO** (merge fourth, after PR #19) |
 | **#11** | `feature/nidhi-secured-lending` | `13bdc233` | Ancestor of `origin/nidhi-care` (`git merge-base --is-ancestor` exited `0`) | **CLOSE AS SUPERSEDED** |
 | — | `feature/nidhi-teller-foundation` | Superseded | Superseded by PR #19 | **DO NOT MERGE** |
 

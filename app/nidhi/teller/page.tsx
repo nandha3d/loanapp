@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { formatBusinessDate } from '@/lib/businessTime';
@@ -8,17 +7,13 @@ import {
   getNidhiEdition,
   isNidhiStaffScope,
   NIDHI_APP_TYPE,
-  NIDHI_COLLECTIONS_PATH,
-  NIDHI_LOANS_PATH,
   NIDHI_LOGIN_PATH,
-  NIDHI_OPERATIONS_PATH,
-  NIDHI_POLICY_PATH,
   NIDHI_PRODUCT_NAME,
   NIDHI_TELLER_PATH,
-  NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import SignOutButton from '../SignOutButton';
+import NidhiNav from '../NidhiNav';
 import TellerWork from './TellerWork';
 
 export default async function NidhiTellerPage() {
@@ -54,28 +49,7 @@ export default async function NidhiTellerPage() {
         </div>
         <SignOutButton label={dict.nidhi.signOut} error={dict.nidhi.readError} />
       </header>
-      <nav className="nidhi-nav" aria-label={dict.nidhi.workspace}>
-        <Link className="btn btn-secondary" href={NIDHI_WORKSPACE_PATH}>
-          {dict.customersList.title}
-        </Link>
-        <Link className="btn btn-secondary" href={NIDHI_LOANS_PATH}>
-          {dict.nidhi.securedLoansWorkbench}
-        </Link>
-        <Link className="btn btn-secondary" href={NIDHI_COLLECTIONS_PATH}>
-          {dict.nidhi.collectionsWorkbench}
-        </Link>
-        <Link className="btn btn-secondary" href={NIDHI_TELLER_PATH} aria-current="page">
-          {dict.nidhi.tellerWorkbench}
-        </Link>
-        <Link className="btn btn-secondary" href={NIDHI_OPERATIONS_PATH}>
-          {dict.nidhi.operationsWorkbench}
-        </Link>
-        {reviewer && (
-          <Link className="btn btn-secondary" href={NIDHI_POLICY_PATH}>
-            {dict.nidhi.policyReview}
-          </Link>
-        )}
-      </nav>
+      <NidhiNav currentPath={NIDHI_TELLER_PATH} reviewer={reviewer} role={user.role} copy={dict.nidhi} branchId={user.branchId} />
 
       {reviewer && (
         <TellerWork reviewer={reviewer} branchId={user.branchId} today={today} copy={dict.nidhi} />

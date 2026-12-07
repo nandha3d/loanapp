@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { formatBusinessDate } from '@/lib/businessTime';
@@ -10,14 +9,12 @@ import {
   NIDHI_APP_TYPE,
   NIDHI_LOANS_PATH,
   NIDHI_LOGIN_PATH,
-  NIDHI_OPERATIONS_PATH,
-  NIDHI_POLICY_PATH,
   NIDHI_PRODUCT_NAME,
-  NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import SignOutButton from '../SignOutButton';
+import NidhiNav from '../NidhiNav';
 import SecuredLoansWork from './SecuredLoansWork';
 
 export default async function NidhiSecuredLoansPage() {
@@ -60,22 +57,7 @@ export default async function NidhiSecuredLoansPage() {
         </div>
         <SignOutButton label={dict.nidhi.signOut} error={dict.nidhi.readError} />
       </header>
-      <nav className="nidhi-nav" aria-label={dict.nidhi.workspace}>
-        <Link className="btn btn-secondary" href={NIDHI_WORKSPACE_PATH}>
-          {dict.customersList.title}
-        </Link>
-        <Link className="btn btn-secondary" href={NIDHI_LOANS_PATH} aria-current="page">
-          {dict.nidhi.securedLoansWorkbench}
-        </Link>
-        <Link className="btn btn-secondary" href={NIDHI_OPERATIONS_PATH}>
-          {dict.nidhi.operationsWorkbench}
-        </Link>
-        {reviewer && (
-          <Link className="btn btn-secondary" href={NIDHI_POLICY_PATH}>
-            {dict.nidhi.policyReview}
-          </Link>
-        )}
-      </nav>
+      <NidhiNav currentPath={NIDHI_LOANS_PATH} reviewer={reviewer} role={user.role} copy={dict.nidhi} branchId={user.branchId} />
 
       {reviewer && (
         <SecuredLoansWork

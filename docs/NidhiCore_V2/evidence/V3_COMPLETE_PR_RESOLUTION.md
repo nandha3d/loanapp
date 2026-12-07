@@ -1,7 +1,7 @@
 # NidhiCore V3 — Complete PR Resolution Report
 
 **Integration Base (`origin/nidhi-care`):** `d8c0ea04`  
-**Audit & Resolution Date:** 2026-12-06  
+**Audit & Resolution Date:** 2026-12-07  
 **Sandbox Edition:** `DEPLOYMENT_EDITION=NIDHI_CORE`, `NIDHI_ENVIRONMENT=sandbox` (production financial execution remains disabled)
 
 ---
@@ -13,10 +13,10 @@ All four stacked V3 feature branches were synchronized sequentially from `origin
 | PR | Branch | Synchronized Head | Base | Migrated MySQL Gate | Status |
 |---|---|---|---|---|---|
 | #11 | `feature/nidhi-secured-lending` | `13bdc233` | `origin/nidhi-care` (`d8c0ea04`) | Ancestor verified (`git merge-base --is-ancestor 13bdc233 origin/nidhi-care` exited `0`) | **Superseded** by PR #17 (recommend closure) |
-| #17 | `feature/nidhi-v3-secured-lending` | `e0f19a56` | `origin/nidhi-care` (`d8c0ea04`) | 16 Nidhi SQL migrations, 0 drift, `test:ci:nidhi-dev2` pass | **Resolved & Verified (GO)** |
-| #18 | `feature/nidhi-unified-collections` | `ba5b1e1c` | `feature/nidhi-v3-secured-lending` (`e0f19a56`) | 17 Nidhi SQL migrations, 0 drift, `test:ci:nidhi-dev2` pass | **Resolved & Verified (GO)** |
-| #19 | `feature/nidhi-teller-day-end` | `90227a10` | `feature/nidhi-unified-collections` (`ba5b1e1c`) | 18 Nidhi SQL migrations, 0 drift, `test:ci:nidhi-dev2` pass | **Resolved & Verified (GO)** |
-| #20 | `feature/nidhi-compliance-operations` | Updated on `feature/nidhi-compliance-operations` | `feature/nidhi-teller-day-end` (`90227a10`) | 19 Nidhi SQL migrations, 0 drift, `test:ci:nidhi` 20/20 + `test:ci:nidhi-dev2` pass + `nidhiBrowserApi.test.ts` pass | **Resolved & Verified (GO)** |
+| #17 | `feature/nidhi-v3-secured-lending` | `def96995` | `origin/nidhi-care` (`d8c0ea04`) | 16 Nidhi SQL migrations, 0 drift, `test:ci:nidhi-dev2` pass | **Resolved & Verified (GO)** |
+| #18 | `feature/nidhi-unified-collections` | `062ec94c` | `feature/nidhi-v3-secured-lending` (`def96995`) | 17 Nidhi SQL migrations, 0 drift, `test:ci:nidhi-dev2` pass | **Resolved & Verified (GO)** |
+| #19 | `feature/nidhi-teller-day-end` | `d9f5d0c4` | `feature/nidhi-unified-collections` (`062ec94c`) | 18 Nidhi SQL migrations, 0 drift, `test:ci:nidhi-dev2` pass | **Resolved & Verified (GO)** |
+| #20 | `feature/nidhi-compliance-operations` | Head on `feature/nidhi-compliance-operations` | `feature/nidhi-teller-day-end` (`d9f5d0c4`) | 19 Nidhi SQL migrations, 0 drift, `test:ci:nidhi` 20/20 + `test:ci:nidhi-dev2` pass + `nidhiBrowserApi.test.ts` pass + `nidhi:provision-sandbox` pass + webpack build pass | **Resolved & Verified (GO)** |
 
 ---
 
@@ -41,4 +41,9 @@ All four stacked V3 feature branches were synchronized sequentially from `origin
 1. **Historical deposit liability gaps & negative clamping:** `computeEffectiveDepositLiabilityInTx()` now accounts for effective contributions, accruals, accrual revisions, periodic interest payouts, paid settlements, renewals, and post-cutoff reversals, and no longer conceals negative balances as `0.00` (flagged via `NEGATIVE_DEPOSIT_LIABILITY_DETECTED`).
 2. **Array-shaped `NidhiFinancialEvent.allocation` ignored by ledger reconciliation:** Fixed `extractEventComponentAmount()` in `lib/nidhi/reports.ts` to read array-shaped allocations (`[{ component, amount }]`) produced by `lib/accounting/nidhiLedger.ts` in addition to `{ components }` objects.
 3. **Current-state NPA used for historical reporting:** `buildAuthoritativeEntityComplianceSnapshot()` now derives historical loan principal and NPA days-overdue as of `asOfDt` from effective `NidhiFinancialEvent`s (`loan_funded`, `loan_repaid`, `mixed_collection`) and `Instalment` schedules, preserving past NPA figures even after subsequent repayment or closure, and reports `statutoryVsDerivedDifferences` (`STATUTORY_NPA_DERIVED_DISCREPANCY`, `STATUTORY_PROVISION_DERIVED_DISCREPANCY`).
-4. **Loan sanction actor check & browser E2E coverage:** Fixed checker role routing for `sanctionLoan` in `app/api/nidhi/loans/route.ts` and added `tests/e2e-business/nidhiBrowserApi.test.ts` verifying authenticated Next.js + Edge browser sessions across `/nidhi/*` and `/api/nidhi/*`.
+4. **Loan sanction actor check, UI alignment, operations navigation & P0 provisioning/auth/admin workbenches:**
+   - Removed `'sanctionLoan'` from `MAKER_COMMANDS` on PR #17 (`app/api/nidhi/loans/route.ts`) and propagated cleanly through PRs #18–#20; aligned `app/nidhi/loans/SecuredLoansWork.tsx` (`maker`: `quoteLoan` + `proposeTerms`; `checker`: `quoteLoan` + `approveTerms` + `sanctionLoan` + `settleLoan`).
+   - Localized Teller `"Status"` in `app/nidhi/teller/page.tsx` and expanded `app/nidhi/teller/TellerWork.tsx` to 10 INR denominations + `previewDayClose` + `executeDayClose` + `approveCashVarianceClose` + `reopenBusinessDay`.
+   - Fixed `/nidhi/operations` (`app/nidhi/operations/page.tsx`) to render queue counts for appointed Maker/Checker without `404` while keeping `buildAuthoritativeEntityComplianceSnapshot` gated to Superadmin Checker; added unified `app/nidhi/NidhiNav.tsx` across all `/nidhi/*` routes.
+   - Added idempotent `scripts/provision-nidhi-sandbox.ts` (`npm run nidhi:provision-sandbox`), dedicated password recovery & first-time invite flow (`/nidhi/forgot-password`, `/nidhi/reset-password`, `POST /api/nidhi/auth/password-reset`, hardened `method="post"` + hydration gating), Superadmin staff/role management (`/nidhi/staff`, `POST /api/nidhi/staff`), and Edition Activation readiness/onboarding (`/nidhi/activation`, `POST /api/nidhi/activation`) with zero schema migrations and production financial execution disabled.
+   - Verified with expanded `tests/nidhiGateA.test.ts`, `tests/e2e-business/nidhiBrowserApi.test.ts` (Playwright HTTP 200 checks + E2E browser journeys), `test:ci`, `test:ci:nidhi` (20/20), `test:ci:nidhi-dev2` (1/1), `i18n:check` (3065 keys × 6 locales), `typecheck`, and `next build --webpack`.

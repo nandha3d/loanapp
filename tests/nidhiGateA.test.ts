@@ -64,8 +64,15 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/share-lifecycle', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/share-lifecycle', 'POST'), false);
     assert.equal(isNidhiSandboxRoute('/nidhi', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/nidhi/forgot-password', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/nidhi/reset-password', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/nidhi/staff', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute('/nidhi/activation', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/nidhi/policy', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/api/nidhi/policy/approve', 'POST'), true);
+    assert.equal(isNidhiSandboxRoute('/api/nidhi/auth/password-reset', 'POST'), true);
+    assert.equal(isNidhiSandboxRoute('/api/nidhi/staff', 'POST'), true);
+    assert.equal(isNidhiSandboxRoute('/api/nidhi/activation', 'POST'), true);
     assert.equal(isNidhiSandboxRoute('/api/auth/callback/credentials', 'POST'), true);
     assert.equal(hasNidhiSandboxCapability('loansRead'), true);
     for (const key of ['loanOrigination', 'settlement', 'payouts', 'toString', 'unknown']) {
@@ -89,6 +96,13 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
       ['GET', '/api/nidhi/operations'],
       ['GET', '/api/nidhi/dividends'],
       ['POST', '/nidhi/dividends'],
+      ['POST', '/nidhi/forgot-password'],
+      ['POST', '/nidhi/reset-password'],
+      ['POST', '/nidhi/staff'],
+      ['POST', '/nidhi/activation'],
+      ['GET', '/api/nidhi/auth/password-reset'],
+      ['GET', '/api/nidhi/staff'],
+      ['GET', '/api/nidhi/activation'],
       ['POST', '/api/nidhi/ledger/post'],
       ['POST', '/api/nidhi/ledger/reverse'],
       ['POST', '/api/nidhi/ledger/outbox'],

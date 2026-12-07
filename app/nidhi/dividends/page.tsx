@@ -3,11 +3,12 @@ import { notFound } from 'next/navigation';
 import { startOfBusinessDayUtc } from '@/lib/businessTime';
 import { getDictionary } from '@/lib/i18n';
 import { nidhiReference } from '@/lib/nidhi/approvalIntent';
-import { getNidhiEdition, NIDHI_WORKSPACE_PATH } from '@/lib/nidhi/edition';
+import { getNidhiEdition, NIDHI_DIVIDEND_PATH, NIDHI_WORKSPACE_PATH } from '@/lib/nidhi/edition';
 import { listNidhiDividendPaymentWork } from '@/lib/nidhi/membership/dividendPayouts';
 import { nidhiPayoutBatchIntentRef } from '@/lib/nidhi/payouts/payoutEngine';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
+import NidhiNav from '../NidhiNav';
 import DividendWork from './DividendWork';
 
 export default async function NidhiDividendPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
@@ -33,6 +34,7 @@ export default async function NidhiDividendPage({ searchParams }: { searchParams
         </div>
         <Link className="btn btn-secondary" href={`${NIDHI_WORKSPACE_PATH}?view=share-lifecycle&branch=${encodeURIComponent(actor.branchId)}`}>{copy.workspace}</Link>
       </header>
+      <NidhiNav currentPath={NIDHI_DIVIDEND_PATH} reviewer={reviewer} role={actor.role} copy={copy} branchId={actor.branchId} />
       <DividendWork copy={copy} dateLabel={dict.loanDetail.date} statusLabel={dict.customerProfile.status}
         today={startOfBusinessDayUtc().toISOString().slice(0, 10)} reviewer={reviewer} branchId={actor.branchId}
         options={work.options} batches={batches} />

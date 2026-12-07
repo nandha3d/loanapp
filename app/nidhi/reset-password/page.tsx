@@ -1,0 +1,42 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { getDictionary } from '@/lib/i18n';
+import {
+  getNidhiEdition,
+  NIDHI_FORGOT_PASSWORD_PATH,
+  NIDHI_LOGIN_PATH,
+  NIDHI_PRODUCT_NAME,
+} from '@/lib/nidhi/edition';
+import ResetPasswordForm from './ResetPasswordForm';
+
+type Search = { identifier?: string | string[]; code?: string | string[] };
+
+export default async function NidhiResetPasswordPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const edition = getNidhiEdition();
+  if (!edition) notFound();
+  const dict = await getDictionary(edition.tenantId);
+  const { identifier, code } = await searchParams;
+  const initialIdentifier = typeof identifier === 'string' ? identifier : '';
+  const initialCode = typeof code === 'string' ? code : '';
+
+  return (
+    <main className="login-wrapper nidhi-login">
+      <section className="login-card" aria-labelledby="nidhi-reset-title">
+        <header className="nidhi-login-header">
+          <h1 id="nidhi-reset-title">{NIDHI_PRODUCT_NAME}</h1>
+          <p>{dict.nidhi.resetPasswordTitle}</p>
+          <p>{dict.nidhi.resetPasswordDesc}</p>
+        </header>
+        <ResetPasswordForm
+          copy={dict.nidhi}
+          initialIdentifier={initialIdentifier}
+          initialCode={initialCode}
+        />
+        <div className="nidhi-auth-links">
+          <Link href={NIDHI_LOGIN_PATH}>{dict.nidhi.backToSignIn}</Link>
+          <Link href={NIDHI_FORGOT_PASSWORD_PATH}>{dict.nidhi.forgotPasswordLink}</Link>
+        </div>
+      </section>
+    </main>
+  );
+}

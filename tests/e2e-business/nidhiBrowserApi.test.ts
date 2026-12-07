@@ -39,6 +39,8 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
   const edition = getNidhiEdition();
   assert.ok(edition, 'NIDHI_CORE edition must be configured');
   await prisma.rateLimit.deleteMany({});
+  await prisma.user.deleteMany({ where: { tenantId: edition.tenantId, username: 'e2e_invited_staff' } });
+  await prisma.branch.deleteMany({ where: { tenantId: edition.tenantId, code: 'E2EB2' } });
 
   const tenantId = edition.tenantId;
   const appType = 'microlending';
@@ -475,6 +477,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       NEXTAUTH_URL: origin,
       NIDHI_POLICY_MAKER_ID: 'e2e-maker-user',
       NIDHI_POLICY_CHECKER_ID: 'e2e-checker-user',
+      NIDHI_SANDBOX_RETURN_RECOVERY_CODE: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -539,6 +542,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await page.fill('#nidhi-username', 'e2e_maker');
     await page.fill('#nidhi-password', passwordPlain);
     await Promise.all([
@@ -546,12 +550,60 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       page.click('button[type="submit"]'),
     ]);
 
-    // Verify all 4 V3 workbenches render cleanly in authenticated browser
-    for (const path of ['/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/operations']) {
-      await page.goto(`${origin}${path}`, { waitUntil: 'networkidle' });
+    // Verify all V3/navigable workbenches return HTTP 200 (not 404) for Maker
+    for (const path of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy']) {
+      const navRes = await page.goto(`${origin}${path}`, { waitUntil: 'networkidle' });
+      assert.equal(navRes?.status(), 200, `Expected HTTP 200 on ${path} for maker`);
       const heading = await page.textContent('h1');
       assert.ok(heading && heading.trim().length > 0, `Expected heading on ${path}`);
     }
+
+    // Maker must receive 404 on Superadmin-only routes
+    for (const adminPath of ['/nidhi/staff', '/nidhi/activation']) {
+      const adminRes = await page.goto(`${origin}${adminPath}`, { waitUntil: 'networkidle' });
+      assert.equal(adminRes?.status(), 404, `Expected HTTP 404 on ${adminPath} for non-superadmin maker`);
+    }
+
+    // SecuredLoansWork UI/API role alignment: Maker sees proposeTerms, NOT sanctionLoan
+    await page.goto(`${origin}/nidhi/loans`, { waitUntil: 'networkidle' });
+    const makerCardTitles = await page.locator('.nidhi-form-card h3').allTextContents();
+    assert.ok(makerCardTitles.some((t) => t.includes('Propose')), `Expected proposeTerms card for maker: ${makerCardTitles.join(', ')}`);
+    assert.ok(!makerCardTitles.some((t) => t.includes('Sanction loan')), `Maker UI must not expose Sanction loan: ${makerCardTitles.join(', ')}`);
+
+    const makerSanctionDenied = await page.evaluate(
+      async ({ branchId, loanCode, customerId, collateralId, lendingTermsId, policyVersionId, decisionId, startDate }) => {
+        const r = await fetch('/api/nidhi/loans', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'sanctionLoan',
+            loanCode,
+            customerId,
+            collateralClass: 'FD_LIEN',
+            collateralId,
+            requestedPrincipal: '50000.00',
+            tenureMonths: 6,
+            annualRatePct: 10.0,
+            startDate,
+            lendingTermsId,
+            policyVersionId,
+            decisionId,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      {
+        branchId: branch.id,
+        loanCode: sanctionLoanCode,
+        customerId: customer.id,
+        collateralId: fdAccount.id,
+        lendingTermsId: terms.id,
+        policyVersionId: policyVer.id,
+        decisionId: sanctionDec.id,
+        startDate: day,
+      },
+    );
+    assert.equal(makerSanctionDenied.status, 403, 'Maker must be rejected 403 by /api/nidhi/loans for sanctionLoan');
 
     // 4. Authenticated same-origin API tests inside browser context
     const quoteRes = await page.evaluate(
@@ -655,6 +707,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const checkerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const checkerPage = await checkerCtx.newPage();
     await checkerPage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await checkerPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await checkerPage.fill('#nidhi-username', 'e2e_checker');
     await checkerPage.fill('#nidhi-password', passwordPlain);
     await Promise.all([
@@ -733,6 +786,129 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     );
     assert.equal(sancTampered.status, 400);
     assert.match(String(sancTampered.body.error), /NIDHI_LOAN_SANCTION_CONFLICT/);
+
+    // Verify Checker gets HTTP 200 on all 9 Nidhi routes and sees Checker lending controls
+    for (const cPath of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy', '/nidhi/staff', '/nidhi/activation']) {
+      const cRes = await checkerPage.goto(`${origin}${cPath}`, { waitUntil: 'networkidle' });
+      assert.equal(cRes?.status(), 200, `Expected HTTP 200 on ${cPath} for superadmin checker`);
+    }
+    await checkerPage.goto(`${origin}/nidhi/loans`, { waitUntil: 'networkidle' });
+    const checkerCardTitles = await checkerPage.locator('.nidhi-form-card h3').allTextContents();
+    assert.ok(checkerCardTitles.some((t) => t.includes('Approve lending terms')), `Expected approveTerms for checker: ${checkerCardTitles.join(', ')}`);
+    assert.ok(checkerCardTitles.some((t) => t.includes('Sanction loan')), `Expected sanctionLoan for checker: ${checkerCardTitles.join(', ')}`);
+    assert.ok(checkerCardTitles.some((t) => t.includes('Settle')), `Expected settleLoan for checker: ${checkerCardTitles.join(', ')}`);
+
+    // Verify /nidhi/activation onboarding & branch provisioning while production execution remains disabled
+    await checkerPage.goto(`${origin}/nidhi/activation`, { waitUntil: 'networkidle' });
+    const activationText = await checkerPage.textContent('main');
+    assert.ok(activationText?.includes('disabled in NIDHI_CORE sandbox mode'), 'Expected production disabled banner');
+    const branchRes = await checkerPage.evaluate(async () => {
+      const r = await fetch('/api/nidhi/activation', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ command: 'createSandboxBranch', name: 'E2E Second Branch', code: 'E2EB2' }),
+      });
+      return { status: r.status, body: await r.json() };
+    });
+    assert.equal(branchRes.status, 200, JSON.stringify(branchRes.body));
+    const acctRes = await checkerPage.evaluate(async () => {
+      const r = await fetch('/api/nidhi/activation', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ command: 'ensureOpenPeriodAndCoa' }),
+      });
+      return { status: r.status, body: await r.json() };
+    });
+    assert.equal(acctRes.status, 200, JSON.stringify(acctRes.body));
+
+    // Verify /nidhi/staff invite -> /nidhi/reset-password -> login -> role update -> forgot-password -> toggle status
+    const inviteRes = await checkerPage.evaluate(
+      async ({ branchId }) => {
+        const r = await fetch('/api/nidhi/staff', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            command: 'inviteStaff',
+            name: 'Invited E2E Staff',
+            username: 'e2e_invited_staff',
+            phone: '9000000888',
+            email: 'invited-e2e@synthetic.local',
+            role: 'agent',
+            branchId,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id },
+    );
+    assert.equal(inviteRes.status, 200, JSON.stringify(inviteRes.body));
+    const invitedUserId = inviteRes.body.data.userId as string;
+    const invitePath = inviteRes.body.data.invitePath as string;
+
+    const invitedCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const invitedPage = await invitedCtx.newPage();
+    const fpPageRes = await invitedPage.goto(`${origin}/nidhi/forgot-password`, { waitUntil: 'networkidle' });
+    assert.equal(fpPageRes?.status(), 200);
+    const rpPageRes = await invitedPage.goto(`${origin}${invitePath}`, { waitUntil: 'networkidle' });
+    assert.equal(rpPageRes?.status(), 200);
+    await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    await invitedPage.fill('#nidhi-rp-password', 'NidhiInvitePass#2026');
+    await invitedPage.click('button[type="submit"]');
+    await invitedPage.waitForSelector('.nidhi-status', { timeout: 15_000 });
+
+    await invitedPage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
+    await invitedPage.fill('#nidhi-password', 'NidhiInvitePass#2026');
+    await Promise.all([
+      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 25_000 }),
+      invitedPage.click('button[type="submit"]'),
+    ]);
+
+    // Forgot-password recovery flow via UI form
+    await invitedPage.goto(`${origin}/nidhi/forgot-password`, { waitUntil: 'networkidle' });
+    await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    await invitedPage.fill('#nidhi-fp-identifier', 'e2e_invited_staff');
+    await invitedPage.click('button[type="submit"]');
+    await invitedPage.waitForSelector('.nidhi-status', { timeout: 15_000 });
+    const fpNotice = await invitedPage.textContent('.nidhi-status');
+    const codeMatch = fpNotice?.match(/\(([A-F0-9]{12})\)/);
+    assert.ok(codeMatch, `Expected sandbox recovery code in notice: ${fpNotice}`);
+    await invitedPage.goto(`${origin}/nidhi/reset-password?identifier=e2e_invited_staff&code=${codeMatch[1]}`, { waitUntil: 'networkidle' });
+    await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    await invitedPage.fill('#nidhi-rp-password', 'NidhiRecoveredPass#2026');
+    await invitedPage.click('button[type="submit"]');
+    await invitedPage.waitForSelector('.nidhi-status', { timeout: 15_000 });
+    await invitedCtx.close();
+
+    const roleUpdateRes = await checkerPage.evaluate(
+      async ({ targetUserId, branchId }) => {
+        const r = await fetch('/api/nidhi/staff', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ command: 'updateStaffRole', targetUserId, role: 'admin', branchId }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { targetUserId: invitedUserId, branchId: branch.id },
+    );
+    assert.equal(roleUpdateRes.status, 200, JSON.stringify(roleUpdateRes.body));
+    assert.equal(roleUpdateRes.body.data.role, 'admin');
+
+    const statusToggleRes = await checkerPage.evaluate(
+      async ({ targetUserId }) => {
+        const r = await fetch('/api/nidhi/staff', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ command: 'toggleStaffStatus', targetUserId }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { targetUserId: invitedUserId },
+    );
+    assert.equal(statusToggleRes.status, 200, JSON.stringify(statusToggleRes.body));
+    assert.equal(statusToggleRes.body.data.status, 'inactive');
+
     await checkerCtx.close();
 
     assert.deepEqual(pageErrors, []);
