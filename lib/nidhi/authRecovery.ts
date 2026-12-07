@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '@/lib/db';
-import { getNidhiEdition, NIDHI_APP_TYPE, NIDHI_PRODUCT_NAME } from '@/lib/nidhi/edition';
+import { getNidhiCustomerProfile, getNidhiEdition, NIDHI_APP_TYPE, NIDHI_PRODUCT_NAME } from '@/lib/nidhi/edition';
 import { sendEmail } from '@/lib/notify/channels/email';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
@@ -141,6 +141,7 @@ export async function requestNidhiPasswordReset(req: Request, identifierRaw: str
   }
 
   if (
+    !getNidhiCustomerProfile() &&
     process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE === '1' &&
     (process.env.NODE_ENV === 'test' || process.env.NIDHI_ISOLATED_TEST_MODE === '1')
   ) {

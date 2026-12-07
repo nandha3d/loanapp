@@ -9,7 +9,7 @@ import prisma from '../../lib/db';
 import { nidhiPostingIntentRef, nidhiReversalIntentRef } from '../../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../../lib/nidhi/activation';
 import { getDictionarySync } from '../../lib/i18n';
-import { getNidhiEdition, NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../../lib/nidhi/edition';
+import { getNidhiEdition, NIDHI_AUTH_RESET_COMMAND_PATH, NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../../lib/nidhi/edition';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
@@ -1550,6 +1550,9 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         NODE_ENV: 'development',
         NEXT_DIST_DIR: customerDistDir,
         NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
+        NIDHI_ISOLATED_TEST_MODE: '1',
+        NIDHI_SANDBOX_RETURN_RECOVERY_CODE: '1',
+        SMTP_HOST: '',
         NIDHI_ORIGIN: customerOrigin,
         AUTH_URL: customerOrigin,
         NEXTAUTH_URL: customerOrigin,
@@ -1610,6 +1613,16 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await makerDemo.customerContext.close();
 
     const { customerContext, customerPage } = await loginCustomer('e2e_checker');
+    const recoveryAudit = { tenantId, entityId: 'e2e-checker-user', action: 'nidhi_password_reset_requested' };
+    const previousRecoveryRequests = await prisma.auditLog.count({ where: recoveryAudit });
+    const recovery = await customerContext.request.post(customerOrigin + NIDHI_AUTH_RESET_COMMAND_PATH, {
+      headers: { origin: customerOrigin },
+      data: { command: 'requestReset', identifier: 'e2e_checker' },
+    });
+    assert.equal(recovery.status(), 200);
+    assert.deepEqual((await recovery.json()).data, { sent: true });
+    assert.equal(await prisma.auditLog.count({ where: recoveryAudit }), previousRecoveryRequests + 1);
+
     const selectedBranch = await customerContext.request.get(customerContextUrl, { headers: { 'x-branch-id': secondBranchId } });
     assert.equal(selectedBranch.status(), 200);
     assert.equal((await selectedBranch.json()).data.activeBranch.id, secondBranchId);
