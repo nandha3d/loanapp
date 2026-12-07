@@ -6,6 +6,7 @@ import CustomerWorkspaceFrame, {
   type CustomerPreferences,
 } from '../CustomerWorkspaceFrame';
 import CustomerProfileClient from './CustomerProfileClient';
+import CustomerAuthenticator from './CustomerAuthenticator';
 
 export default async function NidhiCustomerProfilePage({
   searchParams,
@@ -35,6 +36,15 @@ export default async function NidhiCustomerProfilePage({
         activeBranchId={workspace.activeBranch.id}
         profile={ownProfile}
       />
+      {['admin', 'superadmin'].includes(ownProfile.user.role) && (
+        <CustomerAuthenticator
+          key={workspace.activeBranch.id}
+          copy={label}
+          settings={dict.settings}
+          branchId={workspace.activeBranch.id}
+          enabled={ownProfile.authenticatorEnabled}
+        />
+      )}
     </CustomerWorkspaceFrame>
   );
 }

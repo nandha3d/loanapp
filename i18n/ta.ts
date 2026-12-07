@@ -39,6 +39,11 @@ export const ta = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "ஆதாரத்தை ஆய்வு செய்யவும்",
+    customerCsReviewerLabel: "CS மதிப்பாய்வாளர் அடையாளம்",
+    customerLoadComplianceReport: "இணக்க அறிக்கையைப் பார்க்கவும்",
+    customerDownloadComplianceReport: "இணக்க CSV ஐப் பதிவிறக்கவும்",
+    customerInvalidReportDate: "நடப்பு வணிகத் தேதி அல்லது அதற்கு முந்தைய செல்லுபடியாகும் அறிக்கைத் தேதியைத் தேர்வு செய்யவும்.",
     customerInvitationMailSubject: "பணியாளர் அழைப்பு",
     customerInvitationSyntheticEmail: "@synthetic.test அல்லது @synthetic.local என்ற முகவரியைப் பயன்படுத்தவும்.",
     customerInvitationAwaitingDelivery: "அழைப்பு தயாராக உள்ளது. குறியீட்டை வழங்க EnvKit Mailpit ஐத் தொடங்கி மீண்டும் அழைக்கவும்.",

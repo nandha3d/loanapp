@@ -39,6 +39,11 @@ export const hi = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "साक्ष्य की समीक्षा करें",
+    customerCsReviewerLabel: "CS समीक्षक आईडी",
+    customerLoadComplianceReport: "अनुपालन रिपोर्ट देखें",
+    customerDownloadComplianceReport: "अनुपालन CSV डाउनलोड करें",
+    customerInvalidReportDate: "वर्तमान कारोबारी तारीख या उससे पहले की मान्य रिपोर्ट तारीख चुनें।",
     customerInvitationMailSubject: "कर्मचारी आमंत्रण",
     customerInvitationSyntheticEmail: "@synthetic.test या @synthetic.local पर समाप्त होने वाला पता इस्तेमाल करें।",
     customerInvitationAwaitingDelivery: "आमंत्रण तैयार है। कोड भेजने के लिए EnvKit Mailpit शुरू करके आमंत्रण फिर जारी करें।",

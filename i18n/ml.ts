@@ -39,6 +39,11 @@ export const ml = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "തെളിവ് പരിശോധിക്കുക",
+    customerCsReviewerLabel: "CS നിരൂപകന്റെ ഐഡി",
+    customerLoadComplianceReport: "അനുസരണ റിപ്പോർട്ട് കാണുക",
+    customerDownloadComplianceReport: "അനുസരണ CSV ഡൗൺലോഡ് ചെയ്യുക",
+    customerInvalidReportDate: "നിലവിലെ ബിസിനസ് തീയതിയോ അതിനുമുമ്പുള്ള സാധുവായ റിപ്പോർട്ട് തീയതിയോ തിരഞ്ഞെടുക്കുക.",
     customerInvitationMailSubject: "ജീവനക്കാരുടെ ക്ഷണം",
     customerInvitationSyntheticEmail: "@synthetic.test അല്ലെങ്കിൽ @synthetic.local എന്നതിൽ അവസാനിക്കുന്ന വിലാസം ഉപയോഗിക്കുക.",
     customerInvitationAwaitingDelivery: "ക്ഷണം തയ്യാറാണ്. കോഡ് എത്തിക്കാൻ EnvKit Mailpit ആരംഭിച്ച് ക്ഷണം വീണ്ടും നൽകുക.",

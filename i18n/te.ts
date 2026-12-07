@@ -39,6 +39,11 @@ export const te = {
     },
   },
   nidhi: {
+    customerReviewEvidence: "ఆధారాన్ని సమీక్షించండి",
+    customerCsReviewerLabel: "CS సమీక్షకుడి ఐడీ",
+    customerLoadComplianceReport: "అనుసరణ నివేదికను చూడండి",
+    customerDownloadComplianceReport: "అనుసరణ CSV డౌన్‌లోడ్ చేయండి",
+    customerInvalidReportDate: "ప్రస్తుత వ్యాపార తేదీ లేదా అంతకు ముందున్న చెల్లుబాటు అయ్యే నివేదిక తేదీని ఎంచుకోండి.",
     customerInvitationMailSubject: "సిబ్బంది ఆహ్వానం",
     customerInvitationSyntheticEmail: "@synthetic.test లేదా @synthetic.local తో ముగిసే చిరునామాను ఉపయోగించండి.",
     customerInvitationAwaitingDelivery: "ఆహ్వానం సిద్ధంగా ఉంది. కోడ్ పంపడానికి EnvKit Mailpit ప్రారంభించి మళ్లీ జారీ చేయండి.",

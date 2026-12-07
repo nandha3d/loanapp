@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { z } from 'zod';
 import prisma from '@/lib/db';
 import { getNidhiOperationalQueueCounts } from '@/lib/nidhi/approvals';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
@@ -12,6 +13,12 @@ export type GovernanceScopeActor = {
   userId: string;
   role: string;
 };
+
+export function getNidhiCustomerReportDate(value: unknown, businessDate: string) {
+  if (value == null) return businessDate;
+  const date = z.iso.date().safeParse(value);
+  return date.success && date.data <= businessDate ? date.data : null;
+}
 
 export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
@@ -62,6 +69,7 @@ export async function getNidhiCustomerComplianceData(
   reviewerRole: 'maker' | 'checker' | null,
 ) {
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
+  const canReviewStatutoryInputs = reviewerRole === 'checker';
   const [policyVersions, statutoryInputs] = await Promise.all([
     prisma.nidhiPolicyVersion.findMany({
       where: tenantScope,
@@ -77,7 +85,7 @@ export async function getNidhiCustomerComplianceData(
   ]);
 
   let snapshot: Awaited<ReturnType<typeof buildAuthoritativeEntityComplianceSnapshot>> | null = null;
-  if (actor.role === 'superadmin' && reviewerRole === 'checker') {
+  if (actor.role === 'superadmin' && canReviewStatutoryInputs) {
     try {
       snapshot = await buildAuthoritativeEntityComplianceSnapshot(actor, businessDate);
     } catch {
@@ -98,9 +106,17 @@ export async function getNidhiCustomerComplianceData(
       id: s.id,
       asOfDate: s.asOfDate.toISOString().slice(0, 10),
       sourceDocumentRef: s.sourceDocumentRef,
+      evidenceHash: canReviewStatutoryInputs && !s.approvedAt ? s.evidenceHash : null,
+      effectiveFrom: s.effectiveFrom.toISOString().slice(0, 10),
+      effectiveTo: s.effectiveTo.toISOString().slice(0, 10),
+      paidUpEquityShareCapital: s.paidUpEquityShareCapital.toFixed(2),
       netOwnedFunds: s.netOwnedFunds.toFixed(2),
+      eligibleUnencumberedReserve: s.eligibleUnencumberedReserve.toFixed(2),
+      approvedReserveReferenceDate: s.approvedReserveReferenceDate.toISOString().slice(0, 10),
       npaGrossAmount: s.npaGrossAmount.toFixed(2),
       npaProvisionHeld: s.npaProvisionHeld.toFixed(2),
+      caReviewerId: s.caReviewerId,
+      csReviewerId: s.csReviewerId,
       approved: Boolean(s.approvedAt),
     })),
     snapshot,
