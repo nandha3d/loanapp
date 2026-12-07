@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_STAFF_API_PATH } from '@/lib/nidhi/edition';
@@ -39,6 +39,8 @@ type AuditRow = {
   createdAt: string;
 };
 
+const subscribeToHydration = () => () => {};
+
 export default function CustomerStaffClient({
   copy,
   roleLabels,
@@ -61,6 +63,7 @@ export default function CustomerStaffClient({
   auditLogs: AuditRow[];
 }) {
   const router = useRouter();
+  const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [query, setQuery] = useState('');
@@ -150,6 +153,7 @@ export default function CustomerStaffClient({
           </div>
           <form
             className="workspace-form-grid"
+            data-hydrated={ready ? '1' : '0'}
             onSubmit={(e) =>
               handleForm(
                 e,
@@ -194,7 +198,7 @@ export default function CustomerStaffClient({
               </select>
             </label>
             <div className="workspace-form-actions">
-              <button type="submit" className="btn btn-primary" disabled={busy}>
+              <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                 {copy.inviteStaffBtn}
               </button>
             </div>

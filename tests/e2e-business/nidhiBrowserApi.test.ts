@@ -1818,7 +1818,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const syntheticInbox = `wp05-${randomUUID().slice(0, 8)}@synthetic.test`;
     await prisma.user.deleteMany({ where: { tenantId, username: wp05Username } });
     await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_STAFF_PATH);
-    const inviteForm = customerPage.locator('form').filter({ has: customerPage.locator('input[name="email"]') });
+    const inviteForm = customerPage.locator('form[data-hydrated="1"]').filter({ has: customerPage.locator('input[name="email"]') });
     await inviteForm.locator('input[name="name"]').fill('WP05 Customer Staff');
     await inviteForm.locator('input[name="username"]').fill(wp05Username);
     await inviteForm.locator('input[name="phone"]').fill('9000000899');
