@@ -9,6 +9,7 @@ import { getDefaultTenantId } from '@/lib/tenant';
 import { getSubscription, getTenantSubscriptionAccessState } from '@/lib/subscription';
 import { getDictionary } from '@/lib/i18n';
 import { isNidhiProvisioningDeveloper } from '@/lib/nidhi/provisioning';
+import { NIDHI_DEVELOPER_CUSTOMERS_PATH } from '@/lib/nidhi/edition';
 
 export default async function AdminLayout({
   children,
@@ -174,7 +175,7 @@ export default async function AdminLayout({
               </Link>
             )}
             {nidhiProvisioningLabel && (
-              <Link href="/admin/nidhi-customers">
+              <Link href={NIDHI_DEVELOPER_CUSTOMERS_PATH}>
                 <span className="material-icons-outlined" aria-hidden="true">business</span>
                 {nidhiProvisioningLabel}
               </Link>

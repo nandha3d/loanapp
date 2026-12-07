@@ -11,3 +11,5 @@ The local context endpoint requires the Nidhi local demo profile, the tenant opt
 | Developer, inactive staff, anonymous user or failed scope | Denied | Denied | No role or authority response. |
 
 The context supplies the `viewDashboard` admission capability. Dedicated finance, compliance, read-only and branch manager permissions need their applicable customer workflow contracts and browser verification. Hosted UAT and production are separate release profiles.
+
+The central Developer registry requires a current Developer account in the configured platform tenant and a password session with authenticator verification. The registry grants draft and local validation actions only. The same Developer role is denied by the customer workspace context.

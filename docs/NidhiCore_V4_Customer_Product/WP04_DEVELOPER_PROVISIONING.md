@@ -16,4 +16,6 @@ The save and validation actions recheck the Auth.js session and the Developer's 
 
 `npm run test:ci:nidhi-provisioning` exercises the central Developer browser flow against a fresh loopback MySQL schema named `nidhi_sandbox_*`. Set `NIDHI_PROVISIONING_TEST_DATABASE_URL` to the disposable database. The runner applies the reviewed Nidhi migrations and supplies a per-run signing secret.
 
+The local run applied 20 migrations with zero drift. Chromium checked the authenticator requirement, denial to another platform tenant, idempotent retry, conflicting slug, validation, and the hosted draft state. See the [desktop capture](evidence/developer-customer-registry.png) and the [390 px capture](evidence/developer-customer-registry-390.png).
+
 The registry supports draft and validated states. The next provisioning stage needs approved infrastructure and region, domain/TLS ownership evidence, isolated application and database resources, secret references, a durable provisioning job, secure admin invitation delivery and customer UAT acceptance. A local validation creates no customer tenant, active subscription, user account or financial permissions. Hosted UAT and production financial execution remain blocked.

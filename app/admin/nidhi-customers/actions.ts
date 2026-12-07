@@ -1,10 +1,9 @@
 'use server';
 
 import { notFound, redirect } from 'next/navigation';
+import { NIDHI_DEVELOPER_CUSTOMERS_PATH } from '@/lib/nidhi/edition';
 import { getProvisioningAccess, createProvisioningRequest, validateProvisioningRequest } from '@/lib/nidhi/provisioning';
 import { provisioningRequest, provisioningRequestId } from '@/lib/nidhi/provisioningContract';
-
-const path = '/admin/nidhi-customers';
 
 export async function saveDraft(form: FormData) {
   const actor = await getProvisioningAccess();
@@ -21,7 +20,7 @@ export async function saveDraft(form: FormData) {
     branchCount: form.get('branchCount'),
   });
   const result = input.success ? await createProvisioningRequest(actor, input.data) : 'invalidRequest';
-  redirect(`${path}?result=${result}`);
+  redirect(`${NIDHI_DEVELOPER_CUSTOMERS_PATH}?result=${result}`);
 }
 
 export async function validateDraft(form: FormData) {
@@ -29,5 +28,5 @@ export async function validateDraft(form: FormData) {
   if (actor.kind !== 'allowed') notFound();
   const id = provisioningRequestId.safeParse(form.get('id'));
   const result = id.success ? await validateProvisioningRequest(actor, id.data) : 'invalidRequest';
-  redirect(`${path}?result=${result}`);
+  redirect(`${NIDHI_DEVELOPER_CUSTOMERS_PATH}?result=${result}`);
 }

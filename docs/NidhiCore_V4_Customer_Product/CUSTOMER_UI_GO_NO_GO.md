@@ -3,9 +3,10 @@
 | Gate | Status | Evidence or dependency |
 | --- | --- | --- |
 | WP01 CI baseline | GO | [PR #23](https://github.com/nandha3d/loanapp/pull/23) merged into `nidhi-care` at `9bd67a75`. [Post-merge CI](https://github.com/nandha3d/loanapp/actions/runs/47791120845) passed on that commit. The V4 integration branch starts at the same SHA. |
-| WP02 local workspace access contract | Merged | [PR #24](https://github.com/nandha3d/loanapp/pull/24) merged at `69741e65` after owner approval and [exact-head CI](https://github.com/nandha3d/loanapp/actions/runs/47793607645). [Post-merge CI](https://github.com/nandha3d/loanapp/actions/runs/47795390120) is the dependent branch gate. |
-| Customer shell | Local verification passed | WP03 opened the dashboard from customer login, kept the engineering workbenches on their separate runtime and passed the [shell checks](RESPONSIVE_VALIDATION_REPORT.md). Integration review is pending. |
-| Operational workflows | NO-GO | WP04–WP11 still require the customer implementations, authorized backend bindings and actual workflow evidence. |
+| WP02 local workspace access contract | Merged | [PR #24](https://github.com/nandha3d/loanapp/pull/24) merged at `69741e65` after owner approval and [exact-head CI](https://github.com/nandha3d/loanapp/actions/runs/47793607645). [Post-merge CI](https://github.com/nandha3d/loanapp/actions/runs/47795390120/attempts/2) passed after a browser navigation retry. |
+| WP03 customer shell | Merged | [PR #25](https://github.com/nandha3d/loanapp/pull/25) merged at `249abc80`. [Exact-head CI](https://github.com/nandha3d/loanapp/actions/runs/47800024840/attempts/2), [post-merge CI](https://github.com/nandha3d/loanapp/actions/runs/47802532254) and the [local shell checks](RESPONSIVE_VALIDATION_REPORT.md) passed. |
+| WP04 Developer customer registry | Partial | Local Chromium verified authenticated draft creation, scoped access, replay, conflict rejection and plan validation. Infrastructure provisioning, secure admin invitation and customer UAT remain pending. See the [registry runbook](WP04_DEVELOPER_PROVISIONING.md). |
+| Operational workflows | NO-GO | WP05–WP11 still require the customer implementations, authorized backend bindings and actual workflow evidence. |
 | Customer UAT | NO-GO | Isolated approved hosting and data, pilot roles, all required browser journeys, issues resolved, and customer acceptance. |
 | Production financial execution | NO-GO | Requires signed product, legal, accounting and statutory policies, approved banking and Tally, migration reconciliation, security and recovery verification, customer acceptance, and explicit capability release approval. |
 | Member self-service and standing instructions | Optional | Separate pilot scope and provider approval. |

@@ -133,14 +133,24 @@ test('Developer provisioning creates and validates a synthetic draft with authen
   assert.equal(await prisma.nidhiProvisioningRequest.count({ where: { tenantId, environment: 'hosted_uat', state: 'draft' } }), 1);
   assert.equal(await prisma.auditLog.count({ where: { tenantId, entityId: id, entityType: 'nidhi_provisioning_request' } }), 2);
   assert.equal(await prisma.tenant.count({ where: { slug: 'synthetic-cooperative' } }), 0);
+
+  const viewportAtTop = () => page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    const heading = document.querySelector('h1')?.getBoundingClientRect();
+    const topbar = document.querySelector('.topbar')?.getBoundingClientRect();
+    return heading && topbar && heading.top >= topbar.bottom;
+  });
+  assert.ok(await viewportAtTop(), 'The desktop topbar must clear the registry heading');
+  const captureOptions = { fullPage: true, style: 'nextjs-portal { visibility: hidden; }' };
   if (process.env.NIDHI_PROVISIONING_SCREENSHOT_PATH) {
-    await page.screenshot({ path: process.env.NIDHI_PROVISIONING_SCREENSHOT_PATH, fullPage: true });
+    await page.screenshot({ path: process.env.NIDHI_PROVISIONING_SCREENSHOT_PATH, ...captureOptions });
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await viewportAtTop(), 'The mobile topbar must clear the registry heading');
   assert.ok(await page.getByRole('link', { name: 'Developer home' }).isVisible());
   assert.equal(await page.locator('.sidebar').isVisible(), false);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   if (process.env.NIDHI_PROVISIONING_MOBILE_SCREENSHOT_PATH) {
-    await page.screenshot({ path: process.env.NIDHI_PROVISIONING_MOBILE_SCREENSHOT_PATH, fullPage: true });
+    await page.screenshot({ path: process.env.NIDHI_PROVISIONING_MOBILE_SCREENSHOT_PATH, ...captureOptions });
   }
 });
