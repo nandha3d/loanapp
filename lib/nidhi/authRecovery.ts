@@ -18,7 +18,7 @@ type StoredRecoveryRecord = {
   tokenHash: string;
   kind: RecoveryKind;
   expiresAt: string;
-  issuedBy: string;
+  issuedBy: string | null;
 };
 
 function requireAuthSecret(): string {
@@ -45,7 +45,7 @@ export async function issueNidhiRecoveryTokenInTx(
     tenantId: string;
     userId: string;
     kind: RecoveryKind;
-    issuedBy: string;
+    issuedBy: string | null;
     ttlMinutes?: number;
   },
 ) {

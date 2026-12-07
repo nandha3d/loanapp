@@ -2,7 +2,7 @@ export const te = {
   nidhiProvisioning: {
     requestId: "అభ్యర్థన ఐడీ",
     resourcesPrepared: "వనరులు సిద్ధమయ్యాయి",
-    adminInvitePending: "మొదటి నిర్వాహకుడి ఆహ్వానం పెండింగ్‌లో ఉంది.",
+    adminInviteLocalOperator: "మొదటి నిర్వాహకుడికి ఆహ్వానం పంపడానికి స్థానిక ఆపరేటర్ కమాండ్‌ను ఉపయోగించండి.",
     developerHome: "డెవలపర్ హోమ్",
     authenticatorCode: "అథెంటికేటర్ కోడ్",
     reauthenticate: "అథెంటికేటర్‌తో సైన్ ఇన్ చేయండి",
