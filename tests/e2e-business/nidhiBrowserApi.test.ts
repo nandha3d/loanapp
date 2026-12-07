@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { hash } from 'bcryptjs';
 import prisma from '../../lib/db';
 import { nidhiPostingIntentRef, nidhiReversalIntentRef } from '../../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../../lib/nidhi/activation';
-import { getNidhiEdition, NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../../lib/nidhi/edition';
+import { getDictionarySync } from '../../lib/i18n';
+import { getNidhiEdition, NIDHI_AUTH_RESET_COMMAND_PATH, NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../../lib/nidhi/edition';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
@@ -632,7 +634,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       ...process.env,
       NODE_ENV: 'development',
       NEXT_DIST_DIR: distDir,
-      NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
+      NIDHI_CUSTOMER_WORKSPACE: '',
       DEPLOYMENT_EDITION: 'NIDHI_CORE',
       NIDHI_ENVIRONMENT: 'sandbox',
       NIDHI_TENANT_ID: tenantId,
@@ -668,9 +670,8 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     throw new Error(`${err instanceof Error ? err.message : String(err)}\nServer logs:\n${serverLogs.slice(-2000)}`);
   }
 
-  const customerContextUrl = origin + NIDHI_CUSTOMER_CONTEXT_PATH;
-  assert.equal((await fetch(customerContextUrl)).status, 403);
-  assert.equal((await fetch(customerContextUrl, { method: 'POST' })).status, 404);
+  assert.equal((await fetch(origin + NIDHI_CUSTOMER_CONTEXT_PATH)).status, 404);
+  assert.equal((await fetch(origin + NIDHI_CUSTOMER_APP_PATH)).status, 404);
 
   // 1. Unauthenticated API calls fail closed
   for (const endpoint of ['/api/nidhi/loans', '/api/nidhi/collections', '/api/nidhi/teller', '/api/nidhi/operations']) {
@@ -729,21 +730,6 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       page.waitForURL(`${origin}/nidhi`, { timeout: 35_000 }),
       page.click('button[type="submit"]'),
     ]);
-
-    const workspace = await context.request.get(customerContextUrl);
-    assert.equal(workspace.status(), 200);
-    assert.match(workspace.headers()['cache-control'], /no-store/);
-    const workspaceData = (await workspace.json()).data;
-    assert.equal(workspaceData.mode, 'local_demo');
-    assert.equal(workspaceData.activeBranch.id, branch.id);
-    assert.equal(workspaceData.role, 'admin');
-    assert.deepEqual(workspaceData.financialAuthority, { reviewer: 'maker', teller: false });
-    assert.deepEqual(workspaceData.capabilities, { viewDashboard: true });
-    assert.equal(workspaceData.productionFinancialExecution, false);
-    for (const blockedBranch of ['all', 'unknown-branch']) {
-      const denied = await context.request.get(customerContextUrl, { headers: { 'x-branch-id': blockedBranch } });
-      assert.equal(denied.status(), 403);
-    }
 
     // Verify all V3/navigable workbenches return HTTP 200 (not 404) for Maker
     for (const path of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy']) {
@@ -1302,11 +1288,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       return { status: r.status, body: await r.json() };
     });
     assert.equal(branchRes.status, 200, JSON.stringify(branchRes.body));
-    const secondBranchHeaders = { 'x-branch-id': branchRes.body.data.id as string };
-    assert.equal((await context.request.get(customerContextUrl, { headers: secondBranchHeaders })).status(), 403);
-    const checkerWorkspace = await checkerCtx.request.get(customerContextUrl, { headers: secondBranchHeaders });
-    assert.equal(checkerWorkspace.status(), 200);
-    assert.equal((await checkerWorkspace.json()).data.activeBranch.id, secondBranchHeaders['x-branch-id']);
+    const secondBranchId = branchRes.body.data.id as string;
     const acctRes = await checkerPage.evaluate(async () => {
       const r = await fetch('/api/nidhi/activation', {
         method: 'POST',
@@ -1386,9 +1368,9 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
     const invitedCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const invitedPage = await invitedCtx.newPage();
-    const fpPageRes = await invitedPage.goto(`${origin}/nidhi/forgot-password`, { waitUntil: 'networkidle' });
-    assert.equal(fpPageRes?.status(), 200);
-    const rpPageRes = await invitedPage.goto(`${origin}${invitePath}`, { waitUntil: 'networkidle' });
+    const forgotPasswordResponse = await invitedCtx.request.get(`${origin}/nidhi/forgot-password`);
+    assert.equal(forgotPasswordResponse.status(), 200);
+    const rpPageRes = await invitedPage.goto(`${origin}${invitePath}`, { waitUntil: 'domcontentloaded' });
     assert.equal(rpPageRes?.status(), 200);
     await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await invitedPage.fill('#nidhi-rp-password', 'NidhiInvitePass#2026');
@@ -1555,6 +1537,123 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await checkerCtx.close();
 
     assert.deepEqual(pageErrors, []);
+    await context.close();
+    serverProc.kill();
+
+    // The customer runtime uses the same synthetic fixture but a separate origin.
+    const customerPort = 3106;
+    const customerOrigin = `http://127.0.0.1:${customerPort}`;
+    const customerDistDir = '.next-nidhi-customer-e2e';
+    const customerServer = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(customerPort), '-H', '127.0.0.1'], {
+      env: {
+        ...process.env,
+        NODE_ENV: 'development',
+        NEXT_DIST_DIR: customerDistDir,
+        NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
+        NIDHI_ISOLATED_TEST_MODE: '1',
+        NIDHI_SANDBOX_RETURN_RECOVERY_CODE: '1',
+        SMTP_HOST: '',
+        NIDHI_ORIGIN: customerOrigin,
+        AUTH_URL: customerOrigin,
+        NEXTAUTH_URL: customerOrigin,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let customerLogs = '';
+    for (const stream of [customerServer.stdout, customerServer.stderr]) {
+      stream?.on('data', (chunk) => { customerLogs = (customerLogs + chunk.toString()).slice(-3000); });
+    }
+    t.after(async () => {
+      customerServer.kill();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      rmSync(customerDistDir, { recursive: true, force: true });
+    });
+    try {
+      await waitForServer(customerOrigin + '/nidhi/login', 120_000);
+    } catch (error) {
+      throw new Error(String(error) + '\n' + customerLogs);
+    }
+
+    const customerContextUrl = customerOrigin + NIDHI_CUSTOMER_CONTEXT_PATH;
+    assert.equal((await fetch(customerContextUrl)).status, 403);
+    assert.equal((await fetch(customerContextUrl, { method: 'POST' })).status, 404);
+
+    async function loginCustomer(username: string) {
+      const customerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const customerPage = await customerContext.newPage();
+      await customerPage.goto(customerOrigin + '/nidhi/login');
+      await customerPage.waitForSelector('form[data-hydrated="1"]');
+      await customerPage.fill('#nidhi-username', username);
+      await customerPage.fill('#nidhi-password', passwordPlain);
+      await Promise.all([
+        customerPage.waitForURL(customerOrigin + NIDHI_CUSTOMER_APP_PATH, { timeout: 60_000 }),
+        customerPage.click('button[type="submit"]'),
+      ]);
+      return { customerContext, customerPage };
+    }
+
+    const makerDemo = await loginCustomer('e2e_maker');
+    const workspace = await makerDemo.customerContext.request.get(customerContextUrl);
+    assert.equal(workspace.status(), 200);
+    assert.match(workspace.headers()['cache-control'], /no-store/);
+    const workspaceData = (await workspace.json()).data;
+    assert.equal(workspaceData.mode, 'local_demo');
+    assert.equal(workspaceData.activeBranch.id, branch.id);
+    assert.equal(workspaceData.role, 'admin');
+    assert.deepEqual(workspaceData.financialAuthority, { reviewer: 'maker', teller: false });
+    assert.deepEqual(workspaceData.capabilities, { viewDashboard: true });
+    assert.equal(workspaceData.productionFinancialExecution, false);
+    for (const blockedBranch of ['all', 'unknown-branch', secondBranchId]) {
+      const denied = await makerDemo.customerContext.request.get(customerContextUrl, { headers: { 'x-branch-id': blockedBranch } });
+      assert.equal(denied.status(), 403);
+    }
+    for (const blockedPath of ['/nidhi', '/nidhi/operations', '/nidhi/staff', '/microlending/dashboard']) {
+      assert.equal((await makerDemo.customerContext.request.get(customerOrigin + blockedPath)).status(), 404);
+    }
+    await makerDemo.customerContext.close();
+
+    const { customerContext, customerPage } = await loginCustomer('e2e_checker');
+    const recoveryAudit = { tenantId, entityId: 'e2e-checker-user', action: 'nidhi_password_reset_requested' };
+    const previousRecoveryRequests = await prisma.auditLog.count({ where: recoveryAudit });
+    const recovery = await customerContext.request.post(customerOrigin + NIDHI_AUTH_RESET_COMMAND_PATH, {
+      headers: { origin: customerOrigin },
+      data: { command: 'requestReset', identifier: 'e2e_checker' },
+    });
+    assert.equal(recovery.status(), 200);
+    assert.deepEqual((await recovery.json()).data, { sent: true });
+    assert.equal(await prisma.auditLog.count({ where: recoveryAudit }), previousRecoveryRequests + 1);
+
+    const selectedBranch = await customerContext.request.get(customerContextUrl, { headers: { 'x-branch-id': secondBranchId } });
+    assert.equal(selectedBranch.status(), 200);
+    assert.equal((await selectedBranch.json()).data.activeBranch.id, secondBranchId);
+    await customerPage.getByLabel('Branch', { exact: true }).selectOption(secondBranchId);
+    await customerPage.waitForURL((url) => url.searchParams.get('branch') === secondBranchId);
+    assert.match(await customerPage.locator('.workspace-dashboard-heading').innerText(), /E2E Second Branch/);
+
+    const evidenceDir = process.env.NIDHI_V4_EVIDENCE_DIR;
+    if (evidenceDir) mkdirSync(evidenceDir, { recursive: true });
+    for (const width of [1920, 1440, 1280, 1024, 768, 390, 320]) {
+      await customerPage.setViewportSize({ width, height: 900 });
+      const extent = await customerPage.evaluate(() => ({
+        content: document.documentElement.scrollWidth,
+        viewport: document.documentElement.clientWidth,
+      }));
+      assert.ok(extent.content <= extent.viewport, `Unexpected horizontal overflow at ${width}px`);
+      if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, `dashboard-${width}.png`), animations: 'disabled' });
+    }
+    await customerPage.getByRole('button', { name: 'Open navigation' }).click();
+    assert.equal(await customerPage.getByRole('button', { name: 'Open navigation' }).getAttribute('aria-expanded'), 'true');
+    if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'drawer-320.png'), animations: 'disabled' });
+    await customerPage.keyboard.press('Escape');
+    assert.equal(await customerPage.getByRole('button', { name: 'Open navigation' }).getAttribute('aria-expanded'), 'false');
+
+    for (const language of ['ta', 'hi', 'te', 'kn', 'ml', 'en']) {
+      await customerPage.locator('main .topbar-right select[name="lang"]').selectOption(language);
+      await customerPage.waitForURL((url) => url.searchParams.get('lang') === language);
+      assert.equal(await customerPage.locator('h1').textContent(), getDictionarySync(language).sidebar.dashboard);
+      if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, `locale-${language}-320.png`), animations: 'disabled' });
+    }
+    await customerContext.close();
   } finally {
     await browser.close();
   }

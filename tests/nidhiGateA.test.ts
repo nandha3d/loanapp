@@ -8,7 +8,7 @@ import { disburseFromAgent, disburseFromBranch } from '../lib/wallet';
 import { runNidhiLedgerTransaction } from '../lib/accounting/nidhiLedger';
 import {
   getNidhiCustomerProfile, getNidhiEdition, hasNidhiSandboxCapability, isNidhiSandboxRoute,
-  NIDHI_CUSTOMER_CONTEXT_PATH,
+  NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_CONTEXT_PATH,
 } from '../lib/nidhi/edition';
 import { assessNidhiPolicy, type NidhiPolicyFacts, type NidhiPolicyVersion } from '../lib/nidhi/policy';
 
@@ -81,6 +81,13 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'GET'), true);
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'POST'), false);
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH + '/extra', 'GET'), false);
+    const customerHeaders = { host: new URL(sandbox.NIDHI_ORIGIN).host };
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_APP_PATH, { headers: customerHeaders }))).status, 200);
+    for (const path of ['/nidhi', '/nidhi/operations', '/api/v1/customers', '/microlending/loans']) {
+      assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + path, { headers: customerHeaders }))).status, 404, path);
+    }
+    const workbenchPost = new NextRequest(sandbox.NIDHI_ORIGIN + '/api/nidhi/operations', { method: 'POST', headers: customerHeaders });
+    assert.equal((await proxy(workbenchPost)).status, 404);
     delete process.env.NIDHI_CUSTOMER_WORKSPACE;
     assert.equal(isNidhiSandboxRoute('/nidhi/forgot-password', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/nidhi/reset-password', 'GET'), true);

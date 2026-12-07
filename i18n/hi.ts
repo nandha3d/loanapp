@@ -1,5 +1,18 @@
 export const hi = {
   nidhi: {
+    customerDemo: 'स्थानीय डेमो · कृत्रिम डेटा',
+    customerOpenMenu: 'नेविगेशन खोलें',
+    customerCloseMenu: 'नेविगेशन बंद करें',
+    customerCollapseMenu: 'साइडबार समेटें',
+    customerExpandMenu: 'साइडबार फैलाएँ',
+    customerLanguage: 'भाषा',
+    customerActiveMembers: 'सक्रिय सदस्य',
+    customerActiveFixed: 'सक्रिय सावधि जमाएँ',
+    customerActiveRecurring: 'सक्रिय आवर्ती जमाएँ',
+    customerAccessDenied: 'आपको इस कार्यक्षेत्र तक पहुँच नहीं है।',
+    customerSummaryUnavailable: 'आपकी भूमिका के लिए संचालन सारांश उपलब्ध नहीं हैं।',
+    customerMaker: 'तैयारकर्ता',
+    customerChecker: 'समीक्षक',
     opsAccountId: 'जमा खाता आईडी',
     opsRequestRef: 'अनुरोध संदर्भ',
     opsBackdatedContribution: 'पिछली तारीख का अंशदान',

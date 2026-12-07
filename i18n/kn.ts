@@ -1,5 +1,18 @@
 export const kn = {
   nidhi: {
+    customerDemo: 'ಸ್ಥಳೀಯ ಮಾದರಿ · ಕೃತಕ ದತ್ತಾಂಶ',
+    customerOpenMenu: 'ಸಂಚರಣೆಯನ್ನು ತೆರೆಯಿರಿ',
+    customerCloseMenu: 'ಸಂಚರಣೆಯನ್ನು ಮುಚ್ಚಿರಿ',
+    customerCollapseMenu: 'ಪಕ್ಕಪಟ್ಟಿಯನ್ನು ಕುಗ್ಗಿಸಿ',
+    customerExpandMenu: 'ಪಕ್ಕಪಟ್ಟಿಯನ್ನು ವಿಸ್ತರಿಸಿ',
+    customerLanguage: 'ಭಾಷೆ',
+    customerActiveMembers: 'ಸಕ್ರಿಯ ಸದಸ್ಯರು',
+    customerActiveFixed: 'ಸಕ್ರಿಯ ನಿಶ್ಚಿತ ಠೇವಣಿಗಳು',
+    customerActiveRecurring: 'ಸಕ್ರಿಯ ಮರುಕಳಿಸುವ ಠೇವಣಿಗಳು',
+    customerAccessDenied: 'ಈ ಕಾರ್ಯಕ್ಷೇತ್ರಕ್ಕೆ ನಿಮಗೆ ಪ್ರವೇಶವಿಲ್ಲ.',
+    customerSummaryUnavailable: 'ನಿಮ್ಮ ಪಾತ್ರಕ್ಕೆ ಕಾರ್ಯಾಚರಣೆಯ ಸಾರಾಂಶಗಳು ಲಭ್ಯವಿಲ್ಲ.',
+    customerMaker: 'ಸಿದ್ಧಪಡಿಸುವವರು',
+    customerChecker: 'ಪರಿಶೀಲಕರು',
     opsAccountId: 'ಠೇವಣಿ ಖಾತೆ ಐಡಿ',
     opsRequestRef: 'ವಿನಂತಿ ಉಲ್ಲೇಖ',
     opsBackdatedContribution: 'ಹಿಂದಿನ ದಿನಾಂಕದ ಜಮೆ',

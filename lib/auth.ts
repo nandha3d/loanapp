@@ -5,7 +5,7 @@ import { compare } from 'bcryptjs';
 // Prisma is imported dynamically inside functions to prevent Edge Runtime errors in middleware
 import { verifySync } from 'otplib';
 import { checkRateLimit, getClientIp, loginIpKey, loginUserKey } from './rateLimit';
-import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_LOGIN_PATH, NIDHI_WORKSPACE_PATH } from './nidhi/edition';
+import { getNidhiEdition, getNidhiWorkspaceLandingPath, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_LOGIN_PATH } from './nidhi/edition';
 
 const LOGIN_MAX_ATTEMPTS = Number(process.env.LOGIN_MAX_ATTEMPTS || 10);
 const LOGIN_WINDOW_MS = Number(process.env.LOGIN_WINDOW_MS || 15 * 60 * 1000);
@@ -478,16 +478,17 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
     async redirect({ url, baseUrl }: any) {
       const edition = getNidhiEdition();
       if (edition) {
+        const workspacePath = getNidhiWorkspaceLandingPath();
         try {
           const target = new URL(url, edition.origin);
           if (target.origin === edition.origin &&
-              [NIDHI_WORKSPACE_PATH, NIDHI_LOGIN_PATH].includes(target.pathname)) {
+              [workspacePath, NIDHI_LOGIN_PATH].includes(target.pathname)) {
             return new URL(target.pathname, edition.origin).href;
           }
         } catch {
           // Malformed targets use the dedicated workspace.
         }
-        return new URL(NIDHI_WORKSPACE_PATH, edition.origin).href;
+        return new URL(workspacePath, edition.origin).href;
       }
       if (url.startsWith('/')) return `${baseUrl}${url}`;
       try {

@@ -6,10 +6,10 @@ import { signIn } from 'next-auth/react';
 import {
   NIDHI_FORGOT_PASSWORD_PATH,
   NIDHI_RESET_PASSWORD_PATH,
-  NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 
-export default function LoginForm({ copy }: {
+export default function LoginForm({ copy, workspacePath }: {
+  workspacePath: string;
   copy: {
     username: string;
     password: string;
@@ -39,10 +39,10 @@ export default function LoginForm({ copy }: {
         password: data.get('password'),
         totpCode: data.get('totpCode'),
         redirect: false,
-        redirectTo: NIDHI_WORKSPACE_PATH,
+        redirectTo: workspacePath,
       });
       if (result?.ok && !result.error) {
-        window.location.assign(NIDHI_WORKSPACE_PATH);
+        window.location.assign(workspacePath);
         return;
       }
       setFailed(true);

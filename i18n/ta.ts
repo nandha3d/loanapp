@@ -1,5 +1,18 @@
 export const ta = {
   nidhi: {
+    customerDemo: 'உள்ளூர் மாதிரி · செயற்கைத் தரவு',
+    customerOpenMenu: 'வழிசெலுத்தலைத் திற',
+    customerCloseMenu: 'வழிசெலுத்தலை மூடு',
+    customerCollapseMenu: 'பக்கப்பட்டியைச் சுருக்கு',
+    customerExpandMenu: 'பக்கப்பட்டியை விரி',
+    customerLanguage: 'மொழி',
+    customerActiveMembers: 'செயலில் உள்ள உறுப்பினர்கள்',
+    customerActiveFixed: 'செயலில் உள்ள நிலையான வைப்புகள்',
+    customerActiveRecurring: 'செயலில் உள்ள தொடர் வைப்புகள்',
+    customerAccessDenied: 'இந்தப் பணியிடத்தை அணுக உங்களுக்கு அனுமதி இல்லை.',
+    customerSummaryUnavailable: 'உங்கள் பங்கிற்கு செயல்பாட்டுச் சுருக்கங்கள் கிடைக்கவில்லை.',
+    customerMaker: 'தயாரிப்பவர்',
+    customerChecker: 'சரிபார்ப்பவர்',
     opsAccountId: 'வைப்புக் கணக்கு அடையாளம்',
     opsRequestRef: 'கோரிக்கை குறிப்பு',
     opsBackdatedContribution: 'முந்தைய தேதிப் பங்களிப்பு',

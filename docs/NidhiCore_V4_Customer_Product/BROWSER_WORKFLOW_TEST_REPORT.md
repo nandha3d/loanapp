@@ -12,4 +12,6 @@ Playwright sign-in reached the existing superadmin dashboard, developer administ
 
 ## Customer workspace
 
-J01–J13 in the V4 acceptance plan require a separate run against the customer UI. The sandbox baseline and legacy audit cover supporting regression evidence. Customer workflow execution, all six language renders, accessibility acceptance and the full viewport matrix remain pending.
+A focused local Chromium run verified customer login, scoped branch selection, denial of direct engineering workbench routes, sidebar collapse across reload, mobile drawer controls, rendering in all six locales, and session denial after sign-out. Dashboard width matched the viewport at all seven requested sizes. It ran against the isolated migrated synthetic fixture. See the [visual captures](VISUAL_ACCEPTANCE_EVIDENCE.md).
+
+The first combined Windows run stopped with a development server header timeout before the customer phase. A fresh migrated MySQL rerun passed the full Chromium suite with separate engineering and customer runtimes. The run applied 19 Nidhi migrations with zero drift and completed its scenario without skips. J01–J13 require further customer workflow implementation and acceptance across the operational modules.

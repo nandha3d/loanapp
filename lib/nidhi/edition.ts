@@ -1,6 +1,7 @@
 export const NIDHI_APP_TYPE = 'microlending';
 export const NIDHI_PRODUCT_NAME = 'NidhiCore Finance';
 export const NIDHI_WORKSPACE_PATH = '/nidhi';
+export const NIDHI_CUSTOMER_APP_PATH = '/nidhi/app';
 export const NIDHI_LOGIN_PATH = '/nidhi/login';
 export const NIDHI_POLICY_PATH = '/nidhi/policy';
 export const NIDHI_OPERATIONS_PATH = '/nidhi/operations';
@@ -77,6 +78,22 @@ export function getNidhiCustomerProfile(env: NodeJS.ProcessEnv = process.env) {
   return edition ? { ...edition, workspace: 'local_demo' as const } : null;
 }
 
+export function getNidhiWorkspaceLandingPath() {
+  return getNidhiCustomerProfile() ? NIDHI_CUSTOMER_APP_PATH : NIDHI_WORKSPACE_PATH;
+}
+
+export function isNidhiCustomerHttpRoute(path: string, method: string) {
+  return ((method === 'GET' || method === 'HEAD') && [
+    NIDHI_CUSTOMER_APP_PATH,
+    NIDHI_CUSTOMER_CONTEXT_PATH,
+    NIDHI_LOGIN_PATH,
+    NIDHI_FORGOT_PASSWORD_PATH,
+    NIDHI_RESET_PASSWORD_PATH,
+  ].includes(path)) ||
+    (method === 'POST' && path === NIDHI_AUTH_RESET_COMMAND_PATH) ||
+    isNidhiWebAuthRoute(path, method);
+}
+
 export function isNidhiStaffScope(
   edition: NidhiEdition,
   scope: { tenantId?: string | null; appType?: string | null; role?: string | null },
@@ -110,7 +127,7 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 }
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
-  if (path === NIDHI_CUSTOMER_CONTEXT_PATH) {
+  if (path === NIDHI_CUSTOMER_CONTEXT_PATH || path === NIDHI_CUSTOMER_APP_PATH) {
     return (method === 'GET' || method === 'HEAD') && Boolean(getNidhiCustomerProfile());
   }
   return ((method === 'GET' || method === 'HEAD') &&
