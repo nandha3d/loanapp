@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hash } from 'bcryptjs';
-import { getNidhiEdition, NIDHI_APP_TYPE } from '../lib/nidhi/edition';
+import { getNidhiEdition, NIDHI_APP_TYPE, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../lib/nidhi/edition';
 import {
   buildSandboxLedgerMatrixSummary,
   ensureNidhiSandboxCoaAndPeriodInTx,
@@ -89,7 +89,7 @@ async function applyOrVerifyMigrations(prismaCli: string) {
   runPrisma('validate', '--schema', SCHEMA_PATH);
 }
 
-async function seedSandboxData(tenantId: string) {
+async function seedSandboxData(tenantId: string, customerWorkspace: boolean) {
   const { default: prisma } = await import('../lib/db');
   const superadminPassOverride = process.env.NIDHI_SANDBOX_SUPERADMIN_PASSWORD?.trim();
   const checkerPassOverride = process.env.NIDHI_SANDBOX_CHECKER_PASSWORD?.trim();
@@ -131,6 +131,15 @@ async function seedSandboxData(tenantId: string) {
           enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
         },
       });
+
+      if (customerWorkspace) {
+        const key = NIDHI_CUSTOMER_WORKSPACE_FLAG;
+        await tx.appSetting.upsert({
+          where: { tenantId_key: { tenantId, key } },
+          create: { tenantId, key, value: '1', group: 'features' },
+          update: { value: '1' },
+        });
+      }
 
       let superadmin = await tx.user.findUnique({
         where: { tenantId_username: { tenantId, username: 'nidhi_superadmin' } },
@@ -503,7 +512,8 @@ async function main() {
   const prismaCli = require.resolve('prisma');
   execFileSync(process.execPath, [prismaCli, 'generate', '--schema', SCHEMA_PATH], { stdio: 'inherit', env: process.env });
   await applyOrVerifyMigrations(prismaCli);
-  const summary = await seedSandboxData(edition.tenantId);
+  const customerWorkspace = process.argv.includes('--customer-workspace');
+  const summary = await seedSandboxData(edition.tenantId, customerWorkspace);
 
   console.log('\n=== NidhiCore Sandbox Provisioning Complete ===');
   console.log(JSON.stringify({
@@ -529,6 +539,7 @@ async function main() {
   console.log('\nRecommended sandbox environment variables:');
   console.log(`  DEPLOYMENT_EDITION=NIDHI_CORE`);
   console.log(`  NIDHI_ENVIRONMENT=sandbox`);
+  if (customerWorkspace) console.log('  NIDHI_CUSTOMER_WORKSPACE=local_demo');
   console.log(`  NIDHI_TENANT_ID=${edition.tenantId}`);
   console.log(`  NIDHI_ORIGIN=${edition.origin}`);
   console.log(`  NIDHI_POLICY_MAKER_ID=${summary.makerId}`);

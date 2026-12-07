@@ -21,6 +21,8 @@ export const NIDHI_STAFF_PATH = '/nidhi/staff';
 export const NIDHI_STAFF_COMMAND_PATH = '/api/nidhi/staff';
 export const NIDHI_ACTIVATION_PATH = '/nidhi/activation';
 export const NIDHI_ACTIVATION_COMMAND_PATH = '/api/nidhi/activation';
+export const NIDHI_CUSTOMER_CONTEXT_PATH = '/api/nidhi/customer/context';
+export const NIDHI_CUSTOMER_WORKSPACE_FLAG = 'nidhi_customer_workspace_enabled';
 
 type NidhiEdition = Readonly<{
   id: 'NIDHI_CORE';
@@ -67,6 +69,14 @@ export function getNidhiEdition(env: NodeJS.ProcessEnv = process.env): NidhiEdit
   return { id: 'NIDHI_CORE', environment: 'sandbox', tenantId: NIDHI_TENANT_ID, origin: origin.origin };
 }
 
+/** Local customer previews inherit the existing sandbox deployment boundary. */
+export function getNidhiCustomerProfile(env: NodeJS.ProcessEnv = process.env) {
+  if (env.NIDHI_CUSTOMER_WORKSPACE !== 'local_demo' ||
+      (env.NODE_ENV !== 'development' && env.NODE_ENV !== 'test')) return null;
+  const edition = getNidhiEdition(env);
+  return edition ? { ...edition, workspace: 'local_demo' as const } : null;
+}
+
 export function isNidhiStaffScope(
   edition: NidhiEdition,
   scope: { tenantId?: string | null; appType?: string | null; role?: string | null },
@@ -100,6 +110,9 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 }
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
+  if (path === NIDHI_CUSTOMER_CONTEXT_PATH) {
+    return (method === 'GET' || method === 'HEAD') && Boolean(getNidhiCustomerProfile());
+  }
   return ((method === 'GET' || method === 'HEAD') &&
     [
       NIDHI_WORKSPACE_PATH,

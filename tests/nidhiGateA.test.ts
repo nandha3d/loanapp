@@ -7,7 +7,8 @@ import { issueMobileToken, requireMobileContext, verifyMobileToken } from '../li
 import { disburseFromAgent, disburseFromBranch } from '../lib/wallet';
 import { runNidhiLedgerTransaction } from '../lib/accounting/nidhiLedger';
 import {
-  getNidhiEdition, hasNidhiSandboxCapability, isNidhiSandboxRoute,
+  getNidhiCustomerProfile, getNidhiEdition, hasNidhiSandboxCapability, isNidhiSandboxRoute,
+  NIDHI_CUSTOMER_CONTEXT_PATH,
 } from '../lib/nidhi/edition';
 import { assessNidhiPolicy, type NidhiPolicyFacts, type NidhiPolicyVersion } from '../lib/nidhi/policy';
 
@@ -37,6 +38,16 @@ test('edition requires explicit local configuration', () => {
   }
 });
 
+test('customer workspace requires a local Nidhi profile and explicit opt-in', () => {
+  const local = { ...sandbox, NODE_ENV: 'test', NIDHI_CUSTOMER_WORKSPACE: 'local_demo' };
+  assert.equal(getNidhiCustomerProfile(local)?.workspace, 'local_demo');
+  assert.equal(getNidhiCustomerProfile(sandbox), null);
+  assert.equal(getNidhiCustomerProfile({ ...local, NODE_ENV: 'production' }), null);
+  assert.equal(getNidhiCustomerProfile({ ...local, NIDHI_CUSTOMER_WORKSPACE: 'uat' }), null);
+  assert.equal(getNidhiCustomerProfile({ NODE_ENV: 'test', NIDHI_CUSTOMER_WORKSPACE: 'local_demo' }), null);
+  assert.throws(() => getNidhiCustomerProfile({ ...local, NIDHI_ORIGIN: 'https://outside.example' }), /NIDHI_EDITION_CONFIG_INVALID/);
+});
+
 test('sandbox routes, direct financial services and stale tokens fail closed', async () => {
   const previous = { ...process.env };
   const claims = { tenantId: sandbox.NIDHI_TENANT_ID, appType: 'microlending', branchId: 'b1', role: 'admin', userId: 'u1' };
@@ -64,6 +75,13 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/share-lifecycle', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/api/v1/nidhi/share-lifecycle', 'POST'), false);
     assert.equal(isNidhiSandboxRoute('/nidhi', 'GET'), true);
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'GET'), false);
+    process.env.NODE_ENV = 'test';
+    process.env.NIDHI_CUSTOMER_WORKSPACE = 'local_demo';
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'GET'), true);
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'POST'), false);
+    assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH + '/extra', 'GET'), false);
+    delete process.env.NIDHI_CUSTOMER_WORKSPACE;
     assert.equal(isNidhiSandboxRoute('/nidhi/forgot-password', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/nidhi/reset-password', 'GET'), true);
     assert.equal(isNidhiSandboxRoute('/nidhi/staff', 'GET'), true);

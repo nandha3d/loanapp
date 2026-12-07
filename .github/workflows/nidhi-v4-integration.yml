@@ -1,0 +1,17 @@
+name: Nidhi V4 integration checks
+
+on:
+  push:
+    branches: [integration/nidhi-v4-customer-product]
+  pull_request:
+    branches: [integration/nidhi-v4-customer-product]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/build-apk.yml
+    with:
+      integration_checks: true
+      checks_checkout_ref: ${{ github.event.pull_request.head.sha || github.sha }}
