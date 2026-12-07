@@ -105,11 +105,18 @@ export default function CustomerStaffClient({
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.readError);
-      const msg = json?.data?.inviteSent
-        ? `${copy.customerInviteDispatched}: ${json.data.username}`
-        : copy.dividendSaved;
-      setNotice({ error: false, message: msg });
+      if (!res.ok) {
+        throw new Error(json?.error === 'NIDHI_LOCAL_INVITATION_EMAIL_REQUIRED'
+          ? copy.customerInvitationSyntheticEmail : json?.error || copy.readError);
+      }
+      if (json?.data?.inviteSent === false) {
+        setNotice({ error: true, message: copy.customerInvitationAwaitingDelivery });
+      } else {
+        setNotice({
+          error: false,
+          message: json?.data?.inviteSent ? `${copy.customerInviteDispatched}: ${json.data.username}` : copy.dividendSaved,
+        });
+      }
       resetForm?.reset();
       router.refresh();
     } catch (err) {
@@ -147,15 +154,14 @@ export default function CustomerStaffClient({
               handleForm(
                 e,
                 (fd) => {
-                  const email = String(fd.get('email') ?? '').trim();
                   return {
                     command: 'inviteStaff',
                     name: String(fd.get('name') ?? '').trim(),
                     username: String(fd.get('username') ?? '').trim(),
                     phone: String(fd.get('phone') ?? '').trim(),
-                    ...(email ? { email } : {}),
+                    email: String(fd.get('email') ?? '').trim(),
                     role: String(fd.get('role') ?? 'admin'),
-                    branchId: String(fd.get('branchId') ?? ''),
+                    branchId: activeBranchId,
                   };
                 },
                 true,
@@ -176,7 +182,8 @@ export default function CustomerStaffClient({
             </label>
             <label className="workspace-field">
               <span>{copy.emailLabel}</span>
-              <input name="email" type="email" className="form-control" />
+              <input name="email" type="email" className="form-control" required aria-describedby="nidhi-invite-email-help" />
+              <small id="nidhi-invite-email-help">{copy.customerInvitationSyntheticEmail}</small>
             </label>
             <label className="workspace-field">
               <span>{copy.roleLabel}</span>
@@ -184,16 +191,6 @@ export default function CustomerStaffClient({
                 <option value="admin">{roleName('admin')}</option>
                 <option value="agent">{roleName('agent')}</option>
                 <option value="superadmin">{roleName('superadmin')}</option>
-              </select>
-            </label>
-            <label className="workspace-field">
-              <span>{copy.branch}</span>
-              <select name="branchId" className="form-control" defaultValue={activeBranchId} required>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}{b.code ? ` (${b.code})` : ''}
-                  </option>
-                ))}
               </select>
             </label>
             <div className="workspace-form-actions">

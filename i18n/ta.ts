@@ -39,6 +39,9 @@ export const ta = {
     },
   },
   nidhi: {
+    customerInvitationMailSubject: "பணியாளர் அழைப்பு",
+    customerInvitationSyntheticEmail: "@synthetic.test அல்லது @synthetic.local என்ற முகவரியைப் பயன்படுத்தவும்.",
+    customerInvitationAwaitingDelivery: "அழைப்பு தயாராக உள்ளது. குறியீட்டை வழங்க EnvKit Mailpit ஐத் தொடங்கி மீண்டும் அழைக்கவும்.",
     customerDemo: 'உள்ளூர் மாதிரி · செயற்கைத் தரவு',
     customerOpenMenu: 'வழிசெலுத்தலைத் திற',
     customerCloseMenu: 'வழிசெலுத்தலை மூடு',

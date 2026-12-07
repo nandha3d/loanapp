@@ -39,6 +39,9 @@ export const te = {
     },
   },
   nidhi: {
+    customerInvitationMailSubject: "సిబ్బంది ఆహ్వానం",
+    customerInvitationSyntheticEmail: "@synthetic.test లేదా @synthetic.local తో ముగిసే చిరునామాను ఉపయోగించండి.",
+    customerInvitationAwaitingDelivery: "ఆహ్వానం సిద్ధంగా ఉంది. కోడ్ పంపడానికి EnvKit Mailpit ప్రారంభించి మళ్లీ జారీ చేయండి.",
     customerDemo: 'స్థానిక నమూనా · కృత్రిమ డేటా',
     customerOpenMenu: 'నావిగేషన్ తెరవండి',
     customerCloseMenu: 'నావిగేషన్ మూసివేయండి',

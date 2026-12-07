@@ -39,6 +39,9 @@ export const hi = {
     },
   },
   nidhi: {
+    customerInvitationMailSubject: "कर्मचारी आमंत्रण",
+    customerInvitationSyntheticEmail: "@synthetic.test या @synthetic.local पर समाप्त होने वाला पता इस्तेमाल करें।",
+    customerInvitationAwaitingDelivery: "आमंत्रण तैयार है। कोड भेजने के लिए EnvKit Mailpit शुरू करके आमंत्रण फिर जारी करें।",
     customerDemo: 'स्थानीय डेमो · कृत्रिम डेटा',
     customerOpenMenu: 'नेविगेशन खोलें',
     customerCloseMenu: 'नेविगेशन बंद करें',

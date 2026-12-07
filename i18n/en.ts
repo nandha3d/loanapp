@@ -39,6 +39,9 @@ export const en = {
     },
   },
   nidhi: {
+    customerInvitationMailSubject: "Staff invitation",
+    customerInvitationSyntheticEmail: "Use an address ending in @synthetic.test or @synthetic.local.",
+    customerInvitationAwaitingDelivery: "The invitation is ready. Start EnvKit Mailpit and reissue it to deliver the code.",
     customerDemo: 'Local demo · synthetic data',
     customerOpenMenu: 'Open navigation',
     customerCloseMenu: 'Close navigation',

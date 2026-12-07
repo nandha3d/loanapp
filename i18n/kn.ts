@@ -39,6 +39,9 @@ export const kn = {
     },
   },
   nidhi: {
+    customerInvitationMailSubject: "ಸಿಬ್ಬಂದಿ ಆಹ್ವಾನ",
+    customerInvitationSyntheticEmail: "@synthetic.test ಅಥವಾ @synthetic.local ನಲ್ಲಿ ಕೊನೆಗೊಳ್ಳುವ ವಿಳಾಸ ಬಳಸಿ.",
+    customerInvitationAwaitingDelivery: "ಆಹ್ವಾನ ಸಿದ್ಧವಾಗಿದೆ. ಕೋಡ್ ತಲುಪಿಸಲು EnvKit Mailpit ಆರಂಭಿಸಿ ಆಹ್ವಾನವನ್ನು ಮತ್ತೆ ನೀಡಿ.",
     customerDemo: 'ಸ್ಥಳೀಯ ಮಾದರಿ · ಕೃತಕ ದತ್ತಾಂಶ',
     customerOpenMenu: 'ಸಂಚರಣೆಯನ್ನು ತೆರೆಯಿರಿ',
     customerCloseMenu: 'ಸಂಚರಣೆಯನ್ನು ಮುಚ್ಚಿರಿ',

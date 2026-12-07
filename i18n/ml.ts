@@ -39,6 +39,9 @@ export const ml = {
     },
   },
   nidhi: {
+    customerInvitationMailSubject: "ജീവനക്കാരുടെ ക്ഷണം",
+    customerInvitationSyntheticEmail: "@synthetic.test അല്ലെങ്കിൽ @synthetic.local എന്നതിൽ അവസാനിക്കുന്ന വിലാസം ഉപയോഗിക്കുക.",
+    customerInvitationAwaitingDelivery: "ക്ഷണം തയ്യാറാണ്. കോഡ് എത്തിക്കാൻ EnvKit Mailpit ആരംഭിച്ച് ക്ഷണം വീണ്ടും നൽകുക.",
     customerDemo: 'പ്രാദേശിക ഡെമോ · കൃത്രിമ ഡാറ്റ',
     customerOpenMenu: 'നാവിഗേഷൻ തുറക്കുക',
     customerCloseMenu: 'നാവിഗേഷൻ അടയ്ക്കുക',
