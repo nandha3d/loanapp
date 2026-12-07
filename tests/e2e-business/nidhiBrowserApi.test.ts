@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -1789,6 +1789,30 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, `${slug}-390.png`), animations: 'disabled' });
       await customerPage.setViewportSize({ width: 1440, height: 900 });
     }
+
+    const financeUrl = customerOrigin + NIDHI_CUSTOMER_FINANCE_API_PATH;
+    const tallyExport = await customerContext.request.post(financeUrl, {
+      headers: { origin: customerOrigin, 'x-branch-id': branch.id },
+      data: { command: 'exportTallyManifest', manifest: { from: day, to: day } },
+    });
+    assert.equal(tallyExport.status(), 200);
+    const tally = (await tallyExport.json()).data;
+    assert.ok(tally.voucherCount > 0, 'The existing synthetic ledger should yield Tally vouchers');
+    const artifact = new URL(financeUrl);
+    artifact.search = new URLSearchParams({ artifact: 'tally', id: tally.manifestId, branchId: branch.id }).toString();
+    const download = await customerContext.request.get(artifact.toString());
+    assert.equal(download.status(), 200);
+    assert.equal(download.headers()['content-type'], 'application/xml; charset=utf-8');
+    assert.match(download.headers()['cache-control'], /no-store/);
+    assert.equal(createHash('sha256').update(await download.body()).digest('hex'), tally.fileHash);
+    artifact.searchParams.set('branchId', secondBranchId);
+    assert.equal((await customerContext.request.get(artifact.toString())).status(), 404);
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_ACCOUNTING_PATH + '?branch=' + encodeURIComponent(branch.id));
+    const [tallyDownload] = await Promise.all([
+      customerPage.waitForEvent('download'),
+      customerPage.getByRole('link', { name: getDictionarySync('en').nidhi.customerDownloadTallyFile }).first().click(),
+    ]);
+    assert.equal(tallyDownload.suggestedFilename(), 'nidhi-tally-sandbox.xml');
 
     const wp05Username = 'wp05_customer_staff';
     const syntheticInbox = `wp05-${randomUUID().slice(0, 8)}@synthetic.test`;

@@ -73,6 +73,31 @@ export default function CustomerAccountingClient({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const numbers = new Intl.NumberFormat(language);
+  const isChecker = reviewerRole === 'checker';
+
+  function artifactLink(artifact: 'bank' | 'tally', id: string) {
+    const params = new URLSearchParams({ artifact, id, branchId: activeBranchId });
+    return `${NIDHI_CUSTOMER_FINANCE_API_PATH}?${params}`;
+  }
+
+  async function exportBank(payoutBatchId: string) {
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const response = await fetch(NIDHI_CUSTOMER_FINANCE_API_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-branch-id': activeBranchId },
+        body: JSON.stringify({ command: 'exportBankPayout', payoutBatchId }),
+      });
+      if (!response.ok) throw new Error(copy.readError);
+      setNotice({ error: false, message: copy.customerExportFileReady });
+      router.refresh();
+    } catch {
+      setNotice({ error: true, message: copy.readError });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function exportTally(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,7 +122,7 @@ export default function CustomerAccountingClient({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || copy.readError);
-      setNotice({ error: false, message: copy.dividendSaved });
+      setNotice({ error: false, message: copy.customerExportFileReady });
       router.refresh();
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
@@ -182,17 +207,25 @@ export default function CustomerAccountingClient({
                   <th>{copy.itemCount}</th>
                   <th>{copy.netPayable}</th>
                   <th>{copy.statusLabel}</th>
+                  {isChecker && <th>{copy.customerActionsLabel}</th>}
                 </tr>
               </thead>
               <tbody>
                 {data.payoutBatches.length === 0 ? (
-                  <tr><td colSpan={4}>{copy.noPayoutBatches}</td></tr>
+                  <tr><td colSpan={isChecker ? 5 : 4}>{copy.noPayoutBatches}</td></tr>
                 ) : data.payoutBatches.map((b) => (
                   <tr key={b.id}>
                     <td>{b.batchKey}</td>
                     <td>{numbers.format(b.itemCount)}</td>
                     <td>{b.totalNet}</td>
                     <td>{b.status}</td>
+                    {isChecker && (
+                      <td>{b.status === 'APPROVED' && (
+                        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void exportBank(b.id)}>
+                          {copy.customerCreateBankFile}
+                        </button>
+                      )}</td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -204,7 +237,7 @@ export default function CustomerAccountingClient({
           <div className="card-header">
             <h2 id="customer-tally-export-title">{copy.bankingAndTally}</h2>
           </div>
-          {reviewerRole === 'checker' ? (
+          {isChecker ? (
             <form className="workspace-form-grid" onSubmit={(e) => void exportTally(e)}>
               <label className="workspace-field">
                 <span>{copy.customerPeriodFromLabel}</span>
@@ -230,21 +263,45 @@ export default function CustomerAccountingClient({
                   <th>{copy.opsValueDate}</th>
                   <th>{copy.itemCount}</th>
                   <th>{copy.fileChecksum}</th>
+                  {isChecker && <th>{copy.customerActionsLabel}</th>}
                 </tr>
               </thead>
               <tbody>
                 {data.tallyManifests.length === 0 ? (
-                  <tr><td colSpan={3}>{copy.noBankingManifests}</td></tr>
+                  <tr><td colSpan={isChecker ? 4 : 3}>{copy.noBankingManifests}</td></tr>
                 ) : data.tallyManifests.map((m) => (
                   <tr key={m.id}>
                     <td>{m.periodFrom} - {m.periodTo}</td>
                     <td>{numbers.format(m.voucherCount)}</td>
                     <td>{m.fileHash.slice(0, 12)}...</td>
+                    {isChecker && <td><a className="btn btn-outline btn-sm" href={artifactLink('tally', m.id)}>{copy.customerDownloadTallyFile}</a></td>}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {data.bankExports.length > 0 && (
+            <div className="table-container workspace-subtable">
+              <table className="table" aria-label={copy.customerBankFileTitle}>
+                <thead><tr>
+                  <th>{copy.customerBankFileTitle}</th>
+                  <th>{copy.itemCount}</th>
+                  <th>{copy.fileChecksum}</th>
+                  {isChecker && <th>{copy.customerActionsLabel}</th>}
+                </tr></thead>
+                <tbody>
+                  {data.bankExports.map((file) => (
+                    <tr key={file.id}>
+                      <td>{file.fileFormat}</td>
+                      <td>{numbers.format(file.controlCount)}</td>
+                      <td>{file.fileHash.slice(0, 12)}...</td>
+                      {isChecker && <td><a className="btn btn-outline btn-sm" href={artifactLink('bank', file.id)}>{copy.customerDownloadBankFile}</a></td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </div>
     </div>
