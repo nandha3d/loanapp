@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { grantNidhiFinancialAuthority, revokeNidhiFinancialAuthority } from '@/lib/nidhi/authority';
+import prisma from '@/lib/db';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
+import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { deliverNidhiLocalInvitation, getNidhiInvitationMailbox } from '@/lib/nidhi/localInvitation';
 import {
   inviteNidhiStaffMember,
   listNidhiStaffAuditLogs,
@@ -22,7 +24,7 @@ const commandSchema = z.discriminatedUnion('command', [
     name: z.string().trim().min(2).max(80),
     username: z.string().trim().regex(/^[a-z0-9_.-]{3,40}$/i),
     phone: z.string().trim().regex(/^[0-9]{10,15}$/),
-    email: z.string().trim().email().optional(),
+    email: z.string().trim().email(),
     role: roleSchema,
     branchId: nidhiReference,
   }).strict(),
@@ -99,23 +101,38 @@ export async function POST(request: Request) {
   try {
     const input = parsed.data;
     if (input.command === 'inviteStaff') {
+      if (input.branchId !== result.staff.branchId) return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+      const mailbox = getNidhiInvitationMailbox(input.email);
       const invited = await inviteNidhiStaffMember(result.staff, input);
+      const inviteSent = await deliverNidhiLocalInvitation(mailbox, invited);
       return withNoStore(ok({
         userId: invited.userId,
         username: invited.username,
         role: invited.role,
         branchId: invited.branchId,
         expiresAt: invited.expiresAt,
-        inviteSent: true as const,
+        inviteSent,
       }));
     }
     if (input.command === 'reissueInvite') {
-      const reissued = await reissueNidhiStaffInvite(result.staff, input.targetUserId);
+      const target = await prisma.user.findFirst({
+        where: {
+          id: input.targetUserId, tenantId: result.staff.tenantId, appType: NIDHI_APP_TYPE, branchId: result.staff.branchId,
+          status: 'active', deletedAt: null,
+        },
+        select: { email: true },
+      });
+      if (!target) return withNoStore(fail('NIDHI_STAFF_NOT_FOUND', 404));
+      const mailbox = getNidhiInvitationMailbox(target.email);
+      const reissued = await reissueNidhiStaffInvite(result.staff, input.targetUserId, {
+        branchId: result.staff.branchId, email: mailbox.email,
+      });
+      const inviteSent = await deliverNidhiLocalInvitation(mailbox, reissued);
       return withNoStore(ok({
         userId: reissued.userId,
         username: reissued.username,
         expiresAt: reissued.expiresAt,
-        inviteSent: true as const,
+        inviteSent,
       }));
     }
     if (input.command === 'updateStaffRole') {
