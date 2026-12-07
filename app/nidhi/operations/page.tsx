@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { getDictionary } from '@/lib/i18n';
@@ -9,14 +8,14 @@ import {
   isNidhiStaffScope,
   NIDHI_LOGIN_PATH,
   NIDHI_OPERATIONS_PATH,
-  NIDHI_POLICY_PATH,
   NIDHI_PRODUCT_NAME,
-  NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
-import { buildNidhiComplianceSnapshotFromServer, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
+import { getNidhiOperationalQueueCounts } from '@/lib/nidhi/approvals';
+import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 import SignOutButton from '../SignOutButton';
+import NidhiNav from '../NidhiNav';
 
 type Search = { memberNumber?: string | string[]; fdAccount?: string | string[] };
 
@@ -29,7 +28,9 @@ export default async function NidhiOperationsPage({ searchParams }: { searchPara
 
   const dict = await getDictionary(edition.tenantId);
   const actor = await getNidhiWebPolicyActor();
-  if (!actor || actor.role !== 'superadmin' || sandboxPolicyReviewerRole(actor.userId) !== 'checker') notFound();
+  const reviewer = actor ? sandboxPolicyReviewerRole(actor.userId) : null;
+  if (!actor || !reviewer) notFound();
+  const isComplianceChecker = actor.role === 'superadmin' && reviewer === 'checker';
   const { memberNumber, fdAccount } = await searchParams;
   const memberValue = typeof memberNumber === 'string' ? memberNumber.trim() : '';
   const depositValue = typeof fdAccount === 'string' ? fdAccount.trim() : '';
@@ -54,10 +55,10 @@ export default async function NidhiOperationsPage({ searchParams }: { searchPara
     }
   }
   const asOfDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const snapshot = await buildNidhiComplianceSnapshotFromServer(
-    { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
-    asOfDate,
-  );
+  const [snapshot, queueCounts] = await Promise.all([
+    isComplianceChecker ? buildAuthoritativeEntityComplianceSnapshot(actor, asOfDate) : Promise.resolve(null),
+    getNidhiOperationalQueueCounts({ tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId }),
+  ]);
 
   return (
     <main className="nidhi-workspace app-layout--microlending">
@@ -68,22 +69,35 @@ export default async function NidhiOperationsPage({ searchParams }: { searchPara
         </div>
         <SignOutButton label={dict.nidhi.signOut} error={dict.nidhi.readError} />
       </header>
-      <nav className="nidhi-nav" aria-label={dict.nidhi.workspace}>
-        <Link className="btn btn-secondary" href={NIDHI_WORKSPACE_PATH}>
-          {dict.customersList.title}
-        </Link>
-        <Link className="btn btn-secondary" href={`${NIDHI_WORKSPACE_PATH}?view=loans`}>
-          {dict.loansList.title}
-        </Link>
-        <Link className="btn btn-secondary" href={NIDHI_OPERATIONS_PATH} aria-current="page">
-          {dict.nidhi.operationsWorkbench}
-        </Link>
-        {sandboxPolicyReviewerRole(user.id) && (
-          <Link className="btn btn-secondary" href={NIDHI_POLICY_PATH}>
-            {dict.nidhi.policyReview}
-          </Link>
-        )}
-      </nav>
+      <NidhiNav currentPath={NIDHI_OPERATIONS_PATH} reviewer={reviewer} role={actor.role} copy={dict.nidhi} branchId={actor.branchId} />
+
+      <section className="card" aria-labelledby="nidhi-ops-queue-title">
+        <div className="card-header">
+          <h2 id="nidhi-ops-queue-title">{dict.nidhi.opsQueueSummary}</h2>
+        </div>
+        <div className="nidhi-summary-grid">
+          <div className="nidhi-summary-tile">
+            <span>{dict.nidhi.pendingApprovalsCount}</span>
+            <strong>{queueCounts.pendingApprovals}</strong>
+          </div>
+          <div className="nidhi-summary-tile">
+            <span>{dict.nidhi.heldLedgerDaysCount}</span>
+            <strong>{queueCounts.heldLedgerDays}</strong>
+          </div>
+          <div className="nidhi-summary-tile">
+            <span>{dict.nidhi.unknownPayoutAttemptsCount}</span>
+            <strong>{queueCounts.unknownPayoutAttempts}</strong>
+          </div>
+          <div className="nidhi-summary-tile">
+            <span>{dict.nidhi.reviewSettlementsCount}</span>
+            <strong>{queueCounts.reviewSettlements}</strong>
+          </div>
+          <div className="nidhi-summary-tile">
+            <span>{dict.nidhi.tellerExceptionsCount}</span>
+            <strong>{queueCounts.tellerExceptions}</strong>
+          </div>
+        </div>
+      </section>
 
       <section className="card" aria-labelledby="nidhi-secured-evidence-title">
         <div className="card-header">
@@ -130,30 +144,34 @@ export default async function NidhiOperationsPage({ searchParams }: { searchPara
         <div className="card-header">
           <h2 id="nidhi-compliance-title">{dict.nidhi.complianceSnapshot}</h2>
         </div>
-        <div className="table-wrapper">
-          <table className="nidhi-table">
-            <thead>
-              <tr>
-                <th scope="col">{dict.nidhi.complianceStatus}</th>
-                <th scope="col">{dict.nidhi.rule14ReferenceDate}</th>
-                <th scope="col">{dict.nidhi.depositCap}</th>
-                <th scope="col">{dict.nidhi.requiredReserve}</th>
-                <th scope="col">{dict.nidhi.reviewReasons}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td data-label={dict.nidhi.complianceStatus}>{snapshot.overallStatus}</td>
-                <td data-label={dict.nidhi.rule14ReferenceDate}>{snapshot.expectedRule14ReferenceDate}</td>
-                <td data-label={dict.nidhi.depositCap}>{snapshot.dataAvailable ? snapshot.metrics.depositCap : dict.nidhi.policyPending}</td>
-                <td data-label={dict.nidhi.requiredReserve}>{snapshot.reserveEvidenceAvailable ? snapshot.metrics.requiredRule14Reserve : dict.nidhi.policyPending}</td>
-                <td data-label={dict.nidhi.reviewReasons}>
-                  {snapshot.reviewReasons.length ? snapshot.reviewReasons.join(', ') : 'NONE'}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        {snapshot ? (
+          <div className="table-wrapper">
+            <table className="nidhi-table">
+              <thead>
+                <tr>
+                  <th scope="col">{dict.nidhi.complianceStatus}</th>
+                  <th scope="col">{dict.nidhi.rule14ReferenceDate}</th>
+                  <th scope="col">{dict.nidhi.depositCap}</th>
+                  <th scope="col">{dict.nidhi.requiredReserve}</th>
+                  <th scope="col">{dict.nidhi.reviewReasons}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-label={dict.nidhi.complianceStatus}>{snapshot.overallStatus}</td>
+                  <td data-label={dict.nidhi.rule14ReferenceDate}>{snapshot.expectedRule14ReferenceDate}</td>
+                  <td data-label={dict.nidhi.depositCap}>{snapshot.dataAvailable ? snapshot.metrics.depositCap : dict.nidhi.policyPending}</td>
+                  <td data-label={dict.nidhi.requiredReserve}>{snapshot.reserveEvidenceAvailable ? snapshot.metrics.requiredRule14Reserve : dict.nidhi.policyPending}</td>
+                  <td data-label={dict.nidhi.reviewReasons}>
+                    {snapshot.reviewReasons.length ? snapshot.reviewReasons.join(', ') : 'NONE'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="nidhi-empty">{dict.nidhi.complianceCheckerRequired}</p>
+        )}
       </section>
 
       <section className="card" aria-labelledby="nidhi-reports-title">

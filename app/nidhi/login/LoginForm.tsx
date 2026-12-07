@@ -1,14 +1,32 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { signIn } from 'next-auth/react';
-import { NIDHI_WORKSPACE_PATH } from '@/lib/nidhi/edition';
+import {
+  NIDHI_FORGOT_PASSWORD_PATH,
+  NIDHI_RESET_PASSWORD_PATH,
+  NIDHI_WORKSPACE_PATH,
+} from '@/lib/nidhi/edition';
 
 export default function LoginForm({ copy }: {
-  copy: { username: string; password: string; code: string; signIn: string; loginError: string };
+  copy: {
+    username: string;
+    password: string;
+    code: string;
+    signIn: string;
+    loginError: string;
+    forgotPasswordLink: string;
+    resetPasswordLink: string;
+  };
 }) {
+  const [ready, setReady] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setReady(true);
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,7 +54,7 @@ export default function LoginForm({ copy }: {
   }
 
   return (
-    <form onSubmit={submit} aria-busy={pending}>
+    <form method="post" onSubmit={submit} aria-busy={pending} data-hydrated={ready ? '1' : '0'}>
       {failed && <p role="alert" className="nidhi-error">{copy.loginError}</p>}
       <div className="form-group">
         <label className="form-label" htmlFor="nidhi-username">{copy.username}</label>
@@ -50,7 +68,11 @@ export default function LoginForm({ copy }: {
         <label className="form-label" htmlFor="nidhi-code">{copy.code}</label>
         <input id="nidhi-code" name="totpCode" className="form-control" inputMode="numeric" autoComplete="one-time-code" />
       </div>
-      <button type="submit" className="btn btn-primary nidhi-submit" disabled={pending}>{copy.signIn}</button>
+      <button type="submit" className="btn btn-primary nidhi-submit" disabled={pending || !ready}>{copy.signIn}</button>
+      <div className="nidhi-auth-links">
+        <Link href={NIDHI_FORGOT_PASSWORD_PATH}>{copy.forgotPasswordLink}</Link>
+        <Link href={NIDHI_RESET_PASSWORD_PATH}>{copy.resetPasswordLink}</Link>
+      </div>
     </form>
   );
 }

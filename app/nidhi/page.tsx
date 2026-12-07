@@ -8,10 +8,11 @@ import { getDictionary } from '@/lib/i18n';
 import type { NidhiMaturityRow } from '@/lib/nidhi/deposits/maturities';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import {
-  getNidhiEdition, isNidhiStaffScope, NIDHI_DIVIDEND_PATH, NIDHI_LOGIN_PATH, NIDHI_OPERATIONS_PATH, NIDHI_POLICY_PATH,
+  getNidhiEdition, isNidhiStaffScope, NIDHI_LOGIN_PATH,
   NIDHI_PRODUCT_NAME, NIDHI_WORKSPACE_PATH,
 } from '@/lib/nidhi/edition';
 import SignOutButton from './SignOutButton';
+import NidhiNav from './NidhiNav';
 import SandboxOperationsWork from './operations/SandboxOperationsWork';
 
 type Customer = { id: string; customerCode: string; name: string; phone: string };
@@ -144,6 +145,7 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
         </div>
         <SignOutButton label={dict.nidhi.signOut} error={dict.nidhi.readError} />
       </header>
+      <NidhiNav currentPath={NIDHI_WORKSPACE_PATH} reviewer={reviewer} role={user.role} copy={dict.nidhi} branchId={activeBranch} />
       <nav className="nidhi-nav" aria-label={dict.nidhi.workspace}>
         <Link className="btn btn-secondary" href={href('customers', activeBranch)} aria-current={resource === 'customers' ? 'page' : undefined}>
           {dict.customersList.title}
@@ -172,17 +174,9 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
         {mayReadMembers && <Link className="btn btn-secondary" href={href('share-lifecycle', activeBranch)} aria-current={shareLifecycle ? 'page' : undefined}>
           {dict.nidhi.shareLifecycle}
         </Link>}
-        {mayReadMembers && shareLifecycle && activeBranch && process.env.NODE_ENV !== 'production' &&
-          <Link className="btn btn-primary" href={`${NIDHI_DIVIDEND_PATH}?branch=${encodeURIComponent(activeBranch)}`}>{dict.nidhi.dividendPayments}</Link>}
         <Link className="btn btn-secondary" href={href('loans', activeBranch)} aria-current={loans ? 'page' : undefined}>
           {dict.loansList.title}
         </Link>
-        <Link className="btn btn-secondary" href={NIDHI_OPERATIONS_PATH}>
-          {dict.nidhi.operationsWorkbench}
-        </Link>
-        {sandboxPolicyReviewerRole(user.id) && <Link className="btn btn-secondary" href={NIDHI_POLICY_PATH}>
-          {dict.nidhi.policyReview}
-        </Link>}
       </nav>
       <section className="card" aria-labelledby="nidhi-directory-title">
         <div className="card-header"><h2 id="nidhi-directory-title">{heading}</h2></div>

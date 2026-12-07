@@ -1,0 +1,332 @@
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { hash } from 'bcryptjs';
+import { getNidhiEdition, NIDHI_APP_TYPE } from '../lib/nidhi/edition';
+import {
+  buildSandboxLedgerMatrixSummary,
+  ensureNidhiSandboxCoaAndPeriodInTx,
+} from '../lib/nidhi/activation';
+
+const PRE_NIDHI_BASELINE_COMMIT = '0c1a856961597d55fd136bc0b8cdef707f36ddd5';
+const FIRST_NIDHI_MIGRATION = '20261203170000_nidhi_policy_governance';
+const SCHEMA_PATH = 'prisma/schema.prisma';
+const require = createRequire(import.meta.url);
+
+function loadEnvLocalIfPresent() {
+  for (const candidate of ['.env', '.env.local']) {
+    if (!existsSync(candidate)) continue;
+    const raw = require('node:fs').readFileSync(candidate, 'utf8') as string;
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      if (process.env[key] !== undefined) continue;
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      process.env[key] = val;
+    }
+  }
+}
+
+async function applyOrVerifyMigrations(prismaCli: string) {
+  const { default: prisma } = await import('../lib/db');
+  let tableCount = BigInt(0);
+  try {
+    const [row] = await prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*) AS count FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()`;
+    tableCount = row?.count ?? BigInt(0);
+  } finally {
+    await prisma.$disconnect();
+  }
+
+  const runPrisma = (...args: string[]) =>
+    execFileSync(process.execPath, [prismaCli, ...args], { stdio: 'inherit', env: process.env });
+
+  if (tableCount === BigInt(0)) {
+    const migrations = readdirSync('prisma/migrations', { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^\d{14}_nidhi_[a-z0-9_]+$/.test(entry.name) && entry.name >= FIRST_NIDHI_MIGRATION)
+      .map((entry) => entry.name)
+      .sort();
+    if (migrations[0] !== FIRST_NIDHI_MIGRATION) {
+      throw new Error('NIDHI_GOVERNANCE_MIGRATION_MISSING');
+    }
+    const priorSchema = execFileSync('git', ['show', `${PRE_NIDHI_BASELINE_COMMIT}:${SCHEMA_PATH}`], { encoding: 'utf8' });
+    const folder = mkdtempSync(join(tmpdir(), 'nidhi-provision-'));
+    const baselineSchema = join(folder, 'schema.prisma');
+    const baselineSql = join(folder, 'baseline.sql');
+    try {
+      writeFileSync(baselineSchema, priorSchema, 'utf8');
+      const ddl = execFileSync(
+        process.execPath,
+        [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', baselineSchema, '--script'],
+        { encoding: 'utf8', env: process.env },
+      );
+      writeFileSync(baselineSql, ddl, 'utf8');
+      runPrisma('db', 'execute', '--schema', SCHEMA_PATH, '--file', baselineSql);
+      for (const migration of migrations) {
+        console.log(`Applying migration ${migration}`);
+        runPrisma('db', 'execute', '--schema', SCHEMA_PATH, '--file', `prisma/migrations/${migration}/migration.sql`);
+      }
+    } finally {
+      rmSync(baselineSql, { force: true });
+      rmSync(baselineSchema, { force: true });
+      rmdirSync(folder);
+    }
+  } else {
+    console.log(`Existing schema detected (${tableCount.toString()} tables); skipping fresh SQL seed DDL.`);
+  }
+
+  runPrisma('migrate', 'diff', '--from-schema-datasource', SCHEMA_PATH, '--to-schema-datamodel', SCHEMA_PATH, '--exit-code');
+  runPrisma('validate', '--schema', SCHEMA_PATH);
+}
+
+async function seedSandboxData(tenantId: string) {
+  const { default: prisma } = await import('../lib/db');
+  const checkerPassOverride = process.env.NIDHI_SANDBOX_CHECKER_PASSWORD?.trim();
+  const makerPassOverride = process.env.NIDHI_SANDBOX_MAKER_PASSWORD?.trim();
+  let generatedCheckerPass: string | null = null;
+  let generatedMakerPass: string | null = null;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.tenant.upsert({
+        where: { id: tenantId },
+        update: { status: 'active', deletedAt: null },
+        create: { id: tenantId, slug: tenantId, name: 'NidhiCore Sandbox', status: 'active' },
+      });
+
+      await tx.tenantSubscription.upsert({
+        where: { tenantId },
+        update: {
+          status: 'active',
+          plan: 'pro',
+          premiumAccountingEnabled: true,
+          enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+        },
+        create: {
+          tenantId,
+          status: 'active',
+          plan: 'pro',
+          premiumAccountingEnabled: true,
+          enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+        },
+      });
+
+      let checker = await tx.user.findUnique({
+        where: { tenantId_username: { tenantId, username: 'nidhi_checker' } },
+      });
+      if (!checker) {
+        const plain = checkerPassOverride || `Chk#${randomBytes(6).toString('hex')}`;
+        if (!checkerPassOverride) generatedCheckerPass = plain;
+        checker = await tx.user.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            role: 'superadmin',
+            name: 'Nidhi Sandbox Checker',
+            username: 'nidhi_checker',
+            phone: '9000000902',
+            email: 'nidhi-checker@sandbox.local',
+            passwordHash: await hash(plain, 12),
+            status: 'active',
+          },
+        });
+      }
+
+      const branch = await tx.branch.upsert({
+        where: { tenantId_code: { tenantId, code: 'HO' } },
+        update: {
+          status: 'active',
+          deletedAt: null,
+          enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+          superadminId: checker.id,
+        },
+        create: {
+          tenantId,
+          name: 'Head Office (Sandbox)',
+          code: 'HO',
+          status: 'active',
+          enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+          superadminId: checker.id,
+        },
+      });
+
+      if (checker.branchId !== branch.id) {
+        checker = await tx.user.update({
+          where: { id: checker.id },
+          data: { branchId: branch.id },
+        });
+      }
+
+      let maker = await tx.user.findUnique({
+        where: { tenantId_username: { tenantId, username: 'nidhi_maker' } },
+      });
+      if (!maker) {
+        const plain = makerPassOverride || `Mkr#${randomBytes(6).toString('hex')}`;
+        if (!makerPassOverride) generatedMakerPass = plain;
+        maker = await tx.user.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: branch.id,
+            role: 'admin',
+            name: 'Nidhi Sandbox Maker',
+            username: 'nidhi_maker',
+            phone: '9000000901',
+            email: 'nidhi-maker@sandbox.local',
+            passwordHash: await hash(plain, 12),
+            status: 'active',
+          },
+        });
+      }
+
+      const accounting = await ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, NIDHI_APP_TYPE);
+
+      const now = new Date();
+      let policyVersion = await tx.nidhiPolicyVersion.findFirst({
+        where: { tenantId, appType: NIDHI_APP_TYPE, appliesFrom: { lte: now }, appliesUntil: { gt: now }, approval: { isNot: null } },
+        orderBy: { appliesFrom: 'desc' },
+      });
+      if (!policyVersion) {
+        const versionCode = 'NIDHI-SANDBOX-V1';
+        policyVersion = await tx.nidhiPolicyVersion.findFirst({
+          where: { tenantId, appType: NIDHI_APP_TYPE, versionCode },
+        });
+        if (!policyVersion) {
+          policyVersion = await tx.nidhiPolicyVersion.create({
+            data: {
+              tenantId,
+              appType: NIDHI_APP_TYPE,
+              versionCode,
+              legalEntityRef: 'nidhicore-sandbox-entity',
+              legalRegime: 'NIDHI_RULES_2014',
+              sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
+                ruleId: `N${String(idx + 1).padStart(2, '0')}`,
+                url: 'https://example.invalid/nidhi-rules-2014',
+                section: `Synthetic sandbox citation N${String(idx + 1).padStart(2, '0')}`,
+              })),
+              evidenceHash: 'a'.repeat(64),
+              appliesFrom: new Date(Date.now() - 86_400_000),
+              appliesUntil: new Date(Date.now() + 365 * 86_400_000),
+              makerId: maker.id,
+              makerBranchId: branch.id,
+              approval: {
+                create: {
+                  checkerId: checker.id,
+                  checkerBranchId: branch.id,
+                  signedEvidenceHash: 'a'.repeat(64),
+                  approvedAt: new Date(Date.now() - 3_600_000),
+                },
+              },
+            },
+          });
+        }
+      }
+
+      const defaultTerms = [
+        { collateralClass: 'GOLD', maxLtvPct: '75.00', maxTenureMonths: 12, maxRateSpreadPct: '2.00', memberExposureCap: '500000.00', maxValuationAgeDays: 30, requireFirstNamedJointHolder: true },
+        { collateralClass: 'PROPERTY', maxLtvPct: '50.00', maxTenureMonths: 60, maxRateSpreadPct: '2.00', memberExposureCap: '1000000.00', maxValuationAgeDays: 90, requireFirstNamedJointHolder: true },
+        { collateralClass: 'FD_LIEN', maxLtvPct: '75.00', maxTenureMonths: 36, maxRateSpreadPct: '2.00', memberExposureCap: '1000000.00', maxValuationAgeDays: 90, requireFirstNamedJointHolder: true },
+      ] as const;
+
+      for (const spec of defaultTerms) {
+        const existingTerms = await tx.nidhiLendingPolicyTerms.findUnique({
+          where: {
+            tenantId_appType_policyVersionId_collateralClass: {
+              tenantId,
+              appType: NIDHI_APP_TYPE,
+              policyVersionId: policyVersion.id,
+              collateralClass: spec.collateralClass,
+            },
+          },
+        });
+        if (!existingTerms) {
+          await tx.nidhiLendingPolicyTerms.create({
+            data: {
+              tenantId,
+              appType: NIDHI_APP_TYPE,
+              policyVersionId: policyVersion.id,
+              ...spec,
+              evidenceHash: 'b'.repeat(64),
+              makerId: maker.id,
+              checkerId: checker.id,
+              approvedAt: new Date(Date.now() - 3_600_000),
+            },
+          });
+        }
+      }
+
+      const matrixSummary = buildSandboxLedgerMatrixSummary();
+      return {
+        tenantId,
+        branchId: branch.id,
+        branchCode: branch.code,
+        checkerId: checker.id,
+        checkerUsername: checker.username,
+        generatedCheckerPass,
+        makerId: maker.id,
+        makerUsername: maker.username,
+        generatedMakerPass,
+        policyVersionId: policyVersion.id,
+        accounting,
+        ledgerMatrixSha256: matrixSummary.sha256,
+        productionExecutionDisabled: true as const,
+      };
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+async function main() {
+  loadEnvLocalIfPresent();
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('NIDHI_SANDBOX_PROVISION_PROHIBITED_IN_PRODUCTION');
+  }
+  const edition = getNidhiEdition();
+  if (!edition) {
+    throw new Error('NIDHI_CORE_EDITION_ENV_REQUIRED');
+  }
+  const prismaCli = require.resolve('prisma');
+  execFileSync(process.execPath, [prismaCli, 'generate', '--schema', SCHEMA_PATH], { stdio: 'inherit', env: process.env });
+  await applyOrVerifyMigrations(prismaCli);
+  const summary = await seedSandboxData(edition.tenantId);
+
+  console.log('\n=== NidhiCore Sandbox Provisioning Complete ===');
+  console.log(JSON.stringify({
+    tenantId: summary.tenantId,
+    branchId: summary.branchId,
+    branchCode: summary.branchCode,
+    policyVersionId: summary.policyVersionId,
+    accounting: summary.accounting,
+    productionExecutionDisabled: summary.productionExecutionDisabled,
+    checker: { id: summary.checkerId, username: summary.checkerUsername, initialPasswordPrinted: Boolean(summary.generatedCheckerPass) },
+    maker: { id: summary.makerId, username: summary.makerUsername, initialPasswordPrinted: Boolean(summary.generatedMakerPass) },
+  }, null, 2));
+  if (summary.generatedCheckerPass || summary.generatedMakerPass) {
+    console.log('\nInitial generated credentials (stored hashed; printed once):');
+    if (summary.generatedCheckerPass) console.log(`  nidhi_checker: ${summary.generatedCheckerPass}`);
+    if (summary.generatedMakerPass) console.log(`  nidhi_maker:   ${summary.generatedMakerPass}`);
+  }
+  console.log('\nRecommended sandbox environment variables:');
+  console.log(`  DEPLOYMENT_EDITION=NIDHI_CORE`);
+  console.log(`  NIDHI_ENVIRONMENT=sandbox`);
+  console.log(`  NIDHI_TENANT_ID=${edition.tenantId}`);
+  console.log(`  NIDHI_ORIGIN=${edition.origin}`);
+  console.log(`  NIDHI_POLICY_MAKER_ID=${summary.makerId}`);
+  console.log(`  NIDHI_POLICY_CHECKER_ID=${summary.checkerId}`);
+  console.log(`  NIDHI_SANDBOX_LEDGER_MATRIX_SHA256=${summary.ledgerMatrixSha256}`);
+}
+
+main().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : 'NIDHI_SANDBOX_PROVISION_FAILED');
+  process.exitCode = 1;
+});

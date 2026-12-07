@@ -1,0 +1,281 @@
+import prisma from '@/lib/db';
+import { issueNidhiRecoveryTokenInTx } from '@/lib/nidhi/authRecovery';
+import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_RESET_PASSWORD_PATH } from '@/lib/nidhi/edition';
+import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+
+export const NIDHI_ALLOWED_STAFF_ROLES = ['superadmin', 'admin', 'agent'] as const;
+export type NidhiStaffRole = (typeof NIDHI_ALLOWED_STAFF_ROLES)[number];
+
+type SuperadminActor = {
+  tenantId: string;
+  appType: string;
+  role: string;
+  userId: string;
+};
+
+function assertSuperadminActor(actor: SuperadminActor) {
+  const edition = getNidhiEdition();
+  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
+  }
+  return edition;
+}
+
+export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
+  const edition = assertSuperadminActor(actor);
+  const [staff, branches] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
+        deletedAt: null,
+      },
+      orderBy: [{ createdAt: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        phone: true,
+        email: true,
+        role: true,
+        status: true,
+        branchId: true,
+        passwordHash: true,
+        branch: { select: { id: true, name: true, code: true } },
+      },
+    }),
+    prisma.branch.findMany({
+      where: { tenantId: edition.tenantId, status: 'active', deletedAt: null },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, code: true },
+    }),
+  ]);
+
+  return {
+    staff: staff.map((u) => ({
+      id: u.id,
+      name: u.name,
+      username: u.username,
+      phone: u.phone,
+      email: u.email,
+      role: u.role,
+      status: u.status,
+      branchId: u.branchId,
+      branchLabel: u.branch ? `${u.branch.name}${u.branch.code ? ` (${u.branch.code})` : ''}` : '-',
+      hasPassword: Boolean(u.passwordHash),
+      reviewerTag: sandboxPolicyReviewerRole(u.id),
+    })),
+    branches,
+  };
+}
+
+export async function inviteNidhiStaffMember(
+  actor: SuperadminActor,
+  input: {
+    name: string;
+    username: string;
+    phone: string;
+    email?: string;
+    role: NidhiStaffRole;
+    branchId: string;
+  },
+) {
+  const edition = assertSuperadminActor(actor);
+  const name = input.name.trim();
+  const username = input.username.trim();
+  const phone = input.phone.trim();
+  const email = input.email?.trim().toLowerCase() || null;
+  if (!name || !/^[a-z0-9_.-]{3,40}$/i.test(username) || !/^[0-9]{10,15}$/.test(phone)) {
+    throw new Error('NIDHI_STAFF_INPUT_INVALID');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const branch = await tx.branch.findFirst({
+      where: { id: input.branchId, tenantId: edition.tenantId, status: 'active', deletedAt: null },
+      select: { id: true },
+    });
+    if (!branch) throw new Error('NIDHI_BRANCH_NOT_FOUND');
+
+    const conflict = await tx.user.findFirst({
+      where: {
+        tenantId: edition.tenantId,
+        OR: [
+          { username },
+          { phone },
+          ...(email ? [{ email }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (conflict) throw new Error('NIDHI_STAFF_CONFLICT');
+
+    const created = await tx.user.create({
+      data: {
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: branch.id,
+        name,
+        username,
+        phone,
+        email,
+        role: input.role,
+        passwordHash: null,
+        status: 'active',
+      },
+      select: { id: true, username: true, role: true, branchId: true },
+    });
+
+    const invite = await issueNidhiRecoveryTokenInTx(tx, {
+      tenantId: edition.tenantId,
+      userId: created.id,
+      kind: 'invite',
+      issuedBy: actor.userId,
+      ttlMinutes: 1440,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_staff_created',
+        entityType: 'user',
+        entityId: created.id,
+        newValue: JSON.stringify(created),
+      },
+    });
+
+    return {
+      userId: created.id,
+      username: created.username,
+      role: created.role,
+      branchId: created.branchId,
+      inviteCode: invite.code,
+      expiresAt: invite.expiresAt,
+      invitePath: `${NIDHI_RESET_PASSWORD_PATH}?identifier=${encodeURIComponent(created.username)}&code=${encodeURIComponent(invite.code)}`,
+    };
+  });
+}
+
+export async function updateNidhiStaffRole(
+  actor: SuperadminActor,
+  input: { targetUserId: string; role: NidhiStaffRole; branchId: string },
+) {
+  const edition = assertSuperadminActor(actor);
+  if (input.targetUserId === actor.userId && input.role !== 'superadmin') {
+    throw new Error('NIDHI_SELF_DEMOTION_FORBIDDEN');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const branch = await tx.branch.findFirst({
+      where: { id: input.branchId, tenantId: edition.tenantId, status: 'active', deletedAt: null },
+      select: { id: true },
+    });
+    if (!branch) throw new Error('NIDHI_BRANCH_NOT_FOUND');
+
+    const target = await tx.user.findFirst({
+      where: {
+        id: input.targetUserId,
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
+        deletedAt: null,
+      },
+      select: { id: true, role: true, branchId: true },
+    });
+    if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
+
+    const updated = await tx.user.update({
+      where: { id: target.id },
+      data: { role: input.role, branchId: branch.id },
+      select: { id: true, role: true, branchId: true },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_staff_role_updated',
+        entityType: 'user',
+        entityId: updated.id,
+        oldValue: JSON.stringify({ role: target.role, branchId: target.branchId }),
+        newValue: JSON.stringify({ role: updated.role, branchId: updated.branchId }),
+      },
+    });
+    return updated;
+  });
+}
+
+export async function toggleNidhiStaffStatus(actor: SuperadminActor, targetUserId: string) {
+  const edition = assertSuperadminActor(actor);
+  if (targetUserId === actor.userId) {
+    throw new Error('NIDHI_SELF_DEACTIVATION_FORBIDDEN');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const target = await tx.user.findFirst({
+      where: {
+        id: targetUserId,
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
+        deletedAt: null,
+      },
+      select: { id: true, status: true },
+    });
+    if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
+
+    const nextStatus = target.status === 'active' ? 'inactive' : 'active';
+    const updated = await tx.user.update({
+      where: { id: target.id },
+      data: { status: nextStatus },
+      select: { id: true, status: true },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_staff_status_updated',
+        entityType: 'user',
+        entityId: updated.id,
+        oldValue: target.status,
+        newValue: updated.status,
+      },
+    });
+    return updated;
+  });
+}
+
+export async function reissueNidhiStaffInvite(actor: SuperadminActor, targetUserId: string) {
+  const edition = assertSuperadminActor(actor);
+  return prisma.$transaction(async (tx) => {
+    const target = await tx.user.findFirst({
+      where: {
+        id: targetUserId,
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
+        status: 'active',
+        deletedAt: null,
+      },
+      select: { id: true, username: true },
+    });
+    if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
+
+    const invite = await issueNidhiRecoveryTokenInTx(tx, {
+      tenantId: edition.tenantId,
+      userId: target.id,
+      kind: 'invite',
+      issuedBy: actor.userId,
+      ttlMinutes: 1440,
+    });
+    return {
+      userId: target.id,
+      username: target.username,
+      inviteCode: invite.code,
+      expiresAt: invite.expiresAt,
+      invitePath: `${NIDHI_RESET_PASSWORD_PATH}?identifier=${encodeURIComponent(target.username)}&code=${encodeURIComponent(invite.code)}`,
+    };
+  });
+}

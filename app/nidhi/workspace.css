@@ -59,6 +59,83 @@
 .nidhi-policy-item > .nidhi-search { min-width: 0; }
 .nidhi-filter select { max-width: 100%; }
 
+.nidhi-work-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.nidhi-form-card {
+  display: grid;
+  gap: .75rem;
+  align-content: start;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.nidhi-form-card h3 {
+  font-size: 1.05rem;
+  margin-bottom: .15rem;
+}
+
+.nidhi-field {
+  display: grid;
+  gap: .3rem;
+  font-weight: 600;
+}
+
+.nidhi-denom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  gap: .5rem;
+}
+
+.nidhi-status {
+  padding: .75rem 1rem;
+  margin-inline: 1rem;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius);
+  background: var(--primary-tint);
+  color: var(--text);
+}
+
+.nidhi-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: .75rem;
+  padding: 1rem;
+}
+
+.nidhi-summary-tile {
+  display: grid;
+  gap: .25rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.nidhi-summary-tile span {
+  font-size: .85rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-summary-tile strong {
+  font-size: 1.25rem;
+}
+
+.nidhi-auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-top: 1rem;
+  font-size: .9rem;
+}
+
 @media (max-width: 480px) {
   .nidhi-filter label { width: 100%; min-width: 0; }
   .nidhi-filter .btn { width: 100%; justify-content: center; }
