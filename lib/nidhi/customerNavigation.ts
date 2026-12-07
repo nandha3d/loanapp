@@ -1,5 +1,6 @@
 import type { getDictionarySync } from '@/lib/i18n';
 import {
+  NIDHI_CUSTOMER_ACCOUNTING_PATH,
   NIDHI_CUSTOMER_APP_PATH,
   NIDHI_CUSTOMER_COLLECTIONS_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
@@ -20,6 +21,7 @@ export type NidhiCustomerCapabilities = {
   viewLending: boolean;
   viewCollections: boolean;
   viewTeller: boolean;
+  viewFinance: boolean;
   manageProfile: boolean;
   adminStaff: boolean;
   adminCompany: boolean;
@@ -55,6 +57,13 @@ export function getNidhiCustomerNavigation(
   }
   if (mainItems.length > 0) {
     sections.push({ label: dict.sidebar.sections.main, items: mainItems });
+  }
+  const insightsItems = [];
+  if (capabilities.viewFinance) {
+    insightsItems.push({ href: NIDHI_CUSTOMER_ACCOUNTING_PATH + scopeQuery, label: dict.nidhi.customerNavAccounting, icon: 'account_balance' });
+  }
+  if (insightsItems.length > 0) {
+    sections.push({ label: dict.sidebar.sections.insights, items: insightsItems });
   }
   const managementItems = [];
   if (capabilities.adminStaff) {

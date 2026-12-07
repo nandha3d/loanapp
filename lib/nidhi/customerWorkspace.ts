@@ -57,6 +57,7 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
         viewLending: true as const,
         viewCollections: true as const,
         viewTeller: true as const,
+        viewFinance: true as const,
         manageProfile: true as const,
         adminStaff: staff.role === 'superadmin',
         adminCompany: staff.role === 'superadmin',
