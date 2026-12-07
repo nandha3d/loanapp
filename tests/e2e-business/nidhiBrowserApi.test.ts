@@ -1377,8 +1377,9 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await invitedPage.click('button[type="submit"]');
     await invitedPage.waitForSelector('.nidhi-status', { timeout: 15_000 });
 
-    await invitedPage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
-    await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    const backToSignIn = getDictionarySync('en').nidhi.backToSignIn;
+    await invitedPage.getByRole('link', { name: backToSignIn }).click();
+    await invitedPage.waitForSelector('form[data-hydrated="1"] #nidhi-username', { timeout: 15_000 });
     await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
     await invitedPage.fill('#nidhi-password', 'NidhiInvitePass#2026');
     await Promise.all([
@@ -1389,7 +1390,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     // Forgot-password recovery flow via UI form + verify prior session is revoked
     const staleCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const stalePage = await staleCtx.newPage();
-    await stalePage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await stalePage.goto(`${origin}/nidhi/login`, { waitUntil: 'domcontentloaded' });
     await stalePage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await stalePage.fill('#nidhi-username', 'e2e_invited_staff');
     await stalePage.fill('#nidhi-password', 'NidhiInvitePass#2026');
@@ -1398,7 +1399,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       stalePage.click('button[type="submit"]'),
     ]);
 
-    await invitedPage.goto(`${origin}/nidhi/forgot-password`, { waitUntil: 'networkidle' });
+    await invitedPage.goto(`${origin}/nidhi/forgot-password`, { waitUntil: 'domcontentloaded' });
     await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await invitedPage.fill('#nidhi-fp-identifier', 'e2e_invited_staff');
     await invitedPage.click('button[type="submit"]');
@@ -1406,14 +1407,14 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const fpNotice = await invitedPage.textContent('.nidhi-status');
     const codeMatch = fpNotice?.match(/\(([A-F0-9]{12})\)/);
     assert.ok(codeMatch, `Expected sandbox recovery code in notice: ${fpNotice}`);
-    await invitedPage.goto(`${origin}/nidhi/reset-password?identifier=e2e_invited_staff&code=${codeMatch[1]}`, { waitUntil: 'networkidle' });
+    await invitedPage.goto(`${origin}/nidhi/reset-password?identifier=e2e_invited_staff&code=${codeMatch[1]}`, { waitUntil: 'domcontentloaded' });
     await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await invitedPage.fill('#nidhi-rp-password', 'NidhiRecoveredPass#2026');
     await invitedPage.click('button[type="submit"]');
     await invitedPage.waitForSelector('.nidhi-status', { timeout: 15_000 });
 
     // Prior session must be rejected after password reset
-    await stalePage.goto(`${origin}/nidhi`, { waitUntil: 'networkidle' });
+    await stalePage.goto(`${origin}/nidhi`, { waitUntil: 'domcontentloaded' });
     assert.ok(stalePage.url().includes('/nidhi/login'), `Expected stale session redirect to login, got ${stalePage.url()}`);
     await staleCtx.close();
 
@@ -1453,8 +1454,8 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const grantId = grantAuthRes.body.data.id as string;
 
     // Sign in with recovered password and verify DB-granted maker authority works on /api/nidhi/loans
-    await invitedPage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
-    await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    await invitedPage.getByRole('link', { name: backToSignIn }).click();
+    await invitedPage.waitForSelector('form[data-hydrated="1"] #nidhi-username', { timeout: 15_000 });
     await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
     await invitedPage.fill('#nidhi-password', 'NidhiRecoveredPass#2026');
     await Promise.all([
