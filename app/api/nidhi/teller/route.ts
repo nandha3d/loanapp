@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import prisma from '@/lib/db';
 import { nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiEdition } from '@/lib/nidhi/edition';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import {
   approveNidhiCashVarianceAndCloseInTx,
   executeNidhiBusinessDayCloseInTx,
@@ -66,7 +66,11 @@ export async function POST(request: Request) {
   if (!parsed.success) return fail('NIDHI_TELLER_COMMAND_INVALID', 400);
 
   const input = parsed.data;
-  const role = sandboxPolicyReviewerRole(actor.userId);
+  const role = await resolveNidhiAuthorityRole({
+    tenantId: actor.tenantId,
+    branchId: actor.branchId,
+    userId: actor.userId,
+  });
   if (!role) return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
   if (
     (input.command === 'executeDayClose' ||

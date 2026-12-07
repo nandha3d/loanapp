@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getCurrentLanguage, getDictionarySync } from '@/lib/i18n';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiEdition, NIDHI_POLICY_PATH, NIDHI_WORKSPACE_PATH } from '@/lib/nidhi/edition';
-import { listSandboxPolicyVersions, sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { listSandboxPolicyVersions } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 import NidhiNav from '../NidhiNav';
 import ApprovePolicyForm from './ApprovePolicyForm';
@@ -13,8 +14,15 @@ export default async function NidhiPolicyPage() {
   if (!edition || !actor) notFound();
   const language = await getCurrentLanguage(edition.tenantId);
   const dict = getDictionarySync(language);
-  const versions = await listSandboxPolicyVersions(actor);
-  const canApprove = sandboxPolicyReviewerRole(actor.userId) === 'checker';
+  const [versions, reviewer] = await Promise.all([
+    listSandboxPolicyVersions(actor),
+    resolveNidhiAuthorityRole({
+      tenantId: actor.tenantId,
+      branchId: actor.branchId,
+      userId: actor.userId,
+    }),
+  ]);
+  const canApprove = reviewer === 'checker';
   const dates = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
 
   return (
@@ -26,7 +34,7 @@ export default async function NidhiPolicyPage() {
         </div>
         <Link href={NIDHI_WORKSPACE_PATH} className="btn btn-secondary">{dict.nidhi.workspace}</Link>
       </header>
-      <NidhiNav currentPath={NIDHI_POLICY_PATH} reviewer={sandboxPolicyReviewerRole(actor.userId)} role={actor.role} copy={dict.nidhi} branchId={actor.branchId} />
+      <NidhiNav currentPath={NIDHI_POLICY_PATH} reviewer={reviewer} role={actor.role} copy={dict.nidhi} branchId={actor.branchId} />
       <section className="card nidhi-policy-list">
         {versions.length === 0 && <p className="nidhi-empty">{dict.nidhi.noPolicyVersions}</p>}
         {versions.map((version) => {

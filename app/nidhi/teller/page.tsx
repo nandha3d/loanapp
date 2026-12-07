@@ -11,7 +11,7 @@ import {
   NIDHI_PRODUCT_NAME,
   NIDHI_TELLER_PATH,
 } from '@/lib/nidhi/edition';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import SignOutButton from '../SignOutButton';
 import NidhiNav from '../NidhiNav';
 import TellerWork from './TellerWork';
@@ -24,7 +24,11 @@ export default async function NidhiTellerPage() {
   if (!user?.id || !isNidhiStaffScope(edition, user) || !user.branchId) redirect(NIDHI_LOGIN_PATH);
 
   const dict = await getDictionary(edition.tenantId);
-  const reviewer = sandboxPolicyReviewerRole(user.id);
+  const reviewer = await resolveNidhiAuthorityRole({
+    tenantId: user.tenantId,
+    branchId: user.branchId,
+    userId: user.id,
+  });
   const today = formatBusinessDate(new Date());
 
   const [sessions, cheques] = await Promise.all([

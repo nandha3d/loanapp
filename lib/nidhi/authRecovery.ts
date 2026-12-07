@@ -1,12 +1,14 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '@/lib/db';
 import { getNidhiEdition, NIDHI_APP_TYPE, NIDHI_PRODUCT_NAME } from '@/lib/nidhi/edition';
 import { sendEmail } from '@/lib/notify/channels/email';
+import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 const RECOVERY_KEY_PREFIX = 'nidhi_recovery:';
+const SESSION_REVOKED_KEY_PREFIX = 'nidhi_session_revoked_at:';
 const STAFF_ROLES = ['superadmin', 'admin', 'agent'] as const;
 
 type RecoveryKind = 'reset' | 'invite';
@@ -138,7 +140,10 @@ export async function requestNidhiPasswordReset(req: Request, identifierRaw: str
     ).catch(() => null);
   }
 
-  if (process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE === '1') {
+  if (
+    process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE === '1' &&
+    (process.env.NODE_ENV === 'test' || process.env.NIDHI_ISOLATED_TEST_MODE === '1')
+  ) {
     return { sent: true as const, sandboxCode: issued.code };
   }
   return { sent: true as const };
@@ -185,47 +190,81 @@ export async function completeNidhiPasswordReset(
   if (!user) throw new Error('NIDHI_RECOVERY_CODE_INVALID');
 
   const key = `${RECOVERY_KEY_PREFIX}${user.id}`;
-  const setting = await prisma.appSetting.findUnique({
-    where: { tenantId_key: { tenantId: edition.tenantId, key } },
-    select: { id: true, value: true },
-  });
-  if (!setting) throw new Error('NIDHI_RECOVERY_CODE_INVALID');
-
-  let parsed: StoredRecoveryRecord | null = null;
-  try {
-    parsed = JSON.parse(setting.value) as StoredRecoveryRecord;
-  } catch {
-    parsed = null;
-  }
-  if (!parsed || !parsed.tokenHash || !parsed.expiresAt || new Date(parsed.expiresAt) <= new Date()) {
-    throw new Error('NIDHI_RECOVERY_CODE_EXPIRED');
-  }
-
   const submittedHash = hashRecoveryCode(user.id, code);
-  if (!constantTimeHexEqual(submittedHash, parsed.tokenHash)) {
-    throw new Error('NIDHI_RECOVERY_CODE_INVALID');
-  }
-
   const passwordHash = await hash(input.newPassword, 12);
-  await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: user.id },
-      data: { passwordHash },
-    });
-    await tx.appSetting.deleteMany({
-      where: { tenantId: edition.tenantId, key },
-    });
-    await tx.auditLog.create({
-      data: {
+
+  await prisma.$transaction(
+    async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: string; value: string }>>`
+        SELECT id, value
+        FROM app_settings
+        WHERE tenant_id = ${edition.tenantId} AND \`key\` = ${key}
+        FOR UPDATE
+      `;
+      const setting = rows[0];
+      if (!setting) throw new Error('NIDHI_RECOVERY_CODE_INVALID');
+
+      let parsed: StoredRecoveryRecord | null = null;
+      try {
+        parsed = JSON.parse(setting.value) as StoredRecoveryRecord;
+      } catch {
+        parsed = null;
+      }
+      const now = new Date();
+      if (!parsed || !parsed.tokenHash || !parsed.expiresAt || new Date(parsed.expiresAt) <= now) {
+        throw new Error('NIDHI_RECOVERY_CODE_EXPIRED');
+      }
+      if (!constantTimeHexEqual(submittedHash, parsed.tokenHash)) {
+        throw new Error('NIDHI_RECOVERY_CODE_INVALID');
+      }
+
+      const consumed = await tx.appSetting.deleteMany({
+        where: { id: setting.id, tenantId: edition.tenantId, key, value: setting.value },
+      });
+      if (consumed.count !== 1) {
+        throw new Error('NIDHI_RECOVERY_CODE_ALREADY_USED');
+      }
+
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash },
+      });
+
+      await revokeAllSessionsForUser(tx, {
         tenantId: edition.tenantId,
         userId: user.id,
-        action: parsed.kind === 'invite' ? 'nidhi_staff_invite_accepted' : 'nidhi_password_reset_completed',
-        entityType: 'user',
-        entityId: user.id,
-        newValue: JSON.stringify({ username: user.username, kind: parsed.kind }),
-      },
-    });
-  });
+        now,
+      });
+
+      const revokedKey = `${SESSION_REVOKED_KEY_PREFIX}${user.id}`;
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId: edition.tenantId, key: revokedKey } },
+        update: { value: String(now.getTime()), group: 'nidhi_auth' },
+        create: {
+          tenantId: edition.tenantId,
+          key: revokedKey,
+          value: String(now.getTime()),
+          group: 'nidhi_auth',
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId: edition.tenantId,
+          userId: user.id,
+          action: parsed.kind === 'invite' ? 'nidhi_staff_invite_accepted' : 'nidhi_password_reset_completed',
+          entityType: 'user',
+          entityId: user.id,
+          newValue: JSON.stringify({
+            username: user.username,
+            kind: parsed.kind,
+            sessionsRevokedAt: now.toISOString(),
+          }),
+        },
+      });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
 
   return { reset: true as const, username: user.username };
 }

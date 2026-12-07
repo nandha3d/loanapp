@@ -8,6 +8,7 @@ import {
 } from '@/lib/nidhi/banking/bankReconciliation';
 import { accrualCorrectionInputSchema, quoteNidhiAccrualCorrection } from '@/lib/nidhi/deposits/accrualCorrections';
 import { quoteNidhiSettlement, quoteSettlementInputSchema } from '@/lib/nidhi/deposits/settlement';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiEdition } from '@/lib/nidhi/edition';
 import {
   approveNidhiPayoutBatch,
@@ -15,7 +16,6 @@ import {
   previewNidhiPeriodicPayouts,
   previewPayoutsSchema,
 } from '@/lib/nidhi/payouts/payoutEngine';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -71,7 +71,11 @@ export async function POST(request: Request) {
   if (!parsed.success) return fail('NIDHI_OPERATIONS_COMMAND_INVALID', 400);
 
   const input = parsed.data;
-  const role = sandboxPolicyReviewerRole(actor.userId);
+  const role = await resolveNidhiAuthorityRole({
+    tenantId: actor.tenantId,
+    branchId: actor.branchId,
+    userId: actor.userId,
+  });
   if (input.command === 'previewPayouts') {
     if (!role) return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
   } else if (role !== (MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker')) {

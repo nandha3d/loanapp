@@ -1,14 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { nidhiPostingMatrixHash, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { defaultNormalSide, type AccountClass } from '@/lib/accounting/enums';
 import prisma from '@/lib/db';
+import { grantNidhiFinancialAuthority, resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
 import {
   getNidhiEdition,
   isNidhiStaffScope,
   NIDHI_APP_TYPE,
   NIDHI_PRODUCT_NAME,
 } from '@/lib/nidhi/edition';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { inviteNidhiStaffMember } from '@/lib/nidhi/staffAdmin';
 import { normalizeModuleList } from '@/types/modules';
 
 export type NidhiCoaSpec = {
@@ -123,7 +125,7 @@ export async function getNidhiActivationReadiness() {
     openPeriod,
   ] = await Promise.all([
     prisma.tenant.findFirst({ where: { id: tenantId, status: 'active', deletedAt: null }, select: { id: true, name: true } }),
-    prisma.tenantSubscription.findUnique({ where: { tenantId }, select: { enabledModules: true, premiumAccountingEnabled: true, status: true } }),
+    prisma.tenantSubscription.findUnique({ where: { tenantId }, select: { plan: true, enabledModules: true, premiumAccountingEnabled: true, status: true } }),
     prisma.branch.findMany({ where: { tenantId, status: 'active', deletedAt: null }, select: { id: true, name: true, code: true, enabledModules: true, superadminId: true } }),
     prisma.user.findMany({
       where: { tenantId, appType: NIDHI_APP_TYPE, role: { in: ['superadmin', 'admin', 'agent'] }, status: 'active', deletedAt: null },
@@ -146,8 +148,17 @@ export async function getNidhiActivationReadiness() {
   ]);
 
   const activeBranches = branches.filter((b) => normalizeModuleList(b.enabledModules).includes(NIDHI_APP_TYPE));
-  const makerAppointed = staff.some((u) => sandboxPolicyReviewerRole(u.id) === 'maker');
-  const checkerAppointed = staff.some((u) => sandboxPolicyReviewerRole(u.id) === 'checker');
+  const resolvedStaffRoles = await Promise.all(
+    staff.map((u) =>
+      resolveNidhiAuthorityRoleInTx(prisma, {
+        tenantId,
+        branchId: activeBranches[0]?.id ?? null,
+        userId: u.id,
+      }),
+    ),
+  );
+  const makerAppointed = resolvedStaffRoles.some((r) => r === 'maker');
+  const checkerAppointed = resolvedStaffRoles.some((r) => r === 'checker');
   const coveredClasses = new Set(approvedTerms.map((t) => t.collateralClass));
   const subModules = subscription ? normalizeModuleList(subscription.enabledModules) : [];
 
@@ -227,9 +238,267 @@ export async function getNidhiActivationReadiness() {
     },
     ledgerMatrixSha256: buildSandboxLedgerMatrixSummary().sha256,
     branches: activeBranches.map((b) => ({ id: b.id, name: b.name, code: b.code ?? '-' })),
+    subscription: subscription
+      ? {
+          plan: subscription.plan,
+          status: subscription.status,
+          premiumAccountingEnabled: subscription.premiumAccountingEnabled,
+        }
+      : null,
     checks,
     governanceGates,
   };
+}
+
+export type NidhiCustomerBlueprint = {
+  id: string;
+  legalName: string;
+  tenantSlug: string;
+  dbName: string;
+  origin: string;
+  plan: string;
+  branchName: string;
+  branchCode: string;
+  firstAdminName: string;
+  firstAdminUsername: string;
+  firstAdminEmail: string | null;
+  provisionCommand: string;
+  createdById: string;
+  createdAt: string;
+};
+
+const CUSTOMER_BLUEPRINTS_KEY = 'nidhi_customer_blueprints';
+
+function parseBlueprints(raw: string | null | undefined): NidhiCustomerBlueprint[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as NidhiCustomerBlueprint[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listNidhiCustomerBlueprints(actor: {
+  tenantId: string;
+  appType: string;
+  role: string;
+  userId: string;
+}) {
+  const edition = getNidhiEdition();
+  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_ACTIVATION_FORBIDDEN');
+  }
+  const row = await prisma.appSetting.findUnique({
+    where: { tenantId_key: { tenantId: edition.tenantId, key: CUSTOMER_BLUEPRINTS_KEY } },
+    select: { value: true },
+  });
+  return parseBlueprints(row?.value).slice().reverse();
+}
+
+export async function updateNidhiCommercialSubscription(
+  actor: { tenantId: string; appType: string; role: string; userId: string },
+  input: {
+    plan: string;
+    status: 'active' | 'trial' | 'suspended';
+    premiumAccountingEnabled: boolean;
+    maxBranches: number;
+    maxAgents: number;
+    maxActiveLoans: number;
+    billingCycle: 'monthly' | 'yearly';
+  },
+) {
+  const edition = getNidhiEdition();
+  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_ACTIVATION_FORBIDDEN');
+  }
+  const cleanPlan = input.plan.trim().toLowerCase();
+  if (!cleanPlan || input.maxBranches < 1 || input.maxAgents < 1 || input.maxActiveLoans < 1) {
+    throw new Error('NIDHI_COMMERCIAL_SUBSCRIPTION_INVALID');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.tenantSubscription.upsert({
+      where: { tenantId: edition.tenantId },
+      update: {
+        plan: cleanPlan,
+        status: input.status,
+        premiumAccountingEnabled: input.premiumAccountingEnabled,
+        maxBranches: input.maxBranches,
+        maxAgents: input.maxAgents,
+        maxActiveLoans: input.maxActiveLoans,
+        billingCycle: input.billingCycle,
+        enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+      },
+      create: {
+        tenantId: edition.tenantId,
+        plan: cleanPlan,
+        status: input.status,
+        premiumAccountingEnabled: input.premiumAccountingEnabled,
+        maxBranches: input.maxBranches,
+        maxAgents: input.maxAgents,
+        maxActiveLoans: input.maxActiveLoans,
+        billingCycle: input.billingCycle,
+        enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+      },
+      select: {
+        plan: true,
+        status: true,
+        premiumAccountingEnabled: true,
+        maxBranches: true,
+        maxAgents: true,
+        maxActiveLoans: true,
+        billingCycle: true,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_commercial_subscription_updated',
+        entityType: 'tenant_subscription',
+        entityId: edition.tenantId,
+        newValue: JSON.stringify(updated),
+      },
+    });
+    return updated;
+  });
+}
+
+export async function registerNidhiCustomerBlueprint(
+  actor: { tenantId: string; appType: string; role: string; userId: string },
+  input: {
+    legalName: string;
+    tenantSlug: string;
+    origin: string;
+    plan: string;
+    branchName: string;
+    branchCode: string;
+    firstAdminName: string;
+    firstAdminUsername: string;
+    firstAdminEmail?: string;
+  },
+) {
+  const edition = getNidhiEdition();
+  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_ACTIVATION_FORBIDDEN');
+  }
+  const legalName = input.legalName.trim();
+  const tenantSlug = input.tenantSlug.trim().toLowerCase();
+  const branchName = input.branchName.trim();
+  const branchCode = input.branchCode.trim().toUpperCase();
+  const firstAdminName = input.firstAdminName.trim();
+  const firstAdminUsername = input.firstAdminUsername.trim();
+  const firstAdminEmail = input.firstAdminEmail?.trim().toLowerCase() || null;
+
+  if (
+    !legalName ||
+    !/^[a-z0-9][a-z0-9_-]{2,40}$/.test(tenantSlug) ||
+    !branchName ||
+    !/^[A-Z0-9_-]{2,16}$/.test(branchCode) ||
+    !firstAdminName ||
+    !/^[a-z0-9_.-]{3,40}$/i.test(firstAdminUsername)
+  ) {
+    throw new Error('NIDHI_BLUEPRINT_INPUT_INVALID');
+  }
+
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(input.origin.trim());
+  } catch {
+    throw new Error('NIDHI_BLUEPRINT_ORIGIN_INVALID');
+  }
+  const dbName = `nidhi_sandbox_${tenantSlug.replace(/[^a-z0-9_]/g, '_')}`;
+  const provisionCommand =
+    `DEPLOYMENT_EDITION=NIDHI_CORE NIDHI_ENVIRONMENT=sandbox NIDHI_TENANT_ID=${tenantSlug} ` +
+    `NIDHI_ORIGIN=${parsedOrigin.origin} DATABASE_URL=mysql://127.0.0.1:3306/${dbName} npm run nidhi:provision-sandbox`;
+
+  return prisma.$transaction(async (tx) => {
+    const existingRow = await tx.appSetting.findUnique({
+      where: { tenantId_key: { tenantId: edition.tenantId, key: CUSTOMER_BLUEPRINTS_KEY } },
+      select: { value: true },
+    });
+    const list = parseBlueprints(existingRow?.value);
+    if (list.some((item) => item.tenantSlug === tenantSlug)) {
+      throw new Error('NIDHI_BLUEPRINT_SLUG_EXISTS');
+    }
+
+    const blueprint: NidhiCustomerBlueprint = {
+      id: `bp-${randomUUID()}`,
+      legalName,
+      tenantSlug,
+      dbName,
+      origin: parsedOrigin.origin,
+      plan: input.plan.trim().toLowerCase(),
+      branchName,
+      branchCode,
+      firstAdminName,
+      firstAdminUsername,
+      firstAdminEmail,
+      provisionCommand,
+      createdById: actor.userId,
+      createdAt: new Date().toISOString(),
+    };
+
+    const next = [...list, blueprint];
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: edition.tenantId, key: CUSTOMER_BLUEPRINTS_KEY } },
+      update: { value: JSON.stringify(next), group: 'nidhi_provisioning' },
+      create: {
+        tenantId: edition.tenantId,
+        key: CUSTOMER_BLUEPRINTS_KEY,
+        value: JSON.stringify(next),
+        group: 'nidhi_provisioning',
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_customer_blueprint_registered',
+        entityType: 'tenant',
+        entityId: tenantSlug,
+        newValue: JSON.stringify(blueprint),
+      },
+    });
+    return blueprint;
+  });
+}
+
+export async function onboardNidhiFirstAdmin(
+  actor: { tenantId: string; appType: string; role: string; userId: string },
+  input: {
+    name: string;
+    username: string;
+    phone: string;
+    email?: string;
+    branchId: string;
+    grantCheckerAuthority?: boolean;
+  },
+) {
+  const edition = getNidhiEdition();
+  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_ACTIVATION_FORBIDDEN');
+  }
+  const invited = await inviteNidhiStaffMember(actor, {
+    name: input.name,
+    username: input.username,
+    phone: input.phone,
+    email: input.email,
+    role: 'superadmin',
+    branchId: input.branchId,
+  });
+  let authorityGrantId: string | null = null;
+  if (input.grantCheckerAuthority) {
+    const grant = await grantNidhiFinancialAuthority(actor, {
+      targetUserId: invited.userId,
+      authorityRole: 'checker',
+      branchId: input.branchId,
+      reason: 'First administrator onboarding checker grant',
+    });
+    authorityGrantId = grant.id;
+  }
+  return { ...invited, authorityGrantId };
 }
 
 export async function createSandboxBranch(

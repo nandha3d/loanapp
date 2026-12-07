@@ -8,7 +8,7 @@ import {
   NIDHI_PRODUCT_NAME,
   NIDHI_STAFF_PATH,
 } from '@/lib/nidhi/edition';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { listNidhiStaffWorkspace } from '@/lib/nidhi/staffAdmin';
 import NidhiNav from '../NidhiNav';
 import SignOutButton from '../SignOutButton';
@@ -22,8 +22,8 @@ export default async function NidhiStaffPage() {
   if (!user?.id || !isNidhiStaffScope(edition, user)) redirect(NIDHI_LOGIN_PATH);
   if (user.role !== 'superadmin') notFound();
 
-  const reviewer = sandboxPolicyReviewerRole(user.id);
-  const [dict, workspace] = await Promise.all([
+  const [reviewer, dict, workspace] = await Promise.all([
+    resolveNidhiAuthorityRole({ tenantId: user.tenantId, branchId: user.branchId, userId: user.id }),
     getDictionary(edition.tenantId),
     listNidhiStaffWorkspace({
       tenantId: user.tenantId,
@@ -61,6 +61,7 @@ export default async function NidhiStaffPage() {
           branchId: s.branchId,
           status: s.status,
         }))}
+        authorityGrants={workspace.authorityGrants}
       />
 
       <section className="card nidhi-policy-list" aria-labelledby="nidhi-staff-table-title">

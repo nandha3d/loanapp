@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import {
   buildSandboxLedgerMatrixSummary,
   ensureNidhiSandboxCoaAndPeriodInTx,
 } from '../lib/nidhi/activation';
+import type { NidhiAuthorityGrant } from '../lib/nidhi/authority';
 
 const PRE_NIDHI_BASELINE_COMMIT = '0c1a856961597d55fd136bc0b8cdef707f36ddd5';
 const FIRST_NIDHI_MIGRATION = '20261203170000_nidhi_policy_governance';
@@ -90,13 +91,24 @@ async function applyOrVerifyMigrations(prismaCli: string) {
 
 async function seedSandboxData(tenantId: string) {
   const { default: prisma } = await import('../lib/db');
+  const superadminPassOverride = process.env.NIDHI_SANDBOX_SUPERADMIN_PASSWORD?.trim();
   const checkerPassOverride = process.env.NIDHI_SANDBOX_CHECKER_PASSWORD?.trim();
   const makerPassOverride = process.env.NIDHI_SANDBOX_MAKER_PASSWORD?.trim();
+  const tellerPassOverride = process.env.NIDHI_SANDBOX_TELLER_PASSWORD?.trim();
+  let generatedSuperadminPass: string | null = null;
   let generatedCheckerPass: string | null = null;
   let generatedMakerPass: string | null = null;
+  let generatedTellerPass: string | null = null;
 
   try {
     return await prisma.$transaction(async (tx) => {
+      const otherActiveTenants = await tx.tenant.count({
+        where: { id: { not: tenantId }, status: 'active', deletedAt: null },
+      });
+      if (otherActiveTenants > 0) {
+        throw new Error('NIDHI_SINGLE_ACTIVE_TENANT_VIOLATION');
+      }
+
       await tx.tenant.upsert({
         where: { id: tenantId },
         update: { status: 'active', deletedAt: null },
@@ -120,21 +132,22 @@ async function seedSandboxData(tenantId: string) {
         },
       });
 
-      let checker = await tx.user.findUnique({
-        where: { tenantId_username: { tenantId, username: 'nidhi_checker' } },
+      let superadmin = await tx.user.findUnique({
+        where: { tenantId_username: { tenantId, username: 'nidhi_superadmin' } },
       });
-      if (!checker) {
-        const plain = checkerPassOverride || `Chk#${randomBytes(6).toString('hex')}`;
-        if (!checkerPassOverride) generatedCheckerPass = plain;
-        checker = await tx.user.create({
+      if (!superadmin) {
+        const plain = superadminPassOverride || `Sup#${randomBytes(6).toString('hex')}`;
+        if (!superadminPassOverride) generatedSuperadminPass = plain;
+        superadmin = await tx.user.create({
           data: {
             tenantId,
             appType: NIDHI_APP_TYPE,
             role: 'superadmin',
-            name: 'Nidhi Sandbox Checker',
-            username: 'nidhi_checker',
-            phone: '9000000902',
-            email: 'nidhi-checker@sandbox.local',
+            isPrimaryAdmin: true,
+            name: 'Nidhi Sandbox Superadmin',
+            username: 'nidhi_superadmin',
+            phone: '9000000900',
+            email: 'nidhi-superadmin@sandbox.local',
             passwordHash: await hash(plain, 12),
             status: 'active',
           },
@@ -147,7 +160,7 @@ async function seedSandboxData(tenantId: string) {
           status: 'active',
           deletedAt: null,
           enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
-          superadminId: checker.id,
+          superadminId: superadmin.id,
         },
         create: {
           tenantId,
@@ -155,15 +168,39 @@ async function seedSandboxData(tenantId: string) {
           code: 'HO',
           status: 'active',
           enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
-          superadminId: checker.id,
+          superadminId: superadmin.id,
         },
       });
 
-      if (checker.branchId !== branch.id) {
-        checker = await tx.user.update({
-          where: { id: checker.id },
+      if (superadmin.branchId !== branch.id) {
+        superadmin = await tx.user.update({
+          where: { id: superadmin.id },
           data: { branchId: branch.id },
         });
+      }
+
+      let checker = await tx.user.findUnique({
+        where: { tenantId_username: { tenantId, username: 'nidhi_checker' } },
+      });
+      if (!checker) {
+        const plain = checkerPassOverride || `Chk#${randomBytes(6).toString('hex')}`;
+        if (!checkerPassOverride) generatedCheckerPass = plain;
+        checker = await tx.user.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: branch.id,
+            role: 'superadmin',
+            name: 'Nidhi Sandbox Checker',
+            username: 'nidhi_checker',
+            phone: '9000000902',
+            email: 'nidhi-checker@sandbox.local',
+            passwordHash: await hash(plain, 12),
+            status: 'active',
+          },
+        });
+      } else if (checker.branchId !== branch.id) {
+        checker = await tx.user.update({ where: { id: checker.id }, data: { branchId: branch.id } });
       }
 
       let maker = await tx.user.findUnique({
@@ -186,7 +223,92 @@ async function seedSandboxData(tenantId: string) {
             status: 'active',
           },
         });
+      } else if (maker.branchId !== branch.id) {
+        maker = await tx.user.update({ where: { id: maker.id }, data: { branchId: branch.id } });
       }
+
+      let teller = await tx.user.findUnique({
+        where: { tenantId_username: { tenantId, username: 'nidhi_teller' } },
+      });
+      if (!teller) {
+        const plain = tellerPassOverride || `Tlr#${randomBytes(6).toString('hex')}`;
+        if (!tellerPassOverride) generatedTellerPass = plain;
+        teller = await tx.user.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: branch.id,
+            role: 'agent',
+            name: 'Nidhi Sandbox Teller',
+            username: 'nidhi_teller',
+            phone: '9000000903',
+            email: 'nidhi-teller@sandbox.local',
+            passwordHash: await hash(plain, 12),
+            status: 'active',
+          },
+        });
+      } else if (teller.branchId !== branch.id) {
+        teller = await tx.user.update({ where: { id: teller.id }, data: { branchId: branch.id } });
+      }
+
+      for (const staffUser of [superadmin, checker, maker, teller]) {
+        await tx.userBranchModule.upsert({
+          where: { userId_branchId: { userId: staffUser.id, branchId: branch.id } },
+          update: { enabledModules: JSON.stringify([NIDHI_APP_TYPE]) },
+          create: {
+            userId: staffUser.id,
+            branchId: branch.id,
+            enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+          },
+        });
+      }
+
+      const grantsRow = await tx.appSetting.findUnique({
+        where: { tenantId_key: { tenantId, key: 'nidhi_authority_grants' } },
+        select: { value: true },
+      });
+      let grants: NidhiAuthorityGrant[] = [];
+      if (grantsRow?.value) {
+        try {
+          const parsed = JSON.parse(grantsRow.value);
+          if (Array.isArray(parsed)) grants = parsed as NidhiAuthorityGrant[];
+        } catch {
+          grants = [];
+        }
+      }
+      const ensureGrant = (userId: string, role: 'maker' | 'checker' | 'teller', reason: string) => {
+        const hasActive = grants.some(
+          (g) => g.userId === userId && g.role === role && !g.revokedAt && (!g.expiresAt || new Date(g.expiresAt) > new Date()),
+        );
+        if (!hasActive) {
+          grants.push({
+            id: `auth-${randomUUID()}`,
+            userId,
+            role,
+            branchId: branch.id,
+            grantedById: superadmin!.id,
+            grantedAt: new Date().toISOString(),
+            expiresAt: null,
+            revokedAt: null,
+            revokedById: null,
+            reason,
+            isDelegation: false,
+          });
+        }
+      };
+      ensureGrant(checker.id, 'checker', 'Sandbox initial checker appointment');
+      ensureGrant(maker.id, 'maker', 'Sandbox initial maker appointment');
+      ensureGrant(teller.id, 'teller', 'Sandbox initial teller appointment');
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId, key: 'nidhi_authority_grants' } },
+        update: { value: JSON.stringify(grants), group: 'nidhi_authority' },
+        create: {
+          tenantId,
+          key: 'nidhi_authority_grants',
+          value: JSON.stringify(grants),
+          group: 'nidhi_authority',
+        },
+      });
 
       const accounting = await ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, NIDHI_APP_TYPE);
 
@@ -264,17 +386,100 @@ async function seedSandboxData(tenantId: string) {
         }
       }
 
+      // Repeatable synthetic demo member & bank evidence for operator onboarding
+      const demoCustomer = await tx.customer.upsert({
+        where: { tenantId_customerCode: { tenantId, customerCode: 'DEMO-CUST-001' } },
+        update: { status: 'active', deletedAt: null, kycStatus: 'verified' },
+        create: {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: branch.id,
+          customerCode: 'DEMO-CUST-001',
+          name: 'Demo Nidhi Member',
+          phone: '9000000999',
+          kycStatus: 'verified',
+          kycVerifiedAt: new Date(Date.now() - 3_600_000),
+          kycVerifiedById: checker.id,
+          status: 'active',
+        },
+      });
+      await tx.nidhiMemberProfile.upsert({
+        where: { customerId: demoCustomer.id },
+        update: { membershipStatus: 'approved' },
+        create: {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: branch.id,
+          customerId: demoCustomer.id,
+          memberNumber: 'DEMO-MEM-001',
+          membershipStatus: 'approved',
+          dateOfBirth: new Date('1990-01-15T00:00:00.000Z'),
+          evidenceHash: 'c'.repeat(64),
+          makerId: maker.id,
+          checkerId: checker.id,
+          joinedAt: new Date(Date.now() - 3_600_000),
+        },
+      });
+
+      const bankCoa = await tx.account.findUnique({
+        where: { tenantId_code: { tenantId, code: '1201' } },
+        select: { id: true },
+      });
+      if (bankCoa) {
+        const bankAccount = await tx.bankAccount.upsert({
+          where: { tenantId_appType_accountNo: { tenantId, appType: NIDHI_APP_TYPE, accountNo: '999900001201' } },
+          update: { isActive: true, ledgerAccountId: bankCoa.id },
+          create: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: branch.id,
+            name: 'Nidhi Sandbox Settlement Bank',
+            bankName: 'Synthetic Bank',
+            accountNo: '999900001201',
+            ifsc: 'SYNT0001201',
+            ledgerAccountId: bankCoa.id,
+            openingBalance: '1000000.00',
+            openingAsOf: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+            isActive: true,
+          },
+        });
+        const existingDemoStmt = await tx.bankStatement.findFirst({
+          where: { bankAccountId: bankAccount.id, fileName: 'sandbox-demo-statement.csv' },
+          select: { id: true },
+        });
+        if (!existingDemoStmt) {
+          await tx.bankStatement.create({
+            data: {
+              bankAccountId: bankAccount.id,
+              fileName: 'sandbox-demo-statement.csv',
+              fileFormat: 'csv',
+              statementFrom: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+              statementTo: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)),
+              openingBalance: '1000000.00',
+              closingBalance: '1000000.00',
+              importedById: checker.id,
+            },
+          });
+        }
+      }
+
       const matrixSummary = buildSandboxLedgerMatrixSummary();
       return {
         tenantId,
         branchId: branch.id,
         branchCode: branch.code,
+        superadminId: superadmin.id,
+        superadminUsername: superadmin.username,
+        generatedSuperadminPass,
         checkerId: checker.id,
         checkerUsername: checker.username,
         generatedCheckerPass,
         makerId: maker.id,
         makerUsername: maker.username,
         generatedMakerPass,
+        tellerId: teller.id,
+        tellerUsername: teller.username,
+        generatedTellerPass,
         policyVersionId: policyVersion.id,
         accounting,
         ledgerMatrixSha256: matrixSummary.sha256,
@@ -305,16 +510,21 @@ async function main() {
     tenantId: summary.tenantId,
     branchId: summary.branchId,
     branchCode: summary.branchCode,
+    enabledModule: NIDHI_APP_TYPE,
     policyVersionId: summary.policyVersionId,
     accounting: summary.accounting,
     productionExecutionDisabled: summary.productionExecutionDisabled,
+    superadmin: { id: summary.superadminId, username: summary.superadminUsername, initialPasswordPrinted: Boolean(summary.generatedSuperadminPass) },
     checker: { id: summary.checkerId, username: summary.checkerUsername, initialPasswordPrinted: Boolean(summary.generatedCheckerPass) },
     maker: { id: summary.makerId, username: summary.makerUsername, initialPasswordPrinted: Boolean(summary.generatedMakerPass) },
+    teller: { id: summary.tellerId, username: summary.tellerUsername, initialPasswordPrinted: Boolean(summary.generatedTellerPass) },
   }, null, 2));
-  if (summary.generatedCheckerPass || summary.generatedMakerPass) {
+  if (summary.generatedSuperadminPass || summary.generatedCheckerPass || summary.generatedMakerPass || summary.generatedTellerPass) {
     console.log('\nInitial generated credentials (stored hashed; printed once):');
-    if (summary.generatedCheckerPass) console.log(`  nidhi_checker: ${summary.generatedCheckerPass}`);
-    if (summary.generatedMakerPass) console.log(`  nidhi_maker:   ${summary.generatedMakerPass}`);
+    if (summary.generatedSuperadminPass) console.log(`  nidhi_superadmin: ${summary.generatedSuperadminPass}`);
+    if (summary.generatedCheckerPass) console.log(`  nidhi_checker:    ${summary.generatedCheckerPass}`);
+    if (summary.generatedMakerPass) console.log(`  nidhi_maker:      ${summary.generatedMakerPass}`);
+    if (summary.generatedTellerPass) console.log(`  nidhi_teller:     ${summary.generatedTellerPass}`);
   }
   console.log('\nRecommended sandbox environment variables:');
   console.log(`  DEPLOYMENT_EDITION=NIDHI_CORE`);

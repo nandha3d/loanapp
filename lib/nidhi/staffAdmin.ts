@@ -1,7 +1,11 @@
 import prisma from '@/lib/db';
 import { issueNidhiRecoveryTokenInTx } from '@/lib/nidhi/authRecovery';
+import {
+  isAuthorityGrantActive,
+  readAuthorityGrantsInTx,
+  resolveNidhiStaffAuthoritiesInTx,
+} from '@/lib/nidhi/authority';
 import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_RESET_PASSWORD_PATH } from '@/lib/nidhi/edition';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 
 export const NIDHI_ALLOWED_STAFF_ROLES = ['superadmin', 'admin', 'agent'] as const;
 export type NidhiStaffRole = (typeof NIDHI_ALLOWED_STAFF_ROLES)[number];
@@ -23,7 +27,7 @@ function assertSuperadminActor(actor: SuperadminActor) {
 
 export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
   const edition = assertSuperadminActor(actor);
-  const [staff, branches] = await Promise.all([
+  const [staff, branches, allGrants] = await Promise.all([
     prisma.user.findMany({
       where: {
         tenantId: edition.tenantId,
@@ -50,23 +54,49 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
       orderBy: { name: 'asc' },
       select: { id: true, name: true, code: true },
     }),
+    readAuthorityGrantsInTx(prisma, edition.tenantId),
   ]);
 
+  const now = new Date();
+  const staffWithAuth = await Promise.all(
+    staff.map(async (u) => {
+      const resolved = await resolveNidhiStaffAuthoritiesInTx(
+        prisma,
+        { tenantId: edition.tenantId, branchId: u.branchId, userId: u.id },
+        now,
+      );
+      const tag = resolved.reviewerRole ?? (resolved.isTeller ? 'teller' : null);
+      return {
+        id: u.id,
+        name: u.name,
+        username: u.username,
+        phone: u.phone,
+        email: u.email,
+        role: u.role,
+        status: u.status,
+        branchId: u.branchId,
+        branchLabel: u.branch ? `${u.branch.name}${u.branch.code ? ` (${u.branch.code})` : ''}` : '-',
+        hasPassword: Boolean(u.passwordHash),
+        reviewerTag: tag,
+      };
+    }),
+  );
+
+  const staffById = new Map(staff.map((u) => [u.id, u.username]));
+  const branchById = new Map(branches.map((b) => [b.id, `${b.name}${b.code ? ` (${b.code})` : ''}`]));
+
   return {
-    staff: staff.map((u) => ({
-      id: u.id,
-      name: u.name,
-      username: u.username,
-      phone: u.phone,
-      email: u.email,
-      role: u.role,
-      status: u.status,
-      branchId: u.branchId,
-      branchLabel: u.branch ? `${u.branch.name}${u.branch.code ? ` (${u.branch.code})` : ''}` : '-',
-      hasPassword: Boolean(u.passwordHash),
-      reviewerTag: sandboxPolicyReviewerRole(u.id),
-    })),
+    staff: staffWithAuth,
     branches,
+    authorityGrants: allGrants
+      .slice()
+      .reverse()
+      .map((g) => ({
+        ...g,
+        username: staffById.get(g.userId) ?? g.userId,
+        branchLabel: g.branchId === '*' ? '*' : (branchById.get(g.branchId) ?? g.branchId),
+        active: isAuthorityGrantActive(g, g.branchId, now),
+      })),
   };
 }
 

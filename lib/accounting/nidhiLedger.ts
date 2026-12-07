@@ -73,7 +73,7 @@ export async function requireNidhiSandboxDecision(tx: Tx, actor: Actor, id: stri
   });
   const data = approval.safeParse(decision?.evaluation);
   const now = new Date();
-  if (!decision || decision.financialEvent || decision.actorId !== process.env.NIDHI_POLICY_MAKER_ID ||
+  if (!decision || decision.financialEvent || decision.actorId === actor.userId ||
       !data.success || decision.evaluatedAt > now || new Date(data.data.facts.observedAt) > now ||
       new Date(data.data.facts.validUntil) <= now) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
   await assertCurrentNidhiLedgerMaker(tx, actor, decision.actorId);

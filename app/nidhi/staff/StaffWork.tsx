@@ -7,15 +7,28 @@ import { NIDHI_STAFF_COMMAND_PATH } from '@/lib/nidhi/edition';
 
 type BranchOption = { id: string; name: string; code: string | null };
 type StaffOption = { id: string; username: string; name: string; role: string; branchId: string | null; status: string };
+type AuthorityGrantItem = {
+  id: string;
+  username: string;
+  role: string;
+  branchLabel: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  reason: string;
+  isDelegation: boolean;
+  active: boolean;
+};
 
 export default function StaffWork({
   copy,
   branches,
   staff,
+  authorityGrants,
 }: {
   copy: typeof en.nidhi;
   branches: BranchOption[];
   staff: StaffOption[];
+  authorityGrants: AuthorityGrantItem[];
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -214,7 +227,128 @@ export default function StaffWork({
             {copy.toggleStatusBtn}
           </button>
         </form>
+
+        <form
+          className="nidhi-form-card"
+          onSubmit={(e) =>
+            submit(e, (fd) => {
+              const expiresRaw = String(fd.get('expiresAt') ?? '').trim();
+              return {
+                command: 'grantFinancialAuthority',
+                targetUserId: String(fd.get('targetUserId') ?? ''),
+                authorityRole: String(fd.get('authorityRole') ?? 'maker'),
+                branchId: String(fd.get('branchId') ?? '*'),
+                reason: String(fd.get('reason') ?? '').trim(),
+                ...(expiresRaw ? { expiresAt: new Date(expiresRaw).toISOString(), isDelegation: true } : {}),
+              };
+            })
+          }
+        >
+          <h3>{copy.grantAuthorityBtn}</h3>
+          <label className="nidhi-field">
+            <span>{copy.username}</span>
+            <select name="targetUserId" className="form-control" required>
+              {staff.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.username} ({u.role})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="nidhi-field">
+            <span>{copy.authorityRoleLabel}</span>
+            <select name="authorityRole" className="form-control" defaultValue="maker">
+              <option value="maker">maker</option>
+              <option value="checker">checker</option>
+              <option value="teller">teller</option>
+            </select>
+          </label>
+          <label className="nidhi-field">
+            <span>{copy.branch}</span>
+            <select name="branchId" className="form-control" defaultValue="*">
+              <option value="*">*</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="nidhi-field">
+            <span>{copy.delegationExpiryLabel}</span>
+            <input name="expiresAt" type="datetime-local" className="form-control" />
+          </label>
+          <label className="nidhi-field">
+            <span>{copy.authorityReasonLabel}</span>
+            <input name="reason" className="form-control" required />
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={pending}>
+            {copy.grantAuthorityBtn}
+          </button>
+        </form>
       </div>
+
+      {authorityGrants.length > 0 && (
+        <div className="table-wrapper">
+          <table className="nidhi-table">
+            <thead>
+              <tr>
+                <th scope="col">{copy.username}</th>
+                <th scope="col">{copy.authorityRoleLabel}</th>
+                <th scope="col">{copy.branch}</th>
+                <th scope="col">{copy.delegationExpiryLabel}</th>
+                <th scope="col">{copy.statusLabel}</th>
+                <th scope="col">{copy.revokeAuthorityBtn}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {authorityGrants.map((g) => (
+                <tr key={g.id}>
+                  <td data-label={copy.username}>{g.username}</td>
+                  <td data-label={copy.authorityRoleLabel}>{g.role}{g.isDelegation ? ' (delegated)' : ''}</td>
+                  <td data-label={copy.branch}>{g.branchLabel}</td>
+                  <td data-label={copy.delegationExpiryLabel}>{g.expiresAt ? g.expiresAt.slice(0, 16).replace('T', ' ') : '-'}</td>
+                  <td data-label={copy.statusLabel}>{g.active ? 'active' : g.revokedAt ? 'revoked' : 'expired'}</td>
+                  <td data-label={copy.revokeAuthorityBtn}>
+                    {g.active ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={pending}
+                        onClick={async () => {
+                          setPending(true);
+                          setNotice(undefined);
+                          try {
+                            const res = await fetch(NIDHI_STAFF_COMMAND_PATH, {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                command: 'revokeFinancialAuthority',
+                                grantId: g.id,
+                                reason: 'Revoked from staff workbench',
+                              }),
+                            });
+                            const payload = await res.json().catch(() => null);
+                            if (!res.ok) throw new Error(payload?.error || copy.readError);
+                            setNotice({ error: false, message: `${g.username} (${g.role}) revoked` });
+                            router.refresh();
+                          } catch (err) {
+                            setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
+                          } finally {
+                            setPending(false);
+                          }
+                        }}
+                      >
+                        {copy.revokeAuthorityBtn}
+                      </button>
+                    ) : '-'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

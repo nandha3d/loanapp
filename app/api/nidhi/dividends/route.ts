@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiEvidenceHash, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { exportNidhiBankPayoutFile } from '@/lib/nidhi/banking/bankReconciliation';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiEdition } from '@/lib/nidhi/edition';
 import { createNidhiDividendPayoutBatch, dividendPayoutDraftSchema } from '@/lib/nidhi/membership/dividendPayouts';
 import { approveNidhiPayoutBatch } from '@/lib/nidhi/payouts/payoutEngine';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -28,7 +28,12 @@ export async function POST(request: Request) {
   if (!parsed.success) return fail('NIDHI_DIVIDEND_COMMAND_INVALID', 400);
   const input = parsed.data;
   const expectedRole = input.command === 'draft' ? 'maker' : 'checker';
-  if (sandboxPolicyReviewerRole(actor.userId) !== expectedRole) return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
+  const role = await resolveNidhiAuthorityRole({
+    tenantId: actor.tenantId,
+    branchId: actor.branchId,
+    userId: actor.userId,
+  });
+  if (role !== expectedRole) return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
   try {
     if (input.command === 'draft') {
       const batch = await createNidhiDividendPayoutBatch(actor, input.payment);

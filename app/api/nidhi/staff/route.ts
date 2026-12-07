@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { grantNidhiFinancialAuthority, revokeNidhiFinancialAuthority } from '@/lib/nidhi/authority';
 import { getNidhiEdition, isNidhiStaffScope } from '@/lib/nidhi/edition';
 import {
   inviteNidhiStaffMember,
@@ -35,6 +36,20 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('reissueInvite'),
     targetUserId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('grantFinancialAuthority'),
+    targetUserId: nidhiReference,
+    authorityRole: z.enum(['maker', 'checker', 'teller']),
+    branchId: z.union([z.literal('*'), nidhiReference]),
+    reason: z.string().trim().min(2).max(200),
+    expiresAt: z.string().trim().max(64).optional(),
+    isDelegation: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('revokeFinancialAuthority'),
+    grantId: nidhiReference,
+    reason: z.string().trim().min(2).max(200),
   }).strict(),
 ]);
 
@@ -78,6 +93,12 @@ export async function POST(request: Request) {
     }
     if (input.command === 'toggleStaffStatus') {
       return ok(await toggleNidhiStaffStatus(actor, input.targetUserId));
+    }
+    if (input.command === 'grantFinancialAuthority') {
+      return ok(await grantNidhiFinancialAuthority(actor, input));
+    }
+    if (input.command === 'revokeFinancialAuthority') {
+      return ok(await revokeNidhiFinancialAuthority(actor, input));
     }
     return ok(await reissueNidhiStaffInvite(actor, input.targetUserId));
   } catch (err) {
