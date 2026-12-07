@@ -20,4 +20,6 @@ At the final shell revision `d5dbc711`, the customer process used both engineeri
 
 ## Developer customer registry
 
-The first part of J01 ran in local Chromium on 20 migrated MySQL scripts with zero drift. A Developer with an enrolled authenticator created and validated a local synthetic draft. An identical request replay reused the row, a duplicate slug was rejected, a hosted request stayed in draft, and a Developer from another tenant could not open the registry. The test also checked the 390 px layout without horizontal overflow. Provisioning an isolated deployment and accepting an administrator invitation remain outside this result.
+The first part of J01 ran in local Chromium using two disposable MySQL schemas. A Developer with an enrolled authenticator created and validated a local synthetic draft. An identical request replay reused the row, a duplicate slug was rejected, a hosted request stayed in draft, and a Developer from another tenant could not open the registry. The test also checked the 390 px layout without horizontal overflow.
+
+The operator command prepared the target company, branch, subscription, chart of accounts and period. The test verified the target rows, repeated the command and checked that reservation and preparation each generated one central audit event. The registry reflected the prepared state. Provisioning a hosted deployment and accepting an administrator invitation remain outside this result.

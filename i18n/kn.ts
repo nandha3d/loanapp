@@ -1,5 +1,8 @@
 export const kn = {
   nidhiProvisioning: {
+    requestId: "ವಿನಂತಿ ಐಡಿ",
+    resourcesPrepared: "ಸಂಪನ್ಮೂಲಗಳು ಸಿದ್ಧವಾಗಿವೆ",
+    adminInvitePending: "ಮೊದಲ ನಿರ್ವಾಹಕರ ಆಹ್ವಾನ ಬಾಕಿಯಿದೆ.",
     developerHome: "ಡೆವಲಪರ್ ಮುಖಪುಟ",
     authenticatorCode: "ದೃಢೀಕರಣ ಆ್ಯಪ್‌ನ ಕೋಡ್",
     reauthenticate: "ದೃಢೀಕರಣ ಆ್ಯಪ್‌ನೊಂದಿಗೆ ಸೈನ್ ಇನ್ ಮಾಡಿ",

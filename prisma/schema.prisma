@@ -137,6 +137,7 @@ model NidhiProvisioningRequest {
   branchCount Int      @map("branch_count")
   state       String   @default("draft") @db.VarChar(32)
   requestHash String   @map("request_hash") @db.Char(64)
+  targetReference String? @map("target_reference") @db.Char(64)
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 

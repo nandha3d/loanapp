@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { PrismaClient } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import { generateSecret, generateSync } from 'otplib';
 import { chromium } from 'playwright';
@@ -11,12 +13,16 @@ import prisma from '../../lib/db';
 import { NIDHI_DEVELOPER_CUSTOMERS_PATH, NIDHI_DEVELOPER_LOGIN_PATH } from '../../lib/nidhi/edition';
 
 const require = createRequire(import.meta.url);
+const run = promisify(execFile);
 
-test('Developer provisioning creates and validates a synthetic draft with authenticator access', { timeout: 240_000 }, async (t) => {
+test('Developer registry request bootstraps a separate synthetic demo database', { timeout: 240_000 }, async (t) => {
   const database = new URL(process.env.DATABASE_URL ?? '');
   assert.equal(database.protocol, 'mysql:');
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(database.hostname));
   assert.match(database.pathname, /^\/nidhi_sandbox_[a-z0-9_]+$/);
+  const targetDatabase = new URL(process.env.NIDHI_PROVISIONING_TARGET_DATABASE_URL ?? '');
+  assert.match(targetDatabase.pathname, /^\/nidhi_sandbox_[a-z0-9_]+$/);
+  const customerSlug = targetDatabase.pathname.replace('/nidhi_sandbox_', '').replaceAll('_', '-');
   t.after(() => prisma.$disconnect());
   const tenantId = 'synthetic-control-plane';
   const password = randomBytes(24).toString('hex');
@@ -102,7 +108,7 @@ test('Developer provisioning creates and validates a synthetic draft with authen
     await page.getByLabel('Contact email').fill('board@synthetic.example');
     await page.getByLabel('Subscription plan').selectOption(plan);
   }
-  await fillDraft('synthetic-cooperative', 'Synthetic Cooperative');
+  await fillDraft(customerSlug, 'Synthetic Cooperative');
   const id = await page.locator('input[name="id"]').first().inputValue();
   await page.getByRole('button', { name: 'Save draft' }).click();
   await page.getByText('Customer draft saved.').waitFor();
@@ -110,14 +116,14 @@ test('Developer provisioning creates and validates a synthetic draft with authen
   await page.getByRole('button', { name: 'Validate local plan' }).click();
   await page.getByText('Local plan validated. No deployment has been created.').waitFor();
 
-  await fillDraft('synthetic-cooperative', 'Synthetic Cooperative');
+  await fillDraft(customerSlug, 'Synthetic Cooperative');
   await page.locator('input[name="id"]').first().evaluate((input, value) => {
     (input as HTMLInputElement).value = value;
   }, id);
   await page.getByRole('button', { name: 'Save draft' }).click();
   await page.getByText('Customer draft saved.').waitFor();
 
-  await fillDraft('synthetic-cooperative', 'Synthetic Cooperative');
+  await fillDraft(customerSlug, 'Synthetic Cooperative');
   await page.getByRole('button', { name: 'Save draft' }).click();
   await page.getByText('A request already uses this identifier or slug.').waitFor();
 
@@ -132,7 +138,7 @@ test('Developer provisioning creates and validates a synthetic draft with authen
   assert.equal(await prisma.nidhiProvisioningRequest.count({ where: { id, tenantId, state: 'validated' } }), 1);
   assert.equal(await prisma.nidhiProvisioningRequest.count({ where: { tenantId, environment: 'hosted_uat', state: 'draft' } }), 1);
   assert.equal(await prisma.auditLog.count({ where: { tenantId, entityId: id, entityType: 'nidhi_provisioning_request' } }), 2);
-  assert.equal(await prisma.tenant.count({ where: { slug: 'synthetic-cooperative' } }), 0);
+  assert.equal(await prisma.tenant.count({ where: { slug: customerSlug } }), 0);
 
   const viewportAtTop = () => page.evaluate(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -152,5 +158,45 @@ test('Developer provisioning creates and validates a synthetic draft with authen
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   if (process.env.NIDHI_PROVISIONING_MOBILE_SCREENSHOT_PATH) {
     await page.screenshot({ path: process.env.NIDHI_PROVISIONING_MOBILE_SCREENSHOT_PATH, ...captureOptions });
+  }
+
+  function prepare(overrides: NodeJS.ProcessEnv = {}) {
+    return run(process.execPath, [require.resolve('tsx/cli'), 'scripts/prepare-nidhi-customer-demo.ts', id], {
+      timeout: 60_000,
+      env: { ...process.env,
+        NIDHI_DEMO_REGISTRY_DATABASE_URL: database.href,
+        NIDHI_DEMO_TARGET_DATABASE_URL: targetDatabase.href,
+        NIDHI_DEMO_TARGET_ORIGIN: 'http://127.0.0.1:3112',
+        NIDHI_DEMO_HEAD_OFFICE_NAME: 'Synthetic Head Office',
+        NIDHI_CONTROL_PLANE_TENANT_ID: tenantId, ...overrides,
+      },
+    });
+  }
+  await assert.rejects(() => prepare({ NIDHI_DEMO_TARGET_DATABASE_URL: database.href }), /NIDHI_DEMO_DATABASE_BOUNDARY_INVALID/);
+  const first = JSON.parse((await prepare()).stdout);
+  assert.deepEqual(first, { requestId: id, tenantId: customerSlug, state: 'resources_prepared', productionFinancialExecution: false });
+  assert.deepEqual(JSON.parse((await prepare()).stdout), first);
+  await assert.rejects(() => prepare({ NIDHI_DEMO_TARGET_ORIGIN: 'http://127.0.0.1:3113' }), /NIDHI_DEMO_TARGET_ALREADY_ASSIGNED/);
+
+  const target = new PrismaClient({ datasourceUrl: targetDatabase.href });
+  try {
+    assert.equal(await target.tenant.count({ where: { id: customerSlug } }), 1);
+    assert.equal(await target.branch.count({ where: { tenantId: customerSlug, code: 'HO', name: 'Synthetic Head Office' } }), 1);
+    assert.equal(await target.tenantSubscription.count({ where: { tenantId: customerSlug, plan, maxBranches: 1 } }), 1);
+    assert.equal(await target.accountingPeriod.count({ where: { tenantId: customerSlug, appType: 'microlending', status: 'open' } }), 1);
+    assert.equal(await target.user.count({ where: { tenantId: customerSlug } }), 0);
+  } finally {
+    await target.$disconnect();
+  }
+  assert.equal(await prisma.auditLog.count({ where: { tenantId, entityId: id, action: 'nidhi_demo_resources_prepared' } }), 1);
+  assert.equal(await prisma.auditLog.count({ where: { tenantId, entityId: id, action: 'nidhi_demo_target_reserved' } }), 1);
+  assert.equal(await prisma.tenant.count({ where: { slug: customerSlug } }), 0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByText('Resources prepared', { exact: true }).waitFor();
+  await page.getByText('Synthetic Cooperative', { exact: true }).click();
+  await page.getByText('The first administrator invitation is pending.').waitFor();
+  if (process.env.NIDHI_DEMO_PREPARED_SCREENSHOT_PATH) {
+    await viewportAtTop();
+    await page.screenshot({ path: process.env.NIDHI_DEMO_PREPARED_SCREENSHOT_PATH, ...captureOptions });
   }
 });

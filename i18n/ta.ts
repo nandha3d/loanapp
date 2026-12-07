@@ -1,5 +1,8 @@
 export const ta = {
   nidhiProvisioning: {
+    requestId: "கோரிக்கை அடையாளம்",
+    resourcesPrepared: "வளங்கள் தயாராக உள்ளன",
+    adminInvitePending: "முதல் நிர்வாகியின் அழைப்பு நிலுவையில் உள்ளது.",
     developerHome: "டெவலப்பர் முகப்பு",
     authenticatorCode: "அங்கீகாரச் செயலியின் குறியீடு",
     reauthenticate: "அங்கீகாரச் செயலியுடன் உள்நுழையவும்",

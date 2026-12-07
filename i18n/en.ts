@@ -1,5 +1,8 @@
 export const en = {
   nidhiProvisioning: {
+    requestId: "Request ID",
+    resourcesPrepared: "Resources prepared",
+    adminInvitePending: "The first administrator invitation is pending.",
     developerHome: "Developer home",
     authenticatorCode: "Authenticator code",
     reauthenticate: "Sign in with authenticator",

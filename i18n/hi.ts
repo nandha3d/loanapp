@@ -1,5 +1,8 @@
 export const hi = {
   nidhiProvisioning: {
+    requestId: "अनुरोध आईडी",
+    resourcesPrepared: "संसाधन तैयार हैं",
+    adminInvitePending: "पहले व्यवस्थापक का आमंत्रण लंबित है।",
     developerHome: "डेवलपर होम",
     authenticatorCode: "प्रमाणक कोड",
     reauthenticate: "प्रमाणक से साइन इन करें",

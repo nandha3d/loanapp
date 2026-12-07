@@ -84,8 +84,13 @@ export default async function NidhiCustomersPage({
         {requests.length === 0 && <p>{copy.empty}</p>}
         {requests.map((request) => (
           <details className={styles.request} key={request.id}>
-            <summary><strong>{request.legalName}</strong><span>{request.state === 'validated' ? copy.validated : copy.draft}</span></summary>
+            <summary>
+              <strong>{request.legalName}</strong>
+              <span>{request.state === 'resources_prepared' ? copy.resourcesPrepared :
+                request.state === 'validated' ? copy.validated : copy.draft}</span>
+            </summary>
             <dl>
+              <div><dt>{copy.requestId}</dt><dd><code>{request.id}</code></dd></div>
               <div><dt>{copy.slug}</dt><dd>{request.slug}</dd></div>
               <div><dt>{copy.companyId}</dt><dd>{request.companyId}</dd></div>
               <div><dt>{copy.contact}</dt><dd>{request.contact}</dd></div>
@@ -94,6 +99,7 @@ export default async function NidhiCustomersPage({
               <div><dt>{copy.plan}</dt><dd>{plans.find((plan) => plan.plan === request.plan)?.displayName ?? request.plan}</dd></div>
               <div><dt>{copy.branches}</dt><dd>{request.branchCount}</dd></div>
             </dl>
+            {request.state === 'resources_prepared' && <p>{copy.adminInvitePending}</p>}
             {request.environment === 'hosted_uat' ? <p>{copy.results.hostedBlocked}</p> :
               request.state === 'draft' && (
                 <form action={validateDraft}>
