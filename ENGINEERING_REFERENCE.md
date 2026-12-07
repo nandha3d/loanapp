@@ -821,6 +821,7 @@ Key commands:
 - **TEST-4** — New npm test scripts MUST be reachable from `test:ci` or `test:full-regression`. **An unreferenced test script does not exist** — 24 of them were orphaned at one point, including every origination and wallet test. Verify reachability, do not assume it.
 - **TEST-5** — CI (`.github/workflows/pr-quality.yml`) runs: `db:generate` → `typecheck` → `db:push` → `db:seed` → `test:ci` → `npm audit --audit-level=high` → `test:coverage`, plus gitleaks secret scanning. Do not merge red. Do not lower a coverage threshold to make a build pass.
 - **TEST-6** — The pre-push hook (`npm run hooks:install` → `scripts/self-heal/healer.mjs`) is the local gate. Do not `--no-verify`.
+- **TEST-7** — Each migrated Nidhi sandbox suite generates a fresh Auth.js signing secret and passes it only to its test process and descendants. The test runner must not use a deployment signing secret. The application recovery path still requires explicit secret configuration.
 
 ---
 

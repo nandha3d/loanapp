@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, writeFileSync, rmSync, rmdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -62,11 +63,14 @@ async function main() {
     }
     runPrisma('migrate', 'diff', '--from-schema-datasource', schema, '--to-schema-datamodel', schema, '--exit-code');
     runPrisma('validate', '--schema', schema);
+    // Recovery and browser sessions share one disposable signing secret per suite.
+    const authSecret = randomBytes(32).toString('hex');
     execFileSync(process.execPath, [process.env.npm_execpath, 'run', suite], {
       stdio: 'inherit',
       env: {
         ...process.env, NODE_ENV: 'test', DEPLOYMENT_EDITION: 'NIDHI_CORE', NIDHI_ENVIRONMENT: 'sandbox',
         NIDHI_TENANT_ID: 'synthetic-ledger-ci', NIDHI_ORIGIN: 'http://127.0.0.1:3000',
+        AUTH_SECRET: authSecret, NEXTAUTH_SECRET: authSecret,
       },
     });
   } finally {
