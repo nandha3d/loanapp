@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { hash } from 'bcryptjs';
+import { generateSync } from 'otplib';
 import prisma from '../../lib/db';
 import { nidhiPostingIntentRef, nidhiReversalIntentRef } from '../../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../../lib/nidhi/activation';
@@ -1629,13 +1630,16 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal((await fetch(customerContextUrl)).status, 403);
     assert.equal((await fetch(customerContextUrl, { method: 'POST' })).status, 404);
 
-    async function loginCustomer(username: string) {
+    async function loginCustomer(username: string, authenticatorSecret?: string) {
       const customerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const customerPage = await customerContext.newPage();
       await customerPage.goto(customerOrigin + '/nidhi/login');
       await customerPage.waitForSelector('form[data-hydrated="1"]');
       await customerPage.fill('#nidhi-username', username);
       await customerPage.fill('#nidhi-password', passwordPlain);
+      if (authenticatorSecret) {
+        await customerPage.fill('#nidhi-code', generateSync({ secret: authenticatorSecret }));
+      }
       await Promise.all([
         customerPage.waitForURL(customerOrigin + NIDHI_CUSTOMER_APP_PATH, { timeout: 60_000 }),
         customerPage.click('button[type="submit"]'),
@@ -1931,7 +1935,34 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(wrongPw.status(), 400);
     assert.equal((await wrongPw.json()).error, 'NIDHI_CURRENT_PASSWORD_INVALID');
 
+    const profileUrl = customerOrigin + NIDHI_CUSTOMER_PROFILE_API_PATH;
+    const wrongSetupPassword = await customerContext.request.post(profileUrl, {
+      headers: { origin: customerOrigin },
+      data: { command: 'startAuthenticatorSetup', currentPassword: 'WrongPassword#1' },
+    });
+    assert.equal(wrongSetupPassword.status(), 400);
+    assert.equal((await wrongSetupPassword.json()).error, 'NIDHI_CURRENT_PASSWORD_INVALID');
+
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_PROFILE_PATH);
+    const authenticator = customerPage.locator('section[aria-labelledby="customer-authenticator-title"]');
+    await authenticator.locator('input[name="currentPassword"]').fill(passwordPlain);
+    await authenticator.getByRole('button', { name: getDictionarySync('en').settings.enableTwoFa }).click();
+    const setupKey = authenticator.getByTestId('nidhi-authenticator-key');
+    await setupKey.waitFor();
+    const syntheticSecret = (await setupKey.innerText()).trim();
+    await authenticator.locator('input[name="code"]').fill(generateSync({ secret: syntheticSecret }));
+    await Promise.all([
+      customerPage.waitForURL(customerOrigin + '/nidhi/login'),
+      authenticator.getByRole('button', { name: getDictionarySync('en').settings.verifyAndEnable }).click(),
+    ]);
+    assert.equal((await customerContext.request.get(customerContextUrl)).status(), 403);
     await customerContext.close();
+
+    const withAuthenticator = await loginCustomer('e2e_checker', syntheticSecret);
+    const profileResponse = await withAuthenticator.customerContext.request.get(profileUrl);
+    assert.equal(profileResponse.status(), 200);
+    assert.equal((await profileResponse.json()).data.authenticatorEnabled, true);
+    await withAuthenticator.customerContext.close();
   } finally {
     await browser.close();
   }

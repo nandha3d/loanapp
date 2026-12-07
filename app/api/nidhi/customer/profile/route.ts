@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
-import { changeOwnNidhiPassword, getNidhiOwnProfile, revokeOwnOtherSessions } from '@/lib/nidhi/customerAdmin';
+import { changeOwnNidhiPassword, getNidhiOwnProfile, revokeOwnNidhiSessionsInTx, revokeOwnOtherSessions } from '@/lib/nidhi/customerAdmin';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
+import { startTwoFactorSetup, TwoFactorError, verifyTwoFactorSetup } from '@/lib/twoFactor';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -12,6 +13,15 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('revokeSessions'),
+  }).strict(),
+  z.object({
+    command: z.literal('startAuthenticatorSetup'),
+    currentPassword: z.string().min(1).max(128),
+  }).strict(),
+  z.object({
+    command: z.literal('enableAuthenticator'),
+    setupToken: z.string().min(1).max(4096),
+    code: z.string().regex(/^\d{6}$/),
   }).strict(),
 ]);
 
@@ -49,8 +59,22 @@ export async function POST(request: Request) {
     if (parsed.data.command === 'changePassword') {
       return withNoStore(ok(await changeOwnNidhiPassword(result.staff, parsed.data)));
     }
+    if (parsed.data.command === 'startAuthenticatorSetup') {
+      const { currentPassword } = parsed.data;
+      return withNoStore(ok(await startTwoFactorSetup(result.staff, { currentPassword })));
+    }
+    if (parsed.data.command === 'enableAuthenticator') {
+      const { setupToken, code } = parsed.data;
+      return withNoStore(ok(await verifyTwoFactorSetup(result.staff, setupToken, code, {
+        revokeSessions: (tx) => revokeOwnNidhiSessionsInTx(tx, result.staff),
+      })));
+    }
     return withNoStore(ok(await revokeOwnOtherSessions(result.staff)));
   } catch (err) {
+    if (err instanceof TwoFactorError) {
+      const code = err.message.startsWith('NIDHI_') ? err.message : 'NIDHI_AUTHENTICATOR_SETUP_FAILED';
+      return withNoStore(fail(code, err.status));
+    }
     const code = err instanceof Error ? err.message : 'NIDHI_PROFILE_COMMAND_FAILED';
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
   }

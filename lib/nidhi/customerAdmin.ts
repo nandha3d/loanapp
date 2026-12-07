@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { compare, hash } from 'bcryptjs';
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { getNidhiActivationReadiness } from '@/lib/nidhi/activation';
 import { readAuthorityGrantsInTx, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
@@ -179,7 +180,7 @@ export async function getNidhiOwnProfile(actor: StaffActor) {
         status: 'active',
         deletedAt: null,
       },
-      select: { id: true, name: true, username: true, email: true, phone: true, role: true },
+      select: { id: true, name: true, username: true, email: true, phone: true, role: true, totpSecret: true },
     }),
     prisma.branch.findFirst({
       where: { id: actor.branchId, tenantId: edition.tenantId, status: 'active', deletedAt: null },
@@ -191,8 +192,10 @@ export async function getNidhiOwnProfile(actor: StaffActor) {
 
   if (!user || !branch) throw new Error('NIDHI_STAFF_NOT_FOUND');
 
+  const { totpSecret, ...publicUser } = user;
   return {
-    user,
+    user: publicUser,
+    authenticatorEnabled: Boolean(totpSecret),
     activeBranch: branch,
     financialAuthority: {
       reviewerRole: authority.reviewerRole,
@@ -280,17 +283,7 @@ export async function revokeOwnOtherSessions(actor: StaffActor) {
   }
   const now = new Date();
   await prisma.$transaction(async (tx) => {
-    await revokeAllSessionsForUser(tx, { tenantId: edition.tenantId, userId: actor.userId, now });
-    await tx.appSetting.upsert({
-      where: { tenantId_key: { tenantId: edition.tenantId, key: `${SESSION_REVOKED_KEY_PREFIX}${actor.userId}` } },
-      update: { value: String(now.getTime()), group: 'nidhi_auth' },
-      create: {
-        tenantId: edition.tenantId,
-        key: `${SESSION_REVOKED_KEY_PREFIX}${actor.userId}`,
-        value: String(now.getTime()),
-        group: 'nidhi_auth',
-      },
-    });
+    await revokeOwnNidhiSessionsInTx(tx, actor, now);
     await tx.auditLog.create({
       data: {
         tenantId: edition.tenantId,
@@ -303,4 +296,16 @@ export async function revokeOwnOtherSessions(actor: StaffActor) {
     });
   });
   return { revokedAt: now.toISOString() };
+}
+
+export async function revokeOwnNidhiSessionsInTx(tx: Prisma.TransactionClient, actor: StaffActor, now = new Date()) {
+  const { tenantId, userId } = actor;
+  const key = `${SESSION_REVOKED_KEY_PREFIX}${userId}`;
+  const value = String(now.getTime());
+  await revokeAllSessionsForUser(tx, { tenantId, userId, now });
+  await tx.appSetting.upsert({
+    where: { tenantId_key: { tenantId, key } },
+    update: { value, group: 'nidhi_auth' },
+    create: { tenantId, key, value, group: 'nidhi_auth' },
+  });
 }
