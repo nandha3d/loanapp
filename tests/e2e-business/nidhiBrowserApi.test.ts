@@ -1701,6 +1701,12 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(recovery.status(), 200);
     assert.deepEqual((await recovery.json()).data, { sent: true });
     assert.equal(await prisma.auditLog.count({ where: recoveryAudit }), previousRecoveryRequests + 1);
+    const recoveryDelivery = await prisma.notificationLog.findFirst({
+      where: { tenantId, appType, entityId: 'e2e-checker-user', event: 'nidhi_password_reset' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { status: true, messageBody: true },
+    });
+    assert.deepEqual(recoveryDelivery, { status: 'failed', messageBody: null });
 
     const selectedBranch = await customerContext.request.get(customerContextUrl, { headers: { 'x-branch-id': secondBranchId } });
     assert.equal(selectedBranch.status(), 200);

@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '@/lib/db';
+import { escapeHtml } from '@/lib/escapeHtml';
 import { getNidhiCustomerProfile, getNidhiEdition, NIDHI_APP_TYPE, NIDHI_PRODUCT_NAME } from '@/lib/nidhi/edition';
 import { sendEmail } from '@/lib/notify/channels/email';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
@@ -134,9 +135,9 @@ export async function requestNidhiPasswordReset(req: Request, identifierRaw: str
       edition.tenantId,
       user.email,
       `${NIDHI_PRODUCT_NAME} recovery code`,
-      `<p>Hello ${user.name},</p><p>Your single-use recovery code for ${user.username} is <strong>${issued.code}</strong>.</p><p>This code expires in 15 minutes.</p>`,
-      { event: 'nidhi_password_reset' },
-      { system: true },
+      `<p>Hello ${escapeHtml(user.name)},</p><p>Your single-use recovery code for ${escapeHtml(user.username)} is <strong>${issued.code}</strong>.</p><p>This code expires in 15 minutes.</p>`,
+      { event: 'nidhi_password_reset', entityType: 'user', entityId: user.id, appType: NIDHI_APP_TYPE },
+      { system: true, privateMessage: true },
     ).catch(() => null);
   }
 
