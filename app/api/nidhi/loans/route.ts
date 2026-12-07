@@ -63,7 +63,7 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
 ]);
 
-const MAKER_COMMANDS = new Set(['quoteLoan', 'proposeTerms', 'sanctionLoan']);
+const MAKER_COMMANDS = new Set(['quoteLoan', 'proposeTerms']);
 
 export async function POST(request: Request) {
   const edition = getNidhiEdition();
