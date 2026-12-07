@@ -1,6 +1,7 @@
 import type { getDictionarySync } from '@/lib/i18n';
 import {
   NIDHI_CUSTOMER_APP_PATH,
+  NIDHI_CUSTOMER_COLLECTIONS_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
   NIDHI_CUSTOMER_DEPOSITS_PATH,
   NIDHI_CUSTOMER_LENDING_PATH,
@@ -8,6 +9,7 @@ import {
   NIDHI_CUSTOMER_PROFILE_PATH,
   NIDHI_CUSTOMER_SHARES_PATH,
   NIDHI_CUSTOMER_STAFF_PATH,
+  NIDHI_CUSTOMER_TELLER_PATH,
 } from './edition';
 
 export type NidhiCustomerCapabilities = {
@@ -16,6 +18,8 @@ export type NidhiCustomerCapabilities = {
   viewShares: boolean;
   viewDeposits: boolean;
   viewLending: boolean;
+  viewCollections: boolean;
+  viewTeller: boolean;
   manageProfile: boolean;
   adminStaff: boolean;
   adminCompany: boolean;
@@ -42,6 +46,12 @@ export function getNidhiCustomerNavigation(
   }
   if (capabilities.viewLending) {
     mainItems.push({ href: NIDHI_CUSTOMER_LENDING_PATH + scopeQuery, label: dict.nidhi.customerNavLending, icon: 'account_balance_wallet' });
+  }
+  if (capabilities.viewCollections) {
+    mainItems.push({ href: NIDHI_CUSTOMER_COLLECTIONS_PATH + scopeQuery, label: dict.nidhi.customerNavCollections, icon: 'receipt_long' });
+  }
+  if (capabilities.viewTeller) {
+    mainItems.push({ href: NIDHI_CUSTOMER_TELLER_PATH + scopeQuery, label: dict.nidhi.customerNavTeller, icon: 'point_of_sale' });
   }
   if (mainItems.length > 0) {
     sections.push({ label: dict.sidebar.sections.main, items: mainItems });
