@@ -12,13 +12,13 @@ import { chromium } from 'playwright';
 import prisma from '../../lib/db';
 import {
   NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_DEVELOPER_CUSTOMERS_PATH,
-  NIDHI_DEVELOPER_LOGIN_PATH, NIDHI_LOGIN_PATH, NIDHI_RESET_PASSWORD_PATH,
+  NIDHI_CUSTOMER_PROFILE_PATH, NIDHI_DEVELOPER_LOGIN_PATH, NIDHI_LOGIN_PATH, NIDHI_RESET_PASSWORD_PATH,
 } from '../../lib/nidhi/edition';
 
 const require = createRequire(import.meta.url);
 const run = promisify(execFile);
 
-test('Developer registry request bootstraps a separate synthetic demo database', { timeout: 240_000 }, async (t) => {
+test('Developer registry request bootstraps a separate synthetic demo database', { timeout: 300_000 }, async (t) => {
   const database = new URL(process.env.DATABASE_URL ?? '');
   assert.equal(database.protocol, 'mysql:');
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(database.hostname));
@@ -281,4 +281,31 @@ test('Developer registry request bootstraps a separate synthetic demo database',
   assert.equal(context.financialAuthority.reviewer, null);
   assert.equal(context.productionFinancialExecution, false);
   assert.equal(JSON.parse((await sendInvite()).stdout).state, 'first_admin_accepted');
+
+  await firstAdminPage.goto(targetOrigin + NIDHI_CUSTOMER_PROFILE_PATH);
+  const authenticator = firstAdminPage.locator('section[aria-labelledby="customer-authenticator-title"]');
+  await authenticator.locator('input[name="currentPassword"]').fill(adminPassword);
+  await authenticator.locator('button[type="submit"]').click();
+  const setupKey = authenticator.getByTestId('nidhi-authenticator-key');
+  await setupKey.waitFor();
+  const firstAdminSecret = (await setupKey.innerText()).trim();
+  async function nextAuthenticatorCode() {
+    const timeRemaining = 30_000 - Date.now() % 30_000;
+    if (timeRemaining < 8_000) await delay(timeRemaining + 200);
+    return generateSync({ secret: firstAdminSecret });
+  }
+  await authenticator.locator('input[name="code"]').fill(await nextAuthenticatorCode());
+  await Promise.all([
+    firstAdminPage.waitForURL(targetLogin),
+    authenticator.locator('button[type="submit"]').click(),
+  ]);
+  assert.equal((await firstAdminPage.request.get(targetOrigin + NIDHI_CUSTOMER_CONTEXT_PATH)).status(), 403);
+  await firstAdminPage.locator('form[data-hydrated="1"]').waitFor();
+  await firstAdminPage.locator('input[name="username"]').fill(adminUsername);
+  await firstAdminPage.locator('input[name="password"]').fill(adminPassword);
+  await firstAdminPage.locator('input[name="totpCode"]').fill(await nextAuthenticatorCode());
+  await Promise.all([
+    firstAdminPage.waitForURL(targetOrigin + NIDHI_CUSTOMER_APP_PATH, { timeout: 60_000 }),
+    firstAdminPage.locator('button[type="submit"]').click(),
+  ]);
 });
