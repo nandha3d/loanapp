@@ -258,7 +258,7 @@ test('Developer registry request bootstraps a separate synthetic demo database',
   const firstAdminPage = await browser.newPage();
   const resetUrl = new URL(NIDHI_RESET_PASSWORD_PATH, targetOrigin);
   resetUrl.searchParams.set('identifier', adminUsername);
-  await firstAdminPage.goto(resetUrl);
+  await firstAdminPage.goto(resetUrl.href);
   await firstAdminPage.locator('form[data-hydrated="1"]').waitFor();
   const adminPassword = randomBytes(24).toString('hex');
   await firstAdminPage.locator('input[name="code"]').fill(code);
