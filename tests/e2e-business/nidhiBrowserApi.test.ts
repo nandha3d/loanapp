@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { hash } from 'bcryptjs';
 import prisma from '../../lib/db';
+import { nidhiPostingIntentRef, nidhiReversalIntentRef } from '../../lib/accounting/nidhiLedger';
+import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../../lib/nidhi/activation';
 import { getNidhiEdition } from '../../lib/nidhi/edition';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
-import { buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
+import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
 import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 
 async function waitForServer(url: string, timeoutMs = 90_000) {
@@ -39,6 +42,12 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
   const edition = getNidhiEdition();
   assert.ok(edition, 'NIDHI_CORE edition must be configured');
   await prisma.rateLimit.deleteMany({});
+  await prisma.appSetting.deleteMany({
+    where: {
+      tenantId: edition.tenantId,
+      key: { in: ['nidhi_authority_grants', 'nidhi_customer_blueprints'] },
+    },
+  });
   await prisma.user.deleteMany({ where: { tenantId: edition.tenantId, username: 'e2e_invited_staff' } });
   await prisma.branch.deleteMany({ where: { tenantId: edition.tenantId, code: 'E2EB2' } });
 
@@ -385,7 +394,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
   const activeLoan = await prisma.loan.upsert({
     where: { id: 'e2e-active-loan-01' },
-    update: { status: 'active', outstandingPrincipal: '10000.00' },
+    update: { status: 'active', outstandingPrincipal: '10000.00', totalCollected: '0.00', paidCount: 0 },
     create: {
       id: 'e2e-active-loan-01',
       tenantId,
@@ -419,6 +428,153 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
           },
         ],
       },
+    },
+  });
+  await prisma.instalment.updateMany({
+    where: { loanId: activeLoan.id, instalmentNo: 1 },
+    data: { receivedAmount: '0.00', status: 'upcoming', receivedAt: null, paymentMode: null },
+  });
+
+  // Seed COA, active RD account (for RD collection quote), and bank statement lines (for fundLoan + digital UPI)
+  await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType));
+  const { matrix, sha256 } = buildSandboxLedgerMatrixSummary();
+  process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
+  const bankCoa = await prisma.account.findUniqueOrThrow({
+    where: { tenantId_code: { tenantId, code: '1201' } },
+  });
+  const e2eBankAcct = await prisma.bankAccount.upsert({
+    where: { tenantId_appType_accountNo: { tenantId, appType, accountNo: '888800001201' } },
+    update: { isActive: true, ledgerAccountId: bankCoa.id, branchId: branch.id },
+    create: {
+      tenantId,
+      appType,
+      branchId: branch.id,
+      name: 'E2E Bank Account',
+      bankName: 'Synthetic Bank',
+      accountNo: '888800001201',
+      ifsc: 'SYNT0008888',
+      ledgerAccountId: bankCoa.id,
+      openingBalance: '1000000.00',
+      openingAsOf: new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)),
+      isActive: true,
+    },
+  });
+  const e2eStmt =
+    (await prisma.bankStatement.findFirst({ where: { bankAccountId: e2eBankAcct.id, fileName: 'e2e-browser-stmt.csv' } })) ??
+    (await prisma.bankStatement.create({
+      data: {
+        bankAccountId: e2eBankAcct.id,
+        fileName: 'e2e-browser-stmt.csv',
+        fileFormat: 'csv',
+        statementFrom: new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)),
+        statementTo: new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)),
+        openingBalance: '1000000.00',
+        closingBalance: '1000000.00',
+        importedById: 'e2e-checker-user',
+      },
+    }));
+  const fundSourceRef = `e2e-fund-${Date.now()}`;
+  const fundBankLine = await prisma.bankStatementLine.create({
+    data: {
+      statementId: e2eStmt.id,
+      postingDate: date,
+      description: 'E2E loan funding disbursement',
+      reference: fundSourceRef,
+      debit: '50000.00',
+      credit: '0.00',
+      status: 'unmatched',
+    },
+  });
+  const upiRef = `E2E-UPI-${Date.now()}`;
+  const upiBankLine = await prisma.bankStatementLine.create({
+    data: {
+      statementId: e2eStmt.id,
+      postingDate: date,
+      description: 'E2E UPI repayment receipt',
+      reference: upiRef,
+      debit: '0.00',
+      credit: '1000.00',
+      status: 'unmatched',
+    },
+  });
+
+  const rdProd = await prisma.nidhiDepositProduct.upsert({
+    where: { id: 'e2e-rd-prod-01' },
+    update: {},
+    create: { id: 'e2e-rd-prod-01', tenantId, appType, branchId: branch.id, code: 'E2E-RD', kind: 'RD' },
+  });
+  const rdProdVer =
+    (await prisma.nidhiDepositProductVersion.findUnique({ where: { id: 'e2e-rd-prod-ver-01' } })) ??
+    (await prisma.nidhiDepositProductVersion.create({
+      data: {
+        id: 'e2e-rd-prod-ver-01',
+        tenantId,
+        appType,
+        branchId: branch.id,
+        productId: rdProd.id,
+        limitsId: depLimits.id,
+        versionCode: 'E2E-RD-V1',
+        effectiveFrom: new Date(Date.now() - 86_400_000),
+        effectiveTo: new Date(Date.now() + 365 * 86_400_000),
+        terms: {
+          currency: 'INR',
+          minimumMonths: 12,
+          maximumMonths: 60,
+          minimumAmount: '500.00',
+          maximumAmount: '100000.00',
+          rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '500.00', maxAmount: '100000.00', annualRate: '8.00' }],
+          calculation: 'SIMPLE_ACTUAL_365',
+          rounding: 'HALF_UP',
+          contributionFrequency: 'MONTHLY',
+          firstContribution: 'OPENING',
+          payoutFrequency: 'MATURITY',
+          monthEnd: 'CLAMP',
+          calendar: {
+            version: 'cal-v1',
+            nonWorkingWeekdays: [0],
+            holidays: [],
+            maturityShift: 'NONE',
+            contributionHolidays: 'INCLUDE',
+          },
+          partialContributions: false,
+          earlyContributions: false,
+          lateContributions: true,
+          closurePolicyRef: 'closure-pol-1',
+          taxPolicyRef: 'tax-pol-1',
+          disclosureVersionRef: 'disc-v1',
+        },
+        evidenceHash: '4'.repeat(64),
+        makerId: 'e2e-maker-user',
+        checkerId: 'e2e-checker-user',
+        approvedAt: date,
+      },
+    }));
+  const rdAccount = await prisma.nidhiDepositAccount.upsert({
+    where: { id: 'e2e-rd-acct-01' },
+    update: { status: 'active' },
+    create: {
+      id: 'e2e-rd-acct-01',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      memberProfileId: member.id,
+      productVersionId: rdProdVer.id,
+      shareTermsId: 'st-e2e-1',
+      eligibleShareCount: 10,
+      nomineeRevision: 'Nominee E2E',
+      accountNumber: 'E2E-RD-0001',
+      requestKey: 'e2e-rd-req-01',
+      kind: 'RD',
+      status: 'active',
+      openedOn: date,
+      maturityDate: new Date(Date.now() + 365 * 86_400_000),
+      tenureMonths: 12,
+      contractedAmount: '1000.00',
+      annualRate: '8.000000',
+      quoteHash: '7'.repeat(64),
+      evidenceHash: '8'.repeat(64),
+      makerId: 'e2e-maker-user',
+      checkerId: 'e2e-checker-user',
     },
   });
 
@@ -465,10 +621,12 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
   // Start Next.js dev server for authenticated browser + API verification
   const nextBin = require.resolve('next/dist/bin/next');
+  const distDir = '.next-nidhi-e2e';
   const serverProc = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'], {
     env: {
       ...process.env,
       NODE_ENV: 'development',
+      NEXT_DIST_DIR: distDir,
       DEPLOYMENT_EDITION: 'NIDHI_CORE',
       NIDHI_ENVIRONMENT: 'sandbox',
       NIDHI_TENANT_ID: tenantId,
@@ -477,7 +635,9 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       NEXTAUTH_URL: origin,
       NIDHI_POLICY_MAKER_ID: 'e2e-maker-user',
       NIDHI_POLICY_CHECKER_ID: 'e2e-checker-user',
+      NIDHI_SANDBOX_LEDGER_MATRIX_SHA256: sha256,
       NIDHI_SANDBOX_RETURN_RECOVERY_CODE: '1',
+      NIDHI_ISOLATED_TEST_MODE: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -491,6 +651,8 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
   t.after(async () => {
     serverProc.kill();
+    await new Promise((r) => setTimeout(r, 500));
+    rmSync(distDir, { recursive: true, force: true });
     await prisma.$disconnect();
   });
 
@@ -527,14 +689,22 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
   assert.equal(crossOriginRes.status, 403);
 
   // 3. Authenticated browser session via /nidhi/login
-  const browser = await chromium.launch({
-    headless: true,
-    ...(process.env.PW_CHANNEL
-      ? { channel: process.env.PW_CHANNEL }
-      : process.platform === 'win32'
-        ? { channel: 'msedge' }
-        : {}),
-  });
+  const launchBrowser = async () => {
+    if (process.env.PW_CHANNEL) {
+      return chromium.launch({ headless: true, channel: process.env.PW_CHANNEL });
+    }
+    if (process.platform === 'win32') {
+      for (const ch of ['msedge', 'chrome'] as const) {
+        try {
+          return await chromium.launch({ headless: true, channel: ch });
+        } catch {
+          // Try next installed browser channel
+        }
+      }
+    }
+    return chromium.launch({ headless: true });
+  };
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
@@ -651,6 +821,28 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     );
     assert.equal(colQuote.status, 200, JSON.stringify(colQuote.body));
     assert.equal(colQuote.body.data.status, 'quoted');
+
+    // RD installment collection quote (verifies NIDHI_COLLECTION_TARGET_NOT_IMPLEMENTED is resolved)
+    const rdColQuote = await page.evaluate(
+      async ({ branchId, customerId, rdAccountId, collectionDate }) => {
+        const r = await fetch('/api/nidhi/collections', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'quoteCollection',
+            customerId,
+            requestId: `e2e-rd-col-${Date.now()}`,
+            collectionDate,
+            paymentMode: 'cash',
+            allocations: [{ targetType: 'rd_installment', targetId: rdAccountId, amount: '1000.00' }],
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, customerId: customer.id, rdAccountId: rdAccount.id, collectionDate: day },
+    );
+    assert.equal(rdColQuote.status, 200, JSON.stringify(rdColQuote.body));
+    assert.equal(rdColQuote.body.data.status, 'quoted');
 
     // Teller openSession & checker-only executeDayClose guard (as maker)
     const tellerOpen = await page.evaluate(
@@ -787,6 +979,280 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(sancTampered.status, 400);
     assert.match(String(sancTampered.body.error), /NIDHI_LOAN_SANCTION_CONFLICT/);
 
+    // Disburse / fund the sanctioned loan via /api/nidhi/loans (command: 'fundLoan')
+    const sanctionedLoanId = sanc1.body.data.loanId as string;
+    const fundApprovalDec = await recordSandboxPolicyDecision(makerActor, {
+      subjectRef: sanctionedLoanId,
+      decisionRef: buildNidhiLoanFundingApprovalIntent(makerActor, {
+        loanId: sanctionedLoanId,
+        loanCode: sanctionLoanCode,
+        principal: '50000.00',
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount.id,
+        sanctionDecisionId: sanctionDec.id,
+        settlementLineId: fundBankLine.id,
+        businessDate: day,
+      }),
+      command: 'fundSecuredLoan',
+      facts: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        subjectId: sanctionedLoanId,
+        command: 'fundSecuredLoan',
+        ref: sanctionedLoanId,
+        policyVersionId: policyVer.id,
+        observedAt: new Date(Date.now() - 1000),
+        validUntil: new Date(Date.now() + 3_600_000),
+        existingObligation: true,
+        rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
+      },
+    });
+    const fundLedgerDec = await recordSandboxPolicyDecision(makerActor, {
+      subjectRef: sanctionedLoanId,
+      decisionRef: nidhiPostingIntentRef(makerActor, matrix, {
+        sourceRef: fundSourceRef,
+        sequence: 1,
+        businessDate: day,
+        kind: 'loan_funded',
+        subjectRef: sanctionedLoanId,
+        components: { principal: '50000.00' },
+      }),
+      command: 'fundSecuredLoan',
+      facts: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        subjectId: sanctionedLoanId,
+        command: 'fundSecuredLoan',
+        ref: sanctionedLoanId,
+        policyVersionId: policyVer.id,
+        observedAt: new Date(Date.now() - 1000),
+        validUntil: new Date(Date.now() + 3_600_000),
+        existingObligation: true,
+        rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
+      },
+    });
+    const fundRes = await checkerPage.evaluate(
+      async ({ branchId, loanId, sourceRef, businessDate, fundingDecisionId, ledgerDecisionId, settlementLineId }) => {
+        const r = await fetch('/api/nidhi/loans', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'fundLoan',
+            loanId,
+            sourceRef,
+            sequence: 1,
+            businessDate,
+            fundingDecisionId,
+            ledgerDecisionId,
+            settlementLineId,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      {
+        branchId: branch.id,
+        loanId: sanctionedLoanId,
+        sourceRef: fundSourceRef,
+        businessDate: day,
+        fundingDecisionId: fundApprovalDec.id,
+        ledgerDecisionId: fundLedgerDec.id,
+        settlementLineId: fundBankLine.id,
+      },
+    );
+    assert.equal(fundRes.status, 200, JSON.stringify(fundRes.body));
+    assert.equal(fundRes.body.data.status, 'active');
+
+    // Post cash collection, fetch receipt, reverse collection, and confirm digital UPI collection via /api/nidhi/collections
+    const cashReqKey = `e2e-cash-item-${Date.now()}`;
+    const cashDec = await recordSandboxPolicyDecision(makerActor, {
+      subjectRef: activeLoan.id,
+      decisionRef: nidhiPostingIntentRef(makerActor, matrix, {
+        sourceRef: cashReqKey,
+        sequence: 1,
+        businessDate: day,
+        kind: 'loan_repaid',
+        subjectRef: activeLoan.id,
+        components: { principal: '5000.00', interest: '100.00' },
+      }),
+      command: 'repayLoan',
+      facts: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        subjectId: activeLoan.id,
+        command: 'repayLoan',
+        ref: activeLoan.id,
+        policyVersionId: policyVer.id,
+        observedAt: new Date(Date.now() - 1000),
+        validUntil: new Date(Date.now() + 3_600_000),
+        existingObligation: true,
+        rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
+      },
+    });
+    const postCashRes = await checkerPage.evaluate(
+      async ({ branchId, memberProfileId, loanId, requestKey, collectionDate, decisionId }) => {
+        const r = await fetch('/api/nidhi/collections', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'postCashCollection',
+            memberProfileId,
+            requestId: `e2e-cash-hdr-${Date.now()}`,
+            collectionDate,
+            children: [
+              {
+                targetType: 'loan',
+                targetId: loanId,
+                requestKey,
+                amount: '5100.00',
+                decisionId,
+              },
+            ],
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      {
+        branchId: branch.id,
+        memberProfileId: member.id,
+        loanId: activeLoan.id,
+        requestKey: cashReqKey,
+        collectionDate: day,
+        decisionId: cashDec.id,
+      },
+    );
+    assert.equal(postCashRes.status, 200, JSON.stringify(postCashRes.body));
+    const postedReceiptRow = await prisma.nidhiCollectionReceipt.findFirstOrThrow({
+      where: { tenantId, appType, receiptRef: postCashRes.body.data.receiptRef },
+      include: { items: true },
+    });
+    const getReceiptRes = await checkerPage.evaluate(
+      async ({ branchId, receiptId }) => {
+        const r = await fetch('/api/nidhi/collections', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({ command: 'getReceipt', receiptId }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, receiptId: postedReceiptRow.id },
+    );
+    assert.equal(getReceiptRes.status, 200, JSON.stringify(getReceiptRes.body));
+    assert.equal(getReceiptRes.body.data.items.length, 1);
+
+    const revSourceRef = `e2e-rev-col-${Date.now()}`;
+    const revDec = await recordSandboxPolicyDecision(makerActor, {
+      subjectRef: activeLoan.id,
+      decisionRef: nidhiReversalIntentRef(makerActor, {
+        sourceRef: revSourceRef,
+        sequence: 1,
+        businessDate: day,
+        originalId: postedReceiptRow.items[0].eventId,
+      }),
+      command: 'correctFinancialEvent',
+      facts: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        subjectId: activeLoan.id,
+        command: 'correctFinancialEvent',
+        ref: activeLoan.id,
+        policyVersionId: policyVer.id,
+        observedAt: new Date(Date.now() - 1000),
+        validUntil: new Date(Date.now() + 3_600_000),
+        existingObligation: true,
+        rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
+      },
+    });
+    const reverseRes = await checkerPage.evaluate(
+      async ({ branchId, receiptId, sourceRef, businessDate, decisionId }) => {
+        const r = await fetch('/api/nidhi/collections', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'reverseCollection',
+            receiptId,
+            sourceRef,
+            businessDate,
+            reason: 'Wrong amount posted during test',
+            decisionId,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, receiptId: postedReceiptRow.id, sourceRef: revSourceRef, businessDate: day, decisionId: revDec.id },
+    );
+    assert.equal(reverseRes.status, 200, JSON.stringify(reverseRes.body));
+    assert.equal(reverseRes.body.data.status, 'REVERSED');
+
+    const upiReqKey = `e2e-upi-item-${Date.now()}`;
+    const upiDec = await recordSandboxPolicyDecision(makerActor, {
+      subjectRef: activeLoan.id,
+      decisionRef: nidhiPostingIntentRef(makerActor, matrix, {
+        sourceRef: upiReqKey,
+        sequence: 1,
+        businessDate: day,
+        kind: 'loan_repaid',
+        subjectRef: activeLoan.id,
+        components: { principal: '900.00', interest: '100.00' },
+      }),
+      command: 'repayLoan',
+      facts: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        subjectId: activeLoan.id,
+        command: 'repayLoan',
+        ref: activeLoan.id,
+        policyVersionId: policyVer.id,
+        observedAt: new Date(Date.now() - 1000),
+        validUntil: new Date(Date.now() + 3_600_000),
+        existingObligation: true,
+        rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
+      },
+    });
+    const digitalRes = await checkerPage.evaluate(
+      async ({ branchId, memberProfileId, loanId, requestKey, collectionDate, upiReference, settlementLineId, decisionId }) => {
+        const r = await fetch('/api/nidhi/collections', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'confirmDigitalCollection',
+            memberProfileId,
+            requestId: `e2e-upi-hdr-${Date.now()}`,
+            collectionDate,
+            paymentMode: 'verified_upi',
+            upiReference,
+            settlementLineId,
+            children: [
+              {
+                targetType: 'loan',
+                targetId: loanId,
+                requestKey,
+                amount: '1000.00',
+                decisionId,
+              },
+            ],
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      {
+        branchId: branch.id,
+        memberProfileId: member.id,
+        loanId: activeLoan.id,
+        requestKey: upiReqKey,
+        collectionDate: day,
+        upiReference: upiRef,
+        settlementLineId: upiBankLine.id,
+        decisionId: upiDec.id,
+      },
+    );
+    assert.equal(digitalRes.status, 200, JSON.stringify(digitalRes.body));
+    assert.equal(digitalRes.body.data.paymentMode, 'verified_upi');
+
     // Verify Checker gets HTTP 200 on all 9 Nidhi routes and sees Checker lending controls
     for (const cPath of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy', '/nidhi/staff', '/nidhi/activation']) {
       const cRes = await checkerPage.goto(`${origin}${cPath}`, { waitUntil: 'networkidle' });
@@ -820,6 +1286,49 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       return { status: r.status, body: await r.json() };
     });
     assert.equal(acctRes.status, 200, JSON.stringify(acctRes.body));
+
+    // Commercial subscription & new customer blueprint provisioning via /api/nidhi/activation
+    const subRes = await checkerPage.evaluate(async () => {
+      const r = await fetch('/api/nidhi/activation', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          command: 'updateCommercialSubscription',
+          plan: 'enterprise',
+          status: 'active',
+          premiumAccountingEnabled: true,
+          maxBranches: 10,
+          maxAgents: 50,
+          maxActiveLoans: 10000,
+          billingCycle: 'yearly',
+        }),
+      });
+      return { status: r.status, body: await r.json() };
+    });
+    assert.equal(subRes.status, 200, JSON.stringify(subRes.body));
+    assert.equal(subRes.body.data.plan, 'enterprise');
+
+    const bpRes = await checkerPage.evaluate(async () => {
+      const r = await fetch('/api/nidhi/activation', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          command: 'registerCustomerBlueprint',
+          legalName: 'Kaveri Nidhi Limited',
+          tenantSlug: 'kaveri_nidhi',
+          origin: 'http://127.0.0.1:3010',
+          plan: 'enterprise',
+          branchName: 'Trichy HO',
+          branchCode: 'TRY',
+          firstAdminName: 'Kaveri Admin',
+          firstAdminUsername: 'kaveri_admin',
+          firstAdminEmail: 'admin@kaveri.invalid',
+        }),
+      });
+      return { status: r.status, body: await r.json() };
+    });
+    assert.equal(bpRes.status, 200, JSON.stringify(bpRes.body));
+    assert.match(String(bpRes.body.data.provisionCommand), /nidhi:provision-sandbox/);
 
     // Verify /nidhi/staff invite -> /nidhi/reset-password -> login -> role update -> forgot-password -> toggle status
     const inviteRes = await checkerPage.evaluate(
@@ -865,7 +1374,18 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       invitedPage.click('button[type="submit"]'),
     ]);
 
-    // Forgot-password recovery flow via UI form
+    // Forgot-password recovery flow via UI form + verify prior session is revoked
+    const staleCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const stalePage = await staleCtx.newPage();
+    await stalePage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await stalePage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    await stalePage.fill('#nidhi-username', 'e2e_invited_staff');
+    await stalePage.fill('#nidhi-password', 'NidhiInvitePass#2026');
+    await Promise.all([
+      stalePage.waitForURL(`${origin}/nidhi`, { timeout: 25_000 }),
+      stalePage.click('button[type="submit"]'),
+    ]);
+
     await invitedPage.goto(`${origin}/nidhi/forgot-password`, { waitUntil: 'networkidle' });
     await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await invitedPage.fill('#nidhi-fp-identifier', 'e2e_invited_staff');
@@ -879,8 +1399,13 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await invitedPage.fill('#nidhi-rp-password', 'NidhiRecoveredPass#2026');
     await invitedPage.click('button[type="submit"]');
     await invitedPage.waitForSelector('.nidhi-status', { timeout: 15_000 });
-    await invitedCtx.close();
 
+    // Prior session must be rejected after password reset
+    await stalePage.goto(`${origin}/nidhi`, { waitUntil: 'networkidle' });
+    assert.ok(stalePage.url().includes('/nidhi/login'), `Expected stale session redirect to login, got ${stalePage.url()}`);
+    await staleCtx.close();
+
+    // Update role to admin, grant scoped DB maker authority, verify quoteLoan works, then revoke authority
     const roleUpdateRes = await checkerPage.evaluate(
       async ({ targetUserId, branchId }) => {
         const r = await fetch('/api/nidhi/staff', {
@@ -894,6 +1419,94 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     );
     assert.equal(roleUpdateRes.status, 200, JSON.stringify(roleUpdateRes.body));
     assert.equal(roleUpdateRes.body.data.role, 'admin');
+
+    const grantAuthRes = await checkerPage.evaluate(
+      async ({ targetUserId, branchId }) => {
+        const r = await fetch('/api/nidhi/staff', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            command: 'grantFinancialAuthority',
+            targetUserId,
+            authorityRole: 'maker',
+            branchId,
+            reason: 'Delegated branch maker for E2E verification',
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { targetUserId: invitedUserId, branchId: branch.id },
+    );
+    assert.equal(grantAuthRes.status, 200, JSON.stringify(grantAuthRes.body));
+    const grantId = grantAuthRes.body.data.id as string;
+
+    // Sign in with recovered password and verify DB-granted maker authority works on /api/nidhi/loans
+    await invitedPage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
+    await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
+    await invitedPage.fill('#nidhi-password', 'NidhiRecoveredPass#2026');
+    await Promise.all([
+      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 25_000 }),
+      invitedPage.click('button[type="submit"]'),
+    ]);
+    const delegatedQuoteRes = await invitedPage.evaluate(
+      async ({ branchId, customerId, collateralId }) => {
+        const r = await fetch('/api/nidhi/loans', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'quoteLoan',
+            customerId,
+            collateralClass: 'FD_LIEN',
+            collateralId,
+            requestedPrincipal: '50000.00',
+            tenureMonths: 6,
+            annualRatePct: 10.0,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, customerId: customer.id, collateralId: fdAccount.id },
+    );
+    assert.equal(delegatedQuoteRes.status, 200, JSON.stringify(delegatedQuoteRes.body));
+
+    const revokeAuthRes = await checkerPage.evaluate(
+      async ({ grantId }) => {
+        const r = await fetch('/api/nidhi/staff', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            command: 'revokeFinancialAuthority',
+            grantId,
+            reason: 'E2E revocation check',
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { grantId },
+    );
+    assert.equal(revokeAuthRes.status, 200, JSON.stringify(revokeAuthRes.body));
+    const revokedQuoteRes = await invitedPage.evaluate(
+      async ({ branchId, customerId, collateralId }) => {
+        const r = await fetch('/api/nidhi/loans', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+          body: JSON.stringify({
+            command: 'quoteLoan',
+            customerId,
+            collateralClass: 'FD_LIEN',
+            collateralId,
+            requestedPrincipal: '50000.00',
+            tenureMonths: 6,
+            annualRatePct: 10.0,
+          }),
+        });
+        return { status: r.status, body: await r.json() };
+      },
+      { branchId: branch.id, customerId: customer.id, collateralId: fdAccount.id },
+    );
+    assert.equal(revokedQuoteRes.status, 403);
+    await invitedCtx.close();
 
     const statusToggleRes = await checkerPage.evaluate(
       async ({ targetUserId }) => {

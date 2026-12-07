@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { normalizeModuleList } from '@/types/modules';
+import { envReviewerRole, resolveNidhiAuthorityRoleInTx } from './authority';
 import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE } from './edition';
 import { assessNidhiPolicy, type NidhiCommand, type NidhiPolicyFacts } from './policy';
 
@@ -29,16 +30,16 @@ const proposal = z.object({
 }).strict().refine((input) => input.appliesFrom < input.appliesUntil);
 
 export function sandboxPolicyReviewerRole(userId: string | undefined): 'maker' | 'checker' | null {
-  const maker = process.env.NIDHI_POLICY_MAKER_ID;
-  const checker = process.env.NIDHI_POLICY_CHECKER_ID;
-  if (!maker || !checker || maker === checker) return null;
-  if (userId === maker) return 'maker';
-  return userId === checker ? 'checker' : null;
+  return envReviewerRole(userId);
 }
 
 export async function assertSandboxPolicyAuthority(tx: Tx, actor: NidhiPolicyActor, operation: 'make' | 'check' | 'evaluate') {
   const edition = getNidhiEdition();
-  const reviewer = sandboxPolicyReviewerRole(actor.userId);
+  const reviewer = await resolveNidhiAuthorityRoleInTx(tx, {
+    tenantId: actor.tenantId,
+    branchId: actor.branchId,
+    userId: actor.userId,
+  });
   if (!edition || !isNidhiStaffScope(edition, actor) || !actor.branchId ||
       !reviewer || (operation === 'make' && reviewer !== 'maker') ||
       (operation === 'check' && reviewer !== 'checker')) {

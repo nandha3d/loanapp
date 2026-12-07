@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { formatBusinessDate } from '@/lib/businessTime';
 import prisma from '@/lib/db';
 import { getDictionary } from '@/lib/i18n';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import {
   getNidhiEdition,
   isNidhiStaffScope,
@@ -12,7 +13,6 @@ import {
   NIDHI_PRODUCT_NAME,
 } from '@/lib/nidhi/edition';
 import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import SignOutButton from '../SignOutButton';
 import NidhiNav from '../NidhiNav';
 import SecuredLoansWork from './SecuredLoansWork';
@@ -25,7 +25,11 @@ export default async function NidhiSecuredLoansPage() {
   if (!user?.id || !isNidhiStaffScope(edition, user) || !user.branchId) redirect(NIDHI_LOGIN_PATH);
 
   const dict = await getDictionary(edition.tenantId);
-  const reviewer = sandboxPolicyReviewerRole(user.id);
+  const reviewer = await resolveNidhiAuthorityRole({
+    tenantId: user.tenantId,
+    branchId: user.branchId,
+    userId: user.id,
+  });
   const today = formatBusinessDate(new Date());
 
   const [loans, terms] = await Promise.all([
@@ -111,6 +115,7 @@ export default async function NidhiSecuredLoansPage() {
                 <th scope="col">{dict.loansList.loanId}</th>
                 <th scope="col">{dict.loansList.customer}</th>
                 <th scope="col">{dict.nidhi.collateralClass}</th>
+                <th scope="col">{dict.nidhi.statusLabel}</th>
                 <th scope="col">{dict.loansList.principal}</th>
                 <th scope="col">{dict.nidhi.outstandingPrincipal}</th>
                 <th scope="col">{dict.nidhi.npaBucket}</th>
@@ -126,9 +131,10 @@ export default async function NidhiSecuredLoansPage() {
                 });
                 return (
                   <tr key={loan.id}>
-                    <td data-label={dict.loansList.loanId}>{loan.loanCode}</td>
+                    <td data-label={dict.loansList.loanId}>{loan.loanCode} ({loan.id})</td>
                     <td data-label={dict.loansList.customer}>{loan.customer.name}</td>
                     <td data-label={dict.nidhi.collateralClass}>{loan.loanType}</td>
+                    <td data-label={dict.nidhi.statusLabel}>{loan.status}</td>
                     <td data-label={dict.loansList.principal}>{loan.principal.toFixed(2)}</td>
                     <td data-label={dict.nidhi.outstandingPrincipal}>{outstanding}</td>
                     <td data-label={dict.nidhi.npaBucket}>{npa.bucket}</td>

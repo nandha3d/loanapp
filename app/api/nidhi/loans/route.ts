@@ -1,16 +1,18 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import prisma from '@/lib/db';
+import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiEdition } from '@/lib/nidhi/edition';
 import {
   approveNidhiLendingPolicyTerms,
+  fundNidhiSecuredLoanInTx,
   proposeNidhiLendingPolicyTerms,
   quoteNidhiSecuredLoanFromServer,
   sanctionNidhiSecuredLoanInTx,
   settleNidhiSecuredLoanInTx,
 } from '@/lib/nidhi/lending';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 
 const collateralClassSchema = z.enum(['GOLD', 'PROPERTY', 'FD_LIEN']);
@@ -57,6 +59,16 @@ const commandSchema = z.discriminatedUnion('command', [
     decisionId: nidhiReference,
   }).strict(),
   z.object({
+    command: z.literal('fundLoan'),
+    loanId: nidhiReference,
+    sourceRef: nidhiReference,
+    sequence: z.number().int().positive(),
+    businessDate: z.iso.date(),
+    fundingDecisionId: nidhiReference,
+    ledgerDecisionId: nidhiReference,
+    settlementLineId: nidhiReference,
+  }).strict(),
+  z.object({
     command: z.literal('settleLoan'),
     loanId: nidhiReference,
     closureDecisionId: nidhiReference,
@@ -80,7 +92,11 @@ export async function POST(request: Request) {
   if (!parsed.success) return fail('NIDHI_LOAN_COMMAND_INVALID', 400);
 
   const input = parsed.data;
-  const role = sandboxPolicyReviewerRole(actor.userId);
+  const role = await resolveNidhiAuthorityRole({
+    tenantId: actor.tenantId,
+    branchId: actor.branchId,
+    userId: actor.userId,
+  });
   if (input.command === 'quoteLoan') {
     if (!role) return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
   } else if (role !== (MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker')) {
@@ -110,6 +126,28 @@ export async function POST(request: Request) {
         { isolationLevel: 'RepeatableRead' },
       );
       return ok({ loanId: loan.id, loanCode: loan.loanCode, status: loan.status });
+    }
+    if (input.command === 'fundLoan') {
+      const { matrix } = buildSandboxLedgerMatrixSummary();
+      const funded = await prisma.$transaction(
+        (tx) =>
+          fundNidhiSecuredLoanInTx(tx, actor, matrix, {
+            loanId: input.loanId,
+            sourceRef: input.sourceRef,
+            sequence: input.sequence,
+            businessDate: input.businessDate,
+            fundingDecisionId: input.fundingDecisionId,
+            ledgerDecisionId: input.ledgerDecisionId,
+            settlementLineId: input.settlementLineId,
+          }),
+        { isolationLevel: 'RepeatableRead' },
+      );
+      return ok({
+        loanId: funded.loan.id,
+        loanCode: funded.loan.loanCode,
+        status: funded.loan.status,
+        eventId: funded.event.id,
+      });
     }
     const loan = await prisma.$transaction(
       (tx) =>

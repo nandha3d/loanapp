@@ -6,7 +6,7 @@ import type { Envelope } from '@/lib/api/v1-envelope';
 import { formatBusinessDate } from '@/lib/businessTime';
 import { getDictionary } from '@/lib/i18n';
 import type { NidhiMaturityRow } from '@/lib/nidhi/deposits/maturities';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import {
   getNidhiEdition, isNidhiStaffScope, NIDHI_LOGIN_PATH,
   NIDHI_PRODUCT_NAME, NIDHI_WORKSPACE_PATH,
@@ -60,7 +60,11 @@ export default async function NidhiWorkspace({ searchParams }: { searchParams: P
   const { view, branch, q, cursor, account, schedulePage, asOf, through, kind } = await searchParams;
   const query = typeof q === 'string' ? q.trim() : '';
   const loans = view === 'loans';
-  const reviewer = sandboxPolicyReviewerRole(user.id);
+  const reviewer = await resolveNidhiAuthorityRole({
+    tenantId: user.tenantId,
+    branchId: branch ?? user.branchId,
+    userId: user.id,
+  });
   const mayReadMembers = Boolean(reviewer) && user.role !== 'agent';
   if ((view === 'members' || view === 'deposits' || view === 'maturities' || view === 'accrual-corrections' || view === 'settlements' || view === 'payouts' || view === 'banking' || view === 'share-lifecycle') && !mayReadMembers) notFound();
   const members = view === 'members';

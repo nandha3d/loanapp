@@ -10,7 +10,7 @@ import {
   NIDHI_OPERATIONS_PATH,
   NIDHI_PRODUCT_NAME,
 } from '@/lib/nidhi/edition';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 import { getNidhiOperationalQueueCounts } from '@/lib/nidhi/approvals';
 import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
@@ -28,7 +28,13 @@ export default async function NidhiOperationsPage({ searchParams }: { searchPara
 
   const dict = await getDictionary(edition.tenantId);
   const actor = await getNidhiWebPolicyActor();
-  const reviewer = actor ? sandboxPolicyReviewerRole(actor.userId) : null;
+  const reviewer = actor
+    ? await resolveNidhiAuthorityRole({
+        tenantId: actor.tenantId,
+        branchId: actor.branchId,
+        userId: actor.userId,
+      })
+    : null;
   if (!actor || !reviewer) notFound();
   const isComplianceChecker = actor.role === 'superadmin' && reviewer === 'checker';
   const { memberNumber, fdAccount } = await searchParams;

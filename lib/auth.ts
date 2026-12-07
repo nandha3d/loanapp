@@ -562,9 +562,35 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
       const edition = getNidhiEdition();
       if (edition) {
         if (user?.id && isNidhiStaffScope(edition, user)) {
-          return { userId: user.id, nidhiEdition: edition.id, tenantId: edition.tenantId };
+          return {
+            userId: user.id,
+            nidhiEdition: edition.id,
+            tenantId: edition.tenantId,
+            issuedAtMs: Date.now(),
+          };
         }
-        return token.nidhiEdition === edition.id && token.tenantId === edition.tenantId ? token : null;
+        if (token.nidhiEdition !== edition.id || token.tenantId !== edition.tenantId || typeof token.userId !== 'string') {
+          return null;
+        }
+        try {
+          const prisma = (await import('./db')).default;
+          const revokedSetting = await prisma.appSetting.findUnique({
+            where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_session_revoked_at:${token.userId}` } },
+            select: { value: true },
+          });
+          const revokedAtMs = revokedSetting ? Number(revokedSetting.value) : 0;
+          const issuedAtMs = typeof token.issuedAtMs === 'number'
+            ? token.issuedAtMs
+            : typeof token.iat === 'number'
+              ? token.iat * 1000
+              : 0;
+          if (revokedAtMs > 0 && (!issuedAtMs || issuedAtMs <= revokedAtMs)) {
+            return null;
+          }
+        } catch {
+          return null;
+        }
+        return token;
       }
       if (token.nidhiEdition) return null;
       // Always read user's current role/permissions/customRole from DB on JWT issue or 15-min refresh
@@ -729,11 +755,26 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
           return null;
         }
         const prisma = (await import('./db')).default;
-        const user = await prisma.user.findFirst({
-          where: { id: token.userId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE,
-            status: 'active', deletedAt: null, tenant: { status: 'active', deletedAt: null } },
-          select: { id: true, tenantId: true, appType: true, branchId: true, role: true, name: true },
-        });
+        const [user, revokedSetting] = await Promise.all([
+          prisma.user.findFirst({
+            where: { id: token.userId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE,
+              status: 'active', deletedAt: null, tenant: { status: 'active', deletedAt: null } },
+            select: { id: true, tenantId: true, appType: true, branchId: true, role: true, name: true },
+          }),
+          prisma.appSetting.findUnique({
+            where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_session_revoked_at:${token.userId}` } },
+            select: { value: true },
+          }),
+        ]);
+        const revokedAtMs = revokedSetting ? Number(revokedSetting.value) : 0;
+        const issuedAtMs = typeof token.issuedAtMs === 'number'
+          ? token.issuedAtMs
+          : typeof token.iat === 'number'
+            ? token.iat * 1000
+            : 0;
+        if (revokedAtMs > 0 && (!issuedAtMs || issuedAtMs <= revokedAtMs)) {
+          return null;
+        }
         return user && isNidhiStaffScope(edition, user) ? { expires: session.expires, user } : null;
       }
       if (session.user) {

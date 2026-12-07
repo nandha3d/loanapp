@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { fail, ok } from '@/lib/api/v1-envelope';
-import { createSandboxBranch, runEnsureCoaAndPeriod } from '@/lib/nidhi/activation';
+import { nidhiReference } from '@/lib/nidhi/approvalIntent';
+import {
+  createSandboxBranch,
+  onboardNidhiFirstAdmin,
+  registerNidhiCustomerBlueprint,
+  runEnsureCoaAndPeriod,
+  updateNidhiCommercialSubscription,
+} from '@/lib/nidhi/activation';
 import { getNidhiEdition, isNidhiStaffScope } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -12,6 +19,37 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('ensureOpenPeriodAndCoa'),
+  }).strict(),
+  z.object({
+    command: z.literal('updateCommercialSubscription'),
+    plan: z.string().trim().min(2).max(40),
+    status: z.enum(['active', 'trial', 'suspended']),
+    premiumAccountingEnabled: z.boolean(),
+    maxBranches: z.number().int().positive().max(500),
+    maxAgents: z.number().int().positive().max(5000),
+    maxActiveLoans: z.number().int().positive().max(1_000_000),
+    billingCycle: z.enum(['monthly', 'yearly']),
+  }).strict(),
+  z.object({
+    command: z.literal('registerCustomerBlueprint'),
+    legalName: z.string().trim().min(2).max(120),
+    tenantSlug: z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{2,40}$/i),
+    origin: z.string().trim().url(),
+    plan: z.string().trim().min(2).max(40),
+    branchName: z.string().trim().min(2).max(80),
+    branchCode: z.string().trim().regex(/^[a-z0-9_-]{2,16}$/i),
+    firstAdminName: z.string().trim().min(2).max(80),
+    firstAdminUsername: z.string().trim().regex(/^[a-z0-9_.-]{3,40}$/i),
+    firstAdminEmail: z.string().trim().email().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('onboardFirstAdmin'),
+    name: z.string().trim().min(2).max(80),
+    username: z.string().trim().regex(/^[a-z0-9_.-]{3,40}$/i),
+    phone: z.string().trim().regex(/^[0-9]{10,15}$/),
+    email: z.string().trim().email().optional(),
+    branchId: nidhiReference,
+    grantCheckerAuthority: z.boolean().optional(),
   }).strict(),
 ]);
 
@@ -46,8 +84,18 @@ export async function POST(request: Request) {
   };
 
   try {
-    if (parsed.data.command === 'createSandboxBranch') {
-      return ok(await createSandboxBranch(actor, parsed.data));
+    const input = parsed.data;
+    if (input.command === 'createSandboxBranch') {
+      return ok(await createSandboxBranch(actor, input));
+    }
+    if (input.command === 'updateCommercialSubscription') {
+      return ok(await updateNidhiCommercialSubscription(actor, input));
+    }
+    if (input.command === 'registerCustomerBlueprint') {
+      return ok(await registerNidhiCustomerBlueprint(actor, input));
+    }
+    if (input.command === 'onboardFirstAdmin') {
+      return ok(await onboardNidhiFirstAdmin(actor, input));
     }
     return ok(await runEnsureCoaAndPeriod(actor));
   } catch (err) {

@@ -1,7 +1,10 @@
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { getDictionary } from '@/lib/i18n';
-import { getNidhiActivationReadiness } from '@/lib/nidhi/activation';
+import {
+  getNidhiActivationReadiness,
+  listNidhiCustomerBlueprints,
+} from '@/lib/nidhi/activation';
 import {
   getNidhiEdition,
   isNidhiStaffScope,
@@ -9,7 +12,7 @@ import {
   NIDHI_LOGIN_PATH,
   NIDHI_PRODUCT_NAME,
 } from '@/lib/nidhi/edition';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import NidhiNav from '../NidhiNav';
 import SignOutButton from '../SignOutButton';
 import ActivationWork from './ActivationWork';
@@ -22,10 +25,20 @@ export default async function NidhiActivationPage() {
   if (!user?.id || !isNidhiStaffScope(edition, user)) redirect(NIDHI_LOGIN_PATH);
   if (user.role !== 'superadmin') notFound();
 
-  const reviewer = sandboxPolicyReviewerRole(user.id);
-  const [dict, readiness] = await Promise.all([
+  const [reviewer, dict, readiness, blueprints] = await Promise.all([
+    resolveNidhiAuthorityRole({
+      tenantId: user.tenantId,
+      branchId: user.branchId,
+      userId: user.id,
+    }),
     getDictionary(edition.tenantId),
     getNidhiActivationReadiness(),
+    listNidhiCustomerBlueprints({
+      tenantId: user.tenantId,
+      appType: user.appType,
+      role: user.role,
+      userId: user.id,
+    }),
   ]);
 
   return (
@@ -49,7 +62,12 @@ export default async function NidhiActivationPage() {
         {dict.nidhi.prodDisabledBanner}
       </p>
 
-      <ActivationWork copy={dict.nidhi} />
+      <ActivationWork
+        copy={dict.nidhi}
+        branches={readiness.branches}
+        subscription={readiness.subscription}
+        blueprints={blueprints}
+      />
 
       <section className="card nidhi-policy-list" aria-labelledby="nidhi-readiness-title">
         <div className="card-header">

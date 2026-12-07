@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiEdition } from '@/lib/nidhi/edition';
-import { approveSandboxPolicyVersion, sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 
 const input = z.object({
@@ -17,7 +18,14 @@ export async function POST(request: Request) {
     return fail('NIDHI_POLICY_ORIGIN_DENIED', 403);
   }
   const actor = await getNidhiWebPolicyActor();
-  if (!actor || sandboxPolicyReviewerRole(actor.userId) !== 'checker') {
+  const reviewer = actor
+    ? await resolveNidhiAuthorityRole({
+        tenantId: actor.tenantId,
+        branchId: actor.branchId,
+        userId: actor.userId,
+      })
+    : null;
+  if (!actor || reviewer !== 'checker') {
     return fail('NIDHI_POLICY_AUTHORITY_DENIED', 403);
   }
   const parsed = input.safeParse(await request.json().catch(() => null));

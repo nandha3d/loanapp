@@ -975,28 +975,41 @@ export async function settleNidhiChequeInstrumentInTx(
           decisionId: input.decisionId,
           originalId: cheque.clearedEventId,
         });
-        return { cheque, status: 'RETURNED' as const, event: replayRev.event, replayed: true, recoveryExceptionRequired: false };
+        return {
+          cheque,
+          status: 'RETURNED' as const,
+          event: replayRev.event,
+          replayed: true,
+          recoveryExceptionRequired: false,
+          reconciliationExceptionRequired: false,
+        };
       }
-      return { cheque, status: 'RETURNED' as const, event: null, replayed: true, recoveryExceptionRequired: false };
+      return {
+        cheque,
+        status: 'RETURNED' as const,
+        event: null,
+        replayed: true,
+        recoveryExceptionRequired: false,
+        reconciliationExceptionRequired: false,
+      };
     }
     if (cheque.status === 'PRESENTED') {
       const updated = await tx.nidhiChequeInstrument.update({
         where: { id: cheque.id },
         data: { status: 'RETURNED', returnReason: cleanReason, returnedAt: new Date() },
       });
-      return { cheque: updated, status: 'RETURNED' as const, event: null, replayed: false, recoveryExceptionRequired: false };
+      return {
+        cheque: updated,
+        status: 'RETURNED' as const,
+        event: null,
+        replayed: false,
+        recoveryExceptionRequired: false,
+        reconciliationExceptionRequired: false,
+      };
     }
     if (cheque.status !== 'CLEARED' || !cheque.clearedEventId) {
       throw new Error(`NIDHI_INVALID_CHEQUE_TRANSITION:${cheque.status}->RETURNED`);
     }
-
-    const { event } = await reverseNidhiSandboxEventInTx(tx, actor, {
-      sourceRef: input.sourceRef,
-      sequence: input.sequence,
-      businessDate: input.businessDate,
-      decisionId: input.decisionId,
-      originalId: cheque.clearedEventId,
-    });
 
     const loan = await tx.loan.findFirst({
       where: { id: cheque.targetId, ...scope, deletedAt: null },
@@ -1012,16 +1025,16 @@ export async function settleNidhiChequeInstrumentInTx(
       throw new Error('NIDHI_CHEQUE_RETURN_RECONCILIATION_ERROR');
     }
 
-    // Prefer exact persisted allocation audit evidence for cheque.clearedEventId; fall back to LIFO if absent.
+    // Require exact persisted allocation audit evidence for cheque.clearedEventId (no LIFO fallback).
     const allocAudits = await tx.auditLog.findMany({
       where: {
         tenantId: actor.tenantId,
         action: 'nidhi_loan_repayment_allocated',
         entityType: 'loan',
         entityId: loan.id,
+        newValue: { contains: cheque.clearedEventId },
       },
       orderBy: { createdAt: 'desc' },
-      take: 50,
     });
     let matchedAllocations: Array<{ instalmentId: string; appliedAmount: string }> | null = null;
     for (const row of allocAudits) {
@@ -1040,6 +1053,75 @@ export async function settleNidhiChequeInstrumentInTx(
       }
     }
 
+    if (loan.instalments.length > 0 && (!matchedAllocations || matchedAllocations.length === 0)) {
+      const existingException = await tx.approvalRequest.findFirst({
+        where: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          requestType: 'cheque_return_reconciliation_exception',
+          entityType: 'nidhi_cheque_instrument',
+          entityId: cheque.id,
+          status: 'pending',
+        },
+        select: { id: true },
+      });
+      const excReq =
+        existingException ??
+        (await tx.approvalRequest.create({
+          data: {
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            requestType: 'cheque_return_reconciliation_exception',
+            entityType: 'nidhi_cheque_instrument',
+            entityId: cheque.id,
+            requestedById: actor.userId,
+            requestedChanges: JSON.stringify({
+              chequeId: cheque.id,
+              clearedEventId: cheque.clearedEventId,
+              loanId: loan.id,
+              amount: cheque.amount.toFixed(2),
+              returnReason: cleanReason,
+              reason: 'MISSING_ORIGINAL_ALLOCATION_EVIDENCE',
+            }),
+            status: 'pending',
+          },
+          select: { id: true },
+        }));
+      await tx.auditLog.create({
+        data: {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          action: 'nidhi_cheque_return_reconciliation_exception',
+          entityType: 'nidhi_cheque_instrument',
+          entityId: cheque.id,
+          oldValue: cheque.status,
+          newValue: JSON.stringify({
+            exceptionRequestId: excReq.id,
+            clearedEventId: cheque.clearedEventId,
+            loanId: loan.id,
+            reason: 'MISSING_ORIGINAL_ALLOCATION_EVIDENCE',
+          }),
+        },
+      });
+      return {
+        cheque,
+        status: 'RECONCILIATION_EXCEPTION' as const,
+        event: null,
+        replayed: false,
+        recoveryExceptionRequired: false,
+        reconciliationExceptionRequired: true,
+        exceptionRequestId: excReq.id,
+      };
+    }
+
+    const { event } = await reverseNidhiSandboxEventInTx(tx, actor, {
+      sourceRef: input.sourceRef,
+      sequence: input.sequence,
+      businessDate: input.businessDate,
+      decisionId: input.decisionId,
+      originalId: cheque.clearedEventId,
+    });
+
     let remainingToReverse = chequeTotalPaise;
     let paidCountDecrement = 0;
     if (matchedAllocations && matchedAllocations.length > 0) {
@@ -1051,29 +1133,6 @@ export async function settleNidhiChequeInstrumentInTx(
         const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
         if (revert > recPaise) throw new Error('NIDHI_CHEQUE_RETURN_RECONCILIATION_ERROR');
         const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
-        const newRec = recPaise - revert;
-        const wasPaid = inst.status === 'paid';
-        const newStatus = newRec <= BigInt(0) ? 'upcoming' : newRec >= duePaise ? 'paid' : 'partial';
-        if (wasPaid && newStatus !== 'paid') paidCountDecrement += 1;
-        await tx.instalment.update({
-          where: { id: inst.id },
-          data: {
-            receivedAmount: formatPaise(newRec),
-            status: newStatus,
-            receivedAt: newRec <= BigInt(0) ? null : inst.receivedAt,
-            paymentMode: newRec <= BigInt(0) ? null : inst.paymentMode,
-          },
-        });
-        remainingToReverse -= revert;
-      }
-    } else {
-      for (const inst of loan.instalments) {
-        if (remainingToReverse <= BigInt(0)) break;
-        if (inst.status === 'waived') continue;
-        const recPaise = parsePaise(inst.receivedAmount.toFixed(2), 'receivedAmount');
-        if (recPaise <= BigInt(0)) continue;
-        const duePaise = parsePaise(inst.dueAmount.toFixed(2), 'dueAmount');
-        const revert = remainingToReverse < recPaise ? remainingToReverse : recPaise;
         const newRec = recPaise - revert;
         const wasPaid = inst.status === 'paid';
         const newStatus = newRec <= BigInt(0) ? 'upcoming' : newRec >= duePaise ? 'paid' : 'partial';
@@ -1179,6 +1238,7 @@ export async function settleNidhiChequeInstrumentInTx(
       event,
       replayed: false,
       recoveryExceptionRequired: collateralAlreadyReleased,
+      reconciliationExceptionRequired: false,
     };
   }
 

@@ -6,7 +6,7 @@ import { nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiEdition, NIDHI_DIVIDEND_PATH, NIDHI_WORKSPACE_PATH } from '@/lib/nidhi/edition';
 import { listNidhiDividendPaymentWork } from '@/lib/nidhi/membership/dividendPayouts';
 import { nidhiPayoutBatchIntentRef } from '@/lib/nidhi/payouts/payoutEngine';
-import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 import NidhiNav from '../NidhiNav';
 import DividendWork from './DividendWork';
@@ -17,7 +17,13 @@ export default async function NidhiDividendPage({ searchParams }: { searchParams
   const branch = nidhiReference.optional().safeParse((await searchParams).branch);
   if (!branch.success) notFound();
   const actor = await getNidhiWebPolicyActor(branch.data);
-  const reviewer = sandboxPolicyReviewerRole(actor?.userId);
+  const reviewer = actor
+    ? await resolveNidhiAuthorityRole({
+        tenantId: actor.tenantId,
+        branchId: actor.branchId,
+        userId: actor.userId,
+      })
+    : null;
   if (!actor || !reviewer || actor.role === 'agent') notFound();
   const [dict, work] = await Promise.all([getDictionary(edition.tenantId), listNidhiDividendPaymentWork(actor)]);
   const copy = dict.nidhi;

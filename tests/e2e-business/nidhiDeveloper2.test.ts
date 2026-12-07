@@ -52,6 +52,7 @@ import {
   settleNidhiChequeInstrumentInTx,
 } from '../../lib/nidhi/teller';
 import { evaluateNidhiApprovalFromServer, getNidhiOperationalQueueCounts } from '../../lib/nidhi/approvals';
+import { completeNidhiPasswordReset, requestNidhiPasswordReset } from '../../lib/nidhi/authRecovery';
 import {
   approveNidhiStatutoryInput,
   buildAuthoritativeEntityComplianceSnapshot,
@@ -289,7 +290,7 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   await assert.rejects(quoteNidhiCollectionFromServer({ ...scope, userId: maker.id }, {
     customerId: member.id, requestId: 'unsupported', collectionDate: day, paymentMode: 'cash',
     allocations: [{ targetType: 'rd_installment', targetId: 'fake-rd', amount: '100.00' }],
-  }), /NIDHI_COLLECTION_TARGET_NOT_IMPLEMENTED/);
+  }), /NIDHI_DEPOSIT_NOT_COLLECTIBLE_IN_SCOPE:fake-rd/);
 
   const chqQuote = await quoteNidhiCollectionFromServer(
     { ...scope, userId: maker.id },
@@ -2691,6 +2692,134 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     () => evaluateNidhiApprovalFromServer({ ...checkerActor, tenantId: 'other-tenant' }, { approvalRequestId: pendingReq.id, action: 'APPROVE' }),
     /NIDHI_/,
   );
+
+  // Cheque return with missing allocation audit evidence must raise a reconciliation exception (no LIFO fallback)
+  const noAuditDerived = await prisma.$transaction((tx) =>
+    deriveLoanRepaymentAllocationInTx(tx, scope, colLoan.id, '500.00'),
+  );
+  const noAuditCheque = await runNidhiLedgerTransaction((tx) =>
+    receiveNidhiChequeInstrumentInTx(tx, checkerActor, {
+      chequeNumber: 'CHQ-NO-AUD-01',
+      bankName: 'Synthetic Bank',
+      chequeDate: day,
+      memberProfileId: memberProfile.id,
+      loanId: colLoan.id,
+      principalAmt: noAuditDerived.principalAmt,
+      interestAmt: noAuditDerived.interestAmt,
+    }),
+  );
+  await runNidhiLedgerTransaction((tx) => presentNidhiChequeInstrumentInTx(tx, checkerActor, noAuditCheque.id));
+  const noAuditBankLine = await prisma.bankStatementLine.create({
+    data: {
+      statementId: stmt.id,
+      postingDate: date,
+      description: 'Cheque clearing without allocation audit',
+      reference: 'chq-clear-no-aud-01',
+      debit: '0.00',
+      credit: '500.00',
+      status: 'unmatched',
+    },
+  });
+  const noAuditComponents: Record<string, string> = { principal: noAuditDerived.principalAmt };
+  if (noAuditDerived.interestAmt !== '0.00') noAuditComponents.interest = noAuditDerived.interestAmt;
+  const noAuditClearDec = await makeDecision(
+    colLoan.id,
+    'repayLoan',
+    nidhiPostingIntentRef(checkerActor, matrix, {
+      sourceRef: 'chq-clear-no-aud-01',
+      sequence: 1,
+      businessDate: day,
+      kind: 'loan_repaid',
+      subjectRef: colLoan.id,
+      components: noAuditComponents,
+    }),
+  );
+  const clearedNoAudit = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: noAuditCheque.id,
+      outcome: 'CLEARED',
+      sourceRef: 'chq-clear-no-aud-01',
+      sequence: 1,
+      businessDate: day,
+      decisionId: noAuditClearDec.id,
+      settlementLineId: noAuditBankLine.id,
+    }),
+  );
+  assert.equal(clearedNoAudit.status, 'CLEARED');
+  assert.ok(clearedNoAudit.event);
+  // Remove the allocation audit record to simulate missing historical allocation evidence
+  await prisma.auditLog.deleteMany({
+    where: {
+      tenantId,
+      action: 'nidhi_loan_repayment_allocated',
+      entityType: 'loan',
+      entityId: colLoan.id,
+      newValue: { contains: clearedNoAudit.event.id },
+    },
+  });
+  const loanBeforeChequeExc = await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } });
+  const noAuditRetDec = await makeDecision(
+    colLoan.id,
+    'correctFinancialEvent',
+    nidhiReversalIntentRef(checkerActor, {
+      sourceRef: 'chq-ret-no-aud-01',
+      sequence: 1,
+      businessDate: day,
+      originalId: clearedNoAudit.event.id,
+    }),
+  );
+  const retException = await runNidhiLedgerTransaction((tx) =>
+    settleNidhiChequeInstrumentInTx(tx, checkerActor, matrix, {
+      chequeId: noAuditCheque.id,
+      outcome: 'RETURNED',
+      sourceRef: 'chq-ret-no-aud-01',
+      sequence: 1,
+      businessDate: day,
+      decisionId: noAuditRetDec.id,
+      returnReason: 'Funds insufficient',
+    }),
+  );
+  assert.equal(retException.status, 'RECONCILIATION_EXCEPTION');
+  assert.equal(retException.reconciliationExceptionRequired, true);
+  assert.equal(retException.event, null);
+  const loanAfterChequeExc = await prisma.loan.findUniqueOrThrow({ where: { id: colLoan.id } });
+  assert.equal(
+    loanAfterChequeExc.outstandingPrincipal?.toFixed(2),
+    loanBeforeChequeExc.outstandingPrincipal?.toFixed(2),
+  );
+  assert.equal(loanAfterChequeExc.totalCollected.toFixed(2), loanBeforeChequeExc.totalCollected.toFixed(2));
+
+  // Password reset concurrency: exactly one concurrent consumer succeeds
+  const prevReturnCode = process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE;
+  const prevIsoMode = process.env.NIDHI_ISOLATED_TEST_MODE;
+  process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE = '1';
+  process.env.NIDHI_ISOLATED_TEST_MODE = '1';
+  try {
+    const reqReset = await requestNidhiPasswordReset(
+      new Request('http://127.0.0.1:3000/api/nidhi/auth/password-reset', { method: 'POST' }),
+      maker.username ?? 'maker',
+    );
+    assert.ok('sandboxCode' in reqReset && reqReset.sandboxCode);
+    const raceResults = await Promise.allSettled([
+      completeNidhiPasswordReset(
+        new Request('http://127.0.0.1:3000/api/nidhi/auth/password-reset', { method: 'POST' }),
+        { identifier: maker.username ?? 'maker', code: reqReset.sandboxCode, newPassword: 'ConcurrentPass#2026A' },
+      ),
+      completeNidhiPasswordReset(
+        new Request('http://127.0.0.1:3000/api/nidhi/auth/password-reset', { method: 'POST' }),
+        { identifier: maker.username ?? 'maker', code: reqReset.sandboxCode, newPassword: 'ConcurrentPass#2026B' },
+      ),
+    ]);
+    const fulfilledCount = raceResults.filter((r) => r.status === 'fulfilled').length;
+    const rejectedCount = raceResults.filter((r) => r.status === 'rejected').length;
+    assert.equal(fulfilledCount, 1, `Expected exactly 1 concurrent reset to succeed: ${JSON.stringify(raceResults)}`);
+    assert.equal(rejectedCount, 1);
+  } finally {
+    if (prevReturnCode === undefined) delete process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE;
+    else process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE = prevReturnCode;
+    if (prevIsoMode === undefined) delete process.env.NIDHI_ISOLATED_TEST_MODE;
+    else process.env.NIDHI_ISOLATED_TEST_MODE = prevIsoMode;
+  }
 
   // Production execution rejection guard
   assert.throws(

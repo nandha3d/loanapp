@@ -306,6 +306,55 @@ export default function SecuredLoansWork({
               className="nidhi-form-card"
               onSubmit={(e) =>
                 submit(e, (fd) => ({
+                  command: 'fundLoan',
+                  loanId: String(fd.get('loanId') ?? '').trim(),
+                  sourceRef: String(fd.get('sourceRef') ?? '').trim(),
+                  sequence: Number(fd.get('sequence') ?? 1),
+                  businessDate: String(fd.get('businessDate') ?? today),
+                  fundingDecisionId: String(fd.get('fundingDecisionId') ?? '').trim(),
+                  ledgerDecisionId: String(fd.get('ledgerDecisionId') ?? '').trim(),
+                  settlementLineId: String(fd.get('settlementLineId') ?? '').trim(),
+                }))
+              }
+            >
+              <h3>{copy.fundLoanBtn}</h3>
+              <label className="nidhi-field">
+                <span>{copy.loanCode}</span>
+                <input name="loanId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.collectionRequestId}</span>
+                <input name="sourceRef" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.sequenceLabel}</span>
+                <input name="sequence" type="number" min={1} className="form-control" defaultValue={1} required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.opsValueDate}</span>
+                <input name="businessDate" type="date" className="form-control" defaultValue={today} required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.fundingDecisionId}</span>
+                <input name="fundingDecisionId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.ledgerDecisionId}</span>
+                <input name="ledgerDecisionId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.settlementLineId}</span>
+                <input name="settlementLineId" className="form-control" required />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={pending}>
+                {copy.fundLoanBtn}
+              </button>
+            </form>
+
+            <form
+              className="nidhi-form-card"
+              onSubmit={(e) =>
+                submit(e, (fd) => ({
                   command: 'settleLoan',
                   loanId: String(fd.get('loanId') ?? '').trim(),
                   closureDecisionId: String(fd.get('closureDecisionId') ?? '').trim(),
