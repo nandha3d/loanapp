@@ -6,6 +6,9 @@ import {
   resolveNidhiStaffAuthoritiesInTx,
 } from '@/lib/nidhi/authority';
 import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_RESET_PASSWORD_PATH } from '@/lib/nidhi/edition';
+import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
+
+const SESSION_REVOKED_KEY_PREFIX = 'nidhi_session_revoked_at:';
 
 export const NIDHI_ALLOWED_STAFF_ROLES = ['superadmin', 'admin', 'agent'] as const;
 export type NidhiStaffRole = (typeof NIDHI_ALLOWED_STAFF_ROLES)[number];
@@ -211,15 +214,44 @@ export async function updateNidhiStaffRole(
         role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
         deletedAt: null,
       },
-      select: { id: true, role: true, branchId: true },
+      select: { id: true, role: true, branchId: true, status: true },
     });
     if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
+
+    if (target.role === 'superadmin' && input.role !== 'superadmin' && target.status === 'active') {
+      const otherSuperadmins = await tx.user.count({
+        where: {
+          tenantId: edition.tenantId,
+          appType: NIDHI_APP_TYPE,
+          role: 'superadmin',
+          status: 'active',
+          deletedAt: null,
+          id: { not: target.id },
+        },
+      });
+      if (otherSuperadmins < 1) throw new Error('NIDHI_LAST_SUPERADMIN_FORBIDDEN');
+    }
 
     const updated = await tx.user.update({
       where: { id: target.id },
       data: { role: input.role, branchId: branch.id },
       select: { id: true, role: true, branchId: true },
     });
+
+    if (target.role !== input.role || target.branchId !== branch.id) {
+      const now = new Date();
+      await revokeAllSessionsForUser(tx, { tenantId: edition.tenantId, userId: target.id, now });
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId: edition.tenantId, key: `${SESSION_REVOKED_KEY_PREFIX}${target.id}` } },
+        update: { value: String(now.getTime()), group: 'nidhi_auth' },
+        create: {
+          tenantId: edition.tenantId,
+          key: `${SESSION_REVOKED_KEY_PREFIX}${target.id}`,
+          value: String(now.getTime()),
+          group: 'nidhi_auth',
+        },
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -251,16 +283,45 @@ export async function toggleNidhiStaffStatus(actor: SuperadminActor, targetUserI
         role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
         deletedAt: null,
       },
-      select: { id: true, status: true },
+      select: { id: true, status: true, role: true },
     });
     if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
 
     const nextStatus = target.status === 'active' ? 'inactive' : 'active';
+    if (nextStatus === 'inactive' && target.role === 'superadmin') {
+      const otherSuperadmins = await tx.user.count({
+        where: {
+          tenantId: edition.tenantId,
+          appType: NIDHI_APP_TYPE,
+          role: 'superadmin',
+          status: 'active',
+          deletedAt: null,
+          id: { not: target.id },
+        },
+      });
+      if (otherSuperadmins < 1) throw new Error('NIDHI_LAST_SUPERADMIN_FORBIDDEN');
+    }
+
     const updated = await tx.user.update({
       where: { id: target.id },
       data: { status: nextStatus },
       select: { id: true, status: true },
     });
+
+    if (nextStatus === 'inactive') {
+      const now = new Date();
+      await revokeAllSessionsForUser(tx, { tenantId: edition.tenantId, userId: target.id, now });
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId: edition.tenantId, key: `${SESSION_REVOKED_KEY_PREFIX}${target.id}` } },
+        update: { value: String(now.getTime()), group: 'nidhi_auth' },
+        create: {
+          tenantId: edition.tenantId,
+          key: `${SESSION_REVOKED_KEY_PREFIX}${target.id}`,
+          value: String(now.getTime()),
+          group: 'nidhi_auth',
+        },
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -275,6 +336,93 @@ export async function toggleNidhiStaffStatus(actor: SuperadminActor, targetUserI
     });
     return updated;
   });
+}
+
+export async function revokeNidhiStaffSessions(actor: SuperadminActor, targetUserId: string) {
+  const edition = assertSuperadminActor(actor);
+  return prisma.$transaction(async (tx) => {
+    const target = await tx.user.findFirst({
+      where: {
+        id: targetUserId,
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
+        deletedAt: null,
+      },
+      select: { id: true, username: true },
+    });
+    if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
+
+    const now = new Date();
+    await revokeAllSessionsForUser(tx, { tenantId: edition.tenantId, userId: target.id, now });
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: edition.tenantId, key: `${SESSION_REVOKED_KEY_PREFIX}${target.id}` } },
+      update: { value: String(now.getTime()), group: 'nidhi_auth' },
+      create: {
+        tenantId: edition.tenantId,
+        key: `${SESSION_REVOKED_KEY_PREFIX}${target.id}`,
+        value: String(now.getTime()),
+        group: 'nidhi_auth',
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_staff_sessions_revoked',
+        entityType: 'user',
+        entityId: target.id,
+        newValue: JSON.stringify({ username: target.username, revokedAt: now.toISOString() }),
+      },
+    });
+    return { userId: target.id, username: target.username, revokedAt: now.toISOString() };
+  });
+}
+
+export async function listNidhiStaffAuditLogs(actor: SuperadminActor, limit = 25) {
+  const edition = assertSuperadminActor(actor);
+  const safeLimit = Math.min(Math.max(1, limit), 100);
+  const logs = await prisma.auditLog.findMany({
+    where: {
+      tenantId: edition.tenantId,
+      action: {
+        in: [
+          'nidhi_staff_created',
+          'nidhi_staff_role_updated',
+          'nidhi_staff_status_updated',
+          'nidhi_staff_invite_issued',
+          'nidhi_staff_invite_accepted',
+          'nidhi_staff_sessions_revoked',
+          'nidhi_authority_granted',
+          'nidhi_authority_revoked',
+          'nidhi_password_reset_requested',
+          'nidhi_password_reset_completed',
+          'nidhi_password_changed',
+          'nidhi_company_profile_updated',
+          'nidhi_sandbox_branch_created',
+        ],
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: safeLimit,
+    select: {
+      id: true,
+      action: true,
+      entityType: true,
+      entityId: true,
+      createdAt: true,
+      user: { select: { username: true } },
+    },
+  });
+  return logs.map((entry) => ({
+    id: entry.id,
+    action: entry.action,
+    entityType: entry.entityType,
+    entityId: entry.entityId,
+    actorUsername: entry.user?.username ?? '-',
+    createdAt: entry.createdAt.toISOString(),
+  }));
 }
 
 export async function reissueNidhiStaffInvite(actor: SuperadminActor, targetUserId: string) {
