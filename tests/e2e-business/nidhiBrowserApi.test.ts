@@ -12,14 +12,31 @@ import { getDictionarySync } from '../../lib/i18n';
 import {
   getNidhiEdition,
   NIDHI_AUTH_RESET_COMMAND_PATH,
+  NIDHI_CUSTOMER_ACCOUNTING_PATH,
   NIDHI_CUSTOMER_APP_PATH,
+  NIDHI_CUSTOMER_APPROVALS_PATH,
+  NIDHI_CUSTOMER_COLLECTIONS_API_PATH,
+  NIDHI_CUSTOMER_COLLECTIONS_PATH,
   NIDHI_CUSTOMER_COMPANY_API_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
+  NIDHI_CUSTOMER_COMPLIANCE_PATH,
   NIDHI_CUSTOMER_CONTEXT_PATH,
+  NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+  NIDHI_CUSTOMER_DEPOSITS_PATH,
+  NIDHI_CUSTOMER_FINANCE_API_PATH,
+  NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
+  NIDHI_CUSTOMER_LENDING_API_PATH,
+  NIDHI_CUSTOMER_LENDING_PATH,
+  NIDHI_CUSTOMER_MEMBERS_API_PATH,
+  NIDHI_CUSTOMER_MEMBERS_PATH,
   NIDHI_CUSTOMER_PROFILE_API_PATH,
   NIDHI_CUSTOMER_PROFILE_PATH,
+  NIDHI_CUSTOMER_SHARES_API_PATH,
+  NIDHI_CUSTOMER_SHARES_PATH,
   NIDHI_CUSTOMER_STAFF_API_PATH,
   NIDHI_CUSTOMER_STAFF_PATH,
+  NIDHI_CUSTOMER_TELLER_API_PATH,
+  NIDHI_CUSTOMER_TELLER_PATH,
   NIDHI_CUSTOMER_WORKSPACE_FLAG,
 } from '../../lib/nidhi/edition';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
@@ -1706,9 +1723,33 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, `locale-${language}-320.png`), animations: 'disabled' });
     }
 
-    // WP05 customer staff, company & profile verification
+    // WP05-WP11 customer modules responsive & no-store API verification
+    for (const apiPath of [
+      NIDHI_CUSTOMER_MEMBERS_API_PATH,
+      NIDHI_CUSTOMER_SHARES_API_PATH,
+      NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+      NIDHI_CUSTOMER_LENDING_API_PATH,
+      NIDHI_CUSTOMER_COLLECTIONS_API_PATH,
+      NIDHI_CUSTOMER_TELLER_API_PATH,
+      NIDHI_CUSTOMER_FINANCE_API_PATH,
+      NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
+    ]) {
+      const apiRes = await customerContext.request.get(customerOrigin + apiPath);
+      assert.equal(apiRes.status(), 200, `Expected 200 from ${apiPath}`);
+      assert.match(apiRes.headers()['cache-control'], /no-store/);
+    }
+
     await customerPage.setViewportSize({ width: 1440, height: 900 });
     for (const [slug, routePath] of [
+      ['members', NIDHI_CUSTOMER_MEMBERS_PATH],
+      ['shares', NIDHI_CUSTOMER_SHARES_PATH],
+      ['deposits', NIDHI_CUSTOMER_DEPOSITS_PATH],
+      ['lending', NIDHI_CUSTOMER_LENDING_PATH],
+      ['collections', NIDHI_CUSTOMER_COLLECTIONS_PATH],
+      ['teller', NIDHI_CUSTOMER_TELLER_PATH],
+      ['accounting', NIDHI_CUSTOMER_ACCOUNTING_PATH],
+      ['approvals', NIDHI_CUSTOMER_APPROVALS_PATH],
+      ['compliance', NIDHI_CUSTOMER_COMPLIANCE_PATH],
       ['staff', NIDHI_CUSTOMER_STAFF_PATH],
       ['company', NIDHI_CUSTOMER_COMPANY_PATH],
       ['profile', NIDHI_CUSTOMER_PROFILE_PATH],
