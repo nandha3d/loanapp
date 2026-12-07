@@ -10,6 +10,7 @@ import {
   getNidhiCustomerProfile, getNidhiEdition, hasNidhiSandboxCapability, isNidhiSandboxRoute,
   NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_COMPANY_PATH,
   NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_DEPOSITS_API_PATH, NIDHI_CUSTOMER_DEPOSITS_PATH,
+  NIDHI_CUSTOMER_LENDING_API_PATH, NIDHI_CUSTOMER_LENDING_PATH,
   NIDHI_CUSTOMER_MEMBERS_API_PATH, NIDHI_CUSTOMER_MEMBERS_PATH,
   NIDHI_CUSTOMER_PROFILE_API_PATH, NIDHI_CUSTOMER_PROFILE_PATH,
   NIDHI_CUSTOMER_SHARES_API_PATH, NIDHI_CUSTOMER_SHARES_PATH,
@@ -90,11 +91,11 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'GET'), true);
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH, 'POST'), false);
     assert.equal(isNidhiSandboxRoute(NIDHI_CUSTOMER_CONTEXT_PATH + '/extra', 'GET'), false);
-    for (const p of [NIDHI_CUSTOMER_MEMBERS_PATH, NIDHI_CUSTOMER_SHARES_PATH, NIDHI_CUSTOMER_DEPOSITS_PATH, NIDHI_CUSTOMER_STAFF_PATH, NIDHI_CUSTOMER_COMPANY_PATH, NIDHI_CUSTOMER_PROFILE_PATH]) {
+    for (const p of [NIDHI_CUSTOMER_MEMBERS_PATH, NIDHI_CUSTOMER_SHARES_PATH, NIDHI_CUSTOMER_DEPOSITS_PATH, NIDHI_CUSTOMER_LENDING_PATH, NIDHI_CUSTOMER_STAFF_PATH, NIDHI_CUSTOMER_COMPANY_PATH, NIDHI_CUSTOMER_PROFILE_PATH]) {
       assert.equal(isNidhiSandboxRoute(p, 'GET'), true);
       assert.equal(isNidhiSandboxRoute(p, 'POST'), false);
     }
-    for (const api of [NIDHI_CUSTOMER_MEMBERS_API_PATH, NIDHI_CUSTOMER_SHARES_API_PATH, NIDHI_CUSTOMER_DEPOSITS_API_PATH, NIDHI_CUSTOMER_STAFF_API_PATH, NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_PROFILE_API_PATH]) {
+    for (const api of [NIDHI_CUSTOMER_MEMBERS_API_PATH, NIDHI_CUSTOMER_SHARES_API_PATH, NIDHI_CUSTOMER_DEPOSITS_API_PATH, NIDHI_CUSTOMER_LENDING_API_PATH, NIDHI_CUSTOMER_STAFF_API_PATH, NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_PROFILE_API_PATH]) {
       assert.equal(isNidhiSandboxRoute(api, 'GET'), true);
       assert.equal(isNidhiSandboxRoute(api, 'POST'), true);
       assert.equal(isNidhiSandboxRoute(api, 'DELETE'), false);
@@ -104,6 +105,7 @@ test('sandbox routes, direct financial services and stale tokens fail closed', a
     assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_MEMBERS_PATH, { headers: customerHeaders }))).status, 200);
     assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_SHARES_PATH, { headers: customerHeaders }))).status, 200);
     assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_DEPOSITS_PATH, { headers: customerHeaders }))).status, 200);
+    assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_LENDING_PATH, { headers: customerHeaders }))).status, 200);
     assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_STAFF_PATH, { headers: customerHeaders }))).status, 200);
     assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_COMPANY_PATH, { headers: customerHeaders }))).status, 200);
     assert.equal((await proxy(new NextRequest(sandbox.NIDHI_ORIGIN + NIDHI_CUSTOMER_PROFILE_PATH, { headers: customerHeaders }))).status, 200);

@@ -5,6 +5,7 @@ export const NIDHI_CUSTOMER_APP_PATH = '/nidhi/app';
 export const NIDHI_CUSTOMER_MEMBERS_PATH = '/nidhi/app/members';
 export const NIDHI_CUSTOMER_SHARES_PATH = '/nidhi/app/shares';
 export const NIDHI_CUSTOMER_DEPOSITS_PATH = '/nidhi/app/deposits';
+export const NIDHI_CUSTOMER_LENDING_PATH = '/nidhi/app/lending';
 export const NIDHI_CUSTOMER_STAFF_PATH = '/nidhi/app/staff';
 export const NIDHI_CUSTOMER_COMPANY_PATH = '/nidhi/app/company';
 export const NIDHI_CUSTOMER_PROFILE_PATH = '/nidhi/app/profile';
@@ -32,6 +33,7 @@ export const NIDHI_CUSTOMER_CONTEXT_PATH = '/api/nidhi/customer/context';
 export const NIDHI_CUSTOMER_MEMBERS_API_PATH = '/api/nidhi/customer/members';
 export const NIDHI_CUSTOMER_SHARES_API_PATH = '/api/nidhi/customer/shares';
 export const NIDHI_CUSTOMER_DEPOSITS_API_PATH = '/api/nidhi/customer/deposits';
+export const NIDHI_CUSTOMER_LENDING_API_PATH = '/api/nidhi/customer/lending';
 export const NIDHI_CUSTOMER_STAFF_API_PATH = '/api/nidhi/customer/staff';
 export const NIDHI_CUSTOMER_COMPANY_API_PATH = '/api/nidhi/customer/company';
 export const NIDHI_CUSTOMER_PROFILE_API_PATH = '/api/nidhi/customer/profile';
@@ -100,6 +102,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
     NIDHI_CUSTOMER_MEMBERS_PATH,
     NIDHI_CUSTOMER_SHARES_PATH,
     NIDHI_CUSTOMER_DEPOSITS_PATH,
+    NIDHI_CUSTOMER_LENDING_PATH,
     NIDHI_CUSTOMER_STAFF_PATH,
     NIDHI_CUSTOMER_COMPANY_PATH,
     NIDHI_CUSTOMER_PROFILE_PATH,
@@ -107,6 +110,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
     NIDHI_CUSTOMER_MEMBERS_API_PATH,
     NIDHI_CUSTOMER_SHARES_API_PATH,
     NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+    NIDHI_CUSTOMER_LENDING_API_PATH,
     NIDHI_CUSTOMER_STAFF_API_PATH,
     NIDHI_CUSTOMER_COMPANY_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
@@ -119,6 +123,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
       NIDHI_CUSTOMER_MEMBERS_API_PATH,
       NIDHI_CUSTOMER_SHARES_API_PATH,
       NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+      NIDHI_CUSTOMER_LENDING_API_PATH,
       NIDHI_CUSTOMER_STAFF_API_PATH,
       NIDHI_CUSTOMER_COMPANY_API_PATH,
       NIDHI_CUSTOMER_PROFILE_API_PATH,
@@ -165,6 +170,7 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
     NIDHI_CUSTOMER_MEMBERS_PATH,
     NIDHI_CUSTOMER_SHARES_PATH,
     NIDHI_CUSTOMER_DEPOSITS_PATH,
+    NIDHI_CUSTOMER_LENDING_PATH,
     NIDHI_CUSTOMER_STAFF_PATH,
     NIDHI_CUSTOMER_COMPANY_PATH,
     NIDHI_CUSTOMER_PROFILE_PATH,
@@ -175,6 +181,7 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
     NIDHI_CUSTOMER_MEMBERS_API_PATH,
     NIDHI_CUSTOMER_SHARES_API_PATH,
     NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+    NIDHI_CUSTOMER_LENDING_API_PATH,
     NIDHI_CUSTOMER_STAFF_API_PATH,
     NIDHI_CUSTOMER_COMPANY_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,

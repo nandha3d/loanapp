@@ -3,6 +3,7 @@ import {
   NIDHI_CUSTOMER_APP_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
   NIDHI_CUSTOMER_DEPOSITS_PATH,
+  NIDHI_CUSTOMER_LENDING_PATH,
   NIDHI_CUSTOMER_MEMBERS_PATH,
   NIDHI_CUSTOMER_PROFILE_PATH,
   NIDHI_CUSTOMER_SHARES_PATH,
@@ -14,6 +15,7 @@ export type NidhiCustomerCapabilities = {
   viewMembers: boolean;
   viewShares: boolean;
   viewDeposits: boolean;
+  viewLending: boolean;
   manageProfile: boolean;
   adminStaff: boolean;
   adminCompany: boolean;
@@ -37,6 +39,9 @@ export function getNidhiCustomerNavigation(
   }
   if (capabilities.viewDeposits) {
     mainItems.push({ href: NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery, label: dict.nidhi.customerNavDeposits, icon: 'savings' });
+  }
+  if (capabilities.viewLending) {
+    mainItems.push({ href: NIDHI_CUSTOMER_LENDING_PATH + scopeQuery, label: dict.nidhi.customerNavLending, icon: 'account_balance_wallet' });
   }
   if (mainItems.length > 0) {
     sections.push({ label: dict.sidebar.sections.main, items: mainItems });
