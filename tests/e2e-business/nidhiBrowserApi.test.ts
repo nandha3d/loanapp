@@ -1626,6 +1626,8 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.deepEqual(workspaceData.financialAuthority, { reviewer: 'maker', teller: false });
     assert.deepEqual(workspaceData.capabilities, {
       viewDashboard: true,
+      viewMembers: true,
+      viewShares: true,
       manageProfile: true,
       adminStaff: false,
       adminCompany: false,

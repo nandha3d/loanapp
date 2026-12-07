@@ -2,6 +2,8 @@ export const NIDHI_APP_TYPE = 'microlending';
 export const NIDHI_PRODUCT_NAME = 'NidhiCore Finance';
 export const NIDHI_WORKSPACE_PATH = '/nidhi';
 export const NIDHI_CUSTOMER_APP_PATH = '/nidhi/app';
+export const NIDHI_CUSTOMER_MEMBERS_PATH = '/nidhi/app/members';
+export const NIDHI_CUSTOMER_SHARES_PATH = '/nidhi/app/shares';
 export const NIDHI_CUSTOMER_STAFF_PATH = '/nidhi/app/staff';
 export const NIDHI_CUSTOMER_COMPANY_PATH = '/nidhi/app/company';
 export const NIDHI_CUSTOMER_PROFILE_PATH = '/nidhi/app/profile';
@@ -26,6 +28,8 @@ export const NIDHI_STAFF_COMMAND_PATH = '/api/nidhi/staff';
 export const NIDHI_ACTIVATION_PATH = '/nidhi/activation';
 export const NIDHI_ACTIVATION_COMMAND_PATH = '/api/nidhi/activation';
 export const NIDHI_CUSTOMER_CONTEXT_PATH = '/api/nidhi/customer/context';
+export const NIDHI_CUSTOMER_MEMBERS_API_PATH = '/api/nidhi/customer/members';
+export const NIDHI_CUSTOMER_SHARES_API_PATH = '/api/nidhi/customer/shares';
 export const NIDHI_CUSTOMER_STAFF_API_PATH = '/api/nidhi/customer/staff';
 export const NIDHI_CUSTOMER_COMPANY_API_PATH = '/api/nidhi/customer/company';
 export const NIDHI_CUSTOMER_PROFILE_API_PATH = '/api/nidhi/customer/profile';
@@ -91,10 +95,14 @@ export function getNidhiWorkspaceLandingPath() {
 export function isNidhiCustomerHttpRoute(path: string, method: string) {
   return ((method === 'GET' || method === 'HEAD') && [
     NIDHI_CUSTOMER_APP_PATH,
+    NIDHI_CUSTOMER_MEMBERS_PATH,
+    NIDHI_CUSTOMER_SHARES_PATH,
     NIDHI_CUSTOMER_STAFF_PATH,
     NIDHI_CUSTOMER_COMPANY_PATH,
     NIDHI_CUSTOMER_PROFILE_PATH,
     NIDHI_CUSTOMER_CONTEXT_PATH,
+    NIDHI_CUSTOMER_MEMBERS_API_PATH,
+    NIDHI_CUSTOMER_SHARES_API_PATH,
     NIDHI_CUSTOMER_STAFF_API_PATH,
     NIDHI_CUSTOMER_COMPANY_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
@@ -104,6 +112,8 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
   ].includes(path)) ||
     (method === 'POST' && [
       NIDHI_AUTH_RESET_COMMAND_PATH,
+      NIDHI_CUSTOMER_MEMBERS_API_PATH,
+      NIDHI_CUSTOMER_SHARES_API_PATH,
       NIDHI_CUSTOMER_STAFF_API_PATH,
       NIDHI_CUSTOMER_COMPANY_API_PATH,
       NIDHI_CUSTOMER_PROFILE_API_PATH,
@@ -144,10 +154,24 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 }
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
-  if ([NIDHI_CUSTOMER_CONTEXT_PATH, NIDHI_CUSTOMER_APP_PATH, NIDHI_CUSTOMER_STAFF_PATH, NIDHI_CUSTOMER_COMPANY_PATH, NIDHI_CUSTOMER_PROFILE_PATH].includes(path)) {
+  if ([
+    NIDHI_CUSTOMER_CONTEXT_PATH,
+    NIDHI_CUSTOMER_APP_PATH,
+    NIDHI_CUSTOMER_MEMBERS_PATH,
+    NIDHI_CUSTOMER_SHARES_PATH,
+    NIDHI_CUSTOMER_STAFF_PATH,
+    NIDHI_CUSTOMER_COMPANY_PATH,
+    NIDHI_CUSTOMER_PROFILE_PATH,
+  ].includes(path)) {
     return (method === 'GET' || method === 'HEAD') && Boolean(getNidhiCustomerProfile());
   }
-  if ([NIDHI_CUSTOMER_STAFF_API_PATH, NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_PROFILE_API_PATH].includes(path)) {
+  if ([
+    NIDHI_CUSTOMER_MEMBERS_API_PATH,
+    NIDHI_CUSTOMER_SHARES_API_PATH,
+    NIDHI_CUSTOMER_STAFF_API_PATH,
+    NIDHI_CUSTOMER_COMPANY_API_PATH,
+    NIDHI_CUSTOMER_PROFILE_API_PATH,
+  ].includes(path)) {
     return (method === 'GET' || method === 'HEAD' || method === 'POST') && Boolean(getNidhiCustomerProfile());
   }
   return ((method === 'GET' || method === 'HEAD') &&

@@ -2,12 +2,16 @@ import type { getDictionarySync } from '@/lib/i18n';
 import {
   NIDHI_CUSTOMER_APP_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
+  NIDHI_CUSTOMER_MEMBERS_PATH,
   NIDHI_CUSTOMER_PROFILE_PATH,
+  NIDHI_CUSTOMER_SHARES_PATH,
   NIDHI_CUSTOMER_STAFF_PATH,
 } from './edition';
 
 export type NidhiCustomerCapabilities = {
   viewDashboard: boolean;
+  viewMembers: boolean;
+  viewShares: boolean;
   manageProfile: boolean;
   adminStaff: boolean;
   adminCompany: boolean;
@@ -19,11 +23,18 @@ export function getNidhiCustomerNavigation(
   scopeQuery: string,
 ) {
   const sections = [];
+  const mainItems = [];
   if (capabilities.viewDashboard) {
-    sections.push({
-      label: dict.sidebar.sections.main,
-      items: [{ href: NIDHI_CUSTOMER_APP_PATH + scopeQuery, label: dict.sidebar.dashboard, icon: 'dashboard' }],
-    });
+    mainItems.push({ href: NIDHI_CUSTOMER_APP_PATH + scopeQuery, label: dict.sidebar.dashboard, icon: 'dashboard' });
+  }
+  if (capabilities.viewMembers) {
+    mainItems.push({ href: NIDHI_CUSTOMER_MEMBERS_PATH + scopeQuery, label: dict.nidhi.customerNavMembers, icon: 'groups' });
+  }
+  if (capabilities.viewShares) {
+    mainItems.push({ href: NIDHI_CUSTOMER_SHARES_PATH + scopeQuery, label: dict.nidhi.customerNavShares, icon: 'pie_chart' });
+  }
+  if (mainItems.length > 0) {
+    sections.push({ label: dict.sidebar.sections.main, items: mainItems });
   }
   const managementItems = [];
   if (capabilities.adminStaff) {
@@ -33,10 +44,7 @@ export function getNidhiCustomerNavigation(
     managementItems.push({ href: NIDHI_CUSTOMER_COMPANY_PATH + scopeQuery, label: dict.nidhi.customerNavCompany, icon: 'domain' });
   }
   if (managementItems.length > 0) {
-    sections.push({
-      label: dict.sidebar.sections.management,
-      items: managementItems,
-    });
+    sections.push({ label: dict.sidebar.sections.management, items: managementItems });
   }
   if (capabilities.manageProfile) {
     sections.push({

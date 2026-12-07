@@ -51,6 +51,8 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
       financialAuthority: { reviewer: authority.reviewerRole, teller: authority.isTeller },
       capabilities: {
         viewDashboard: true as const,
+        viewMembers: true as const,
+        viewShares: true as const,
         manageProfile: true as const,
         adminStaff: staff.role === 'superadmin',
         adminCompany: staff.role === 'superadmin',
