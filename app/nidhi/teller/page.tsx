@@ -92,7 +92,7 @@ export default async function NidhiTellerPage() {
                 <th scope="col">{dict.nidhi.opsValueDate}</th>
                 <th scope="col">{dict.nidhi.tellerBalance}</th>
                 <th scope="col">{dict.loansList.principal}</th>
-                <th scope="col">Status</th>
+                <th scope="col">{dict.customerProfile.status}</th>
               </tr>
             </thead>
             <tbody>
@@ -101,7 +101,7 @@ export default async function NidhiTellerPage() {
                   <td data-label={dict.nidhi.opsValueDate}>{s.businessDate.toISOString().slice(0, 10)}</td>
                   <td data-label={dict.nidhi.tellerBalance}>{s.derivedExpectedClosing.toFixed(2)}</td>
                   <td data-label={dict.loansList.principal}>{s.countedClosing?.toFixed(2) ?? '-'}</td>
-                  <td data-label="Status">{s.status}</td>
+                  <td data-label={dict.customerProfile.status}>{s.status}</td>
                 </tr>
               ))}
             </tbody>
@@ -119,7 +119,7 @@ export default async function NidhiTellerPage() {
               <tr>
                 <th scope="col">{dict.nidhi.chequeNumber}</th>
                 <th scope="col">{dict.loansList.principal}</th>
-                <th scope="col">Status</th>
+                <th scope="col">{dict.customerProfile.status}</th>
               </tr>
             </thead>
             <tbody>
@@ -127,7 +127,7 @@ export default async function NidhiTellerPage() {
                 <tr key={c.id}>
                   <td data-label={dict.nidhi.chequeNumber}>{c.chequeNumber}</td>
                   <td data-label={dict.loansList.principal}>{c.amount.toFixed(2)}</td>
-                  <td data-label="Status">{c.status}</td>
+                  <td data-label={dict.customerProfile.status}>{c.status}</td>
                 </tr>
               ))}
             </tbody>
