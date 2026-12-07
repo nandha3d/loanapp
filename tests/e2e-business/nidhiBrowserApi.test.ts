@@ -1633,6 +1633,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       viewCollections: true,
       viewTeller: true,
       viewFinance: true,
+      viewGovernance: true,
       manageProfile: true,
       adminStaff: false,
       adminCompany: false,

@@ -2,8 +2,10 @@ import type { getDictionarySync } from '@/lib/i18n';
 import {
   NIDHI_CUSTOMER_ACCOUNTING_PATH,
   NIDHI_CUSTOMER_APP_PATH,
+  NIDHI_CUSTOMER_APPROVALS_PATH,
   NIDHI_CUSTOMER_COLLECTIONS_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
+  NIDHI_CUSTOMER_COMPLIANCE_PATH,
   NIDHI_CUSTOMER_DEPOSITS_PATH,
   NIDHI_CUSTOMER_LENDING_PATH,
   NIDHI_CUSTOMER_MEMBERS_PATH,
@@ -22,6 +24,7 @@ export type NidhiCustomerCapabilities = {
   viewCollections: boolean;
   viewTeller: boolean;
   viewFinance: boolean;
+  viewGovernance: boolean;
   manageProfile: boolean;
   adminStaff: boolean;
   adminCompany: boolean;
@@ -61,6 +64,10 @@ export function getNidhiCustomerNavigation(
   const insightsItems = [];
   if (capabilities.viewFinance) {
     insightsItems.push({ href: NIDHI_CUSTOMER_ACCOUNTING_PATH + scopeQuery, label: dict.nidhi.customerNavAccounting, icon: 'account_balance' });
+  }
+  if (capabilities.viewGovernance) {
+    insightsItems.push({ href: NIDHI_CUSTOMER_APPROVALS_PATH + scopeQuery, label: dict.nidhi.customerNavApprovals, icon: 'fact_check' });
+    insightsItems.push({ href: NIDHI_CUSTOMER_COMPLIANCE_PATH + scopeQuery, label: dict.nidhi.customerNavCompliance, icon: 'gavel' });
   }
   if (insightsItems.length > 0) {
     sections.push({ label: dict.sidebar.sections.insights, items: insightsItems });
