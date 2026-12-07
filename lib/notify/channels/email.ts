@@ -97,8 +97,8 @@ export async function verifyEmailTransport(tenantId: string): Promise<EmailResul
   try {
     await buildTransport(cfg).verify();
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'SMTP verification failed' };
+  } catch (err) {
+    return { success: false, error: (err as { message?: string } | null)?.message || 'SMTP verification failed' };
   }
 }
 
@@ -156,8 +156,9 @@ export async function sendEmail(
       html,
     });
     result = { success: true };
-  } catch (err: any) {
-    result = { success: false, error: opts?.privateMessage ? 'SMTP send failed' : err?.message || 'SMTP send failed' };
+  } catch (err) {
+    const fallback = 'SMTP send failed';
+    result = { success: false, error: opts?.privateMessage ? fallback : (err as { message?: string } | null)?.message || fallback };
     if (!opts?.privateMessage) console.error(`[EMAIL] send failed (to=${to}, subject="${subject}"): ${result.error}`);
   }
 
@@ -190,8 +191,8 @@ export async function sendPlatformEmail(
       ...(opts?.replyTo ? { replyTo: opts.replyTo } : {}),
     });
     return { success: true };
-  } catch (err: any) {
-    const error = err?.message || 'SMTP send failed';
+  } catch (err) {
+    const error = (err as { message?: string } | null)?.message || 'SMTP send failed';
     console.error(`[EMAIL:platform] send failed (to=${to}, subject="${subject}"): ${error}`);
     return { success: false, error };
   }
