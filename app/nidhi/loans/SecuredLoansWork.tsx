@@ -149,29 +149,23 @@ export default function SecuredLoansWork({
             className="nidhi-form-card"
             onSubmit={(e) =>
               submit(e, (fd) => ({
-                command: 'sanctionLoan',
-                loanCode: String(fd.get('loanCode') ?? '').trim(),
-                customerId: String(fd.get('customerId') ?? '').trim(),
-                collateralClass: String(fd.get('collateralClass') ?? 'GOLD'),
-                collateralId: String(fd.get('collateralId') ?? '').trim(),
-                requestedPrincipal: String(fd.get('requestedPrincipal') ?? '').trim(),
-                tenureMonths: Number(fd.get('tenureMonths') ?? 12),
-                annualRatePct: Number(fd.get('annualRatePct') ?? 14),
-                startDate: String(fd.get('startDate') ?? today),
-                lendingTermsId: String(fd.get('lendingTermsId') ?? '').trim(),
+                command: 'proposeTerms',
                 policyVersionId: String(fd.get('policyVersionId') ?? '').trim(),
-                decisionId: String(fd.get('decisionId') ?? '').trim(),
+                collateralClass: String(fd.get('collateralClass') ?? 'GOLD'),
+                maxLtvPct: String(fd.get('maxLtvPct') ?? '75.00').trim(),
+                maxTenureMonths: Number(fd.get('maxTenureMonths') ?? 36),
+                maxRateSpreadPct: String(fd.get('maxRateSpreadPct') ?? '2.00').trim(),
+                memberExposureCap: String(fd.get('memberExposureCap') ?? '500000.00').trim(),
+                maxValuationAgeDays: Number(fd.get('maxValuationAgeDays') ?? 90),
+                requireFirstNamedJointHolder: true,
+                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
               }))
             }
           >
-            <h3>{copy.sanctionLoanBtn}</h3>
+            <h3>{copy.proposeTermsBtn}</h3>
             <label className="nidhi-field">
-              <span>{copy.loanCode}</span>
-              <input name="loanCode" className="form-control" required />
-            </label>
-            <label className="nidhi-field">
-              <span>{customerLabel}</span>
-              <input name="customerId" className="form-control" required />
+              <span>{copy.opsPolicyVersion}</span>
+              <input name="policyVersionId" className="form-control" required />
             </label>
             <label className="nidhi-field">
               <span>{copy.collateralClass}</span>
@@ -182,65 +176,156 @@ export default function SecuredLoansWork({
               </select>
             </label>
             <label className="nidhi-field">
-              <span>{copy.collateralId}</span>
-              <input name="collateralId" className="form-control" required />
+              <span>{copy.maxLtvPct}</span>
+              <input name="maxLtvPct" className="form-control" defaultValue="75.00" required />
             </label>
             <label className="nidhi-field">
-              <span>{copy.requestedPrincipal}</span>
-              <input name="requestedPrincipal" className="form-control" required />
+              <span>{copy.maxTenureMonths}</span>
+              <input name="maxTenureMonths" type="number" min={1} max={120} className="form-control" defaultValue={36} required />
             </label>
             <label className="nidhi-field">
-              <span>{copy.tenureMonths}</span>
-              <input name="tenureMonths" type="number" min={1} max={120} className="form-control" defaultValue={12} required />
+              <span>{copy.maxRateSpreadPct}</span>
+              <input name="maxRateSpreadPct" className="form-control" defaultValue="2.00" required />
             </label>
             <label className="nidhi-field">
-              <span>{copy.annualRatePct}</span>
-              <input name="annualRatePct" type="number" step="0.01" className="form-control" defaultValue={14.0} required />
+              <span>{copy.memberExposureCap}</span>
+              <input name="memberExposureCap" className="form-control" defaultValue="500000.00" required />
             </label>
             <label className="nidhi-field">
-              <span>{copy.opsValueDate}</span>
-              <input name="startDate" type="date" className="form-control" defaultValue={today} required />
+              <span>{copy.maxValuationAgeDays}</span>
+              <input name="maxValuationAgeDays" type="number" min={1} max={365} className="form-control" defaultValue={90} required />
             </label>
             <label className="nidhi-field">
-              <span>{copy.lendingTermsId}</span>
-              <input name="lendingTermsId" className="form-control" required />
-            </label>
-            <label className="nidhi-field">
-              <span>{copy.opsPolicyVersion}</span>
-              <input name="policyVersionId" className="form-control" required />
-            </label>
-            <label className="nidhi-field">
-              <span>{copy.dividendDecision}</span>
-              <input name="decisionId" className="form-control" required />
+              <span>{copy.approvalHash}</span>
+              <input name="evidenceHash" className="form-control" minLength={64} maxLength={64} required />
             </label>
             <button type="submit" className="btn btn-primary" disabled={pending}>
-              {submitLabel}
+              {copy.proposeTermsBtn}
             </button>
           </form>
         ) : (
-          <form
-            className="nidhi-form-card"
-            onSubmit={(e) =>
-              submit(e, (fd) => ({
-                command: 'settleLoan',
-                loanId: String(fd.get('loanId') ?? '').trim(),
-                closureDecisionId: String(fd.get('closureDecisionId') ?? '').trim(),
-              }))
-            }
-          >
-            <h3>{copy.settleLoanBtn}</h3>
-            <label className="nidhi-field">
-              <span>{copy.loanCode}</span>
-              <input name="loanId" className="form-control" required />
-            </label>
-            <label className="nidhi-field">
-              <span>{copy.closureDecisionId}</span>
-              <input name="closureDecisionId" className="form-control" required />
-            </label>
-            <button type="submit" className="btn btn-primary" disabled={pending}>
-              {copy.settleLoanBtn}
-            </button>
-          </form>
+          <>
+            <form
+              className="nidhi-form-card"
+              onSubmit={(e) =>
+                submit(e, (fd) => ({
+                  command: 'approveTerms',
+                  termsId: String(fd.get('termsId') ?? '').trim(),
+                  evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
+                }))
+              }
+            >
+              <h3>{copy.approveTermsBtn}</h3>
+              <label className="nidhi-field">
+                <span>{copy.lendingTermsId}</span>
+                <input name="termsId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.approvalHash}</span>
+                <input name="evidenceHash" className="form-control" minLength={64} maxLength={64} required />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={pending}>
+                {copy.approveTermsBtn}
+              </button>
+            </form>
+
+            <form
+              className="nidhi-form-card"
+              onSubmit={(e) =>
+                submit(e, (fd) => ({
+                  command: 'sanctionLoan',
+                  loanCode: String(fd.get('loanCode') ?? '').trim(),
+                  customerId: String(fd.get('customerId') ?? '').trim(),
+                  collateralClass: String(fd.get('collateralClass') ?? 'GOLD'),
+                  collateralId: String(fd.get('collateralId') ?? '').trim(),
+                  requestedPrincipal: String(fd.get('requestedPrincipal') ?? '').trim(),
+                  tenureMonths: Number(fd.get('tenureMonths') ?? 12),
+                  annualRatePct: Number(fd.get('annualRatePct') ?? 14),
+                  startDate: String(fd.get('startDate') ?? today),
+                  lendingTermsId: String(fd.get('lendingTermsId') ?? '').trim(),
+                  policyVersionId: String(fd.get('policyVersionId') ?? '').trim(),
+                  decisionId: String(fd.get('decisionId') ?? '').trim(),
+                }))
+              }
+            >
+              <h3>{copy.sanctionLoanBtn}</h3>
+              <label className="nidhi-field">
+                <span>{copy.loanCode}</span>
+                <input name="loanCode" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{customerLabel}</span>
+                <input name="customerId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.collateralClass}</span>
+                <select name="collateralClass" className="form-control" defaultValue="GOLD">
+                  <option value="GOLD">GOLD</option>
+                  <option value="PROPERTY">PROPERTY</option>
+                  <option value="FD_LIEN">FD_LIEN</option>
+                </select>
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.collateralId}</span>
+                <input name="collateralId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.requestedPrincipal}</span>
+                <input name="requestedPrincipal" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.tenureMonths}</span>
+                <input name="tenureMonths" type="number" min={1} max={120} className="form-control" defaultValue={12} required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.annualRatePct}</span>
+                <input name="annualRatePct" type="number" step="0.01" className="form-control" defaultValue={14.0} required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.opsValueDate}</span>
+                <input name="startDate" type="date" className="form-control" defaultValue={today} required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.lendingTermsId}</span>
+                <input name="lendingTermsId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.opsPolicyVersion}</span>
+                <input name="policyVersionId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.dividendDecision}</span>
+                <input name="decisionId" className="form-control" required />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={pending}>
+                {submitLabel}
+              </button>
+            </form>
+
+            <form
+              className="nidhi-form-card"
+              onSubmit={(e) =>
+                submit(e, (fd) => ({
+                  command: 'settleLoan',
+                  loanId: String(fd.get('loanId') ?? '').trim(),
+                  closureDecisionId: String(fd.get('closureDecisionId') ?? '').trim(),
+                }))
+              }
+            >
+              <h3>{copy.settleLoanBtn}</h3>
+              <label className="nidhi-field">
+                <span>{copy.loanCode}</span>
+                <input name="loanId" className="form-control" required />
+              </label>
+              <label className="nidhi-field">
+                <span>{copy.closureDecisionId}</span>
+                <input name="closureDecisionId" className="form-control" required />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={pending}>
+                {copy.settleLoanBtn}
+              </button>
+            </form>
+          </>
         )}
       </div>
     </section>
