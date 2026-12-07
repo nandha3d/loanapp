@@ -3,7 +3,7 @@ import prisma from '@/lib/db';
 import { startOfBusinessDate, startOfBusinessDayUtc } from '@/lib/businessTime';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
-import { nidhiPostingIntentRef, postNidhiSandboxEventInTx } from '@/lib/accounting/nidhiLedger';
+import { nidhiPostingIntentRef, postNidhiSandboxEventInTx, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
 export type NidhiBusinessDayStatus = 'OPEN' | 'CLOSING' | 'EXCEPTION_REVIEW' | 'CLOSED';
@@ -288,4 +288,184 @@ export async function previewNidhiDayCloseFromServer(
     nextBusinessDayStatus: 'EXCEPTION_REVIEW' as const,
     blockers: [...summary.blockers, 'TELLER_SUBLEDGER_EVIDENCE_REQUIRED', ...(ledgerDay?.held ? ['LEDGER_DAY_HELD'] : [])],
   };
+}
+
+export async function openNidhiTellerSessionInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  input: { businessDate: string; tellerUserId?: string; openingBalance?: string },
+) {
+  const { tenantId, appType, branchId, userId } = actor;
+  if (appType !== NIDHI_APP_TYPE || !branchId) throw new Error('NIDHI_INVALID_TELLER_SCOPE');
+  const day = sandboxLedgerBusinessDay(input.businessDate);
+  const tellerUserId = input.tellerUserId ?? userId;
+
+  const tellerUser = await tx.user.findFirst({
+    where: {
+      id: tellerUserId,
+      tenantId,
+      appType,
+      status: 'active',
+      deletedAt: null,
+      OR: [{ branchId }, { role: 'superadmin' }],
+    },
+    select: { id: true },
+  });
+  if (!tellerUser) throw new Error('NIDHI_TELLER_NOT_AUTHORIZED');
+
+  const existing = await tx.nidhiTellerSession.findUnique({
+    where: { tenantId_appType_branchId_businessDate: { tenantId, appType, branchId, businessDate: day } },
+  });
+  if (existing) {
+    if (existing.status !== 'OPEN') throw new Error('NIDHI_BUSINESS_DAY_ALREADY_CLOSED');
+    return existing;
+  }
+
+  let cashAccount = await tx.branchCashAccount.findFirst({
+    where: { tenantId, appType, branchId },
+  });
+  if (!cashAccount) {
+    cashAccount = await tx.branchCashAccount.create({
+      data: { tenantId, appType, branchId, balance: input.openingBalance ?? '0.00' },
+    });
+  }
+  const opening = input.openingBalance ?? cashAccount.balance.toFixed(2);
+  return tx.nidhiTellerSession.create({
+    data: {
+      tenantId,
+      appType,
+      branchId,
+      businessDate: day,
+      tellerUserId,
+      branchCashAccountId: cashAccount.id,
+      openingBalance: opening,
+      derivedExpectedClosing: opening,
+      status: 'OPEN',
+      openedById: userId,
+    },
+  });
+}
+
+export async function requireOpenTellerSessionInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  businessDate: string,
+) {
+  const { tenantId, appType, branchId, userId } = actor;
+  if (appType !== NIDHI_APP_TYPE || !branchId) throw new Error('NIDHI_INVALID_TELLER_SCOPE');
+  const day = sandboxLedgerBusinessDay(businessDate);
+  const periodKey = businessDate.slice(0, 7);
+
+  const periods = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM accounting_periods
+    WHERE tenant_id = ${tenantId} AND app_type = ${appType} AND period_key = ${periodKey}
+      AND period_from <= ${day} AND period_to >= ${day} FOR UPDATE`;
+  if (periods[0]?.status !== 'open') throw new Error('NIDHI_LEDGER_PERIOD_CLOSED');
+
+  const ledgerDay = await tx.nidhiLedgerDay.findUnique({
+    where: { tenantId_appType_branchId_businessDate: { tenantId, appType, branchId, businessDate: day } },
+    select: { held: true },
+  });
+  if (ledgerDay?.held) throw new Error('NIDHI_LEDGER_RECONCILIATION_HOLD');
+
+  const closedLog = await tx.dayClosingLog.findFirst({
+    where: { tenantId, appType, branchId, businessDate: day },
+    select: { id: true },
+  });
+  if (closedLog) throw new Error('NIDHI_BUSINESS_DAY_ALREADY_CLOSED');
+
+  const session = await tx.nidhiTellerSession.findUnique({
+    where: { tenantId_appType_branchId_businessDate: { tenantId, appType, branchId, businessDate: day } },
+  });
+  if (!session || session.status !== 'OPEN') throw new Error('NIDHI_TELLER_SESSION_NOT_OPEN');
+  if (session.tellerUserId !== userId && actor.role !== 'superadmin') {
+    throw new Error('NIDHI_TELLER_NOT_AUTHORIZED');
+  }
+  await tx.$queryRaw`SELECT id FROM nidhi_teller_sessions WHERE id = ${session.id} FOR UPDATE`;
+
+  const cashAccount = await tx.branchCashAccount.findFirst({
+    where: { id: session.branchCashAccountId, tenantId, appType, branchId },
+    select: { id: true, balance: true },
+  });
+  if (!cashAccount) throw new Error('NIDHI_TELLER_SESSION_NOT_OPEN');
+  await tx.$queryRaw`SELECT id FROM branch_cash_accounts WHERE id = ${cashAccount.id} FOR UPDATE`;
+
+  return { businessDay: day, session, cashAccount };
+}
+
+export async function recordNidhiTellerMovementInTx(
+  tx: Prisma.TransactionClient,
+  actor: NidhiPolicyActor,
+  input: {
+    businessDate: string;
+    eventId: string;
+    direction: 'IN' | 'OUT';
+    amount: string;
+  },
+) {
+  const { businessDay, session, cashAccount } = await requireOpenTellerSessionInTx(tx, actor, input.businessDate);
+  const amountPaise = parsePaise(input.amount, 'amount');
+  if (amountPaise <= BigInt(0)) throw new Error('NIDHI_TELLER_MOVEMENT_MUST_BE_POSITIVE');
+
+  const existingMovement = await tx.nidhiTellerMovement.findUnique({
+    where: { tenantId_appType_eventId: { tenantId: actor.tenantId, appType: actor.appType, eventId: input.eventId } },
+  });
+  if (existingMovement) {
+    if (
+      existingMovement.branchId !== actor.branchId ||
+      existingMovement.direction !== input.direction ||
+      !existingMovement.amount.eq(formatPaise(amountPaise))
+    ) {
+      throw new Error('NIDHI_DUPLICATE_TELLER_MOVEMENT_CONFLICT');
+    }
+    return { cashAccount, eventId: input.eventId, balance: cashAccount.balance.toFixed(2), replayed: true };
+  }
+
+  const event = await tx.nidhiFinancialEvent.findFirst({
+    where: {
+      id: input.eventId,
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      branchId: actor.branchId,
+      businessDate: businessDay,
+    },
+    select: { id: true, reversal: { select: { id: true } } },
+  });
+  if (!event || event.reversal) throw new Error('NIDHI_TELLER_EVENT_REQUIRED');
+
+  const currentPaise = parsePaise(cashAccount.balance.toFixed(2), 'balance');
+  const nextPaise = input.direction === 'IN' ? currentPaise + amountPaise : currentPaise - amountPaise;
+  if (nextPaise < BigInt(0)) throw new Error('NIDHI_INSUFFICIENT_DRAWER_CASH');
+
+  const balanceBefore = formatPaise(currentPaise);
+  const balanceAfter = formatPaise(nextPaise);
+  await tx.nidhiTellerMovement.create({
+    data: {
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      branchId: actor.branchId,
+      tellerSessionId: session.id,
+      businessDate: businessDay,
+      eventId: event.id,
+      direction: input.direction,
+      amount: formatPaise(amountPaise),
+      balanceBefore,
+      balanceAfter,
+      actorId: actor.userId,
+    },
+  });
+
+  const updated = await tx.branchCashAccount.update({
+    where: { id: cashAccount.id },
+    data: { balance: balanceAfter },
+  });
+  await tx.nidhiTellerSession.update({
+    where: { id: session.id },
+    data: {
+      derivedReceiptsIn: input.direction === 'IN' ? { increment: formatPaise(amountPaise) } : undefined,
+      derivedDisbursalsOut: input.direction === 'OUT' ? { increment: formatPaise(amountPaise) } : undefined,
+      derivedExpectedClosing: balanceAfter,
+      receiptCount: input.direction === 'IN' ? { increment: 1 } : undefined,
+    },
+  });
+  return { cashAccount: updated, eventId: event.id, balance: balanceAfter, replayed: false };
 }

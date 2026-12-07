@@ -32,8 +32,16 @@ import {
   sanctionNidhiSecuredLoanInTx,
   settleNidhiSecuredLoanInTx,
 } from '../../lib/nidhi/lending';
-import { postNidhiLoanRepaymentInTx, quoteNidhiCollectionFromServer } from '../../lib/nidhi/collections';
-import { postNidhiCashHandoverInTx } from '../../lib/nidhi/teller';
+import {
+  postNidhiLoanRepaymentInTx,
+  postNidhiUnifiedBranchCashCollectionInTx,
+  quoteNidhiCollectionFromServer,
+} from '../../lib/nidhi/collections';
+import {
+  openNidhiTellerSessionInTx,
+  postNidhiCashHandoverInTx,
+  recordNidhiTellerMovementInTx,
+} from '../../lib/nidhi/teller';
 import { evaluateNidhiApprovalFromServer } from '../../lib/nidhi/approvals';
 import { buildNidhiComplianceSnapshotFromServer } from '../../lib/nidhi/reports';
 
@@ -813,4 +821,267 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     where: { accountId: fdAccount.id, referenceId: sanctionedLoan.id },
   });
   assert.equal(releasedRes?.status, 'RELEASED');
+
+  // B2 Findings 4-7: Same-member target validation, persistent receipt replay, no duplicate teller movements, derived loan obligations
+  const branchCashAcct = await prisma.branchCashAccount.create({
+    data: { ...scope, balance: '1000.00' },
+  });
+  await prisma.$transaction((tx) =>
+    openNidhiTellerSessionInTx(tx, checkerActor, { businessDate: day, tellerUserId: checker.id, openingBalance: '1000.00' }),
+  );
+
+  // Create RD owned by secondProfile (cross-member ownership test)
+  const rdProd = await prisma.nidhiDepositProduct.create({
+    data: { ...scope, code: 'RD-D2', kind: 'RD' },
+  });
+  const rdProdVer = await prisma.nidhiDepositProductVersion.create({
+    data: {
+      ...scope,
+      productId: rdProd.id,
+      limitsId: depLimits.id,
+      versionCode: 'RD-D2-V1',
+      effectiveFrom: new Date(Date.now() - 86_400_000),
+      effectiveTo: new Date(Date.now() + 365 * 86_400_000),
+      terms: {
+        currency: 'INR',
+        minimumMonths: 12,
+        maximumMonths: 60,
+        minimumAmount: '500.00',
+        maximumAmount: '100000.00',
+        rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '500.00', maxAmount: '100000.00', annualRate: '7.50' }],
+        calculation: 'SIMPLE_EQUAL_MONTHS',
+        rounding: 'HALF_UP',
+        contributionFrequency: 'MONTHLY',
+        firstContribution: 'OPENING',
+        payoutFrequency: 'MATURITY',
+        monthEnd: 'CLAMP',
+        calendar: {
+          version: 'cal-v1',
+          nonWorkingWeekdays: [0],
+          holidays: [],
+          maturityShift: 'NONE',
+          contributionHolidays: 'INCLUDE',
+        },
+        partialContributions: false,
+        earlyContributions: false,
+        lateContributions: false,
+        closurePolicyRef: 'closure-pol-1',
+        taxPolicyRef: 'tax-pol-1',
+        disclosureVersionRef: 'disc-v1',
+      },
+      evidenceHash: '6'.repeat(64),
+      makerId: maker.id,
+      checkerId: checker.id,
+      approvedAt: date,
+    },
+  });
+  const rdQuote = calculateDepositPreview(depositTerms.parse(rdProdVer.terms), {
+    openedOn: day,
+    tenureMonths: 12,
+    amount: '1000.00',
+  });
+  const rdAccountOther = await prisma.nidhiDepositAccount.create({
+    data: {
+      ...scope,
+      memberProfileId: secondProfile.id,
+      productVersionId: rdProdVer.id,
+      shareTermsId: 'st-d2-1',
+      eligibleShareCount: 10,
+      accountNumber: 'RD-D2-OTHER',
+      requestKey: 'req-rd-other',
+      kind: 'RD',
+      status: 'active',
+      openedOn: new Date(`${day}T00:00:00.000Z`),
+      maturityDate: new Date(`${rdQuote.maturityDate}T00:00:00.000Z`),
+      tenureMonths: 12,
+      contractedAmount: '1000.00',
+      annualRate: '7.500000',
+      quoteHash: depositQuoteHash(rdProdVer.id, rdQuote),
+      evidenceHash: '7'.repeat(64),
+      nomineeRevision: 'rev-1',
+      makerId: maker.id,
+      checkerId: checker.id,
+      approvedAt: date,
+    },
+  });
+
+  // Cross-member target rejected
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+          memberProfileId: memberProfile.id,
+          requestId: 'nuc-req-cross-1',
+          collectionDate: day,
+          children: [
+            {
+              targetType: 'rd_installment',
+              targetId: rdAccountOther.id,
+              requestKey: 'rd-cross-1',
+              amount: '1000.00',
+              decisionId: 'unused-dec',
+            },
+          ],
+        }),
+      ),
+    /NIDHI_COLLECTION_TARGET_OWNERSHIP_MISMATCH/,
+  );
+
+  // Owned loan with actual instalment obligation
+  const colLoan = await prisma.loan.create({
+    data: {
+      tenantId,
+      appType,
+      branchId: north.id,
+      customerId: member.id,
+      loanCode: 'NL-COL-001',
+      principal: '10000.00',
+      outstandingPrincipal: '10000.00',
+      interestRate: '12.00',
+      deduction: '0.00',
+      disbursed: '10000.00',
+      frequency: 'monthly',
+      startDate: date,
+      perInstalment: '5100.00',
+      penaltyRate: '0.00',
+      totalInstalments: 2,
+      tenure: 2,
+      status: 'active',
+      instalments: {
+        create: [
+          {
+            instalmentNo: 1,
+            dueDate: date,
+            dueAmount: '5100.00',
+            principalComponent: '5000.00',
+            interestComponent: '100.00',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+          {
+            instalmentNo: 2,
+            dueDate: date,
+            dueAmount: '5050.00',
+            principalComponent: '5000.00',
+            interestComponent: '50.00',
+            chargesComponent: '0.00',
+            status: 'upcoming',
+          },
+        ],
+      },
+    },
+  });
+
+  // Overpayment above outstanding obligations rejected
+  const overpayIntent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'nuc-overpay-1',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: colLoan.id,
+    components: { principal: '20000.00' },
+  });
+  const overpayDec = await makeDecision(colLoan.id, 'repayLoan', overpayIntent);
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiLoanRepaymentInTx(tx, checkerActor, matrix, {
+          sourceRef: 'nuc-overpay-1',
+          sequence: 1,
+          businessDate: day,
+          decisionId: overpayDec.id,
+          loanId: colLoan.id,
+          principal: '20000.00',
+        }),
+      ),
+    /NIDHI_LOAN_OVERPAYMENT_PROHIBITED/,
+  );
+
+  // Unified collection derives principal/interest (1000 = 150 int + 850 prin), persists receipt, updates teller once
+  const colIntent = nidhiPostingIntentRef(checkerActor, matrix, {
+    sourceRef: 'nuc-loan-1',
+    sequence: 1,
+    businessDate: day,
+    kind: 'loan_repaid',
+    subjectRef: colLoan.id,
+    components: { principal: '850.00', interest: '150.00' },
+  });
+  const colDec = await makeDecision(colLoan.id, 'repayLoan', colIntent);
+  const firstUnified = await runNidhiLedgerTransaction((tx) =>
+    postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+      memberProfileId: memberProfile.id,
+      requestId: 'nuc-req-001',
+      collectionDate: day,
+      children: [
+        {
+          targetType: 'loan',
+          targetId: colLoan.id,
+          requestKey: 'nuc-loan-1',
+          amount: '1000.00',
+          decisionId: colDec.id,
+        },
+      ],
+    }),
+  );
+  assert.equal(firstUnified.replayed, false);
+  const cashAfterFirst = await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } });
+  assert.equal(cashAfterFirst.balance.toFixed(2), '2000.00');
+
+  // Exact replay returns persisted receipt without double-moving teller cash
+  const replayedUnified = await runNidhiLedgerTransaction((tx) =>
+    postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+      memberProfileId: memberProfile.id,
+      requestId: 'nuc-req-001',
+      collectionDate: day,
+      children: [
+        {
+          targetType: 'loan',
+          targetId: colLoan.id,
+          requestKey: 'nuc-loan-1',
+          amount: '1000.00',
+          decisionId: colDec.id,
+        },
+      ],
+    }),
+  );
+  assert.equal(replayedUnified.replayed, true);
+  assert.equal(replayedUnified.receiptRef, firstUnified.receiptRef);
+  const cashAfterReplay = await prisma.branchCashAccount.findUniqueOrThrow({ where: { id: branchCashAcct.id } });
+  assert.equal(cashAfterReplay.balance.toFixed(2), '2000.00');
+
+  // Mismatched replay with same requestId rejected
+  await assert.rejects(
+    () =>
+      runNidhiLedgerTransaction((tx) =>
+        postNidhiUnifiedBranchCashCollectionInTx(tx, checkerActor, matrix, {
+          memberProfileId: memberProfile.id,
+          requestId: 'nuc-req-001',
+          collectionDate: day,
+          children: [
+            {
+              targetType: 'loan',
+              targetId: colLoan.id,
+              requestKey: 'nuc-loan-1',
+              amount: '1200.00',
+              decisionId: colDec.id,
+            },
+          ],
+        }),
+      ),
+    /NIDHI_COLLECTION_REPLAY_CONFLICT/,
+  );
+
+  // Duplicate teller movement with conflicting amount for same eventId rejected
+  await assert.rejects(
+    () =>
+      prisma.$transaction((tx) =>
+        recordNidhiTellerMovementInTx(tx, checkerActor, {
+          businessDate: day,
+          eventId: firstUnified.eventIds[0],
+          direction: 'IN',
+          amount: '500.00',
+        }),
+      ),
+    /NIDHI_DUPLICATE_TELLER_MOVEMENT_CONFLICT/,
+  );
 });
