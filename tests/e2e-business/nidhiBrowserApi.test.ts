@@ -70,7 +70,8 @@ async function waitForServer(url: string, timeoutMs = 90_000) {
 }
 
 test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api/nidhi/*)', async (t) => {
-  const port = 3105;
+  const port = Number(process.env.NIDHI_BROWSER_E2E_PORT ?? '3105');
+  assert.ok(Number.isInteger(port) && port >= 1024 && port < 65535);
   const origin = `http://127.0.0.1:${port}`;
   process.env.DEPLOYMENT_EDITION = 'NIDHI_CORE';
   process.env.NIDHI_ENVIRONMENT = 'sandbox';
@@ -1591,7 +1592,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     serverProc.kill();
 
     // The customer runtime uses the same synthetic fixture but a separate origin.
-    const customerPort = 3106;
+    const customerPort = port + 1;
     const customerOrigin = `http://127.0.0.1:${customerPort}`;
     const customerDistDir = '.next-nidhi-customer-e2e';
     const customerServer = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(customerPort), '-H', '127.0.0.1'], {
@@ -1668,13 +1669,14 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(workspaceData.productionFinancialExecution, false);
     const governanceUrl = customerOrigin + NIDHI_CUSTOMER_GOVERNANCE_API_PATH;
     const statutoryRef = 'SYNTHETIC-CUSTOMER-STATUTORY-REVIEW';
+    const nextDate = new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
     const reportAddress = new URL(governanceUrl);
     reportAddress.search = new URLSearchParams({ report: 'compliance', asOf: day, branchId: branch.id }).toString();
     assert.equal((await makerDemo.customerContext.request.get(reportAddress.toString())).status(), 403);
     const statutoryDraft = await makerDemo.customerContext.request.post(governanceUrl, {
       headers: { origin: customerOrigin, 'x-branch-id': branch.id },
       data: {
-        command: 'proposeStatutoryInput', asOfDate: day, effectiveFrom: day, effectiveTo: day,
+        command: 'proposeStatutoryInput', asOfDate: day, effectiveFrom: day, effectiveTo: nextDate,
         paidUpEquityShareCapital: '1000000.00', netOwnedFunds: '2000000.00',
         eligibleUnencumberedReserve: '200000.00', approvedReserveReferenceDate: day,
         npaGrossAmount: '0.00', npaProvisionHeld: '0.00', evidenceHash: 'd'.repeat(64),
