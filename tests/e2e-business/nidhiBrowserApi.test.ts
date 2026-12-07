@@ -722,18 +722,18 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await page.goto(`${origin}/nidhi/login`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await page.fill('#nidhi-username', 'e2e_maker');
     await page.fill('#nidhi-password', passwordPlain);
     await Promise.all([
-      page.waitForURL(`${origin}/nidhi`, { timeout: 35_000 }),
+      page.waitForURL(`${origin}/nidhi`, { waitUntil: 'domcontentloaded', timeout: 35_000 }),
       page.click('button[type="submit"]'),
     ]);
 
     // Verify all V3/navigable workbenches return HTTP 200 (not 404) for Maker
     for (const path of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy']) {
-      const navRes = await page.goto(`${origin}${path}`, { waitUntil: 'networkidle' });
+      const navRes = await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
       assert.equal(navRes?.status(), 200, `Expected HTTP 200 on ${path} for maker`);
       const heading = await page.textContent('h1');
       assert.ok(heading && heading.trim().length > 0, `Expected heading on ${path}`);
@@ -741,12 +741,12 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
     // Maker must receive 404 on Superadmin-only routes
     for (const adminPath of ['/nidhi/staff', '/nidhi/activation']) {
-      const adminRes = await page.goto(`${origin}${adminPath}`, { waitUntil: 'networkidle' });
-      assert.equal(adminRes?.status(), 404, `Expected HTTP 404 on ${adminPath} for non-superadmin maker`);
+      const adminRes = await context.request.get(`${origin}${adminPath}`);
+      assert.equal(adminRes.status(), 404, `Expected HTTP 404 on ${adminPath} for non-superadmin maker`);
     }
 
     // SecuredLoansWork UI/API role alignment: Maker sees proposeTerms, NOT sanctionLoan
-    await page.goto(`${origin}/nidhi/loans`, { waitUntil: 'networkidle' });
+    await page.goto(`${origin}/nidhi/loans`, { waitUntil: 'domcontentloaded' });
     const makerCardTitles = await page.locator('.nidhi-form-card h3').allTextContents();
     assert.ok(makerCardTitles.some((t) => t.includes('Propose')), `Expected proposeTerms card for maker: ${makerCardTitles.join(', ')}`);
     assert.ok(!makerCardTitles.some((t) => t.includes('Sanction loan')), `Maker UI must not expose Sanction loan: ${makerCardTitles.join(', ')}`);
@@ -909,7 +909,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     // Log in as Checker in a separate browser context to execute sanctionLoan + replay + tampered replay
     const checkerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const checkerPage = await checkerCtx.newPage();
-    await checkerPage.goto(`${origin}/nidhi/login`, { waitUntil: 'networkidle' });
+    await checkerPage.goto(`${origin}/nidhi/login`, { waitUntil: 'domcontentloaded' });
     await checkerPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
     await checkerPage.fill('#nidhi-username', 'e2e_checker');
     await checkerPage.fill('#nidhi-password', passwordPlain);
@@ -1266,17 +1266,17 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
     // Verify Checker gets HTTP 200 on all 9 Nidhi routes and sees Checker lending controls
     for (const cPath of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy', '/nidhi/staff', '/nidhi/activation']) {
-      const cRes = await checkerPage.goto(`${origin}${cPath}`, { waitUntil: 'networkidle' });
-      assert.equal(cRes?.status(), 200, `Expected HTTP 200 on ${cPath} for superadmin checker`);
+      const cRes = await checkerPage.request.get(`${origin}${cPath}`);
+      assert.equal(cRes.status(), 200, `Expected HTTP 200 on ${cPath} for superadmin checker`);
     }
-    await checkerPage.goto(`${origin}/nidhi/loans`, { waitUntil: 'networkidle' });
+    await checkerPage.goto(`${origin}/nidhi/loans`, { waitUntil: 'domcontentloaded' });
     const checkerCardTitles = await checkerPage.locator('.nidhi-form-card h3').allTextContents();
     assert.ok(checkerCardTitles.some((t) => t.includes('Approve lending terms')), `Expected approveTerms for checker: ${checkerCardTitles.join(', ')}`);
     assert.ok(checkerCardTitles.some((t) => t.includes('Sanction loan')), `Expected sanctionLoan for checker: ${checkerCardTitles.join(', ')}`);
     assert.ok(checkerCardTitles.some((t) => t.includes('Settle')), `Expected settleLoan for checker: ${checkerCardTitles.join(', ')}`);
 
     // Verify /nidhi/activation onboarding & branch provisioning while production execution remains disabled
-    await checkerPage.goto(`${origin}/nidhi/activation`, { waitUntil: 'networkidle' });
+    await checkerPage.goto(`${origin}/nidhi/activation`, { waitUntil: 'domcontentloaded' });
     const activationText = await checkerPage.textContent('main');
     assert.ok(activationText?.includes('disabled in NIDHI_CORE sandbox mode'), 'Expected production disabled banner');
     const branchRes = await checkerPage.evaluate(async () => {
@@ -1367,7 +1367,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const invitePath = inviteRes.body.data.invitePath as string;
 
     const invitedCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const invitedPage = await invitedCtx.newPage();
+    let invitedPage = await invitedCtx.newPage();
     const forgotPasswordResponse = await invitedCtx.request.get(`${origin}/nidhi/forgot-password`);
     assert.equal(forgotPasswordResponse.status(), 200);
     const rpPageRes = await invitedPage.goto(`${origin}${invitePath}`, { waitUntil: 'domcontentloaded' });
@@ -1377,27 +1377,35 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await invitedPage.click('button[type="submit"]');
     await invitedPage.waitForSelector('.nidhi-status', { timeout: 15_000 });
 
-    const backToSignIn = getDictionarySync('en').nidhi.backToSignIn;
-    await invitedPage.getByRole('link', { name: backToSignIn }).click();
-    await invitedPage.waitForSelector('form[data-hydrated="1"] #nidhi-username', { timeout: 15_000 });
-    await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
-    await invitedPage.fill('#nidhi-password', 'NidhiInvitePass#2026');
-    await Promise.all([
-      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 25_000 }),
-      invitedPage.click('button[type="submit"]'),
-    ]);
+    async function signInRecoveredStaff(loginPage: typeof invitedPage, password: string) {
+      const form = loginPage.locator('form[data-hydrated="1"]').filter({ has: loginPage.locator('#nidhi-username') });
+      await form.locator('#nidhi-username').fill('e2e_invited_staff');
+      await form.locator('#nidhi-password').fill(password);
+      const [authentication] = await Promise.all([
+        loginPage.waitForResponse((response) =>
+          response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/callback/credentials'),
+        form.locator('button[type="submit"]').click(),
+      ]);
+      assert.equal(authentication.status(), 200, 'The credential callback should complete');
+      const result = await authentication.json() as { url?: string };
+      assert.ok(result.url, 'The credential callback should return a landing URL');
+      const landing = new URL(result.url, origin);
+      assert.equal(landing.searchParams.get('error'), null, 'The new password should authenticate');
+      assert.equal(landing.pathname, '/nidhi', 'The credential callback should target the sandbox workspace');
+      await loginPage.waitForURL(`${origin}/nidhi`, { waitUntil: 'domcontentloaded', timeout: 35_000 });
+    }
+
+    await invitedPage.close();
+    invitedPage = await invitedCtx.newPage();
+    const inviteLogin = await invitedPage.goto(`${origin}/nidhi/login`, { waitUntil: 'domcontentloaded' });
+    assert.equal(inviteLogin?.status(), 200);
+    await signInRecoveredStaff(invitedPage, 'NidhiInvitePass#2026');
 
     // Forgot-password recovery flow via UI form + verify prior session is revoked
     const staleCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const stalePage = await staleCtx.newPage();
     await stalePage.goto(`${origin}/nidhi/login`, { waitUntil: 'domcontentloaded' });
-    await stalePage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
-    await stalePage.fill('#nidhi-username', 'e2e_invited_staff');
-    await stalePage.fill('#nidhi-password', 'NidhiInvitePass#2026');
-    await Promise.all([
-      stalePage.waitForURL(`${origin}/nidhi`, { timeout: 25_000 }),
-      stalePage.click('button[type="submit"]'),
-    ]);
+    await signInRecoveredStaff(stalePage, 'NidhiInvitePass#2026');
 
     await invitedPage.goto(`${origin}/nidhi/forgot-password`, { waitUntil: 'domcontentloaded' });
     await invitedPage.waitForSelector('form[data-hydrated="1"]', { timeout: 15_000 });
@@ -1454,14 +1462,11 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const grantId = grantAuthRes.body.data.id as string;
 
     // Sign in with recovered password and verify DB-granted maker authority works on /api/nidhi/loans
-    await invitedPage.getByRole('link', { name: backToSignIn }).click();
-    await invitedPage.waitForSelector('form[data-hydrated="1"] #nidhi-username', { timeout: 15_000 });
-    await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
-    await invitedPage.fill('#nidhi-password', 'NidhiRecoveredPass#2026');
-    await Promise.all([
-      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 25_000 }),
-      invitedPage.click('button[type="submit"]'),
-    ]);
+    await invitedPage.close();
+    invitedPage = await invitedCtx.newPage();
+    const recoveryLogin = await invitedPage.goto(`${origin}/nidhi/login`, { waitUntil: 'domcontentloaded' });
+    assert.equal(recoveryLogin?.status(), 200);
+    await signInRecoveredStaff(invitedPage, 'NidhiRecoveredPass#2026');
     const delegatedQuoteRes = await invitedPage.evaluate(
       async ({ branchId, customerId, collateralId }) => {
         const r = await fetch('/api/nidhi/loans', {
