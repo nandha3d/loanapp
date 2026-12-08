@@ -2,6 +2,12 @@
 
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  InlineNotice,
+  PageHeader,
+  SectionTabs,
+  StatusBadge,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
 
@@ -104,6 +110,7 @@ export default function CustomerComplianceClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [activeTab, setActiveTab] = useState<'overview' | 'policies' | 'evidence' | 'statutory' | 'reports'>('overview');
   const [busy, setBusy] = useState(false);
   const [reportAsOf, setReportAsOf] = useState(businessDate);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
@@ -177,12 +184,33 @@ export default function CustomerComplianceClient({
 
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        title={copy.customerNavCompliance}
+        subtitle={`${copy.forecastAsOf}: ${businessDate}`}
+        scope={data.snapshot ? (
+          <StatusBadge
+            status={data.snapshot.overallStatus === 'COMPLIANT' ? 'APPROVED' : 'PENDING'}
+            label={data.snapshot.overallStatus}
+          />
+        ) : undefined}
+      />
 
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
+
+      <SectionTabs
+        ariaLabel={copy.customerNavCompliance}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'overview', label: copy.complianceSnapshot, icon: 'gavel' },
+          { id: 'policies', label: copy.policyReview, count: data.policyVersions.length, icon: 'policy' },
+          { id: 'evidence', label: copy.customerEvidenceQueue, count: data.policyEvidence.length, icon: 'fact_check' },
+          { id: 'statutory', label: copy.customerStatutoryInputsTitle, count: data.statutoryInputs.length, icon: 'assignment' },
+          { id: 'reports', label: copy.reportCatalogue, count: data.reportCatalogue.length, icon: 'description' },
+        ]}
+      />
+
+      {activeTab === 'overview' && (
       <section className="card workspace-panel" aria-labelledby="customer-compliance-snapshot-title">
         <div className="card-header">
           <h2 id="customer-compliance-snapshot-title">{copy.complianceSnapshot}</h2>
@@ -222,9 +250,10 @@ export default function CustomerComplianceClient({
           <p className="workspace-muted">{copy.complianceCheckerRequired}</p>
         )}
       </section>
+      )}
 
-      <div className="workspace-grid-2">
-        <section className="card workspace-panel" aria-labelledby="customer-policy-versions-title">
+      {activeTab === 'policies' && (
+      <section className="card workspace-panel" aria-labelledby="customer-policy-versions-title">
           <div className="card-header">
             <h2 id="customer-policy-versions-title">{copy.policyReview}</h2>
           </div>
@@ -323,7 +352,9 @@ export default function CustomerComplianceClient({
             </table>
           </div>
         </section>
+      )}
 
+      {activeTab === 'statutory' && (
         <section className="card workspace-panel" aria-labelledby="customer-propose-statutory-title">
           <div className="card-header">
             <h2 id="customer-propose-statutory-title">{copy.customerProposeInputTitle}</h2>
@@ -388,9 +419,9 @@ export default function CustomerComplianceClient({
             <p className="workspace-muted">{copy.customerMakerRequiredNote}</p>
           )}
         </section>
-      </div>
+      )}
 
-      {reviewerRole && (
+      {activeTab === 'evidence' && reviewerRole && (
         <section className="card workspace-panel" id="customer-policy-evidence" aria-labelledby="customer-policy-evidence-title">
           <div className="card-header"><h2 id="customer-policy-evidence-title">{copy.customerEvidenceQueue}</h2></div>
           <div className="table-container">
@@ -454,6 +485,7 @@ export default function CustomerComplianceClient({
         </section>
       )}
 
+      {activeTab === 'policies' && (
       <section className="card workspace-panel" aria-labelledby="customer-policy-decisions-title">
         <div className="card-header">
           <h2 id="customer-policy-decisions-title">{copy.customerPolicyDecisionsTitle}</h2>
@@ -492,7 +524,9 @@ export default function CustomerComplianceClient({
           </table>
         </div>
       </section>
+      )}
 
+      {activeTab === 'statutory' && (
       <section className="card workspace-panel" aria-labelledby="customer-statutory-inputs-title">
         <div className="card-header">
           <h2 id="customer-statutory-inputs-title">{copy.customerStatutoryInputsTitle}</h2>
@@ -565,7 +599,9 @@ export default function CustomerComplianceClient({
           </table>
         </div>
       </section>
+      )}
 
+      {activeTab === 'reports' && (
       <section className="card workspace-panel" aria-labelledby="customer-report-catalogue-title">
         <div className="card-header">
           <h2 id="customer-report-catalogue-title">{copy.reportCatalogue}</h2>
@@ -623,6 +659,7 @@ export default function CustomerComplianceClient({
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

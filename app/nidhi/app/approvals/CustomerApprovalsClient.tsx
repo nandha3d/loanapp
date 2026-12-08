@@ -1,7 +1,16 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  FilterBar,
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  SectionTabs,
+  StatusBadge,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
 
@@ -30,11 +39,7 @@ type ApprovalsData = {
   }[];
 };
 
-function statusBadgeClass(status: string) {
-  if (status === 'APPROVED' || status === 'approved') return 'badge badge-approved';
-  if (status === 'REJECTED' || status === 'rejected') return 'badge badge-rejected';
-  return 'badge badge-pending';
-}
+type ApprovalTab = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export default function CustomerApprovalsClient({
   copy,
@@ -51,13 +56,25 @@ export default function CustomerApprovalsClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState<ApprovalTab>('ALL');
+  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const numbers = new Intl.NumberFormat(language);
-  const filtered = data.requests.filter(
-    (r) => statusFilter === 'ALL' || r.status.toUpperCase() === statusFilter,
-  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return data.requests.filter((r) => {
+      if (statusFilter !== 'ALL' && r.status.toUpperCase() !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        r.subject.toLowerCase().includes(q) ||
+        r.requestType.toLowerCase().includes(q) ||
+        r.requestedBy.toLowerCase().includes(q)
+      );
+    });
+  }, [data.requests, statusFilter, query]);
+
   const statusLabels: Record<string, string> = {
     pending: copy.customerReviewPending,
     approved: copy.customerReviewAcknowledged,
@@ -96,58 +113,56 @@ export default function CustomerApprovalsClient({
     }
   }
 
+  const metrics: MetricItem[] = [
+    { id: 'pending', label: copy.pendingApprovalsCount, value: numbers.format(data.queues.pendingApprovals), icon: 'fact_check' },
+    { id: 'held-days', label: copy.heldLedgerDaysCount, value: numbers.format(data.queues.heldLedgerDays), icon: 'event_busy' },
+    { id: 'settlements', label: copy.reviewSettlementsCount, value: numbers.format(data.queues.reviewSettlements), icon: 'rule' },
+    { id: 'payouts', label: copy.unknownPayoutAttemptsCount, value: numbers.format(data.queues.unknownPayoutAttempts), icon: 'warning_amber' },
+    { id: 'teller', label: copy.tellerExceptionsCount, value: numbers.format(data.queues.tellerExceptions), icon: 'point_of_sale' },
+  ];
+
+  const pendingCount = data.requests.filter((r) => r.status.toUpperCase() === 'PENDING').length;
+  const approvedCount = data.requests.filter((r) => r.status.toUpperCase() === 'APPROVED').length;
+  const rejectedCount = data.requests.filter((r) => r.status.toUpperCase() === 'REJECTED').length;
+
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        title={copy.customerApprovalRequestsTitle}
+        subtitle={copy.customerReviewOnly}
+        scope={<StatusBadge status="REVIEW_ONLY" label={copy.uiReviewOnlyLabel} />}
+      />
 
-      <section className="workspace-metrics" aria-label={copy.opsQueueSummary}>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">fact_check</span>
-          <div><h2 className="stat-label">{copy.pendingApprovalsCount}</h2><p className="stat-value">{numbers.format(data.queues.pendingApprovals)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">event_busy</span>
-          <div><h2 className="stat-label">{copy.heldLedgerDaysCount}</h2><p className="stat-value">{numbers.format(data.queues.heldLedgerDays)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">rule</span>
-          <div><h2 className="stat-label">{copy.reviewSettlementsCount}</h2><p className="stat-value">{numbers.format(data.queues.reviewSettlements)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">warning_amber</span>
-          <div><h2 className="stat-label">{copy.unknownPayoutAttemptsCount}</h2><p className="stat-value">{numbers.format(data.queues.unknownPayoutAttempts)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">point_of_sale</span>
-          <div><h2 className="stat-label">{copy.tellerExceptionsCount}</h2><p className="stat-value">{numbers.format(data.queues.tellerExceptions)}</p></div>
-        </article>
-      </section>
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
+
+      <MetricStrip items={metrics} ariaLabel={copy.opsQueueSummary} />
+
+      <SectionTabs
+        ariaLabel={copy.customerApprovalRequestsTitle}
+        activeTab={statusFilter}
+        onChange={setStatusFilter}
+        tabs={[
+          { id: 'ALL', label: copy.customerAllStatuses, count: data.requests.length, icon: 'list' },
+          { id: 'PENDING', label: statusLabels.pending, count: pendingCount, icon: 'pending_actions' },
+          { id: 'APPROVED', label: statusLabels.approved, count: approvedCount, icon: 'verified' },
+          { id: 'REJECTED', label: statusLabels.rejected, count: rejectedCount, icon: 'cancel' },
+        ]}
+      />
 
       <section className="card workspace-panel" aria-labelledby="customer-approval-requests-title">
         <div className="card-header">
           <h2 id="customer-approval-requests-title">{copy.customerApprovalRequestsTitle}</h2>
-          <select
-            id="approvals-status-filter"
-            name="statusFilter"
-            className="form-control"
-            aria-label={copy.statusLabel}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ maxWidth: '12rem' }}
-          >
-            <option value="ALL">{copy.customerAllStatuses}</option>
-            <option value="PENDING">{statusLabels.pending}</option>
-            <option value="APPROVED">{statusLabels.approved}</option>
-            <option value="REJECTED">{statusLabels.rejected}</option>
-          </select>
         </div>
-        <p className="workspace-muted">{copy.customerReviewOnly}</p>
-        <div className="table-container">
-          <table className="table">
+        <FilterBar
+          copy={copy}
+          search={query}
+          onSearchChange={setQuery}
+          searchPlaceholder={copy.search}
+          activeFilterCount={query.trim() ? 1 : 0}
+          onClear={() => setQuery('')}
+        />
+        <div className="nidhi-table-scroll">
+          <table className="nidhi-table">
             <thead>
               <tr>
                 <th>{copy.customerRequestTypeLabel}</th>
@@ -164,9 +179,14 @@ export default function CustomerApprovalsClient({
                 <tr><td colSpan={reviewerRole === 'checker' ? 7 : 6}>{copy.customerNoApprovalRequests}</td></tr>
               ) : filtered.map((req) => (
                 <tr key={req.id}>
-                  <td>{requestLabels[req.requestType]}</td>
+                  <td>{requestLabels[req.requestType] ?? req.requestType}</td>
                   <td>{req.subject}</td>
-                  <td><span className={statusBadgeClass(req.status)}>{statusLabels[req.status] ?? copy.customerNone}</span></td>
+                  <td>
+                    <StatusBadge
+                      status={req.status}
+                      label={statusLabels[req.status] ?? copy.customerNone}
+                    />
+                  </td>
                   <td>{req.requestedBy}</td>
                   <td>{req.reviewedBy ?? copy.customerNone}</td>
                   <td>{req.reviewNotes ?? req.reason ?? copy.customerNone}</td>
@@ -183,25 +203,15 @@ export default function CustomerApprovalsClient({
                           }
                         }}>
                           <input name="reviewNotes" className="form-control" aria-label={copy.remarksLabel} required minLength={2} maxLength={500} />
-                          <button
-                            type="submit"
-                            value="APPROVE"
-                            className="btn btn-primary"
-                            disabled={busy || !ready}
-                          >
+                          <button type="submit" value="APPROVE" className="btn btn-primary btn-sm" disabled={busy || !ready}>
                             {copy.customerReviewAcknowledge}
                           </button>
-                          <button
-                            type="submit"
-                            value="REJECT"
-                            className="btn btn-secondary"
-                            disabled={busy || !ready}
-                          >
+                          <button type="submit" value="REJECT" className="btn btn-secondary btn-sm" disabled={busy || !ready}>
                             {copy.rejectButton}
                           </button>
                         </form>
                       ) : (
-                        copy.customerNone
+                        <span className="workspace-cell-secondary">{copy.customerNone}</span>
                       )}
                     </td>
                   )}
