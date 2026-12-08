@@ -183,6 +183,7 @@ export default function CustomerTellerClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.tellerWorkbench}
         subtitle={businessDate}
         scope={<StatusBadge status={data.summary.activeSessionStatus} />}

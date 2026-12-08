@@ -321,6 +321,7 @@ export default function CustomerDepositsClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.deposits}
         subtitle={copy.customerQuoteOnlyNote}
         actions={reviewerRole === 'maker' ? (

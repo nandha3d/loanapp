@@ -13,6 +13,7 @@ export function PageHeader({
   breadcrumbs,
   actions,
   headingId,
+  as = 'h1',
 }: {
   title: string;
   subtitle?: string;
@@ -20,7 +21,9 @@ export function PageHeader({
   breadcrumbs?: BreadcrumbItem[];
   actions?: ReactNode;
   headingId?: string;
+  as?: 'h1' | 'h2';
 }) {
+  const Heading = as;
   return (
     <header className="nidhi-page-header">
       <div className="nidhi-page-header__main">
@@ -34,7 +37,7 @@ export function PageHeader({
             ))}
           </nav>
         )}
-        <h1 id={headingId} className="nidhi-page-title">{title}</h1>
+        <Heading id={headingId} className="nidhi-page-title">{title}</Heading>
         {subtitle && <p className="nidhi-page-subtitle">{subtitle}</p>}
         {scope && <div className="nidhi-page-scope">{scope}</div>}
       </div>

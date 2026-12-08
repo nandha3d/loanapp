@@ -154,6 +154,7 @@ export default function CustomerCompanyClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.customerNavCompany}
         subtitle={profile.legalName}
         actions={<>

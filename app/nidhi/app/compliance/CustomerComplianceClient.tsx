@@ -185,6 +185,7 @@ export default function CustomerComplianceClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.customerNavCompliance}
         subtitle={`${copy.forecastAsOf}: ${businessDate}`}
         scope={data.snapshot ? (

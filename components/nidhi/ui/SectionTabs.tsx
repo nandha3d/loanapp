@@ -1,6 +1,8 @@
 'use client';
 
-import type { KeyboardEvent } from 'react';
+import { useSyncExternalStore, type KeyboardEvent } from 'react';
+
+const subscribeNoop = () => () => {};
 
 export type SectionTabItem<T extends string = string> = {
   id: T;
@@ -20,6 +22,7 @@ export function SectionTabs<T extends string>({
   onChange: (id: T) => void;
   ariaLabel: string;
 }) {
+  const ready = useSyncExternalStore(subscribeNoop, () => true, () => false);
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
     event.preventDefault();
@@ -41,6 +44,7 @@ export function SectionTabs<T extends string>({
             aria-selected={selected}
             aria-controls={`panel-${tab.id}`}
             tabIndex={selected ? 0 : -1}
+            disabled={!ready}
             className="nidhi-tab"
             onClick={() => onChange(tab.id)}
             onKeyDown={(e) => handleKeyDown(e, index)}

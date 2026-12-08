@@ -211,6 +211,7 @@ export default function CustomerLendingClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.securedLoansWorkbench}
         subtitle={copy.customerLoanQuoteNote}
         actions={reviewerRole ? (

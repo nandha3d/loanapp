@@ -275,6 +275,7 @@ export default function CustomerAccountingClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.customerNavAccounting}
         subtitle={`${copy.customerTrialBalanceTitle} · ${data.asOf ?? businessDate}`}
         actions={data.canExportTrialBalance ? (

@@ -212,6 +212,7 @@ export default function CustomerCollectionsClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.collectionsWorkbench}
         subtitle={copy.customerCollectionQuoteNote}
         actions={reviewerRole ? (

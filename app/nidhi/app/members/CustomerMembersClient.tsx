@@ -384,6 +384,7 @@ export default function CustomerMembersClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.members}
         subtitle={copy.customerNavMembers}
         actions={reviewerRole === 'maker' ? (

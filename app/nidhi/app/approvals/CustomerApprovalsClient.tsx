@@ -128,6 +128,7 @@ export default function CustomerApprovalsClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.customerApprovalRequestsTitle}
         subtitle={copy.customerReviewOnly}
         scope={<StatusBadge status="REVIEW_ONLY" label={copy.uiReviewOnlyLabel} />}

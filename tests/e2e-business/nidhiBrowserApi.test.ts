@@ -1738,7 +1738,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal((await selectedBranch.json()).data.activeBranch.id, secondBranchId);
     await customerPage.getByLabel('Branch', { exact: true }).selectOption(secondBranchId);
     await customerPage.waitForURL((url) => url.searchParams.get('branch') === secondBranchId);
-    assert.match(await customerPage.locator('.workspace-dashboard-heading').innerText(), /E2E Second Branch/);
+    assert.match(await customerPage.locator('.nidhi-page-header').innerText(), /E2E Second Branch/);
 
     const evidenceDir = process.env.NIDHI_V4_EVIDENCE_DIR;
     if (evidenceDir) mkdirSync(evidenceDir, { recursive: true });
@@ -1823,6 +1823,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     }
 
     await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_COMPLIANCE_PATH + '?branch=' + encodeURIComponent(branch.id));
+    await customerPage.locator('#tab-statutory').click();
     const statutoryRow = customerPage.getByRole('row').filter({ hasText: statutoryRef });
     await statutoryRow.getByText(getDictionarySync('en').nidhi.customerReviewEvidence).click();
     const [approval] = await Promise.all([
@@ -1860,6 +1861,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     artifact.searchParams.set('branchId', secondBranchId);
     assert.equal((await customerContext.request.get(artifact.toString())).status(), 404);
     await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_ACCOUNTING_PATH + '?branch=' + encodeURIComponent(branch.id));
+    await customerPage.locator('#tab-tally').click();
     const [tallyDownload] = await Promise.all([
       customerPage.waitForEvent('download'),
       customerPage.getByRole('link', { name: getDictionarySync('en').nidhi.customerDownloadTallyFile }).first().click(),
@@ -1870,6 +1872,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const syntheticInbox = `wp05-${randomUUID().slice(0, 8)}@synthetic.test`;
     await prisma.user.deleteMany({ where: { tenantId, username: wp05Username } });
     await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_STAFF_PATH);
+    await customerPage.getByRole('button', { name: getDictionarySync('en').nidhi.inviteStaffBtn }).click();
     const inviteForm = customerPage.locator('form[data-hydrated="1"]').filter({ has: customerPage.locator('input[name="email"]') });
     await inviteForm.locator('input[name="name"]').fill('WP05 Customer Staff');
     await inviteForm.locator('input[name="username"]').fill(wp05Username);
@@ -2146,6 +2149,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       assert.equal(applicationResponse.status(), 200, await applicationResponse.text());
       const m2Id = String((await applicationResponse.json()).data.id);
 
+      await makerPage.locator('#tab-governance').click();
       await makerPage.locator('select[name="memberDecisionTargetId"]').selectOption(m2Id);
       const evidenceForm = makerPage.locator('form').filter({ has: makerPage.locator('input[name="evidenceRef"]') });
       assert.equal(await evidenceForm.locator('input[name="evidenceRef"]').inputValue(), '');
@@ -2159,6 +2163,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       await makerPage.getByRole('status').filter({ hasText: labels.customerEvidenceNeedsReview }).waitFor();
 
       await gotoStable(customerPage, `${customerOrigin}${NIDHI_CUSTOMER_COMPLIANCE_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`);
+      await customerPage.locator('#tab-evidence').click();
       const evidenceRow = customerPage.getByRole('row').filter({ hasText: evidenceRef });
       await evidenceRow.locator('summary').click();
       await evidenceRow.locator('input[name="notes"]').fill('Reviewed synthetic membership eligibility and document checksum.');

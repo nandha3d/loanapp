@@ -170,6 +170,7 @@ export default function CustomerProfileClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.customerNavProfile}
         subtitle={`${profile.user.name} (@${profile.user.username})`}
         actions={

@@ -403,6 +403,7 @@ export default function CustomerSharesClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.shares}
         subtitle={data.shareTerms ? `${copy.customerShareNominalValue}: ${data.shareTerms.nominalValue}` : undefined}
         actions={reviewerRole === 'maker' ? (

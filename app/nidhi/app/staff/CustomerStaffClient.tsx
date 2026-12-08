@@ -265,13 +265,14 @@ export default function CustomerStaffClient({
   return (
     <div className="workspace-stack">
       <PageHeader
+        as="h2"
         title={copy.customerNavStaff}
         subtitle={copy.customerAuthorityScopeNote}
         actions={<>
-          <button type="button" className="btn btn-secondary" onClick={() => setGrantOpen(true)} disabled={eligibleAuthorityStaff.length === 0}>
+          <button type="button" className="btn btn-secondary" onClick={() => setGrantOpen(true)} disabled={!ready || eligibleAuthorityStaff.length === 0}>
             {copy.grantAuthorityBtn}
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setInviteOpen(true)}>
+          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setInviteOpen(true)}>
             {copy.inviteStaffBtn}
           </button>
         </>}
