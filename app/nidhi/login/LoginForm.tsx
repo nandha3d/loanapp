@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { signIn } from 'next-auth/react';
+import PasswordInput from '@/components/ui/PasswordInput';
 import {
   NIDHI_FORGOT_PASSWORD_PATH,
   NIDHI_RESET_PASSWORD_PATH,
@@ -61,7 +62,7 @@ export default function LoginForm({ copy, workspacePath, requireAuthenticator = 
       </div>
       <div className="form-group">
         <label className="form-label" htmlFor="nidhi-password">{copy.password}</label>
-        <input id="nidhi-password" name="password" className="form-control" type="password" autoComplete="current-password" required />
+        <PasswordInput id="nidhi-password" name="password" className="form-control" autoComplete="current-password" required />
       </div>
       <div className="form-group">
         <label className="form-label" htmlFor="nidhi-code">{copy.code}</label>

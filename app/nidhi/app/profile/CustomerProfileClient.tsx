@@ -2,6 +2,18 @@
 
 import { useState, type FormEvent } from 'react';
 import { signOut } from 'next-auth/react';
+import PasswordInput from '@/components/ui/PasswordInput';
+import {
+  ConfirmDialog,
+  DataTable,
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  SectionTabs,
+  StatusBadge,
+  type DataColumn,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_PROFILE_API_PATH, NIDHI_LOGIN_PATH } from '@/lib/nidhi/edition';
 
@@ -26,6 +38,8 @@ type ProfileData = {
   }[];
 };
 
+type ProfileTab = 'personal' | 'security' | 'authority';
+
 export default function CustomerProfileClient({
   copy,
   roleLabels,
@@ -41,6 +55,8 @@ export default function CustomerProfileClient({
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
+  const [activeTab, setActiveTab] = useState<ProfileTab>('personal');
+  const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -104,6 +120,7 @@ export default function CustomerProfileClient({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || copy.readError);
+      setRevokeConfirmOpen(false);
       setNotice({ error: false, message: copy.customerSessionsRevoked });
       await signOut({ redirectTo: NIDHI_LOGIN_PATH });
     } catch (err) {
@@ -115,38 +132,86 @@ export default function CustomerProfileClient({
 
   const dateFmt = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
 
+  const metrics: MetricItem[] = [
+    { id: 'role', label: copy.roleLabel, value: roleText, icon: 'badge' },
+    {
+      id: 'branch',
+      label: copy.branch,
+      value: `${profile.activeBranch.name}${profile.activeBranch.code ? ` (${profile.activeBranch.code})` : ''}`,
+      icon: 'location_on',
+    },
+    {
+      id: 'authority',
+      label: copy.authorityRoleLabel,
+      value: authorityParts.length > 0 ? authorityParts.join(' · ') : copy.customerNone,
+      icon: 'verified_user',
+    },
+  ];
+
+  const grantColumns: DataColumn<ProfileData['activeGrants'][number]>[] = [
+    {
+      key: 'role',
+      label: copy.authorityRoleLabel,
+      render: (grant) => (
+        <StatusBadge
+          status="ACTIVE"
+          label={grant.role === 'maker' ? copy.customerMaker : grant.role === 'checker' ? copy.customerChecker : copy.customerTeller}
+        />
+      ),
+    },
+    { key: 'reason', label: copy.authorityReasonLabel, render: (grant) => grant.reason },
+    {
+      key: 'expiresAt',
+      label: copy.delegationExpiryLabel,
+      render: (grant) => (grant.expiresAt ? dateFmt.format(new Date(grant.expiresAt)) : '—'),
+    },
+  ];
+
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        title={copy.customerNavProfile}
+        subtitle={`${profile.user.name} (@${profile.user.username})`}
+        actions={
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setRevokeConfirmOpen(true)}>
+            {copy.customerRevokeOwnSessionsBtn}
+          </button>
+        }
+      />
 
-      <div className="workspace-grid-2">
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
+
+      <MetricStrip items={metrics} ariaLabel={copy.customerNavProfile} />
+
+      <SectionTabs
+        ariaLabel={copy.customerNavProfile}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'personal', label: copy.customerProfileIdentityTitle, icon: 'person' },
+          { id: 'security', label: copy.customerChangePasswordTitle, icon: 'lock' },
+          { id: 'authority', label: copy.customerAuthorityGrantsTitle, count: profile.activeGrants.length, icon: 'verified_user' },
+        ]}
+      />
+
+      {activeTab === 'personal' && (
         <section className="card workspace-panel" aria-labelledby="customer-profile-identity-title">
           <div className="card-header">
             <h2 id="customer-profile-identity-title">{copy.customerProfileIdentityTitle}</h2>
           </div>
-          <dl className="workspace-kv-list">
-            <div><dt>{copy.fullNameLabel}</dt><dd>{profile.user.name}</dd></div>
-            <div><dt>{copy.username}</dt><dd>@{profile.user.username}</dd></div>
-            <div><dt>{copy.phoneLabel}</dt><dd>{profile.user.phone}</dd></div>
-            <div><dt>{copy.emailLabel}</dt><dd>{profile.user.email ?? '-'}</dd></div>
-            <div><dt>{copy.roleLabel}</dt><dd>{roleText}</dd></div>
-            <div><dt>{copy.branch}</dt><dd>{profile.activeBranch.name}{profile.activeBranch.code ? ` (${profile.activeBranch.code})` : ''}</dd></div>
-            <div>
-              <dt>{copy.authorityRoleLabel}</dt>
-              <dd>{authorityParts.length > 0 ? authorityParts.join(' · ') : copy.customerNone}</dd>
-            </div>
+          <dl className="nidhi-kv-grid">
+            <div className="nidhi-kv-item"><dt>{copy.fullNameLabel}</dt><dd>{profile.user.name}</dd></div>
+            <div className="nidhi-kv-item"><dt>{copy.username}</dt><dd>@{profile.user.username}</dd></div>
+            <div className="nidhi-kv-item"><dt>{copy.phoneLabel}</dt><dd>{profile.user.phone}</dd></div>
+            <div className="nidhi-kv-item"><dt>{copy.emailLabel}</dt><dd>{profile.user.email ?? '-'}</dd></div>
+            <div className="nidhi-kv-item"><dt>{copy.roleLabel}</dt><dd>{roleText}</dd></div>
+            <div className="nidhi-kv-item"><dt>{copy.branch}</dt><dd>{profile.activeBranch.name}{profile.activeBranch.code ? ` (${profile.activeBranch.code})` : ''}</dd></div>
+            <div className="nidhi-kv-item"><dt>{copy.authorityRoleLabel}</dt><dd>{authorityParts.length > 0 ? authorityParts.join(' · ') : copy.customerNone}</dd></div>
           </dl>
-          <div className="workspace-form-actions">
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void handleRevokeSessions()}>
-              {copy.customerRevokeOwnSessionsBtn}
-            </button>
-          </div>
         </section>
+      )}
 
+      {activeTab === 'security' && (
         <section className="card workspace-panel" aria-labelledby="customer-change-password-title">
           <div className="card-header">
             <h2 id="customer-change-password-title">{copy.customerChangePasswordTitle}</h2>
@@ -154,8 +219,7 @@ export default function CustomerProfileClient({
           <form className="workspace-form-grid" onSubmit={(e) => void handlePasswordSubmit(e)}>
             <label className="workspace-field workspace-field--full">
               <span>{copy.customerCurrentPasswordLabel}</span>
-              <input
-                type="password"
+              <PasswordInput
                 className="form-control"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -165,8 +229,7 @@ export default function CustomerProfileClient({
             </label>
             <label className="workspace-field">
               <span>{copy.newPasswordLabel}</span>
-              <input
-                type="password"
+              <PasswordInput
                 className="form-control"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -177,8 +240,7 @@ export default function CustomerProfileClient({
             </label>
             <label className="workspace-field">
               <span>{copy.customerConfirmPasswordLabel}</span>
-              <input
-                type="password"
+              <PasswordInput
                 className="form-control"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -194,35 +256,33 @@ export default function CustomerProfileClient({
             </div>
           </form>
         </section>
-      </div>
+      )}
 
-      <section className="card workspace-panel" aria-labelledby="customer-own-grants-title">
-        <div className="card-header">
-          <h2 id="customer-own-grants-title">{copy.customerAuthorityGrantsTitle}</h2>
-        </div>
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{copy.authorityRoleLabel}</th>
-                <th>{copy.authorityReasonLabel}</th>
-                <th>{copy.delegationExpiryLabel}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {profile.activeGrants.length === 0 ? (
-                <tr><td colSpan={3}>{copy.customerNoAuthorityGrants}</td></tr>
-              ) : profile.activeGrants.map((grant) => (
-                <tr key={grant.id}>
-                  <td>{grant.role === 'maker' ? copy.customerMaker : grant.role === 'checker' ? copy.customerChecker : copy.customerTeller}</td>
-                  <td>{grant.reason}</td>
-                  <td>{grant.expiresAt ? dateFmt.format(new Date(grant.expiresAt)) : '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {activeTab === 'authority' && (
+        <section aria-labelledby="customer-own-grants-title">
+          <h2 id="customer-own-grants-title" className="sr-only">{copy.customerAuthorityGrantsTitle}</h2>
+          <DataTable
+            copy={copy}
+            rows={profile.activeGrants}
+            columns={grantColumns}
+            rowKey={(g) => g.id}
+            caption={copy.customerAuthorityGrantsTitle}
+            emptyTitle={copy.customerNoAuthorityGrants}
+          />
+        </section>
+      )}
+
+      <ConfirmDialog
+        open={revokeConfirmOpen}
+        onClose={() => setRevokeConfirmOpen(false)}
+        onConfirm={() => void handleRevokeSessions()}
+        title={copy.customerRevokeOwnSessionsBtn}
+        message={`${profile.user.name} (@${profile.user.username})`}
+        confirmLabel={copy.uiConfirm}
+        cancelLabel={copy.uiCancel}
+        danger
+        busy={busy}
+      />
     </div>
   );
 }
