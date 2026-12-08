@@ -101,16 +101,6 @@ jobs:
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Upload signed bundle to Google Play Console
-        if: ${{ inputs.upload_to_play && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
-        uses: r0adkll/upload-google-play@v1
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.zolofund.app
-          releaseFiles: mobile/build/app/outputs/bundle/release/app-release.aab
-          mappingFile: mobile/build/app/outputs/mapping/release/mapping.txt
-          track: ${{ inputs.play_track || 'internal' }}
-          status: completed
 
   play-checks:
     if: github.event_name == 'pull_request' || inputs.play_bundle
@@ -268,8 +258,20 @@ jobs:
             play-evidence/
           if-no-files-found: error
           retention-days: 30
+      - name: Check Play Service Account secret
+        if: ${{ inputs.upload_to_play }}
+        id: check-play-sa
+        env:
+          PLAY_SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_SA" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::PLAY_SERVICE_ACCOUNT_JSON secret is empty — skipping automated Play Store upload."
+          fi
       - name: Upload signed bundle to Google Play Console
-        if: ${{ inputs.upload_to_play && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        if: ${{ inputs.upload_to_play && steps.check-play-sa.outputs.available == 'true' }}
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
