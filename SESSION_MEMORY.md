@@ -245,3 +245,8 @@
 - Installed `seo-audit`, `ai-seo`, `schema-markup`, and `keyword-research` skills into `.agents/skills/`.
 - Fixed duplicate/conflicting JSON-LD across `app/layout.tsx` and `app/(marketing)/_components/JsonLd.tsx`: consolidated onto one `SoftwareApplication` (`AggregateOffer` ₹0–₹7,999, `downloadUrl` to Play Store) + `Organization` (`sameAs` Play Store) + `WebSite` (removed broken `/products?q=...` SearchAction & fake global `FAQPage`), and moved `FAQPage` JSON-LD to `app/page.tsx` and `app/(marketing)/pricing/page.tsx`.
 - Added `robots: { index: false, follow: true }` + canonical `https://zolofunds.com` on `/zolofunds`, env-driven `GOOGLE_SITE_VERIFICATION` & `BING_SITE_VERIFICATION` in `app/layout.tsx`, and enriched keyword clusters (Chit Funds Act 1982, chitty/seettu/thandal/vasool/pigmy/nidhi, proxy auto-bidding, WhatsApp PDF reports, GPS radar) across `seo.ts`, `ZoloFundsShell.tsx`, `products/page.tsx`, `llms.txt`, and `llms-full.txt`.
+
+### 2026-12-08 — Option A Play Release Manifest (`ACCESS_BACKGROUND_LOCATION` & `READ_MEDIA_IMAGES` Removed)
+- Updated `mobile/android/app/src/main/AndroidManifest.xml` to remove `ACCESS_BACKGROUND_LOCATION` and `READ_MEDIA_IMAGES` via `tools:node="remove"` (and removed them from `FULL_APP_PERMISSIONS` in `scripts/verify-play-bundle.py`).
+- Keeps foreground GPS (`ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION`), Camera KYC, and Android Photo Picker (`image_picker ^1.1.2`) intact while clearing Play Console permission-declaration blockers so CI can auto-upload version `45`.
+- Verified `python tests/play_bundle_verifier_test.py` (4/4 OK) and `flutter analyze --no-fatal-infos lib/core/gps/gps_service.dart` (0 errors).

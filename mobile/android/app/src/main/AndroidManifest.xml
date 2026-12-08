@@ -4,7 +4,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Foreground location only for Play compliance until prominent background-location disclosure + walkthrough video is added. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- App lock (local_auth): fingerprint / face prompt -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -14,9 +15,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
 
-    <!-- Photos/storage: scoped media on 13+, legacy storage below that
-         (customer photo picking, receipt/PDF saving). -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Photos/storage: Android Photo Picker (13+) handles image selection without broad READ_MEDIA_IMAGES; legacy storage below 13. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
