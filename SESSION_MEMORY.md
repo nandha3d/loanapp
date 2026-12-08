@@ -222,3 +222,8 @@
 - Switched Play Store release (`PLAY_RELEASE=true`) from stripped `PlayStaffApp` to full `App()` (`ZoloFundApp` with video splash, GPS, Chit Funds, and all 6 modules) by gating `PlayStaffApp` solely on `kPlayStaffInternal` in `mobile/lib/main.dart` and gating `src/play/AndroidManifest.xml` solely on `isPlayInternal` in `mobile/android/app/build.gradle.kts`.
 - Added `--full-app` flag + `FULL_APP_PERMISSIONS` to `scripts/verify-play-bundle.py` and wired `--dart-define=API_BASE_URL=https://app.zolofunds.com/api/v1` + `--full-app` in `.github/workflows/build-apk.yml`.
 - Verified `python tests/play_bundle_verifier_test.py` (4/4 passed).
+
+### 2026-12-08 — Flutter Web Crash Fix (`Platform.environment`) & Chrome Mobile Preview (`merged-all-branches`)
+- Guarded `Platform.environment.containsKey('FLUTTER_TEST')` with `!kIsWeb` in `mobile/lib/core/router/app_router.dart` (`splashReadyProvider`), fixing the startup crash on Chrome/Web.
+- Verified zero errors with `flutter analyze --no-fatal-infos lib/core/router/app_router.dart` and `flutter build web --release`.
+- Captured full multi-stage mobile viewport (`390×844`) screenshots (Splash, Login, Portal, Dashboard, Customer 360 Risk Gauge, Loan Calendar Heatmap, Chit Funds) via Chrome DevTools.

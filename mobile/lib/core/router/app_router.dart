@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -95,7 +96,7 @@ class ModuleKey {
 }
 
 final splashReadyProvider = StateProvider<bool>((ref) {
-  if (Platform.environment.containsKey('FLUTTER_TEST')) {
+  if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
     return true;
   }
   return false;
