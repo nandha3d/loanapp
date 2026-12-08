@@ -36,6 +36,8 @@ FULL_APP_PERMISSIONS = PERMISSIONS | {
     "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.RECEIVE_BOOT_COMPLETED",
     "android.permission.FOREGROUND_SERVICE",
+    "android.permission.READ_BASIC_PHONE_STATE",
+    "android.permission.NFC",
     "com.google.android.c2dm.permission.RECEIVE",
     "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE",
     "com.google.android.gms.permission.AD_ID",
