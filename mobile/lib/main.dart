@@ -42,7 +42,7 @@ class _AppMemoryManager with WidgetsBindingObserver {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (kPlayRelease || kPlayStaffInternal) {
+  if (kPlayStaffInternal) {
     runApp(const PlayStaffApp());
     return;
   }

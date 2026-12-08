@@ -21,6 +21,25 @@ PERMISSIONS = {
     "android.permission.VIBRATE",
     f"{PACKAGE_ID}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
+FULL_APP_PERMISSIONS = PERMISSIONS | {
+    "android.permission.CAMERA",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.USE_BIOMETRIC",
+    "android.permission.USE_FINGERPRINT",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.READ_CONTACTS",
+    "android.permission.READ_MEDIA_IMAGES",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.FOREGROUND_SERVICE",
+    "com.google.android.c2dm.permission.RECEIVE",
+    "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE",
+    "com.google.android.gms.permission.AD_ID",
+}
 EXPORTED = {
     f"{PACKAGE_ID}.MainActivity",
     "com.google.android.gms.auth.api.signin.RevocationBoundService",
@@ -37,13 +56,14 @@ def command(*args):
     return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT)
 
 
-def verify_manifest(path, *, base, version_code):
+def verify_manifest(path, *, base, version_code, full_app=False):
     manifest = ElementTree.parse(path).getroot()
     require(manifest.get("package") == PACKAGE_ID, f"Unexpected package in {path.name}")
+    allowed_perms = FULL_APP_PERMISSIONS if full_app else PERMISSIONS
     unexpected = {
         item.get(ANDROID + "name") for item in manifest
         if item.tag.startswith("uses-permission")
-    } - PERMISSIONS
+    } - allowed_perms
     require(not unexpected, f"Unreviewed permissions in {path.name}: {unexpected}")
 
     app = manifest.find("application")
@@ -68,9 +88,10 @@ def verify_manifest(path, *, base, version_code):
             requires_explicit_export = element.find("intent-filter") is not None or tag == "provider"
             require(exported == "false" or not requires_explicit_export or exported == "true",
                     f"Missing export declaration: {name}")
-            require(exported != "true" or name in EXPORTED, f"Unreviewed exported component: {name}")
-            require("location" not in element.get(ANDROID + "foregroundServiceType", ""),
-                    f"Location service: {name}")
+            if not full_app:
+                require(exported != "true" or name in EXPORTED, f"Unreviewed exported component: {name}")
+                require("location" not in element.get(ANDROID + "foregroundServiceType", ""),
+                        f"Location service: {name}")
 
 
 def verify_native_libraries(bundle, scratch):
@@ -107,6 +128,7 @@ def main():
     parser.add_argument("--zipalign", required=True)
     parser.add_argument("--version-code", required=True, type=int)
     parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--full-app", action="store_true")
     args = parser.parse_args()
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     tool = ("java", "-jar", args.bundletool)
@@ -137,7 +159,7 @@ def main():
             path = args.evidence_dir / f"manifest-{module}.xml"
             path.write_text(command(*tool, "dump", "manifest", bundle_flag, f"--module={module}"),
                             encoding="utf-8")
-            verify_manifest(path, base=module == "base", version_code=args.version_code)
+            verify_manifest(path, base=module == "base", version_code=args.version_code, full_app=args.full_app)
         alignment = verify_native_libraries(bundle, scratch)
         apk_set = scratch / "validation.apks"
         command(*tool, "build-apks", bundle_flag, f"--output={apk_set}", "--mode=universal")

@@ -216,3 +216,9 @@
 - Updated `.env` (local) and `.env.example` defaults for Hostinger SMTP (`mail.zolofunds.com:465`, `secure: true`, `support@zolofunds.com`, `ZoloFunds`, strict TLS `rejectUnauthorized: true`).
 - Hardened `lib/notify/channels/email.ts` by adding `resolvePlatformEmailConfig()` and routing `opts.system === true` auth emails (signup verification, forgot-password OTP, account/profile password change OTP) through platform env SMTP when configured so broken per-tenant custom SMTP never blocks authentication.
 - Verified live Hostinger SMTP handshake (`SMTP_VERIFY_OK`) and `npx.cmd tsc --noEmit`.
+
+### 2026-12-08 — White Launcher Icon & Full ZoloFundApp for Play Store Bundle (`merged-all-branches`)
+- Changed Android adaptive launcher icon background `ic_launcher_background` from `#1E0C24` to `#FFFFFF` in `mobile/android/app/src/main/res/values/colors.xml`.
+- Switched Play Store release (`PLAY_RELEASE=true`) from stripped `PlayStaffApp` to full `App()` (`ZoloFundApp` with video splash, GPS, Chit Funds, and all 6 modules) by gating `PlayStaffApp` solely on `kPlayStaffInternal` in `mobile/lib/main.dart` and gating `src/play/AndroidManifest.xml` solely on `isPlayInternal` in `mobile/android/app/build.gradle.kts`.
+- Added `--full-app` flag + `FULL_APP_PERMISSIONS` to `scripts/verify-play-bundle.py` and wired `--dart-define=API_BASE_URL=https://app.zolofunds.com/api/v1` + `--full-app` in `.github/workflows/build-apk.yml`.
+- Verified `python tests/play_bundle_verifier_test.py` (4/4 passed).

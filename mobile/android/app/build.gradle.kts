@@ -124,7 +124,7 @@ android {
         }
     }
 
-    if (isPlayRelease || isPlayInternal) {
+    if (isPlayInternal) {
         listOf("debug", "profile", "release").forEach { variant ->
             sourceSets.getByName(variant).manifest.srcFile("src/play/AndroidManifest.xml")
         }
