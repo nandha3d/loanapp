@@ -2133,6 +2133,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       const makerPage = makerWf.customerPage;
       const labels = getDictionarySync('en').nidhi;
       await gotoStable(makerPage, memberPageUrl);
+      await makerPage.getByRole('button', { name: labels.customerNewMemberTitle }).click();
       const applicationForm = makerPage.locator('section[aria-labelledby="customer-new-member-title"] form');
       await applicationForm.locator('select[name="customerId"]').selectOption(cust2.id);
       await applicationForm.locator('input[name="memberNumber"]').fill(member2Num);
