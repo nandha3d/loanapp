@@ -2193,6 +2193,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       } });
       const accountingUrl = `${customerOrigin}${NIDHI_CUSTOMER_ACCOUNTING_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`;
       await gotoStable(makerPage, accountingUrl);
+      await makerPage.locator('#tab-bank').click();
       const importPanel = makerPage.locator('section[aria-labelledby="customer-bank-statement-import"]');
       const statementRef = `import-proof-${wfSuffix}`;
       const openingInput = importPanel.locator('input[name="openingBalance"]');
@@ -2221,6 +2222,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       });
       assert.equal(makerConfirm.status, 403);
       await gotoStable(customerPage, accountingUrl);
+      await customerPage.locator('#tab-bank').click();
       const checkerStatement = customerPage.locator('section[aria-labelledby="customer-bank-statement-import"] details')
         .filter({ hasText: 'Synthetic import account' });
       await checkerStatement.locator('summary').click();
@@ -2490,6 +2492,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       const rdReqKey = `e2e-rd-rcpt-${wfSuffix}`;
       const depositsUrl = `${customerOrigin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`;
       await gotoStable(makerPage, depositsUrl);
+      await makerPage.locator('#tab-policy').click();
       const rdPolicy = makerPage.locator('section[aria-labelledby="customer-deposits-policy-decision-title"]');
       await rdPolicy.locator('select[name="depositDecisionKind"]').selectOption('postRdReceipt');
       await rdPolicy.locator('select[name="decisionAccountId"]').selectOption(newRdId);

@@ -3,6 +3,14 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import {
+  Drawer,
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  SectionTabs,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import type { getNidhiCustomerDepositsData } from '@/lib/nidhi/customerDeposits';
 import type { NidhiMaturityRow } from '@/lib/nidhi/deposits/maturities';
@@ -148,6 +156,8 @@ export default function CustomerDepositsClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [activeTab, setActiveTab] = useState<'accounts' | 'maturity' | 'products' | 'accruals' | 'policy'>('accounts');
+  const [openDepositDrawer, setOpenDepositDrawer] = useState(false);
   const [kindFilter, setKindFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -301,34 +311,50 @@ export default function CustomerDepositsClient({
     }, { onData: (value) => setMaturities(value as MaturityPage) });
   }
 
+  const metrics: MetricItem[] = [
+    { id: 'active-fd', label: copy.customerActiveFixed, value: numbers.format(data.summary.activeFds), icon: 'savings' },
+    { id: 'active-rd', label: copy.customerActiveRecurring, value: numbers.format(data.summary.activeRds), icon: 'calendar_month' },
+    { id: 'approved-products', label: copy.customerApprovedProducts, value: numbers.format(data.summary.approvedProducts), icon: 'inventory_2' },
+    { id: 'pending-settlements', label: copy.reviewSettlementsCount, value: numbers.format(data.summary.pendingSettlements), icon: 'event_available' },
+  ];
+
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        title={copy.deposits}
+        subtitle={copy.customerQuoteOnlyNote}
+        actions={reviewerRole === 'maker' ? (
+          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setOpenDepositDrawer(true)}>
+            {copy.customerApplyDepositTitle}
+          </button>
+        ) : undefined}
+      />
 
-      <section className="workspace-metrics" aria-label={copy.deposits}>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">savings</span>
-          <div><h2 className="stat-label">{copy.customerActiveFixed}</h2><p className="stat-value">{numbers.format(data.summary.activeFds)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">calendar_month</span>
-          <div><h2 className="stat-label">{copy.customerActiveRecurring}</h2><p className="stat-value">{numbers.format(data.summary.activeRds)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">inventory_2</span>
-          <div><h2 className="stat-label">{copy.customerApprovedProducts}</h2><p className="stat-value">{numbers.format(data.summary.approvedProducts)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">event_available</span>
-          <div><h2 className="stat-label">{copy.reviewSettlementsCount}</h2><p className="stat-value">{numbers.format(data.summary.pendingSettlements)}</p></div>
-        </article>
-      </section>
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <div className="workspace-grid-2">
+      <MetricStrip items={metrics} ariaLabel={copy.deposits} />
+
+      <SectionTabs
+        ariaLabel={copy.deposits}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'accounts', label: copy.deposits, count: data.accounts.length, icon: 'savings' },
+          { id: 'maturity', label: copy.customerMaturityPayoutDate, count: data.settlements.length, icon: 'event_available' },
+          { id: 'products', label: copy.customerApprovedProducts, count: data.products.length, icon: 'inventory_2' },
+          { id: 'accruals', label: copy.accrualCorrections, count: data.corrections.length, icon: 'tune' },
+          { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
+        ]}
+      />
+
+      <Drawer
+        open={openDepositDrawer}
+        onClose={() => setOpenDepositDrawer(false)}
+        title={copy.customerApplyDepositTitle}
+        wide
+        closeLabel={copy.uiClose}
+      >
+        <div className="workspace-stack">
         <section className="card workspace-panel" aria-labelledby="customer-deposit-quote-title">
           <div className="card-header">
             <h2 id="customer-deposit-quote-title">{copy.customerDepositQuoteTitle}</h2>
@@ -420,9 +446,10 @@ export default function CustomerDepositsClient({
             <p className="workspace-muted">{copy.customerMakerRequiredNote}</p>
           )}
         </section>
-      </div>
+        </div>
+      </Drawer>
 
-      {reviewerRole === 'maker' && (
+      {activeTab === 'policy' && reviewerRole === 'maker' && (
         <section className="card workspace-panel" aria-labelledby="customer-deposits-policy-decision-title">
           <div className="card-header">
             <h2 id="customer-deposits-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
@@ -623,6 +650,7 @@ export default function CustomerDepositsClient({
         </section>
       )}
 
+      {activeTab === 'accounts' && (
       <section className="card workspace-panel" aria-labelledby="customer-deposit-accounts-title">
         <div className="card-header">
           <h2 id="customer-deposit-accounts-title">{copy.customerDepositAccountsTitle}</h2>
@@ -760,13 +788,14 @@ export default function CustomerDepositsClient({
           </table>
         </div>
       </section>
+      )}
 
-      {reviewerRole && <CustomerDepositProducts copy={copy} data={data} branchId={activeBranchId}
+      {activeTab === 'products' && reviewerRole && <CustomerDepositProducts copy={copy} data={data} branchId={activeBranchId}
         reviewer={reviewerRole} busy={busy || !ready} send={sendDepositCommand} />}
-      {reviewerRole && <CustomerAccrualCorrections key={activeBranchId} copy={copy} activeBranchId={activeBranchId}
+      {activeTab === 'accruals' && reviewerRole && <CustomerAccrualCorrections key={activeBranchId} copy={copy} activeBranchId={activeBranchId}
         reviewer={reviewerRole} businessDate={businessDate} accounts={data.accounts} contributions={data.contributions}
         decisions={data.policyDecisions} busy={busy || !ready} send={sendDepositCommand} />}
-      {reviewerRole && unclaimed.length > 0 && (
+      {activeTab === 'maturity' && reviewerRole && unclaimed.length > 0 && (
         <section className="card workspace-panel" aria-labelledby="customer-unclaimed-maturity">
           <div className="card-header"><h2 id="customer-unclaimed-maturity">{copy.customerUnclaimedMaturity}</h2></div>
           <p className="workspace-muted">{copy.customerUnclaimedOriginalDepositor}</p>
@@ -816,7 +845,7 @@ export default function CustomerDepositsClient({
             ))}
         </section>
       )}
-      {reviewerRole && (
+      {reviewerRole && activeTab === 'maturity' && (
         <section className="card workspace-panel" aria-labelledby="customer-maturity-forecast">
           <div className="card-header"><h2 id="customer-maturity-forecast">{copy.maturityForecast}</h2></div>
           <p className="workspace-muted">{copy.maturityForecastNote}</p>
@@ -861,8 +890,8 @@ export default function CustomerDepositsClient({
         </section>
       )}
 
-      <div className="workspace-grid-2">
-        <section className="card workspace-panel" aria-labelledby="customer-deposit-contributions-title">
+      {activeTab === 'accruals' && (
+      <section className="card workspace-panel" aria-labelledby="customer-deposit-contributions-title">
           <div className="card-header">
             <h2 id="customer-deposit-contributions-title">{copy.customerContributionsTitle}</h2>
           </div>
@@ -921,7 +950,9 @@ export default function CustomerDepositsClient({
             </table>
           </div>
         </section>
+      )}
 
+      {activeTab === 'maturity' && (
         <section className="card workspace-panel" aria-labelledby="customer-quote-settlement-title">
           <div className="card-header">
             <h2 id="customer-quote-settlement-title">{copy.customerQuoteSettlementTitle}</h2>
@@ -987,8 +1018,9 @@ export default function CustomerDepositsClient({
             <p className="workspace-muted">{copy.customerMakerRequiredNote}</p>
           )}
         </section>
-      </div>
+      )}
 
+      {activeTab === 'maturity' && (
       <section className="card workspace-panel" aria-labelledby="customer-settlements-title">
         <div className="card-header">
           <h2 id="customer-settlements-title">{copy.settlements}</h2>
@@ -1139,7 +1171,9 @@ export default function CustomerDepositsClient({
           </table>
         </div>
       </section>
+      )}
 
+      {activeTab === 'accruals' && (
       <section className="card workspace-panel" aria-labelledby="customer-accrual-corrections-title">
         <div className="card-header">
           <h2 id="customer-accrual-corrections-title">{copy.accrualCorrections}</h2>
@@ -1167,6 +1201,7 @@ export default function CustomerDepositsClient({
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

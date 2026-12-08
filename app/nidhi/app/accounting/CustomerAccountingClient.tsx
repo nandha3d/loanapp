@@ -3,6 +3,13 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import {
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  SectionTabs,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import type { listNidhiSyntheticStatements } from '@/lib/nidhi/banking/syntheticStatements';
 import { NIDHI_CUSTOMER_ACCOUNTING_PATH, NIDHI_CUSTOMER_FINANCE_API_PATH } from '@/lib/nidhi/edition';
@@ -143,6 +150,7 @@ export default function CustomerAccountingClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [activeTab, setActiveTab] = useState<'trialBalance' | 'ledger' | 'bank' | 'payouts' | 'tally'>('trialBalance');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [payoutPreview, setPayoutPreview] = useState<PayoutPreview | null>(null);
@@ -252,36 +260,46 @@ export default function CustomerAccountingClient({
     branchId: activeBranchId,
   })}`;
 
+  const metrics: MetricItem[] = [
+    { id: 'coa', label: copy.customerCoaTitle, value: numbers.format(data.summary.coaCount), icon: 'account_balance' },
+    { id: 'periods', label: copy.customerOpenPeriodsLabel, value: numbers.format(data.summary.openPeriods), icon: 'event_note' },
+    {
+      id: 'tb',
+      label: copy.customerTrialBalanceTitle,
+      value: data.summary.isBalanced ? copy.customerBalancedLabel : copy.customerUnbalancedLabel,
+      icon: 'balance',
+    },
+    { id: 'tally', label: copy.bankingAndTally, value: numbers.format(data.summary.tallyManifests), icon: 'description' },
+  ];
+
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        title={copy.customerNavAccounting}
+        subtitle={`${copy.customerTrialBalanceTitle} · ${data.asOf ?? businessDate}`}
+        actions={data.canExportTrialBalance ? (
+          <a className="btn btn-secondary" href={trialBalanceCsvUrl}>{copy.customerDownloadCsvBtn}</a>
+        ) : undefined}
+      />
 
-      <section className="workspace-metrics" aria-label={copy.customerNavAccounting}>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">account_balance</span>
-          <div><h2 className="stat-label">{copy.customerCoaTitle}</h2><p className="stat-value">{numbers.format(data.summary.coaCount)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">event_note</span>
-          <div><h2 className="stat-label">{copy.customerOpenPeriodsLabel}</h2><p className="stat-value">{numbers.format(data.summary.openPeriods)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">balance</span>
-          <div>
-            <h2 className="stat-label">{copy.customerTrialBalanceTitle}</h2>
-            <p className="stat-value">{data.summary.isBalanced ? copy.customerBalancedLabel : copy.customerUnbalancedLabel}</p>
-          </div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">description</span>
-          <div><h2 className="stat-label">{copy.bankingAndTally}</h2><p className="stat-value">{numbers.format(data.summary.tallyManifests)}</p></div>
-        </article>
-      </section>
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
+      <MetricStrip items={metrics} ariaLabel={copy.customerNavAccounting} />
+
+      <SectionTabs
+        ariaLabel={copy.customerNavAccounting}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'trialBalance', label: copy.customerTrialBalanceTitle, count: data.trialBalance.length, icon: 'balance' },
+          { id: 'ledger', label: copy.customerCoaTitle, count: data.summary.coaCount, icon: 'menu_book' },
+          { id: 'bank', label: copy.customerBankSplitTitle, icon: 'account_balance' },
+          { id: 'payouts', label: copy.payouts, count: data.payoutBatches.length, icon: 'payments' },
+          { id: 'tally', label: copy.bankingAndTally, count: data.summary.tallyManifests, icon: 'description' },
+        ]}
+      />
+
+      {activeTab === 'trialBalance' && (
       <section className="card workspace-panel" aria-labelledby="customer-trial-balance-title">
         <div className="card-header">
           <h2 id="customer-trial-balance-title">{copy.customerTrialBalanceTitle}</h2>
@@ -326,8 +344,9 @@ export default function CustomerAccountingClient({
           </table>
         </div>
       </section>
+      )}
 
-      {isMaker && (
+      {activeTab === 'payouts' && isMaker && (
         <section className="card workspace-panel" aria-labelledby="customer-finance-policy-decision-title">
           <div className="card-header">
             <h2 id="customer-finance-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
@@ -443,16 +462,16 @@ export default function CustomerAccountingClient({
         </section>
       )}
 
-      {reviewerRole && (
+      {activeTab === 'ledger' && reviewerRole && (
         <CustomerLedgerControls key={`${activeBranchId}:${data.asOf ?? businessDate}`} copy={copy} data={data}
           branchId={activeBranchId} asOf={data.asOf ?? businessDate} reviewer={reviewerRole}
           busy={busy || !ready} send={sendFinanceCommand} />
       )}
-      {reviewerRole && (
+      {activeTab === 'bank' && reviewerRole && (
         <CustomerBankStatements key={activeBranchId} copy={copy} accounts={data.statementAccounts}
           reviewer={reviewerRole} busy={busy || !ready} send={sendFinanceCommand} />
       )}
-      {(isMaker || isChecker) && (
+      {activeTab === 'bank' && (isMaker || isChecker) && (
         <section className="card workspace-panel" aria-labelledby="customer-bank-split-title">
           <div className="card-header"><h2 id="customer-bank-split-title">{copy.customerBankSplitTitle}</h2></div>
           {isMaker && (
@@ -536,7 +555,7 @@ export default function CustomerAccountingClient({
         </section>
       )}
 
-      {(isMaker || data.canApproveWithholding) && (
+      {activeTab === 'payouts' && (isMaker || data.canApproveWithholding) && (
         <section className="card workspace-panel" aria-labelledby="customer-withholding-policy-title">
           <div className="card-header"><h2 id="customer-withholding-policy-title">{copy.customerWithholdingPolicy}</h2></div>
           {isMaker && (
@@ -600,7 +619,7 @@ export default function CustomerAccountingClient({
         </section>
       )}
 
-      <div className="workspace-grid-2">
+      {activeTab === 'payouts' && (
         <section className="card workspace-panel" aria-labelledby="customer-payout-batches-title">
           <div className="card-header">
             <h2 id="customer-payout-batches-title">{copy.payouts}</h2>
@@ -871,7 +890,9 @@ export default function CustomerAccountingClient({
             </div>
           )}
         </section>
+      )}
 
+      {activeTab === 'tally' && (
         <section className="card workspace-panel" aria-labelledby="customer-tally-export-title">
           <div className="card-header">
             <h2 id="customer-tally-export-title">{copy.bankingAndTally}</h2>
@@ -942,7 +963,7 @@ export default function CustomerAccountingClient({
             </div>
           )}
         </section>
-      </div>
+      )}
     </div>
   );
 }
