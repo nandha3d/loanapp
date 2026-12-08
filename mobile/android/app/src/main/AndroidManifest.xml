@@ -4,8 +4,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Foreground location only for Play compliance until prominent background-location disclosure + walkthrough video is added. -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+    <!-- Background location enabled with prominent in-app disclosure + "Allow all the time" flow for field collection route tracking. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- App lock (local_auth): fingerprint / face prompt -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />

@@ -25,6 +25,7 @@ FULL_APP_PERMISSIONS = PERMISSIONS | {
     "android.permission.CAMERA",
     "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.USE_BIOMETRIC",
     "android.permission.USE_FINGERPRINT",

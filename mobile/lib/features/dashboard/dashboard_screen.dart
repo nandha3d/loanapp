@@ -70,7 +70,12 @@ class DashboardScreen extends ConsumerWidget {
         if (!context.mounted) return;
         await maybeRequestCorePermissions(context, t: T.of(ref));
         if (!context.mounted) return;
-        await maybeRequestAlwaysLocation(context, ref, role: user.role.name);
+        await maybeRequestAlwaysLocation(
+          context,
+          ref,
+          role: user.role.name,
+          t: T.of(ref),
+        );
       });
     }
     final t = T.of(ref);

@@ -79,13 +79,49 @@ Future<void> maybeRequestCorePermissions(BuildContext context, {T? t}) async {
 /// Declining doesn't block the app — [LocationStatusBanner] keeps reminding
 /// them afterward since agent GPS tracking silently stops in the background
 /// without it.
+/// Shows Google Play-compliant prominent in-app disclosure before triggering
+/// Android's "Allow all the time" background location prompt/settings screen.
+Future<bool> _confirmBackgroundLocationDisclosure(
+  BuildContext context, {
+  T? t,
+}) async {
+  return await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          icon: Icon(Icons.location_on_outlined, color: AppColors.primary),
+          title: Text(
+            t?.x('play.bg_location_title') ?? 'Background location access',
+          ),
+          content: Text(
+            t?.x('play.bg_location_body') ??
+                'ZoloFund collects location data to enable live field agent route tracking '
+                    'and collection visit verification even when the app is closed or not in use.\n\n'
+                    'Choose "Allow all the time" on the next screen so your active collection '
+                    'route continues without interruption.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t?.x('play.not_now') ?? 'Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t?.x('play.continue') ?? 'Continue'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
 Future<void> maybeRequestAlwaysLocation(
   BuildContext context,
   WidgetRef ref, {
   required String role,
+  T? t,
 }) async {
-  // Play build: foreground location only — never ask for "all the time".
-  if (kPlayRelease || role != 'agent') return;
+  if (role != 'agent') return;
   final box = Hive.isBoxOpen(_kPrefsBox)
       ? Hive.box<dynamic>(_kPrefsBox)
       : await Hive.openBox<dynamic>(_kPrefsBox);
@@ -94,30 +130,7 @@ Future<void> maybeRequestAlwaysLocation(
   await box.put(_kAskedKey, true);
   if (!context.mounted) return;
 
-  final proceed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          icon: Icon(Icons.location_on_outlined, color: AppColors.primary),
-          title: const Text('Allow location "All the time"'),
-          content: const Text(
-            'We use your location during collection runs so the office can see '
-            'your route and verify visits — even if the app is in the '
-            'background. Choose "Allow all the time" on the next screen(s).',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Not now'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  final proceed = await _confirmBackgroundLocationDisclosure(context, t: t);
   if (!proceed || !context.mounted) return;
 
   await ref.read(gpsServiceProvider).requestAlwaysPermission();
@@ -163,6 +176,10 @@ class _LocationStatusBannerState extends ConsumerState<LocationStatusBanner>
   }
 
   Future<void> _fix() async {
+    final t = T.of(ref);
+    final proceed = await _confirmBackgroundLocationDisclosure(context, t: t);
+    if (!proceed || !mounted) return;
+
     if (_permission == LocationPermission.deniedForever) {
       await ref.read(gpsServiceProvider).ensurePermission();
     } else {
@@ -173,10 +190,9 @@ class _LocationStatusBannerState extends ConsumerState<LocationStatusBanner>
 
   @override
   Widget build(BuildContext context) {
-    // Play build is foreground-only, so the "allow all the time" nag never shows.
-    if (kPlayRelease) return const SizedBox.shrink();
     final ok = _permission == LocationPermission.always;
     if (ok || _permission == null) return const SizedBox.shrink();
+    final t = T.of(ref);
 
     return Container(
       width: double.infinity,
@@ -187,10 +203,10 @@ class _LocationStatusBannerState extends ConsumerState<LocationStatusBanner>
           const Icon(Icons.location_off_outlined,
               size: 16, color: AppColors.warning,),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Location tracking is limited in the background. Allow "All the time" for uninterrupted tracking.',
-              style: TextStyle(fontSize: 12, color: AppColors.warning, fontWeight: FontWeight.w600),
+              t.x('play.bg_location_banner'),
+              style: const TextStyle(fontSize: 12, color: AppColors.warning, fontWeight: FontWeight.w600),
             ),
           ),
           TextButton(
@@ -199,7 +215,7 @@ class _LocationStatusBannerState extends ConsumerState<LocationStatusBanner>
               padding: const EdgeInsets.symmetric(horizontal: 8),
               minimumSize: const Size(0, 28),
             ),
-            child: const Text('Fix', style: TextStyle(color: AppColors.warning)),
+            child: Text(t.x('play.bg_location_fix'), style: const TextStyle(color: AppColors.warning)),
           ),
         ],
       ),

@@ -250,3 +250,9 @@
 - Updated `mobile/android/app/src/main/AndroidManifest.xml` to remove `ACCESS_BACKGROUND_LOCATION` and `READ_MEDIA_IMAGES` via `tools:node="remove"` (and removed them from `FULL_APP_PERMISSIONS` in `scripts/verify-play-bundle.py`).
 - Keeps foreground GPS (`ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION`), Camera KYC, and Android Photo Picker (`image_picker ^1.1.2`) intact while clearing Play Console permission-declaration blockers so CI can auto-upload version `45`.
 - Verified `python tests/play_bundle_verifier_test.py` (4/4 OK) and `flutter analyze --no-fatal-infos lib/core/gps/gps_service.dart` (0 errors).
+
+### 2026-12-08 - Re-enable Background Location + Prominent Disclosure for Version 46 (`merged-all-branches`)
+- Re-enabled `<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />` in `mobile/android/app/src/main/AndroidManifest.xml` and added `"android.permission.ACCESS_BACKGROUND_LOCATION"` back to `FULL_APP_PERMISSIONS` in `scripts/verify-play-bundle.py` (keeping `READ_MEDIA_IMAGES` removed via `tools:node="remove"`).
+- Removed `kPlayRelease` early returns in `maybeRequestAlwaysLocation` and `LocationStatusBanner` in `mobile/lib/features/onboarding/location_permission_overlay.dart`, extracted `_confirmBackgroundLocationDisclosure()` so both Dashboard first-run onboarding and Collection banner `Enable` tap show Google Play's mandatory prominent disclosure BEFORE the OS `"Allow all the time"` prompt/Settings screen.
+- Updated `play.permissions_disclosure` and added `play.bg_location_title`, `play.bg_location_body`, `play.bg_location_banner`, and `play.bg_location_fix` across all 6 locales (`en, ta, hi, te, kn, ml`) in `mobile/lib/core/l10n/app_strings.dart`; wired `t: T.of(ref)` in `mobile/lib/features/dashboard/dashboard_screen.dart`.
+- Verified `python tests/play_bundle_verifier_test.py` (4/4 OK) and `flutter analyze --no-fatal-infos` (0 errors, `FLUTTER_EXIT=0`).
