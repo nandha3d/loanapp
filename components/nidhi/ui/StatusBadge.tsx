@@ -1,0 +1,52 @@
+export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'primary' | 'neutral';
+
+const STATUS_TONE_MAP: Record<string, { tone: StatusTone; icon: string }> = {
+  ACTIVE: { tone: 'success', icon: 'check_circle' },
+  APPROVED: { tone: 'success', icon: 'verified' },
+  ALLOW: { tone: 'success', icon: 'verified' },
+  POSTED: { tone: 'success', icon: 'receipt_long' },
+  PAID: { tone: 'success', icon: 'payments' },
+  CLEARED: { tone: 'success', icon: 'task_alt' },
+  CLOSED: { tone: 'info', icon: 'lock' },
+  OPEN: { tone: 'success', icon: 'lock_open' },
+  PENDING: { tone: 'warning', icon: 'schedule' },
+  PENDING_REVIEW: { tone: 'warning', icon: 'pending_actions' },
+  REVIEW_ONLY: { tone: 'info', icon: 'visibility' },
+  EXCEPTION_REVIEW: { tone: 'warning', icon: 'report_problem' },
+  RETURNED: { tone: 'warning', icon: 'assignment_return' },
+  REJECTED: { tone: 'danger', icon: 'cancel' },
+  DENY: { tone: 'danger', icon: 'block' },
+  FAILED: { tone: 'danger', icon: 'error' },
+  REVERSED: { tone: 'danger', icon: 'undo' },
+  SUSPENDED: { tone: 'danger', icon: 'pause_circle' },
+  LOCKED: { tone: 'neutral', icon: 'lock' },
+  DRAFT: { tone: 'neutral', icon: 'edit_note' },
+  NONE: { tone: 'neutral', icon: 'remove_circle_outline' },
+};
+
+export function resolveStatusTone(status: string): { tone: StatusTone; icon: string } {
+  const key = status.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return STATUS_TONE_MAP[key] ?? { tone: 'neutral', icon: 'label' };
+}
+
+export function StatusBadge({
+  status,
+  label,
+  tone,
+  icon,
+}: {
+  status: string;
+  label?: string;
+  tone?: StatusTone;
+  icon?: string;
+}) {
+  const resolved = resolveStatusTone(status);
+  const finalTone = tone ?? resolved.tone;
+  const finalIcon = icon ?? resolved.icon;
+  return (
+    <span className={`nidhi-status nidhi-status--${finalTone}`}>
+      <span className="material-icons-outlined" aria-hidden="true">{finalIcon}</span>
+      <span>{label ?? status}</span>
+    </span>
+  );
+}
