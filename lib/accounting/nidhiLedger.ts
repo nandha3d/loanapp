@@ -33,6 +33,11 @@ const approval = z.object({
     ref: z.string(), policyVersionId: z.string(), observedAt: z.iso.datetime(), validUntil: z.iso.datetime(),
     existingObligation: z.boolean(), rules: z.record(z.string(), z.enum(['PASS', 'FAIL', 'UNRESOLVED'])),
   }),
+  customerEvidence: z.object({
+    purpose: z.literal('customer_financial_policy'),
+    proposalId: z.string(),
+    attestationId: z.string(),
+  }).optional(),
 });
 const cashMaximum = new Prisma.Decimal('9999999999.99');
 
@@ -77,6 +82,29 @@ export async function requireNidhiSandboxDecision(tx: Tx, actor: Actor, id: stri
       !data.success || decision.evaluatedAt > now || new Date(data.data.facts.observedAt) > now ||
       new Date(data.data.facts.validUntil) <= now) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
   await assertCurrentNidhiLedgerMaker(tx, actor, decision.actorId);
+  if (data.data.customerEvidence) {
+    const evidence = data.data.customerEvidence;
+    const attestation = await tx.nidhiPolicyDecision.findFirst({
+      where: { id: evidence.attestationId, ...scope(actor), subjectRef, command },
+      select: { actorId: true, evaluation: true },
+    });
+    const verified = z.object({
+      customerEvidence: z.object({
+        purpose: z.literal('customer_evidence_review'),
+        evidenceId: z.literal(evidence.proposalId),
+        review: z.literal('VERIFIED'),
+        policyVersionId: z.literal(data.data.policyVersionId),
+      }),
+    }).safeParse(attestation?.evaluation);
+    if (!attestation || !verified.success || data.data.facts.ref !== evidence.attestationId ||
+        attestation.actorId === decision.actorId) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
+    const verifier = await tx.user.findFirst({
+      where: { id: attestation.actorId, tenantId: actor.tenantId, appType: actor.appType, status: 'active', deletedAt: null },
+      select: { role: true },
+    });
+    if (!verifier) throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
+    await assertSandboxPolicyAuthority(tx, { ...scope(actor), userId: attestation.actorId, role: verifier.role }, 'check');
+  }
   const version = await tx.nidhiPolicyVersion.findFirst({
     where: { id: data.data.policyVersionId, tenantId: actor.tenantId, appType: actor.appType,
       appliesFrom: { lte: now }, appliesUntil: { gt: now },

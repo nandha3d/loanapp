@@ -1,13 +1,15 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
+import prisma from '@/lib/db';
 import { evaluateNidhiApprovalFromServer } from '@/lib/nidhi/approvals';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import {
   getNidhiCustomerApprovalsData,
   getNidhiCustomerComplianceData,
   getNidhiCustomerReportDate,
+  getNidhiCustomerReportAuthority,
 } from '@/lib/nidhi/customerGovernance';
-import { recordCustomerPolicyDecision } from '@/lib/nidhi/customerPolicyDecision';
+import { recordCustomerPolicyDecision, submitCustomerPolicyEvidence, verifyCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
@@ -38,16 +40,28 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('recordPolicyDecision'),
+    evidenceId: nidhiReference,
+    target: z.record(z.string(), z.unknown()),
+  }).strict(),
+  z.object({
+    command: z.literal('submitPolicyEvidence'),
     evidenceRef: nidhiReference,
-    existingObligation: z.boolean().optional(),
-    validHours: z.number().int().min(1).max(72).optional(),
+    evidenceHash: nidhiEvidenceHash,
+    reason: z.string().trim().min(8).max(500),
     ruleOutcomes: z.record(z.string(), z.enum(['PASS', 'FAIL', 'UNRESOLVED'])),
     target: z.record(z.string(), z.unknown()),
+  }).strict(),
+  z.object({
+    command: z.literal('verifyPolicyEvidence'),
+    evidenceId: nidhiReference,
+    review: z.enum(['VERIFIED', 'REJECTED']),
+    notes: z.string().trim().min(8).max(500),
   }).strict(),
   z.object({
     command: z.literal('evaluateApproval'),
     approvalRequestId: nidhiReference,
     action: z.enum(['APPROVE', 'REJECT']),
+    reviewNotes: z.string().trim().min(2).max(500).optional(),
   }).strict(),
   z.object({
     command: z.literal('proposeStatutoryInput'),
@@ -89,9 +103,19 @@ export async function GET(request: Request) {
   if (!asOf) return withNoStore(fail('NIDHI_GOVERNANCE_DATE_INVALID', 400));
   const reviewer = result.workspace.financialAuthority.reviewer;
 
-  if (reportCode) {
+  if (reportCode !== null) {
     try {
-      const { filename, csv } = await generateNidhiCustomerReportCsv(result.staff, reportCode, asOf, reviewer);
+      const { filename, csv } = await generateNidhiCustomerReportCsv(result.staff, reportCode, asOf);
+      await prisma.auditLog.create({
+        data: {
+          tenantId: result.staff.tenantId,
+          userId: result.staff.userId,
+          action: 'nidhi_customer_report_download',
+          entityType: 'nidhi_report',
+          entityId: reportCode,
+          newValue: JSON.stringify({ branchId: result.staff.branchId, asOf }),
+        },
+      });
       return withNoStore(new Response(csv, {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
@@ -101,12 +125,16 @@ export async function GET(request: Request) {
       }));
     } catch (err) {
       const code = err instanceof Error ? err.message : 'NIDHI_COMPLIANCE_REPORT_UNAVAILABLE';
-      return withNoStore(fail(code, code === 'NIDHI_POLICY_CHECKER_REQUIRED' ? 403 : 409));
+      if (['NIDHI_POLICY_CHECKER_REQUIRED', 'NIDHI_POLICY_AUTHORITY_DENIED'].includes(code)) {
+        return withNoStore(fail(code, 403));
+      }
+      if (code === 'NIDHI_REPORT_NOT_FOUND') return withNoStore(fail(code, 404));
+      return withNoStore(fail(code.startsWith('NIDHI_') ? code : 'NIDHI_COMPLIANCE_REPORT_UNAVAILABLE', 409));
     }
   }
 
   const [approvals, compliance] = await Promise.all([
-    getNidhiCustomerApprovalsData(result.staff),
+    getNidhiCustomerApprovalsData(result.staff, reviewer),
     getNidhiCustomerComplianceData(result.staff, asOf, reviewer),
   ]);
   return withNoStore(ok({ approvals, compliance }));
@@ -152,20 +180,25 @@ export async function POST(request: Request) {
     }
     if (input.command === 'recordPolicyDecision') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
-      const saved = await recordCustomerPolicyDecision(result.staff, {
-        evidenceRef: input.evidenceRef,
-        existingObligation: input.existingObligation,
-        validHours: input.validHours,
-        ruleOutcomes: input.ruleOutcomes,
-        target: input.target,
-      });
+      const saved = await recordCustomerPolicyDecision(result.staff, input.evidenceId, input.target);
       return withNoStore(ok(saved));
+    }
+    if (input.command === 'submitPolicyEvidence') {
+      if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const { command: _command, ...evidence } = input;
+      void _command;
+      return withNoStore(ok(await submitCustomerPolicyEvidence(result.staff, evidence)));
+    }
+    if (input.command === 'verifyPolicyEvidence') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      return withNoStore(ok(await verifyCustomerPolicyEvidence(result.staff, input.evidenceId, input.review, input.notes)));
     }
     if (input.command === 'evaluateApproval') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
       const decision = await evaluateNidhiApprovalFromServer(result.staff, {
         approvalRequestId: input.approvalRequestId,
         action: input.action,
+        reviewNotes: input.reviewNotes,
       });
       return withNoStore(ok(decision));
     }
@@ -176,11 +209,18 @@ export async function POST(request: Request) {
       const created = await proposeNidhiStatutoryInput(result.staff, rest);
       return withNoStore(ok({ id: created.id, asOfDate: created.asOfDate.toISOString().slice(0, 10) }));
     }
-    if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+    if (!(await getNidhiCustomerReportAuthority(result.staff)).company) {
+      return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+    }
     const approved = await approveNidhiStatutoryInput(result.staff, input.statutoryInputId, input.evidenceHash);
     return withNoStore(ok({ id: approved.id, approvedAt: approved.approvedAt }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_GOVERNANCE_COMMAND_FAILED';
+    if (code === 'NIDHI_APPROVAL_ALREADY_DECIDED') return withNoStore(fail(code, 409));
+    if (code === 'NIDHI_APPROVAL_REQUEST_NOT_FOUND') return withNoStore(fail(code, 404));
+    if (['NIDHI_SELF_APPROVAL_PROHIBITED', 'NIDHI_CHECKER_ROLE_REVOKED', 'NIDHI_POLICY_AUTHORITY_DENIED'].includes(code)) {
+      return withNoStore(fail(code, 403));
+    }
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
   }
 }

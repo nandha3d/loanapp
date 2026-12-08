@@ -139,20 +139,29 @@ export function submitNidhiMembership(actor: Actor, input: z.input<typeof member
   });
 }
 
+export async function readNidhiMembershipAdmission(tx: Tx, actor: Actor, id: string) {
+  const { tenantId, appType, branchId } = actor;
+  const member = await tx.nidhiMemberProfile.findUnique({ where: { tenantId_appType_branchId_id: { tenantId, appType, branchId, id } } });
+  if (member?.membershipStatus !== 'verification_pending') throw new Error('NIDHI_MEMBER_APPROVAL_STATE');
+  const kyc = await eligibleCustomer(tx, actor, member.customerId);
+  if (kyc.kycStatus !== 'verified' || !kyc.kycVerifiedAt || !kyc.kycVerifiedById || kyc.kycVerifiedById === member.makerId) {
+    throw new Error('NIDHI_MEMBER_KYC_REQUIRED');
+  }
+  const terms = await currentNidhiShareTerms(tx, actor);
+  if (ageOn(member.dateOfBirth, startOfBusinessDayUtc()) < terms.minimumAge) throw new Error('NIDHI_MEMBER_AGE');
+  if (member.introducerMemberId) await requireNidhiMember(tx, actor, member.introducerMemberId);
+  return { member, terms };
+}
+
 export function approveNidhiMembership(actor: Actor, id: string, decisionId: string) {
   const { tenantId, appType, branchId, userId: checkerId } = actor;
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor);
-    const member = await tx.nidhiMemberProfile.findUnique({ where: { tenantId_appType_branchId_id: { tenantId, appType, branchId, id } } });
-    if (member?.membershipStatus === 'approved' && member.checkerId === checkerId && member.decisionId === decisionId) return member;
-    if (member?.membershipStatus !== 'verification_pending') throw new Error('NIDHI_MEMBER_APPROVAL_STATE');
-    const kyc = await eligibleCustomer(tx, actor, member.customerId);
-    if (kyc.kycStatus !== 'verified' || !kyc.kycVerifiedAt || !kyc.kycVerifiedById || kyc.kycVerifiedById === member.makerId) {
-      throw new Error('NIDHI_MEMBER_KYC_REQUIRED');
-    }
-    const terms = await currentNidhiShareTerms(tx, actor);
-    if (ageOn(member.dateOfBirth, startOfBusinessDayUtc()) < terms.minimumAge) throw new Error('NIDHI_MEMBER_AGE');
-    if (member.introducerMemberId) await requireNidhiMember(tx, actor, member.introducerMemberId);
+    const prior = await tx.nidhiMemberProfile.findFirst({
+      where: { id, tenantId, appType, branchId, membershipStatus: 'approved', checkerId, decisionId },
+    });
+    if (prior) return prior;
+    const { member, terms } = await readNidhiMembershipAdmission(tx, actor, id);
     const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'admitMember', memberAdmissionIntent(actor, member, terms));
     if (makerId !== member.makerId) throw new Error('NIDHI_MEMBER_MAKER');
     return tx.nidhiMemberProfile.update({

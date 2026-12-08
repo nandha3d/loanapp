@@ -53,6 +53,7 @@ import {
 } from '../../lib/nidhi/teller';
 import { evaluateNidhiApprovalFromServer, getNidhiOperationalQueueCounts } from '../../lib/nidhi/approvals';
 import { completeNidhiPasswordReset, requestNidhiPasswordReset } from '../../lib/nidhi/authRecovery';
+import { grantNidhiFinancialAuthority } from '../../lib/nidhi/authority';
 import {
   approveNidhiStatutoryInput,
   buildAuthoritativeEntityComplianceSnapshot,
@@ -2679,13 +2680,34 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   const qBefore = await getNidhiOperationalQueueCounts(scope);
   assert.ok(qBefore.pendingApprovals >= 1);
 
-  const evalRes = await evaluateNidhiApprovalFromServer(checkerActor, {
-    approvalRequestId: pendingReq.id,
-    action: 'APPROVE',
+  const secondChecker = await prisma.user.create({
+    data: { tenantId, appType, branchId: north.id, role: 'admin', name: 'Second Checker', username: 'dev2-checker-2', phone: '0000000491' },
   });
-  assert.equal(evalRes.nextStatus, 'APPROVED');
+  await grantNidhiFinancialAuthority(checkerActor, {
+    targetUserId: secondChecker.id, authorityRole: 'checker', branchId: north.id, reason: 'Synthetic review race',
+  });
+  const journalCountBeforeReview = await prisma.nidhiFinancialEvent.count();
+  const race = await Promise.allSettled([
+    evaluateNidhiApprovalFromServer(checkerActor, {
+      approvalRequestId: pendingReq.id, action: 'APPROVE', reviewNotes: 'Reviewed by first checker',
+    }),
+    evaluateNidhiApprovalFromServer({ ...scope, userId: secondChecker.id }, {
+      approvalRequestId: pendingReq.id, action: 'REJECT', reviewNotes: 'Reviewed by second checker',
+    }),
+  ]);
+  const fulfilled = race.filter((result) => result.status === 'fulfilled');
+  const rejected = race.filter((result) => result.status === 'rejected');
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.match(String(rejected[0].reason), /NIDHI_APPROVAL_ALREADY_DECIDED/);
   const updatedReq = await prisma.approvalRequest.findUniqueOrThrow({ where: { id: pendingReq.id } });
-  assert.equal(updatedReq.status, 'approved');
+  assert.equal(updatedReq.status, fulfilled[0].value.nextStatus.toLowerCase());
+  assert.equal(fulfilled[0].value.executionAllowed, false);
+  assert.equal(await prisma.auditLog.count({
+    where: { tenantId, action: { in: ['nidhi_approval_approved', 'nidhi_approval_rejected'] },
+      newValue: { contains: pendingReq.id } },
+  }), 1);
+  assert.equal(await prisma.nidhiFinancialEvent.count(), journalCountBeforeReview);
 
   // Cross-tenant rejection on entity compliance snapshot & approval evaluation
   await assert.rejects(

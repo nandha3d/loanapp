@@ -8,6 +8,11 @@ import { NIDHI_CUSTOMER_ACCOUNTING_PATH, NIDHI_CUSTOMER_FINANCE_API_PATH } from 
 
 const subscribeToHydration = () => () => {};
 
+type PayoutPreview = {
+  eligible: { accountNumber: string; periodCutoff: string; netAmount: string }[];
+  blocked: { accountNumber: string; reason: string }[];
+};
+
 type FinanceData = {
   asOf: string | null;
   summary: {
@@ -81,6 +86,7 @@ type FinanceData = {
     status: string;
     consumed: boolean;
     evaluatedAt: string;
+    payoutOutcome: { result: 'UNKNOWN' | 'FAILED'; observedOn: string; evidenceHash: string } | null;
   }[];
   bankLines: {
     id: string;
@@ -120,6 +126,7 @@ export default function CustomerAccountingClient({
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
+  const [payoutPreview, setPayoutPreview] = useState<PayoutPreview | null>(null);
   const [decisionKind, setDecisionKind] = useState<FinanceDecisionKind>('approvePayoutBatch');
   const [dBatchId, setDBatchId] = useState(data.payoutBatches[0]?.id ?? '');
   const allAttempts = useMemo(
@@ -128,8 +135,8 @@ export default function CustomerAccountingClient({
   );
   const [dAttemptId, setDAttemptId] = useState(allAttempts[0]?.id ?? '');
   const [dDate, setDDate] = useState(businessDate);
-  const [dOutcomeResult, setDOutcomeResult] = useState<'UNKNOWN' | 'FAILED'>('FAILED');
-  const [dEvidenceHash, setDEvidenceHash] = useState('e'.repeat(64));
+  const [dOutcomeResult, setDOutcomeResult] = useState<'UNKNOWN' | 'FAILED' | ''>('');
+  const [dEvidenceHash, setDEvidenceHash] = useState('');
   const [dEventId, setDEventId] = useState(allAttempts.find((a) => a.financialEventId)?.financialEventId ?? '');
   const [dSourceRef, setDSourceRef] = useState('payout-ret-01');
 
@@ -165,6 +172,10 @@ export default function CustomerAccountingClient({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || copy.readError);
+      if (payload.command === 'previewPeriodicPayouts') {
+        setPayoutPreview(json.data as PayoutPreview);
+        return;
+      }
       setNotice({ error: false, message });
       router.refresh();
     } catch (err) {
@@ -311,7 +322,8 @@ export default function CustomerAccountingClient({
                 <span>{copy.payouts}</span>
                 <select name="dAttemptId" className="form-control" value={dAttemptId} onChange={(e) => setDAttemptId(e.target.value)}>
                   <option value="">{copy.customerNone}</option>
-                  {allAttempts.map((a) => (
+                  {allAttempts.filter((attempt) => decisionKind !== 'recordPayoutOutcome' ||
+                    ['EXPORTED', 'UNKNOWN'].includes(attempt.status)).map((a) => (
                     <option key={a.id} value={a.id}>{a.batchKey} #{a.attemptNo} ({a.netAmount} &middot; {a.status})</option>
                   ))}
                 </select>
@@ -321,9 +333,10 @@ export default function CustomerAccountingClient({
               <>
                 <label className="workspace-field">
                   <span>{copy.statusLabel}</span>
-                  <select name="dOutcomeResult" className="form-control" value={dOutcomeResult} onChange={(e) => setDOutcomeResult(e.target.value as 'UNKNOWN' | 'FAILED')}>
-                    <option value="FAILED">FAILED</option>
-                    <option value="UNKNOWN">UNKNOWN</option>
+                  <select name="dOutcomeResult" className="form-control" value={dOutcomeResult} onChange={(e) => setDOutcomeResult(e.target.value as typeof dOutcomeResult)}>
+                    <option value="">{copy.customerNone}</option>
+                    <option value="UNKNOWN">{copy.customerPayoutOutcomeUnknown}</option>
+                    <option value="FAILED">{copy.customerPayoutOutcomeFailed}</option>
                   </select>
                 </label>
                 <label className="workspace-field workspace-field--full">
@@ -358,7 +371,10 @@ export default function CustomerAccountingClient({
               reviewerRole={reviewerRole}
               title={copy.customerRecordDecisionBtn}
               targetKind={decisionKind}
-              rules={['N13']}
+              rules={decisionKind !== 'reverseEvent' && (decisionKind === 'approvePayoutBatch'
+                ? data.payoutBatches.find((batch) => batch.id === dBatchId)?.payoutType
+                : allAttempts.find((attempt) => attempt.id === dAttemptId)?.payoutType) === 'DIVIDEND'
+                ? ['N12', 'N13'] : ['N13']}
               existingObligationRequired
               buildTarget={() => {
                 if (decisionKind === 'approvePayoutBatch') {
@@ -368,7 +384,7 @@ export default function CustomerAccountingClient({
                   return dAttemptId ? { attemptId: dAttemptId, businessDate: dDate } : null;
                 }
                 if (decisionKind === 'recordPayoutOutcome') {
-                  return dAttemptId
+                  return dAttemptId && dOutcomeResult && dEvidenceHash.trim()
                     ? { attemptId: dAttemptId, result: dOutcomeResult, observedOn: dDate, evidenceHash: dEvidenceHash.trim() }
                     : null;
                 }
@@ -390,9 +406,18 @@ export default function CustomerAccountingClient({
           {isMaker && (
             <form
               className="workspace-form-grid"
+              onChange={() => setPayoutPreview(null)}
               onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.currentTarget);
+                const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+                if (submitter?.value === 'preview') {
+                  void sendFinanceCommand({
+                    command: 'previewPeriodicPayouts', businessDate: String(fd.get('businessDate')),
+                    cutoffDate: String(fd.get('cutoffDate')),
+                  });
+                  return;
+                }
                 void sendFinanceCommand({
                   command: 'createPayoutBatch',
                   batch: {
@@ -405,7 +430,7 @@ export default function CustomerAccountingClient({
             >
               <label className="workspace-field">
                 <span>{copy.payoutBatchKey}</span>
-                <input name="batchKey" className="form-control" defaultValue="payout-batch-01" required />
+                <input name="batchKey" className="form-control" required />
               </label>
               <label className="workspace-field">
                 <span>{copy.opsValueDate}</span>
@@ -416,11 +441,27 @@ export default function CustomerAccountingClient({
                 <input name="cutoffDate" type="date" className="form-control" defaultValue={businessDate} required />
               </label>
               <div className="workspace-form-actions">
+                <button type="submit" value="preview" formNoValidate className="btn btn-secondary" disabled={busy || !ready}>
+                  {copy.customerPreviewPeriodicPayouts}
+                </button>
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                   {copy.customerCreatePayoutBatchBtn}
                 </button>
               </div>
             </form>
+          )}
+          {payoutPreview && (
+            <dl className="workspace-kv-list workspace-subtable" role="status">
+              {payoutPreview.eligible.length === 0 && <div><dt>{copy.noPayoutBatches}</dt></div>}
+              {payoutPreview.eligible.map((row) => (
+                <div key={`${row.accountNumber}:${row.periodCutoff}`}>
+                  <dt>{row.accountNumber} · {row.periodCutoff}</dt><dd>{row.netAmount}</dd>
+                </div>
+              ))}
+              {payoutPreview.blocked.map((row, index) => (
+                <div key={`${row.accountNumber}:${index}`}><dt>{row.accountNumber}</dt><dd>{row.reason}</dd></div>
+              ))}
+            </dl>
           )}
           <div className="table-container workspace-subtable">
             <table className="table">
@@ -510,8 +551,11 @@ export default function CustomerAccountingClient({
                 <tbody>
                   {allAttempts.map((a) => {
                     const payoutDecisions = activeDecisions.filter(
-                      (d) => d.command === (a.payoutType === 'DIVIDEND' ? 'payDividend' : 'payInterest'),
+                      (d) => !d.payoutOutcome && d.command === (a.payoutType === 'DIVIDEND' ? 'payDividend' : 'payInterest'),
                     );
+                    const outcomeDecisions = activeDecisions.filter((decision) =>
+                      decision.subjectRef === a.id && decision.payoutOutcome &&
+                      (a.status === 'EXPORTED' || (a.status === 'UNKNOWN' && decision.payoutOutcome.result === 'FAILED')));
                     return (
                       <tr key={a.id}>
                         <td>{a.batchKey} #{a.attemptNo} &middot; {a.beneficiaryName}</td>
@@ -543,6 +587,29 @@ export default function CustomerAccountingClient({
                                 {debitBankLines.map((l) => <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>)}
                               </select>
                               <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>{copy.customerConfirmPayoutBtn}</button>
+                            </form>
+                          )}
+                          {isChecker && outcomeDecisions.length > 0 && (
+                            <form className="workspace-inline-form" onSubmit={(event) => {
+                              event.preventDefault();
+                              const id = new FormData(event.currentTarget).get('outcomeDecision');
+                              const decision = outcomeDecisions.find((option) => option.id === id);
+                              if (!decision?.payoutOutcome) return;
+                              void sendFinanceCommand({
+                                command: 'recordPayoutOutcome', attemptId: a.id, decisionId: decision.id,
+                                ...decision.payoutOutcome,
+                              });
+                            }}>
+                              <select name="outcomeDecision" className="form-control" aria-label={copy.customerRecordPayoutOutcome} required defaultValue="">
+                                <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                                {outcomeDecisions.map((decision) => (
+                                  <option key={decision.id} value={decision.id}>
+                                    {decision.payoutOutcome?.observedOn} · {decision.payoutOutcome?.result === 'FAILED'
+                                      ? copy.customerPayoutOutcomeFailed : copy.customerPayoutOutcomeUnknown}
+                                  </option>
+                                ))}
+                              </select>
+                              <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !ready}>{copy.customerRecordPayoutOutcome}</button>
                             </form>
                           )}
                           {isChecker && a.status === 'CONFIRMED' && (

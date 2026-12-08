@@ -11,8 +11,8 @@ import {
 } from '@/lib/nidhi/banking/bankReconciliation';
 import { returnNidhiBankSplit, settleNidhiBankSplit } from '@/lib/nidhi/banking/bankSplitSettlement';
 import { getNidhiCustomerFinanceData } from '@/lib/nidhi/customerFinance';
-import { getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
-import { formatCsvRows } from '@/lib/nidhi/customerReports';
+import { getNidhiCustomerReportAuthority, getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
+import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
@@ -153,23 +153,21 @@ export async function GET(request: Request) {
 
   const asOf = getNidhiCustomerReportDate(query.get('asOf'), result.workspace.businessDate);
   if (!asOf) return withNoStore(fail('NIDHI_GOVERNANCE_DATE_INVALID', 400));
-  const data = await getNidhiCustomerFinanceData(result.staff, asOf);
-
   if (format === 'csv') {
-    const csv = formatCsvRows(
-      ['asOfDate', 'code', 'name', 'classType', 'debit', 'credit'],
-      data.trialBalance.map((row) => [asOf, row.code, row.name, row.classType, row.debit, row.credit]),
-    );
+    if (!(await getNidhiCustomerReportAuthority(result.staff)).branch) {
+      return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    }
+    const { csv, filename } = await generateNidhiCustomerReportCsv(result.staff, 'GL_TRIAL_BALANCE_AND_REC', asOf);
     return withNoStore(new Response(csv, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="nidhi-trial-balance-${asOf}.csv"`,
+        'Content-Disposition': `attachment; filename="${filename}"`,
         'X-Content-Type-Options': 'nosniff',
       },
     }));
   }
 
-  return withNoStore(ok(data));
+  return withNoStore(ok(await getNidhiCustomerFinanceData(result.staff, asOf)));
 }
 
 export async function POST(request: Request) {

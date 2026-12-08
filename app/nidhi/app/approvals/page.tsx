@@ -19,7 +19,7 @@ export default async function NidhiCustomerApprovalsPage({
 
   const { dict, language, workspace, result } = ctx;
   const label = dict.nidhi;
-  const data = await getNidhiCustomerApprovalsData(result.staff);
+  const data = await getNidhiCustomerApprovalsData(result.staff, workspace.financialAuthority.reviewer);
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavApprovals} activePath={NIDHI_CUSTOMER_APPROVALS_PATH}>

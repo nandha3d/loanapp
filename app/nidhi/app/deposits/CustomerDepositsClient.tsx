@@ -81,6 +81,7 @@ type DepositsData = {
     status: string;
     consumed: boolean;
     evaluatedAt: string;
+    receipt: { requestKey: string; valueDate: string; amount: string } | null;
   }[];
   bankLines: {
     id: string;
@@ -117,6 +118,11 @@ type DepositDecisionKind =
   | 'settlementLiability'
   | 'maturityPayout';
 
+type RecurringQuote = {
+  draft: { components: { principal: string } };
+  allocation: { installmentId: string; sequence: number; dueDate: string; amount: string }[];
+};
+
 export default function CustomerDepositsClient({
   copy,
   language,
@@ -141,9 +147,13 @@ export default function CustomerDepositsClient({
   const [quote, setQuote] = useState<QuoteResult>();
   const [decisionKind, setDecisionKind] = useState<DepositDecisionKind>('openDeposit');
   const [decisionAccountId, setDecisionAccountId] = useState(data.accounts[0]?.id ?? '');
-  const [rdKey, setRdKey] = useState('rd-rcpt-01');
+  const [rdKey, setRdKey] = useState('');
   const [rdDate, setRdDate] = useState(businessDate);
-  const [rdAmount, setRdAmount] = useState('1000.00');
+  const [rdAmount, setRdAmount] = useState('');
+  const [rdQuote, setRdQuote] = useState<{ key: string; data: RecurringQuote } | null>(null);
+  const rdTarget = { accountId: decisionAccountId, requestKey: rdKey.trim(), valueDate: rdDate, amount: rdAmount.trim() };
+  const rdQuoteKey = JSON.stringify([activeBranchId, data.activePolicyVersionId, rdTarget]);
+  const currentRdQuote = rdQuote?.key === rdQuoteKey ? rdQuote.data : null;
   const [revEventId, setRevEventId] = useState(data.contributions[0]?.eventId ?? '');
   const [revSourceRef, setRevSourceRef] = useState('dep-rev-01');
   const [decisionSettlementId, setDecisionSettlementId] = useState(data.settlements[0]?.id ?? '');
@@ -199,7 +209,7 @@ export default function CustomerDepositsClient({
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || copy.readError);
       options?.onData?.(json?.data);
-      if (payload.command !== 'quoteDeposit') {
+      if (!['quoteDeposit', 'quoteRdReceipt', 'listMaturities'].includes(String(payload.command))) {
         setNotice({ error: false, message: copy.dividendSaved });
         options?.resetForm?.reset();
         router.refresh();
@@ -396,7 +406,9 @@ export default function CustomerDepositsClient({
                 <span>{copy.opsAccountId}</span>
                 <select name="decisionAccountId" className="form-control" value={decisionAccountId} onChange={(e) => setDecisionAccountId(e.target.value)}>
                   <option value="">{copy.customerNone}</option>
-                  {data.accounts.map((a) => (
+                  {data.accounts.filter((account) => decisionKind !== 'postRdReceipt' || (
+                    account.kind === 'RD' && ['funding_pending', 'active'].includes(account.status)
+                  )).map((a) => (
                     <option key={a.id} value={a.id}>{a.accountNumber} ({a.kind} &middot; {a.status})</option>
                   ))}
                 </select>
@@ -416,6 +428,25 @@ export default function CustomerDepositsClient({
                   <span>{copy.customerCollectionAmountLabel}</span>
                   <input name="rdAmount" className="form-control" value={rdAmount} onChange={(e) => setRdAmount(e.target.value)} />
                 </label>
+                <div className="workspace-form-actions">
+                  <button type="button" className="btn btn-secondary"
+                    disabled={busy || !ready || !rdTarget.accountId || !rdTarget.requestKey || !rdTarget.valueDate || !rdTarget.amount}
+                    onClick={() => void sendDepositCommand({ command: 'quoteRdReceipt', ...rdTarget }, {
+                      onData: (value) => setRdQuote({ key: rdQuoteKey, data: value as RecurringQuote }),
+                    })}>
+                    {copy.customerCollectionQuoteTitle}
+                  </button>
+                </div>
+                {currentRdQuote && (
+                  <dl className="workspace-kv-list workspace-field--full" role="status">
+                    <div><dt>{copy.customerCollectionAmountLabel}</dt><dd>{currentRdQuote.draft.components.principal}</dd></div>
+                    {currentRdQuote.allocation.map((item) => (
+                      <div key={item.installmentId}>
+                        <dt>{numbers.format(item.sequence)} · {item.dueDate}</dt><dd>{item.amount}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </>
             )}
             {decisionKind === 'reverseEvent' && (
@@ -509,9 +540,7 @@ export default function CustomerDepositsClient({
                   return decisionAccountId ? { accountId: decisionAccountId } : null;
                 }
                 if (decisionKind === 'postRdReceipt') {
-                  return decisionAccountId
-                    ? { accountId: decisionAccountId, requestKey: rdKey.trim(), valueDate: rdDate, amount: rdAmount.trim() }
-                    : null;
+                  return currentRdQuote ? rdTarget : null;
                 }
                 if (decisionKind === 'reverseEvent') {
                   return revEventId
@@ -641,22 +670,32 @@ export default function CustomerDepositsClient({
                             onSubmit={(e) => {
                               e.preventDefault();
                               const fd = new FormData(e.currentTarget);
+                              const decisionId = String(fd.get('decisionId') ?? '');
+                              const receipt = rdDecisions.find((decision) => decision.id === decisionId)?.receipt;
                               void sendDepositCommand({
                                 command: 'postRdReceipt',
                                 accountId: a.id,
-                                requestKey: String(fd.get('requestKey') ?? '').trim(),
-                                valueDate: String(fd.get('valueDate') ?? businessDate),
-                                amount: String(fd.get('amount') ?? a.contractedAmount).trim(),
-                                decisionId: String(fd.get('decisionId') ?? ''),
+                                requestKey: receipt?.requestKey ?? String(fd.get('requestKey') ?? '').trim(),
+                                valueDate: receipt?.valueDate ?? String(fd.get('valueDate') ?? businessDate),
+                                amount: receipt?.amount ?? String(fd.get('amount') ?? a.contractedAmount).trim(),
+                                decisionId,
                               });
                             }}
                           >
-                            <input name="requestKey" className="form-control" defaultValue="rd-rcpt-01" required />
-                            <input name="valueDate" type="date" className="form-control" defaultValue={businessDate} required />
-                            <input name="amount" className="form-control" defaultValue={a.contractedAmount} required />
-                            <select name="decisionId" className="form-control" required defaultValue={rdDecisions[0]?.id ?? ''}>
+                            {rdDecisions.some((decision) => !decision.receipt) && (
+                              <>
+                                <input name="requestKey" className="form-control" aria-label={copy.opsRequestRef} />
+                                <input name="valueDate" type="date" className="form-control" aria-label={copy.opsValueDate} defaultValue={businessDate} />
+                                <input name="amount" className="form-control" aria-label={copy.customerCollectionAmountLabel} defaultValue={a.contractedAmount} />
+                              </>
+                            )}
+                            <select name="decisionId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {rdDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
+                              {rdDecisions.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.receipt ? `${d.receipt.requestKey} · ${d.receipt.valueDate} · ${d.receipt.amount}` : d.id.slice(0, 12)}
+                                </option>
+                              ))}
                             </select>
                             <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerPostRdReceiptBtn}</button>
                           </form>

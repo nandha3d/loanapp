@@ -45,6 +45,7 @@ import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/depos
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
 import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { CUSTOMER_POLICY_TARGET_RULES, type CustomerDecisionTargetKind } from '../../lib/nidhi/customerPolicyDecision';
 
 async function gotoStable(page: import('@playwright/test').Page, url: string) {
   try {
@@ -1971,9 +1972,6 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     // V4 Customer Product end-to-end Maker -> PolicyDecision -> Checker flows
     // -----------------------------------------------------------------------
     const wfSuffix = String(Date.now());
-    const allPassRules = Object.fromEntries(
-      Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const]),
-    );
     const postCustomer = async (
       ctx: import('@playwright/test').BrowserContext,
       apiPath: string,
@@ -1989,15 +1987,26 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const recordDecision = async (
       makerCtx: import('@playwright/test').BrowserContext,
       target: Record<string, unknown>,
-      existingObligation = true,
+      _existingObligation = true,
     ) => {
+      const ruleOutcomes = Object.fromEntries(CUSTOMER_POLICY_TARGET_RULES[target.kind as CustomerDecisionTargetKind].rules
+        .map((rule) => [rule, 'PASS']));
+      const evidenceRef = `e2e-v4-evidence-${wfSuffix}`;
+      const proposal = await postCustomer(makerCtx, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
+        command: 'submitPolicyEvidence', target, ruleOutcomes, evidenceRef,
+        evidenceHash: createHash('sha256').update(JSON.stringify(target)).digest('hex'),
+        reason: 'Synthetic policy evidence for the scoped browser fixture.',
+      });
+      assert.equal(proposal.status, 200, JSON.stringify(proposal.body));
+      const evidenceId = proposal.body.data.id;
+      const verification = await postCustomer(customerContext, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
+        command: 'verifyPolicyEvidence', evidenceId, review: 'VERIFIED',
+        notes: 'Reviewed the synthetic fixture record and exact transaction.',
+      });
+      assert.equal(verification.status, 200, JSON.stringify(verification.body));
       const decRes = await postCustomer(makerCtx, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
         command: 'recordPolicyDecision',
-        evidenceRef: `e2e-v4-evidence-${wfSuffix}`,
-        existingObligation,
-        validHours: 24,
-        ruleOutcomes: allPassRules,
-        target,
+        evidenceId, target,
       });
       assert.equal(decRes.status, 200, `recordPolicyDecision failed for ${JSON.stringify(target)}: ${JSON.stringify(decRes.body)}`);
       assert.equal(decRes.body.data?.evaluationStatus, 'ALLOW', JSON.stringify(decRes.body));
@@ -2010,12 +2019,15 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       // 1) Governance Maker policy decision guard + compliance/catalogue CSV exports
       const checkerPolicyDenied = await postCustomer(customerContext, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
         command: 'recordPolicyDecision',
-        evidenceRef: 'e2e-deny',
-        validHours: 24,
-        ruleOutcomes: allPassRules,
+        evidenceId: 'e2e-deny',
         target: { kind: 'admitMember', memberId: member.id },
       });
       assert.equal(checkerPolicyDenied.status, 403);
+      const forgedEvidence = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
+        command: 'recordPolicyDecision', evidenceId: 'verified-evidence-01',
+        target: { kind: 'admitMember', memberId: member.id },
+      });
+      assert.equal(forgedEvidence.body.error, 'NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
 
       const makerNdh3Url = new URL(governanceUrl);
       makerNdh3Url.search = new URLSearchParams({ report: 'NDH_3_HALF_YEARLY_WORKPAPER', asOf: day, branchId: branch.id }).toString();
@@ -2096,24 +2108,55 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       }
 
       const member2Num = `e2em2-${wfSuffix.slice(-6)}`;
-      const submitMemberRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
-        command: 'submitMembership',
-        customerId: cust2.id,
-        memberNumber: member2Num,
-        dateOfBirth: '1991-05-10',
-        evidenceHash: 'a'.repeat(64),
-      });
-      assert.equal(submitMemberRes.status, 200, JSON.stringify(submitMemberRes.body));
-      const m2Id = String(submitMemberRes.body.data.id);
+      const memberPageUrl = `${customerOrigin}${NIDHI_CUSTOMER_MEMBERS_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`;
+      const makerPage = makerWf.customerPage;
+      const labels = getDictionarySync('en').nidhi;
+      await gotoStable(makerPage, memberPageUrl);
+      const applicationForm = makerPage.locator('section[aria-labelledby="customer-new-member-title"] form');
+      await applicationForm.locator('select[name="customerId"]').selectOption(cust2.id);
+      await applicationForm.locator('input[name="memberNumber"]').fill(member2Num);
+      await applicationForm.locator('input[name="dateOfBirth"]').fill('1991-05-10');
+      await applicationForm.locator('input[name="evidenceHash"]').fill(createHash('sha256').update(member2Num).digest('hex'));
+      const [applicationResponse] = await Promise.all([
+        makerPage.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_MEMBERS_API_PATH) && res.request().method() === 'POST'),
+        applicationForm.getByRole('button', { name: labels.customerSubmitMemberBtn }).click(),
+      ]);
+      assert.equal(applicationResponse.status(), 200, await applicationResponse.text());
+      const m2Id = String((await applicationResponse.json()).data.id);
 
-      const admitDecId = await recordDecision(makerWf.customerContext, { kind: 'admitMember', memberId: m2Id }, false);
-      const approveMemberRes = await postCustomer(customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
-        command: 'approveMembership',
-        memberId: m2Id,
-        decisionId: admitDecId,
-      });
-      assert.equal(approveMemberRes.status, 200, JSON.stringify(approveMemberRes.body));
-      assert.equal(approveMemberRes.body.data.membershipStatus, 'approved');
+      await makerPage.locator('select[name="memberDecisionTargetId"]').selectOption(m2Id);
+      const evidenceForm = makerPage.locator('form').filter({ has: makerPage.locator('input[name="evidenceRef"]') });
+      assert.equal(await evidenceForm.locator('input[name="evidenceRef"]').inputValue(), '');
+      assert.equal(await evidenceForm.locator('select[name="rule-N02"]').inputValue(), 'UNRESOLVED');
+      const evidenceRef = `member-proof-${wfSuffix}`;
+      await evidenceForm.locator('input[name="evidenceRef"]').fill(evidenceRef);
+      await evidenceForm.locator('input[name="evidenceHash"]').fill(createHash('sha256').update(evidenceRef).digest('hex'));
+      await evidenceForm.locator('input[name="reason"]').fill('Synthetic membership eligibility document verified against the fixture.');
+      await evidenceForm.locator('select[name="rule-N02"]').selectOption('PASS');
+      await evidenceForm.getByRole('button', { name: labels.customerEvidenceSubmit }).click();
+      await makerPage.getByRole('status').filter({ hasText: labels.customerEvidenceNeedsReview }).waitFor();
+
+      await gotoStable(customerPage, `${customerOrigin}${NIDHI_CUSTOMER_COMPLIANCE_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`);
+      const evidenceRow = customerPage.getByRole('row').filter({ hasText: evidenceRef });
+      await evidenceRow.locator('summary').click();
+      await evidenceRow.locator('input[name="notes"]').fill('Reviewed synthetic membership eligibility and document checksum.');
+      await evidenceRow.getByRole('button', { name: labels.customerEvidenceVerify }).click();
+      await evidenceRow.getByText(labels.customerEvidenceVerified, { exact: true }).waitFor();
+
+      const [decisionResponse] = await Promise.all([
+        makerPage.waitForResponse((res) => res.url() === governanceUrl && res.request().method() === 'POST'),
+        makerPage.getByRole('button', { name: labels.customerRecordDecisionBtn, exact: true }).click(),
+      ]);
+      assert.equal(decisionResponse.status(), 200, await decisionResponse.text());
+      const admitDecision = (await decisionResponse.json()).data;
+      assert.equal(admitDecision.evaluationStatus, 'ALLOW');
+      await gotoStable(customerPage, memberPageUrl);
+      const memberRow = customerPage.getByRole('row').filter({ hasText: member2Num });
+      await memberRow.locator('select[name="decisionId"]').selectOption(admitDecision.id);
+      await memberRow.getByRole('button', { name: labels.approveButton, exact: true }).click();
+      await memberRow.getByText(labels.policyApproved, { exact: true }).waitFor();
+      assert.equal((await prisma.nidhiMemberProfile.findUniqueOrThrow({ where: { id: m2Id } })).membershipStatus, 'approved');
+      if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'b03-member-approved.png'), animations: 'disabled' });
 
       const nomRevision = `rev-${wfSuffix.slice(-6)}`;
       const proposeNomRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {

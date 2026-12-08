@@ -2,6 +2,7 @@ import 'server-only';
 
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { formatBusinessDate, startOfBusinessTomorrow } from '@/lib/businessTime';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
 import {
@@ -9,8 +10,9 @@ import {
   buildNdh3Workpaper,
   computeRule14ReferenceDate,
   NIDHI_REPORT_CATALOGUE,
+  readEffectiveNidhiLoanPrincipal,
 } from '@/lib/nidhi/reports';
-import type { GovernanceScopeActor } from './customerGovernance';
+import { getNidhiCustomerReportAuthority, isCurrentNidhiRegister, type GovernanceScopeActor } from './customerGovernance';
 
 function maskTail(value: string | null | undefined, visible = 4): string {
   const raw = (value ?? '').trim();
@@ -22,7 +24,9 @@ function maskTail(value: string | null | undefined, visible = 4): string {
 export function formatCsvRows(headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>): string {
   const escapeCell = (cell: string | number | boolean | null | undefined) => {
     const value = String(cell ?? '');
-    const safe = /^[=+@\t\r-]/.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value) ? `'${value}` : value;
+    const significant = value.replace(/^[\s\p{Cc}\p{Cf}]+/u, '');
+    const unsafe = /^[=+@-]/.test(significant) || /^[\t\r\n]/.test(value);
+    const safe = unsafe && !/^-?\d+(?:\.\d+)?$/.test(value) ? `'${value}` : value;
     return `"${safe.replaceAll('"', '""')}"`;
   };
   return [
@@ -35,17 +39,25 @@ export async function generateNidhiCustomerReportCsv(
   actor: GovernanceScopeActor,
   reportCode: string,
   asOf: string,
-  reviewerRole: 'maker' | 'checker' | null,
 ): Promise<{ filename: string; csv: string }> {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
-  const asOfEnd = new Date(`${asOf}T23:59:59.999Z`);
+  const now = new Date();
+  const asOfEnd = new Date(startOfBusinessTomorrow(new Date(`${asOf}T00:00:00.000Z`)).getTime() - 1);
   const asOfDay = new Date(`${asOf}T00:00:00.000Z`);
+  const def = NIDHI_REPORT_CATALOGUE.find((item) => item.code === reportCode);
+  if (!def && reportCode !== 'compliance') throw new Error('NIDHI_REPORT_NOT_FOUND');
+  const authority = await getNidhiCustomerReportAuthority(actor);
+  if (reportCode === 'compliance' || def?.scope === 'company_authorized') {
+    if (!authority.company) throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
+  } else if (!authority.branch) {
+    throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+  }
+  if (isCurrentNidhiRegister(reportCode) && asOf !== formatBusinessDate(now)) {
+    throw new Error('NIDHI_REPORT_HISTORICAL_UNAVAILABLE');
+  }
 
   if (reportCode === 'compliance' || reportCode === 'RULE_14_RESERVE_SNAPSHOT') {
-    if (actor.role !== 'superadmin' || reviewerRole !== 'checker') {
-      throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
-    }
     const snapshot = await buildAuthoritativeEntityComplianceSnapshot(actor, asOf);
     const rows: Array<Array<string | number | boolean | null>> = [
       ['report', reportCode],
@@ -62,13 +74,7 @@ export async function generateNidhiCustomerReportCsv(
     };
   }
 
-  const def = NIDHI_REPORT_CATALOGUE.find((item) => item.code === reportCode);
-  if (!def) throw new Error('NIDHI_REPORT_NOT_FOUND');
-  if (def.scope === 'company_authorized' && (actor.role !== 'superadmin' || reviewerRole !== 'checker')) {
-    throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
-  }
-
-  switch (def.code) {
+  switch (reportCode) {
     case 'MEMBER_REGISTER': {
       const members = await prisma.nidhiMemberProfile.findMany({
         where: { ...scope, createdAt: { lte: asOfEnd }, customer: { ...scope, deletedAt: null } },
@@ -161,9 +167,9 @@ export async function generateNidhiCustomerReportCsv(
         },
       });
       return {
-        filename: `nidhi-deposit-ledger-${asOf}.csv`,
+        filename: `nidhi-current-deposit-contracts-${asOf}.csv`,
         csv: formatCsvRows(
-          ['accountNumber', 'kind', 'memberNumber', 'memberName', 'productCode', 'openedOn', 'maturityDate', 'contractedAmount', 'annualRate', 'status'],
+          ['accountNumber', 'kind', 'memberNumber', 'memberName', 'productCode', 'openedOn', 'maturityDate', 'contractedAmount', 'contractAnnualRate', 'currentAccountStatus'],
           accounts.map((a) => [
             a.accountNumber,
             a.kind,
@@ -180,35 +186,45 @@ export async function generateNidhiCustomerReportCsv(
       };
     }
     case 'LOAN_OUTSTANDING_AND_OVERDUE': {
-      const secured = await prisma.nidhiSecuredLoan.findMany({ where: scope });
-      const loanIds = secured.map((s) => s.loanId);
-      const loans = loanIds.length > 0
-        ? await prisma.loan.findMany({
-            where: { ...scope, id: { in: loanIds }, startDate: { lte: asOfDay }, deletedAt: null },
-            include: { customer: { select: { customerCode: true, name: true, phone: true } } },
-          })
-        : [];
-      return {
-        filename: `nidhi-loan-portfolio-${asOf}.csv`,
-        csv: formatCsvRows(
-          ['loanCode', 'customerCode', 'customerName', 'maskedPhone', 'principal', 'outstandingPrincipal', 'interestRate', 'status', 'npaStatus'],
-          loans.map((l) => [
-            l.loanCode,
-            l.customer.customerCode,
-            l.customer.name,
-            maskTail(l.customer.phone),
-            l.principal.toFixed(2),
-            (l.outstandingPrincipal ?? l.principal).toFixed(2),
-            l.interestRate ? l.interestRate.toFixed(2) : '0.00',
-            l.status,
-            l.npaStatus,
-          ]),
-        ),
-      };
+      return prisma.$transaction(async (tx) => {
+        const secured = await tx.nidhiSecuredLoan.findMany({
+          where: scope,
+          select: { loanId: true },
+        });
+        const loans = await tx.loan.findMany({
+          where: {
+            ...scope,
+            id: { in: secured.map((row) => row.loanId) },
+            customer: scope,
+          },
+          select: { id: true, loanCode: true, customer: { select: { customerCode: true } } },
+          orderBy: { loanCode: 'asc' },
+        });
+        const balances = await readEffectiveNidhiLoanPrincipal(tx, scope, loans.map((loan) => loan.id), asOfDay);
+        const rows = loans.flatMap((loan) => {
+          const balance = balances.get(loan.id);
+          if (!balance) return [];
+          const outstanding = balance.funded.minus(balance.repaid);
+          if (outstanding.isNegative()) throw new Error('NIDHI_REPORT_LEDGER_EXPOSURE_INVALID');
+          if (outstanding.isZero()) return [];
+          return [[asOf, loan.loanCode, loan.customer.customerCode, balance.funded.toFixed(2), outstanding.toFixed(2)]];
+        });
+        return {
+          filename: `nidhi-posted-loan-principal-${asOf}.csv`,
+          csv: formatCsvRows(['asOfDate', 'loanCode', 'customerCode', 'postedPrincipal', 'outstandingPrincipal'], rows),
+        };
+      });
     }
     case 'GOLD_CUSTODY_AND_VALUATION': {
+      const secured = await prisma.nidhiSecuredLoan.findMany({
+        where: { ...scope, goldCollateralId: { not: null } },
+        select: { goldCollateralId: true },
+      });
       const goldRows = await prisma.goldLoanCollateral.findMany({
-        where: { tenantId: actor.tenantId, branchId: actor.branchId, createdAt: { lte: asOfEnd } },
+        where: {
+          id: { in: secured.flatMap((row) => row.goldCollateralId ? [row.goldCollateralId] : []) },
+          tenantId: actor.tenantId, branchId: actor.branchId, createdAt: { lte: asOfEnd },
+        },
         orderBy: { createdAt: 'desc' },
       });
       return {
@@ -236,15 +252,15 @@ export async function generateNidhiCustomerReportCsv(
         (await prisma.nidhiSecuredLoan.findMany({ where: tenantScope, select: { loanId: true } })).map((s) => s.loanId),
       );
       return {
-        filename: `nidhi-npa-provisioning-${asOf}.csv`,
+        filename: `nidhi-current-npa-provisioning-${asOf}.csv`,
         csv: formatCsvRows(
           ['loanCode', 'branchId', 'outstandingPrincipal', 'overdueDays', 'npaBucket', 'provisionPct', 'provisionAmount'],
-          loans.map((l) => {
+          loans.filter((loan) => securedMap.has(loan.id)).map((l) => {
             const out = (l.outstandingPrincipal ?? l.principal).toFixed(2);
             const cls = classifyNidhiLoanNpa({
               outstandingPrincipal: out,
               daysOverdue: l.npaDaysOverdue,
-              isSecured: securedMap.has(l.id),
+              isSecured: true,
             });
             return [l.loanCode, l.branchId, out, l.npaDaysOverdue, cls.bucket, cls.ratePct, cls.provisionAmount];
           }),
@@ -275,15 +291,22 @@ export async function generateNidhiCustomerReportCsv(
       };
     }
     case 'GL_TRIAL_BALANCE_AND_REC': {
+      const entries = { ...scope, status: 'posted', entryDate: { lte: asOfDay } };
       const [accounts, sums] = await Promise.all([
         prisma.account.findMany({
-          where: { tenantId: actor.tenantId, isActive: true, deletedAt: null },
+          where: {
+            tenantId: actor.tenantId,
+            OR: [
+              { isActive: true, deletedAt: null, createdAt: { lte: asOfEnd } },
+              { journalLines: { some: { entry: entries } } },
+            ],
+          },
           orderBy: { code: 'asc' },
           select: { id: true, code: true, name: true, classType: true },
         }),
         prisma.journalLine.groupBy({
           by: ['accountId'],
-          where: { entry: { ...scope, status: 'posted', entryDate: { lte: asOfEnd } } },
+          where: { entry: entries },
           _sum: { debit: true, credit: true },
         }),
       ]);

@@ -106,7 +106,21 @@ export function quoteNidhiRecurringReceipt(actor: Actor, input: z.input<typeof r
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const { draft, allocation } = await planRecurringReceipt(tx, actor, receipt);
-    return { draft, allocation };
+    const installments = await tx.nidhiDepositInstallment.findMany({
+      where: {
+        tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, accountId: receipt.accountId,
+        id: { in: allocation.map((row) => row.installmentId) },
+      },
+      select: { id: true, sequence: true, dueDate: true },
+    });
+    const byId = new Map(installments.map((row) => [row.id, row]));
+    return {
+      draft, allocation: allocation.map((row) => {
+        const installment = byId.get(row.installmentId);
+        if (!installment) throw new Error('NIDHI_RD_ALLOCATION_MISMATCH');
+        return { ...row, sequence: installment.sequence, dueDate: installment.dueDate.toISOString().slice(0, 10) };
+      }),
+    };
   });
 }
 

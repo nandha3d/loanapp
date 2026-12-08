@@ -18,10 +18,11 @@ type ApprovalsData = {
   requests: {
     id: string;
     requestType: string;
-    entityType: string;
-    entityId: string;
+    subject: string;
     status: string;
     reason: string | null;
+    reviewNotes: string | null;
+    canReview: boolean;
     requestedBy: string;
     reviewedBy: string | null;
     createdAt: string;
@@ -57,8 +58,18 @@ export default function CustomerApprovalsClient({
   const filtered = data.requests.filter(
     (r) => statusFilter === 'ALL' || r.status.toUpperCase() === statusFilter,
   );
+  const statusLabels: Record<string, string> = {
+    pending: copy.customerReviewPending,
+    approved: copy.customerReviewAcknowledged,
+    rejected: copy.customerReviewRejected,
+  };
+  const requestLabels: Record<string, string> = {
+    loan_sanction: copy.customerReviewLoanSanction,
+    post_release_recovery_exception: copy.customerReviewPostRelease,
+    cheque_return_reconciliation_exception: copy.customerReviewChequeReturn,
+  };
 
-  async function evaluateRequest(approvalRequestId: string, action: 'APPROVE' | 'REJECT') {
+  async function evaluateRequest(approvalRequestId: string, action: 'APPROVE' | 'REJECT', reviewNotes: string) {
     setBusy(true);
     setNotice(undefined);
     try {
@@ -72,11 +83,11 @@ export default function CustomerApprovalsClient({
           command: 'evaluateApproval',
           approvalRequestId,
           action,
+          reviewNotes,
         }),
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.approvalError);
-      setNotice({ error: false, message: copy.dividendSaved });
+      if (!res.ok) throw new Error(res.status === 409 ? copy.customerReviewConflict : copy.approvalError);
+      setNotice({ error: false, message: copy.customerReviewSaved });
       router.refresh();
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.approvalError });
@@ -129,11 +140,12 @@ export default function CustomerApprovalsClient({
             style={{ maxWidth: '12rem' }}
           >
             <option value="ALL">{copy.customerAllStatuses}</option>
-            <option value="PENDING">PENDING</option>
-            <option value="APPROVED">APPROVED</option>
-            <option value="REJECTED">REJECTED</option>
+            <option value="PENDING">{statusLabels.pending}</option>
+            <option value="APPROVED">{statusLabels.approved}</option>
+            <option value="REJECTED">{statusLabels.rejected}</option>
           </select>
         </div>
+        <p className="workspace-muted">{copy.customerReviewOnly}</p>
         <div className="table-container">
           <table className="table">
             <thead>
@@ -152,33 +164,42 @@ export default function CustomerApprovalsClient({
                 <tr><td colSpan={reviewerRole === 'checker' ? 7 : 6}>{copy.customerNoApprovalRequests}</td></tr>
               ) : filtered.map((req) => (
                 <tr key={req.id}>
-                  <td>{req.requestType}</td>
-                  <td>{req.entityType} &middot; {req.entityId.slice(0, 12)}</td>
-                  <td><span className={statusBadgeClass(req.status)}>{req.status}</span></td>
+                  <td>{requestLabels[req.requestType]}</td>
+                  <td>{req.subject}</td>
+                  <td><span className={statusBadgeClass(req.status)}>{statusLabels[req.status] ?? copy.customerNone}</span></td>
                   <td>{req.requestedBy}</td>
                   <td>{req.reviewedBy ?? copy.customerNone}</td>
-                  <td>{req.reason ?? '-'}</td>
+                  <td>{req.reviewNotes ?? req.reason ?? copy.customerNone}</td>
                   {reviewerRole === 'checker' && (
                     <td>
-                      {req.status.toLowerCase() === 'pending' ? (
-                        <div className="workspace-row-actions">
+                      {req.canReview ? (
+                        <form className="workspace-inline-form" onSubmit={(event) => {
+                          event.preventDefault();
+                          const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+                          const action = submitter?.value;
+                          if (action === 'APPROVE' || action === 'REJECT') {
+                            const notes = String(new FormData(event.currentTarget).get('reviewNotes') ?? '');
+                            void evaluateRequest(req.id, action, notes);
+                          }
+                        }}>
+                          <input name="reviewNotes" className="form-control" aria-label={copy.remarksLabel} required minLength={2} maxLength={500} />
                           <button
-                            type="button"
+                            type="submit"
+                            value="APPROVE"
                             className="btn btn-primary"
                             disabled={busy || !ready}
-                            onClick={() => void evaluateRequest(req.id, 'APPROVE')}
                           >
-                            {copy.approveButton}
+                            {copy.customerReviewAcknowledge}
                           </button>
                           <button
-                            type="button"
+                            type="submit"
+                            value="REJECT"
                             className="btn btn-secondary"
                             disabled={busy || !ready}
-                            onClick={() => void evaluateRequest(req.id, 'REJECT')}
                           >
                             {copy.rejectButton}
                           </button>
-                        </div>
+                        </form>
                       ) : (
                         copy.customerNone
                       )}

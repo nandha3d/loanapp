@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import type { en } from '@/i18n/en';
-import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
+import { NIDHI_CUSTOMER_COMPLIANCE_PATH, NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
 
 export type CustomerDecisionRuleConfig = {
   kind: string;
@@ -18,19 +18,10 @@ export type RecordedPolicyDecisionResult = {
   subjectRef: string;
   evaluationStatus: string;
   reason: string | null;
+  policyVersion: string;
 };
 
-export default function CustomerPolicyDecisionPanel({
-  copy,
-  activeBranchId,
-  reviewerRole,
-  title,
-  targetKind,
-  rules,
-  existingObligationRequired = false,
-  buildTarget,
-  onRecorded,
-}: {
+type PanelProps = {
   copy: typeof en.nidhi;
   activeBranchId: string;
   reviewerRole: 'maker' | 'checker' | null;
@@ -40,52 +31,71 @@ export default function CustomerPolicyDecisionPanel({
   existingObligationRequired?: boolean;
   buildTarget: () => Record<string, unknown> | null;
   onRecorded?: (decision: RecordedPolicyDecisionResult) => void;
-}) {
-  const [evidenceRef, setEvidenceRef] = useState('verified-evidence-01');
-  const [existingObligation, setExistingObligation] = useState(existingObligationRequired);
-  const [outcomes, setOutcomes] = useState<Record<string, 'PASS' | 'FAIL' | 'UNRESOLVED'>>(() =>
-    Object.fromEntries(rules.map((r) => [r, 'PASS' as const])),
-  );
+};
+
+export default function CustomerPolicyDecisionPanel({ buildTarget, ...props }: PanelProps) {
+  if (props.reviewerRole !== 'maker') return null;
+  const fields = buildTarget();
+  const target = fields && { kind: props.targetKind, ...fields };
+  return <PolicyEvidenceForm
+    key={JSON.stringify([props.activeBranchId, props.targetKind, props.rules, target])}
+    {...props}
+    target={target}
+  />;
+}
+
+function PolicyEvidenceForm({
+  copy, activeBranchId, title, rules, target, existingObligationRequired, onRecorded,
+}: Omit<PanelProps, 'buildTarget'> & { target: Record<string, unknown> | null }) {
+  const [evidenceId, setEvidenceId] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RecordedPolicyDecisionResult | null>(null);
+  const ruleLabels: Record<string, string> = copy.customerPolicyRuleNames;
+  const outcomeLabels: Record<string, string> = {
+    ALLOW: copy.customerEvidenceVerified,
+    DENY: copy.customerRuleFail,
+    REVIEW_REQUIRED: copy.customerRuleUnresolved,
+  };
 
-  if (reviewerRole !== 'maker') {
-    return null;
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>, record: boolean) {
     event.preventDefault();
     setError(null);
-    const target = buildTarget();
     if (!target) {
       setError(copy.customerPolicyTargetRequired);
       return;
     }
-    const normalizedOutcomes = Object.fromEntries(
-      rules.map((rule) => [rule, outcomes[rule] ?? 'UNRESOLVED']),
-    );
+    const formData = new FormData(event.currentTarget);
     setBusy(true);
     try {
-      const res = await fetch(NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
+      const response = await fetch(NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-branch-id': activeBranchId,
-        },
-        body: JSON.stringify({
-          command: 'recordPolicyDecision',
-          evidenceRef,
-          existingObligation: existingObligationRequired ? existingObligation : false,
-          ruleOutcomes: normalizedOutcomes,
-          target: { kind: targetKind, ...target },
+        headers: { 'Content-Type': 'application/json', 'x-branch-id': activeBranchId },
+        body: JSON.stringify(record ? {
+          command: 'recordPolicyDecision', evidenceId, target,
+        } : {
+          command: 'submitPolicyEvidence', target,
+          evidenceRef: formData.get('evidenceRef'),
+          evidenceHash: formData.get('evidenceHash'),
+          reason: formData.get('reason'),
+          ruleOutcomes: Object.fromEntries(rules.map((rule) => [rule, formData.get(`rule-${rule}`)])),
         }),
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.approvalError);
-      const saved = json.data as RecordedPolicyDecisionResult;
-      setResult(saved);
-      onRecorded?.(saved);
+      const json = await response.json();
+      if (!response.ok) {
+        if (json.error === 'NIDHI_CUSTOMER_EVIDENCE_REQUIRED') throw new Error(copy.customerEvidenceNeedsReview);
+        if (json.error === 'NIDHI_CUSTOMER_EVIDENCE_STALE') throw new Error(copy.customerEvidenceStale);
+        throw new Error(copy.approvalError);
+      }
+      if (record) {
+        const saved = json.data as RecordedPolicyDecisionResult;
+        setResult(saved);
+        onRecorded?.(saved);
+      } else {
+        setEvidenceId(json.data.id);
+        setSubmitted(true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : copy.approvalError);
     } finally {
@@ -94,70 +104,58 @@ export default function CustomerPolicyDecisionPanel({
   }
 
   return (
-    <form className="workspace-panel workspace-form-grid" onSubmit={(e) => void handleSubmit(e)}>
-      <div className="workspace-field workspace-field--full">
-        <h3>{title}</h3>
-      </div>
-      <label className="workspace-field">
-        <span>{copy.customerEvidenceRefLabel}</span>
-        <input
-          name="evidenceRef"
-          className="form-control"
-          value={evidenceRef}
-          onChange={(e) => setEvidenceRef(e.target.value)}
-          required
-        />
-      </label>
-      {existingObligationRequired && (
+    <div className="workspace-stack">
+      <form className="workspace-panel workspace-form-grid" onSubmit={(event) => void submit(event, false)}>
+        <div className="workspace-field workspace-field--full"><h3>{title}</h3></div>
         <label className="workspace-field">
-          <span>{copy.customerObligationVerifiedLabel}</span>
-          <select
-            name="existingObligation"
-            className="form-control"
-            value={existingObligation ? 'YES' : 'NO'}
-            onChange={(e) => setExistingObligation(e.target.value === 'YES')}
-          >
-            <option value="YES">{copy.customerStatusActive}</option>
-            <option value="NO">{copy.customerNone}</option>
-          </select>
+          <span>{copy.customerEvidenceDocumentRef}</span>
+          <input name="evidenceRef" className="form-control" required />
         </label>
-      )}
-      {rules.map((rule) => (
-        <label key={rule} className="workspace-field">
-          <span>{copy.customerRuleOutcomeLabel} {rule}</span>
-          <select
-            name={`rule-${rule}`}
-            className="form-control"
-            value={outcomes[rule] ?? 'PASS'}
-            onChange={(e) =>
-              setOutcomes((prev) => ({
-                ...prev,
-                [rule]: e.target.value as 'PASS' | 'FAIL' | 'UNRESOLVED',
-              }))
-            }
-          >
-            <option value="PASS">PASS</option>
-            <option value="FAIL">FAIL</option>
-            <option value="UNRESOLVED">UNRESOLVED</option>
-          </select>
+        <label className="workspace-field">
+          <span>{copy.fileChecksum}</span>
+          <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
         </label>
-      ))}
-      <div className="workspace-form-actions">
-        <button type="submit" className="btn btn-secondary" disabled={busy}>
-          {copy.customerRecordDecisionBtn}
-        </button>
-      </div>
-      {error && (
-        <p className="workspace-alert workspace-alert--error workspace-field--full" role="alert">
-          {error}
-        </p>
-      )}
-      {result && (
-        <p className="workspace-alert workspace-alert--ok workspace-field--full" role="status">
-          {copy.customerDecisionRecorded}: <code>{result.id}</code> ({result.evaluationStatus})
-        </p>
-      )}
-    </form>
+        <label className="workspace-field workspace-field--full">
+          <span>{copy.remarksLabel}</span>
+          <input name="reason" className="form-control" minLength={8} maxLength={500} required />
+        </label>
+        {existingObligationRequired && <p className="workspace-muted workspace-field--full">{copy.customerObligationFromRecords}</p>}
+        {rules.map((rule) => (
+          <label key={rule} className="workspace-field">
+            <span>{ruleLabels[rule]}</span>
+            <select name={`rule-${rule}`} className="form-control" defaultValue="UNRESOLVED">
+              <option value="UNRESOLVED">{copy.customerRuleUnresolved}</option>
+              <option value="PASS">{copy.customerRulePass}</option>
+              <option value="FAIL">{copy.customerRuleFail}</option>
+            </select>
+          </label>
+        ))}
+        <div className="workspace-form-actions">
+          <button type="submit" className="btn btn-secondary" disabled={busy || !target}>{copy.customerEvidenceSubmit}</button>
+        </div>
+      </form>
+      <form className="workspace-panel workspace-form-grid" onSubmit={(event) => void submit(event, true)}>
+        <label className="workspace-field">
+          <span>{copy.customerEvidenceRequest}</span>
+          <input name="evidenceId" className="form-control" value={evidenceId} onChange={(event) => {
+            setEvidenceId(event.target.value);
+            setResult(null);
+          }} required />
+        </label>
+        <div className="workspace-form-actions">
+          <button type="submit" className="btn btn-secondary" disabled={busy || !target}>{copy.customerRecordDecisionBtn}</button>
+          <a href={`${NIDHI_CUSTOMER_COMPLIANCE_PATH}?branch=${encodeURIComponent(activeBranchId)}#customer-policy-evidence`} className="btn btn-secondary">
+            {copy.customerEvidenceQueue}
+          </a>
+        </div>
+        {submitted && !result && <p className="workspace-muted workspace-field--full" role="status">{copy.customerEvidenceNeedsReview}</p>}
+        {error && <p className="workspace-alert workspace-alert--error workspace-field--full" role="alert">{error}</p>}
+        {result && (
+          <p className="workspace-alert workspace-alert--ok workspace-field--full" role="status">
+            {copy.customerDecisionRecorded} · {result.policyVersion} · {outcomeLabels[result.evaluationStatus] ?? copy.customerRuleUnresolved}
+          </p>
+        )}
+      </form>
+    </div>
   );
 }
-

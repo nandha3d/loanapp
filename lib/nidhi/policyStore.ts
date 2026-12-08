@@ -139,6 +139,7 @@ type Assessment = Readonly<{
   subjectRef: string;
   command: NidhiCommand;
   facts: NidhiPolicyFacts | null;
+  customerEvidence?: Prisma.InputJsonObject;
 }>;
 
 /** Persist the initial assessment for an idempotency reference without authorizing execution. */
@@ -159,11 +160,15 @@ export async function recordSandboxPolicyDecision(actor: NidhiPolicyActor, input
     existingObligation: facts.existingObligation === true,
     rules: Object.fromEntries(Object.entries(ruleOutcomes.parse(facts.rules)).sort(([left], [right]) => left.localeCompare(right))),
   } : null;
-  const inputHash = createHash('sha256').update(JSON.stringify({ userId, subjectRef, command, facts: orderedFacts })).digest('hex');
+  const inputHash = createHash('sha256').update(JSON.stringify({
+    userId, subjectRef, command, facts: orderedFacts, customerEvidence: input.customerEvidence,
+  })).digest('hex');
   const where = { tenantId_appType_branchId_decisionRef: { tenantId, appType, branchId, decisionRef } };
 
   return prisma.$transaction(async (tx) => {
-    await assertSandboxPolicyAuthority(tx, actor, /^(ledger|nidhi)-[a-f0-9]{64}$/.test(decisionRef) ? 'make' : 'evaluate');
+    const permission = input.customerEvidence?.purpose === 'customer_evidence_review' ? 'check' :
+      /^(ledger|nidhi|evidence)-[a-f0-9]{64}$/.test(decisionRef) ? 'make' : 'evaluate';
+    await assertSandboxPolicyAuthority(tx, actor, permission);
     const prior = await tx.nidhiPolicyDecision.findUnique({ where });
     if (prior) {
       if (prior.inputHash !== inputHash) throw new Error('NIDHI_POLICY_DECISION_REFERENCE_CONFLICT');
@@ -187,7 +192,7 @@ export async function recordSandboxPolicyDecision(actor: NidhiPolicyActor, input
     try {
       return await tx.nidhiPolicyDecision.create({ data: {
         tenantId, appType, branchId, actorId: userId, subjectRef, decisionRef, command, inputHash, evaluatedAt,
-        evaluation: { ...result, rules: [...result.rules], facts: orderedFacts },
+        evaluation: { ...result, rules: [...result.rules], facts: orderedFacts, customerEvidence: input.customerEvidence },
       } });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
