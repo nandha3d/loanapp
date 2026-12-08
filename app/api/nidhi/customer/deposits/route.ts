@@ -1,10 +1,34 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
+import { reverseNidhiSandboxEventInTx, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
+import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerDepositsData, quoteNidhiCustomerDeposit } from '@/lib/nidhi/customerDeposits';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { applyNidhiDepositAccount } from '@/lib/nidhi/deposits/accounts';
-import { depositMonths } from '@/lib/nidhi/deposits/terms';
+import {
+  applyNidhiDepositAccount,
+  approveNidhiDepositAccount,
+  fundNidhiFixedDeposit,
+} from '@/lib/nidhi/deposits/accounts';
+import {
+  accrualCorrectionInputSchema,
+  executeNidhiAccrualCorrection,
+  quoteNidhiAccrualCorrection,
+} from '@/lib/nidhi/deposits/accrualCorrections';
+import { listNidhiMaturities } from '@/lib/nidhi/deposits/maturities';
+import {
+  postNidhiRecurringReceipt,
+  quoteNidhiRecurringReceipt,
+} from '@/lib/nidhi/deposits/recurring';
+import {
+  executeNidhiDepositRenewal,
+  executeNidhiSettlement,
+  quoteNidhiSettlement,
+  settlementTypeSchema,
+  settleNidhiMaturityPayout,
+  settleNidhiUnclaimedMaturity,
+} from '@/lib/nidhi/deposits/settlement';
+import { depositKind, depositMonths } from '@/lib/nidhi/deposits/terms';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -26,7 +50,111 @@ const commandSchema = z.discriminatedUnion('command', [
     quoteHash: nidhiEvidenceHash,
     evidenceHash: nidhiEvidenceHash,
   }).strict(),
+  z.object({
+    command: z.literal('approveDeposit'),
+    accountId: nidhiReference,
+    decisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('fundFixedDeposit'),
+    accountId: nidhiReference,
+    decisionId: nidhiReference,
+    settlementLineId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('quoteRdReceipt'),
+    accountId: nidhiReference,
+    requestKey: nidhiReference,
+    valueDate: z.iso.date(),
+    amount: nidhiMoney,
+  }).strict(),
+  z.object({
+    command: z.literal('postRdReceipt'),
+    accountId: nidhiReference,
+    requestKey: nidhiReference,
+    valueDate: z.iso.date(),
+    amount: nidhiMoney,
+    decisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('reverseDepositContribution'),
+    originalEventId: z.string().min(1).max(191),
+    sourceRef: nidhiReference,
+    businessDate: z.iso.date(),
+    decisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('quoteAccrualCorrection'),
+    input: accrualCorrectionInputSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('executeAccrualCorrection'),
+    input: accrualCorrectionInputSchema,
+    expectedQuoteHash: nidhiEvidenceHash,
+    correctionDecisionId: nidhiReference,
+    receiptDecisionId: nidhiReference.optional(),
+    reversalDecisionId: nidhiReference.optional(),
+    adjustmentDecisionId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('quoteSettlement'),
+    accountId: nidhiReference,
+    requestKey: nidhiReference,
+    settlementType: settlementTypeSchema,
+    requestedDate: z.iso.date(),
+    businessDate: z.iso.date(),
+    evidenceHash: nidhiEvidenceHash,
+    policyVersionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('executeSettlement'),
+    settlementId: nidhiReference,
+    expectedQuoteHash: nidhiEvidenceHash,
+    businessDate: z.iso.date(),
+    decisionId: nidhiReference,
+    approvalDecisionId: nidhiReference,
+    unclaimed: z.boolean().optional(),
+    unclaimedDecisionId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('settleMaturityPayout'),
+    settlementId: nidhiReference,
+    businessDate: z.iso.date(),
+    decisionId: nidhiReference,
+    settlementLineId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('settleUnclaimedMaturity'),
+    settlementId: nidhiReference,
+    businessDate: z.iso.date(),
+    decisionId: nidhiReference,
+    settlementLineId: nidhiReference,
+    claimantEvidenceHash: nidhiEvidenceHash,
+    claimantDecisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('renewDeposit'),
+    settlementId: nidhiReference,
+    expectedQuoteHash: nidhiEvidenceHash,
+    businessDate: z.iso.date(),
+    newProductCode: nidhiReference,
+    tenureMonths: depositMonths,
+    newEvidenceHash: nidhiEvidenceHash,
+    liabilityDecisionId: nidhiReference,
+    approvalDecisionId: nidhiReference,
+    renewalDecisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('listMaturities'),
+    asOf: z.iso.date(),
+    through: z.iso.date(),
+    kind: depositKind.optional(),
+    query: z.string().trim().max(100).optional(),
+  }).strict(),
 ]);
+
+const READ_COMMANDS = new Set(['quoteDeposit', 'listMaturities']);
+const MAKER_COMMANDS = new Set(['applyDeposit', 'quoteRdReceipt', 'quoteAccrualCorrection', 'quoteSettlement']);
 
 function withNoStore(res: Response) {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -58,24 +186,127 @@ export async function POST(request: Request) {
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_DEPOSIT_COMMAND_INVALID', 400));
 
+  const input = parsed.data;
+  const reviewer = result.workspace.financialAuthority.reviewer;
+  if (!READ_COMMANDS.has(input.command)) {
+    const required = MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker';
+    if (reviewer !== required) {
+      return withNoStore(fail(required === 'maker' ? 'NIDHI_MAKER_AUTHORITY_REQUIRED' : 'NIDHI_CHECKER_AUTHORITY_REQUIRED', 403));
+    }
+  }
+
   try {
-    if (parsed.data.command === 'quoteDeposit') {
-      const { command: _cmd, ...rest } = parsed.data;
+    const actor = result.staff;
+    const { matrix } = buildSandboxLedgerMatrixSummary();
+
+    if (input.command === 'quoteDeposit') {
+      const { command: _cmd, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await quoteNidhiCustomerDeposit(result.staff, rest)));
+      return withNoStore(ok(await quoteNidhiCustomerDeposit(actor, rest)));
     }
-    if (result.workspace.financialAuthority.reviewer !== 'maker') {
-      return withNoStore(fail('NIDHI_MAKER_AUTHORITY_REQUIRED', 403));
+    if (input.command === 'listMaturities') {
+      return withNoStore(ok(await listNidhiMaturities(actor, {
+        asOf: input.asOf,
+        through: input.through,
+        kind: input.kind,
+        query: input.query ?? '',
+        cursor: null,
+        limit: 50,
+      })));
     }
-    const { command: _cmd, ...rest } = parsed.data;
+    if (input.command === 'applyDeposit') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const created = await applyNidhiDepositAccount(actor, rest);
+      return withNoStore(ok({
+        id: created.id,
+        accountNumber: created.accountNumber,
+        kind: created.kind,
+        status: created.status,
+        maturityDate: created.maturityDate.toISOString().slice(0, 10),
+      }));
+    }
+    if (input.command === 'approveDeposit') {
+      const approved = await approveNidhiDepositAccount(actor, input.accountId, input.decisionId);
+      return withNoStore(ok({ id: approved.id, status: approved.status }));
+    }
+    if (input.command === 'fundFixedDeposit') {
+      const contribution = await fundNidhiFixedDeposit(actor, matrix, input.accountId, input.decisionId, input.settlementLineId);
+      return withNoStore(ok({ id: contribution.id, eventId: contribution.eventId }));
+    }
+    if (input.command === 'quoteRdReceipt') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await quoteNidhiRecurringReceipt(actor, { ...rest, mode: 'BRANCH_CASH' })));
+    }
+    if (input.command === 'postRdReceipt') {
+      const { command: _cmd, decisionId, ...rest } = input;
+      void _cmd;
+      const contribution = await postNidhiRecurringReceipt(actor, matrix, { ...rest, mode: 'BRANCH_CASH' }, decisionId);
+      return withNoStore(ok({ id: contribution.id, eventId: contribution.eventId }));
+    }
+    if (input.command === 'reverseDepositContribution') {
+      const reversed = await runNidhiLedgerTransaction((tx) =>
+        reverseNidhiSandboxEventInTx(tx, actor, {
+          sourceRef: input.sourceRef,
+          sequence: 1,
+          businessDate: input.businessDate,
+          decisionId: input.decisionId,
+          originalId: input.originalEventId,
+        }),
+      );
+      return withNoStore(ok({ eventId: reversed.event.id, replayed: reversed.replayed }));
+    }
+    if (input.command === 'quoteAccrualCorrection') {
+      return withNoStore(ok(await quoteNidhiAccrualCorrection(actor, input.input)));
+    }
+    if (input.command === 'executeAccrualCorrection') {
+      const { input: corrInput, ...decisions } = input;
+      const res = await executeNidhiAccrualCorrection(actor, matrix, corrInput, {
+        expectedQuoteHash: decisions.expectedQuoteHash,
+        correctionDecisionId: decisions.correctionDecisionId,
+        receiptDecisionId: decisions.receiptDecisionId,
+        reversalDecisionId: decisions.reversalDecisionId,
+        adjustmentDecisionId: decisions.adjustmentDecisionId,
+      });
+      return withNoStore(ok({ id: res.correction.id, status: res.correction.status, replayed: res.replayed }));
+    }
+    if (input.command === 'quoteSettlement') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const settlement = await quoteNidhiSettlement(actor, rest);
+      return withNoStore(ok({
+        id: settlement.id,
+        status: settlement.status,
+        quoteHash: settlement.quoteHash,
+        netPayable: settlement.netPayable.toFixed(2),
+      }));
+    }
+    if (input.command === 'executeSettlement') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const res = await executeNidhiSettlement(actor, matrix, rest);
+      return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
+    }
+    if (input.command === 'settleMaturityPayout') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const res = await settleNidhiMaturityPayout(actor, matrix, rest);
+      return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
+    }
+    if (input.command === 'settleUnclaimedMaturity') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const res = await settleNidhiUnclaimedMaturity(actor, matrix, rest);
+      return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
+    }
+    const { command: _cmd, ...renewRest } = input;
     void _cmd;
-    const created = await applyNidhiDepositAccount(result.staff, rest);
+    const renewed = await executeNidhiDepositRenewal(actor, matrix, renewRest);
     return withNoStore(ok({
-      id: created.id,
-      accountNumber: created.accountNumber,
-      kind: created.kind,
-      status: created.status,
-      maturityDate: created.maturityDate.toISOString().slice(0, 10),
+      settlementId: renewed.settlement.id,
+      renewedAccountId: renewed.renewedAccountId,
+      replayed: renewed.replayed,
     }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_DEPOSIT_COMMAND_FAILED';

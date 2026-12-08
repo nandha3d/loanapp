@@ -1,6 +1,8 @@
 import 'server-only';
 
 import prisma from '@/lib/db';
+import { resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
+import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 
 export type LendingScopeActor = {
@@ -13,8 +15,19 @@ export type LendingScopeActor = {
 
 export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+  const now = new Date();
 
-  const [securedLoans, terms, approvedMembers, unencumberedFds] = await Promise.all([
+  const [
+    securedLoans,
+    terms,
+    pendingTerms,
+    activePolicyVersion,
+    approvedMembers,
+    unencumberedFds,
+    policyDecisions,
+    bankLines,
+    staffCandidates,
+  ] = await Promise.all([
     prisma.nidhiSecuredLoan.findMany({
       where: scope,
       orderBy: { createdAt: 'desc' },
@@ -28,6 +41,26 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       },
       orderBy: [{ collateralClass: 'asc' }, { approvedAt: 'desc' }],
       take: 25,
+    }),
+    prisma.nidhiLendingPolicyTerms.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        approvedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+    }),
+    prisma.nidhiPolicyVersion.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        approval: { is: { approvedAt: { lte: now } } },
+        appliesFrom: { lte: now },
+        appliesUntil: { gt: now },
+      },
+      orderBy: { appliesFrom: 'desc' },
+      select: { id: true },
     }),
     prisma.nidhiMemberProfile.findMany({
       where: { ...scope, membershipStatus: 'approved', customer: { ...scope, status: 'active', deletedAt: null } },
@@ -57,7 +90,30 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
         memberProfile: { select: { customerId: true, memberNumber: true } },
       },
     }),
+    listCustomerPolicyDecisions(actor, ['sanctionSecuredLoan', 'fundSecuredLoan', 'recoverLoan']),
+    listAvailableBankStatementLines(actor),
+    prisma.user.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        role: { in: ['admin', 'superadmin'] },
+        status: 'active',
+        deletedAt: null,
+      },
+      select: { id: true, username: true },
+      take: 50,
+    }),
   ]);
+
+  const checkerUsers: { id: string; username: string }[] = [];
+  for (const candidate of staffCandidates) {
+    const resolved = await resolveNidhiAuthorityRoleInTx(prisma, {
+      tenantId: actor.tenantId,
+      branchId: actor.branchId,
+      userId: candidate.id,
+    });
+    if (resolved === 'checker') checkerUsers.push(candidate);
+  }
 
   const loanIds = securedLoans.map((s) => s.loanId);
   const memberIds = securedLoans.map((s) => s.memberProfileId);
@@ -132,6 +188,20 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       memberExposureCap: t.memberExposureCap.toFixed(2),
       maxValuationAgeDays: t.maxValuationAgeDays,
     })),
+    pendingTerms: pendingTerms.map((t) => ({
+      id: t.id,
+      collateralClass: t.collateralClass,
+      maxLtvPct: t.maxLtvPct.toFixed(2),
+      maxTenureMonths: t.maxTenureMonths,
+      maxRateSpreadPct: t.maxRateSpreadPct.toFixed(2),
+      memberExposureCap: t.memberExposureCap.toFixed(2),
+      maxValuationAgeDays: t.maxValuationAgeDays,
+      evidenceHash: t.evidenceHash,
+    })),
+    activePolicyVersionId: activePolicyVersion?.id ?? null,
+    policyDecisions,
+    bankLines,
+    checkerUsers,
     approvedMembers: approvedMembers.map((m) => ({
       id: m.id,
       customerId: m.customerId,

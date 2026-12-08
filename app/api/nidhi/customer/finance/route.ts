@@ -1,26 +1,115 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
+import { runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
 import prisma from '@/lib/db';
-import { nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
+import { nidhiEvidenceHash, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import {
   exportNidhiBankPayoutFile,
   exportNidhiTallyManifest,
   tallyManifestInputSchema,
 } from '@/lib/nidhi/banking/bankReconciliation';
+import { returnNidhiBankSplit, settleNidhiBankSplit } from '@/lib/nidhi/banking/bankSplitSettlement';
 import { getNidhiCustomerFinanceData } from '@/lib/nidhi/customerFinance';
+import { getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
+import { formatCsvRows } from '@/lib/nidhi/customerReports';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
+import {
+  approveNidhiPayoutBatch,
+  approveNidhiWithholdingPolicy,
+  confirmNidhiPayoutAttemptInTx,
+  createNidhiPayoutBatch,
+  createNidhiPayoutRetryBatch,
+  createPayoutBatchSchema,
+  previewNidhiPeriodicPayouts,
+  proposeNidhiWithholdingPolicy,
+  recordNidhiPayoutOutcome,
+  recordNidhiPayoutReturnInTx,
+  withholdingPolicyInputSchema,
+} from '@/lib/nidhi/payouts/payoutEngine';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('exportBankPayout'),
     payoutBatchId: nidhiReference,
+    payoutType: z.literal('DIVIDEND').optional(),
   }).strict(),
   z.object({
     command: z.literal('exportTallyManifest'),
     manifest: tallyManifestInputSchema,
   }).strict(),
+  z.object({
+    command: z.literal('proposeWithholdingPolicy'),
+    policy: withholdingPolicyInputSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('approveWithholdingPolicy'),
+    policyId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('previewPeriodicPayouts'),
+    businessDate: z.iso.date(),
+    cutoffDate: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('createPayoutBatch'),
+    batch: createPayoutBatchSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('approvePayoutBatch'),
+    batchId: nidhiReference,
+    expectedPayloadHash: nidhiEvidenceHash,
+    decisionId: nidhiReference,
+    payoutType: z.literal('DIVIDEND').optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('confirmPayoutAttempt'),
+    attemptId: nidhiReference,
+    businessDate: z.iso.date(),
+    decisionId: nidhiReference,
+    settlementLineId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('recordPayoutOutcome'),
+    attemptId: nidhiReference,
+    result: z.enum(['UNKNOWN', 'FAILED']),
+    observedOn: z.iso.date(),
+    evidenceHash: nidhiEvidenceHash,
+    decisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('recordPayoutReturn'),
+    attemptId: nidhiReference,
+    businessDate: z.iso.date(),
+    decisionId: nidhiReference,
+    settlementLineId: nidhiReference,
+    reason: z.string().trim().min(2).max(255),
+  }).strict(),
+  z.object({
+    command: z.literal('createPayoutRetryBatch'),
+    failedAttemptId: nidhiReference,
+    batchKey: nidhiReference,
+    businessDate: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('settleBankSplit'),
+    bankLineId: nidhiReference,
+    attemptIds: z.array(nidhiReference).min(2).max(500),
+    approvalDecisionId: nidhiReference,
+    decisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('returnBankSplit'),
+    eventId: z.uuid(),
+    businessDate: z.iso.date(),
+    settlementLineId: nidhiReference,
+    decisionId: nidhiReference,
+  }).strict(),
 ]);
+
+const MAKER_COMMANDS = new Set(['proposeWithholdingPolicy', 'createPayoutBatch', 'createPayoutRetryBatch']);
+const READ_COMMANDS = new Set(['previewPeriodicPayouts']);
 
 function withNoStore(res: Response) {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -30,8 +119,9 @@ function withNoStore(res: Response) {
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const artifact = query.get('artifact');
+  const format = query.get('format');
   const result = await getNidhiCustomerWorkspace(
-    request.headers.get('x-branch-id') ?? (artifact ? query.get('branchId') : null) ?? undefined,
+    request.headers.get('x-branch-id') ?? (artifact || format === 'csv' ? query.get('branchId') : null) ?? undefined,
   );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
@@ -61,7 +151,25 @@ export async function GET(request: Request) {
     }));
   }
 
-  return withNoStore(ok(await getNidhiCustomerFinanceData(result.staff)));
+  const asOf = getNidhiCustomerReportDate(query.get('asOf'), result.workspace.businessDate);
+  if (!asOf) return withNoStore(fail('NIDHI_GOVERNANCE_DATE_INVALID', 400));
+  const data = await getNidhiCustomerFinanceData(result.staff, asOf);
+
+  if (format === 'csv') {
+    const csv = formatCsvRows(
+      ['asOfDate', 'code', 'name', 'classType', 'debit', 'credit'],
+      data.trialBalance.map((row) => [asOf, row.code, row.name, row.classType, row.debit, row.credit]),
+    );
+    return withNoStore(new Response(csv, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="nidhi-trial-balance-${asOf}.csv"`,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    }));
+  }
+
+  return withNoStore(ok(data));
 }
 
 export async function POST(request: Request) {
@@ -77,26 +185,102 @@ export async function POST(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
-  if (result.workspace.financialAuthority.reviewer !== 'checker') {
-    return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
-  }
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_FINANCE_COMMAND_INVALID', 400));
 
+  const input = parsed.data;
+  const reviewer = result.workspace.financialAuthority.reviewer;
+  if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+  if (!READ_COMMANDS.has(input.command)) {
+    const expected = MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker';
+    if (reviewer !== expected) {
+      return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    }
+  }
+
   try {
-    if (parsed.data.command === 'exportBankPayout') {
-      const exported = await exportNidhiBankPayoutFile(result.staff, parsed.data.payoutBatchId);
+    const actor = result.staff;
+    const { matrix } = buildSandboxLedgerMatrixSummary();
+
+    if (input.command === 'exportBankPayout') {
+      const exported = await exportNidhiBankPayoutFile(actor, input.payoutBatchId, input.payoutType);
       return withNoStore(ok({ batchId: exported.payoutBatchId, fileHash: exported.fileHash }));
     }
-    const manifest = await exportNidhiTallyManifest(result.staff, parsed.data.manifest);
-    return withNoStore(ok({
-      manifestId: manifest.id,
-      fileHash: manifest.fileHash,
-      voucherCount: manifest.voucherCount,
-      totalDebit: manifest.totalDebit.toFixed(2),
-      totalCredit: manifest.totalCredit.toFixed(2),
-    }));
+    if (input.command === 'exportTallyManifest') {
+      const manifest = await exportNidhiTallyManifest(actor, input.manifest);
+      return withNoStore(ok({
+        manifestId: manifest.id,
+        fileHash: manifest.fileHash,
+        voucherCount: manifest.voucherCount,
+        totalDebit: manifest.totalDebit.toFixed(2),
+        totalCredit: manifest.totalCredit.toFixed(2),
+      }));
+    }
+    if (input.command === 'proposeWithholdingPolicy') {
+      const policy = await proposeNidhiWithholdingPolicy(actor, input.policy);
+      return withNoStore(ok({ id: policy.id, policyCode: policy.policyCode }));
+    }
+    if (input.command === 'approveWithholdingPolicy') {
+      const policy = await approveNidhiWithholdingPolicy(actor, input.policyId);
+      return withNoStore(ok({ id: policy.id, approvedAt: policy.approvedAt }));
+    }
+    if (input.command === 'previewPeriodicPayouts') {
+      return withNoStore(ok(await previewNidhiPeriodicPayouts(actor, {
+        cutoffDate: input.cutoffDate,
+        limit: 50,
+      })));
+    }
+    if (input.command === 'createPayoutBatch') {
+      const batch = await createNidhiPayoutBatch(actor, input.batch);
+      return withNoStore(ok({ id: batch.id, batchKey: batch.batchKey, status: batch.status }));
+    }
+    if (input.command === 'approvePayoutBatch') {
+      const batch = await approveNidhiPayoutBatch(
+        actor,
+        input.batchId,
+        input.expectedPayloadHash,
+        input.decisionId,
+        input.payoutType,
+      );
+      return withNoStore(ok({ id: batch.id, status: batch.status }));
+    }
+    if (input.command === 'confirmPayoutAttempt') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const attempt = await runNidhiLedgerTransaction((tx) =>
+        confirmNidhiPayoutAttemptInTx(tx, actor, matrix, rest),
+      );
+      return withNoStore(ok({ id: attempt.id, status: attempt.status, eventId: attempt.financialEventId }));
+    }
+    if (input.command === 'recordPayoutOutcome') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const outcome = await recordNidhiPayoutOutcome(actor, rest);
+      return withNoStore(ok({ id: outcome.id, result: outcome.result }));
+    }
+    if (input.command === 'recordPayoutReturn') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const attempt = await runNidhiLedgerTransaction((tx) =>
+        recordNidhiPayoutReturnInTx(tx, actor, rest),
+      );
+      return withNoStore(ok({ id: attempt.id, status: attempt.status, reversalEventId: attempt.reversalEventId }));
+    }
+    if (input.command === 'createPayoutRetryBatch') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const batch = await createNidhiPayoutRetryBatch(actor, rest);
+      return withNoStore(ok({ id: batch.id, batchKey: batch.batchKey, status: batch.status }));
+    }
+    if (input.command === 'settleBankSplit') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await settleNidhiBankSplit(actor, matrix, rest)));
+    }
+    const { command: _cmd, ...returnRest } = input;
+    void _cmd;
+    return withNoStore(ok(await returnNidhiBankSplit(actor, returnRest)));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_FINANCE_COMMAND_FAILED';
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));

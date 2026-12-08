@@ -1,4 +1,5 @@
 import { getNidhiCustomerFinanceData } from '@/lib/nidhi/customerFinance';
+import { getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
 import { NIDHI_CUSTOMER_ACCOUNTING_PATH } from '@/lib/nidhi/edition';
 import CustomerWorkspaceFrame, {
   CustomerDeniedView,
@@ -10,16 +11,18 @@ import CustomerAccountingClient from './CustomerAccountingClient';
 export default async function NidhiCustomerAccountingPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences>;
+  searchParams: Promise<CustomerPreferences & { asOf?: string | string[] }>;
 }) {
-  const ctx = await loadCustomerWorkspaceContext(await searchParams);
+  const requested = await searchParams;
+  const ctx = await loadCustomerWorkspaceContext(requested);
   if (ctx.status === 'denied') {
     return <CustomerDeniedView language={ctx.language} dict={ctx.dict} />;
   }
 
   const { dict, language, workspace, result } = ctx;
   const label = dict.nidhi;
-  const data = await getNidhiCustomerFinanceData(result.staff);
+  const asOf = getNidhiCustomerReportDate(requested.asOf, workspace.businessDate) ?? workspace.businessDate;
+  const data = await getNidhiCustomerFinanceData(result.staff, asOf);
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavAccounting} activePath={NIDHI_CUSTOMER_ACCOUNTING_PATH}>
@@ -33,6 +36,7 @@ export default async function NidhiCustomerAccountingPage({
         language={language}
         activeBranchId={workspace.activeBranch.id}
         businessDate={workspace.businessDate}
+        themeKey={ctx.themeKey}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
       />

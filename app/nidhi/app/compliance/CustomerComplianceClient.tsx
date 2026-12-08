@@ -11,10 +11,22 @@ type ComplianceData = {
   policyVersions: {
     id: string;
     versionCode: string;
+    evidenceHash: string | null;
     appliesFrom: string;
     appliesUntil: string;
     approved: boolean;
     approvedAt: string | null;
+  }[];
+  policyDecisions: {
+    id: string;
+    decisionRef: string;
+    command: string;
+    subjectRef: string;
+    status: string;
+    reason: string | null;
+    factsRef: string | null;
+    consumed: boolean;
+    evaluatedAt: string;
   }[];
   statutoryInputs: {
     id: string;
@@ -79,12 +91,11 @@ export default function CustomerComplianceClient({
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [busy, setBusy] = useState(false);
+  const [reportAsOf, setReportAsOf] = useState(businessDate);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const numbers = new Intl.NumberFormat(language);
 
-  async function proposeInput(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fd = new FormData(event.currentTarget);
+  async function sendGovernanceCommand(payload: Record<string, unknown>) {
     setBusy(true);
     setNotice(undefined);
     try {
@@ -94,21 +105,7 @@ export default function CustomerComplianceClient({
           'Content-Type': 'application/json',
           'x-branch-id': activeBranchId,
         },
-        body: JSON.stringify({
-          command: 'proposeStatutoryInput',
-          asOfDate: String(fd.get('asOfDate') ?? businessDate),
-          effectiveFrom: String(fd.get('effectiveFrom') ?? businessDate),
-          effectiveTo: String(fd.get('effectiveTo') ?? businessDate),
-          paidUpEquityShareCapital: String(fd.get('paidUpEquityShareCapital') ?? ''),
-          netOwnedFunds: String(fd.get('netOwnedFunds') ?? ''),
-          eligibleUnencumberedReserve: String(fd.get('eligibleUnencumberedReserve') ?? ''),
-          approvedReserveReferenceDate: String(fd.get('approvedReserveReferenceDate') ?? businessDate),
-          npaGrossAmount: String(fd.get('npaGrossAmount') ?? ''),
-          npaProvisionHeld: String(fd.get('npaProvisionHeld') ?? ''),
-          evidenceHash: String(fd.get('evidenceHash') ?? ''),
-          sourceDocumentRef: String(fd.get('sourceDocumentRef') ?? ''),
-          caReviewerId: String(fd.get('caReviewerId') ?? ''),
-        }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || copy.approvalError);
@@ -121,31 +118,47 @@ export default function CustomerComplianceClient({
     }
   }
 
-  async function approveInput(statutoryInputId: string, evidenceHash: string) {
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      const res = await fetch(NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-branch-id': activeBranchId,
-        },
-        body: JSON.stringify({
-          command: 'approveStatutoryInput',
-          statutoryInputId,
-          evidenceHash,
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.approvalError);
-      setNotice({ error: false, message: copy.dividendSaved });
-      router.refresh();
-    } catch (err) {
-      setNotice({ error: true, message: err instanceof Error ? err.message : copy.approvalError });
-    } finally {
-      setBusy(false);
-    }
+  async function proposePolicyVersion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fd = new FormData(event.currentTarget);
+    const rulesRaw = String(fd.get('ruleIds') ?? 'N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11,N12,N13');
+    const sourceUrl = String(fd.get('sourceUrl') ?? '').trim();
+    const sourceSection = String(fd.get('sourceSection') ?? '').trim();
+    const ruleIds = rulesRaw.split(',').map((r) => r.trim().toUpperCase()).filter(Boolean);
+    await sendGovernanceCommand({
+      command: 'proposePolicyVersion',
+      versionCode: String(fd.get('versionCode') ?? '').trim(),
+      legalEntityRef: String(fd.get('legalEntityRef') ?? '').trim(),
+      legalRegime: String(fd.get('legalRegime') ?? '').trim(),
+      evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
+      appliesFrom: String(fd.get('appliesFrom') ?? businessDate),
+      appliesUntil: String(fd.get('appliesUntil') ?? businessDate),
+      sourceRegister: ruleIds.map((ruleId) => ({
+        ruleId,
+        url: sourceUrl,
+        section: sourceSection,
+      })),
+    });
+  }
+
+  async function proposeInput(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fd = new FormData(event.currentTarget);
+    await sendGovernanceCommand({
+      command: 'proposeStatutoryInput',
+      asOfDate: String(fd.get('asOfDate') ?? businessDate),
+      effectiveFrom: String(fd.get('effectiveFrom') ?? businessDate),
+      effectiveTo: String(fd.get('effectiveTo') ?? businessDate),
+      paidUpEquityShareCapital: String(fd.get('paidUpEquityShareCapital') ?? ''),
+      netOwnedFunds: String(fd.get('netOwnedFunds') ?? ''),
+      eligibleUnencumberedReserve: String(fd.get('eligibleUnencumberedReserve') ?? ''),
+      approvedReserveReferenceDate: String(fd.get('approvedReserveReferenceDate') ?? businessDate),
+      npaGrossAmount: String(fd.get('npaGrossAmount') ?? ''),
+      npaProvisionHeld: String(fd.get('npaProvisionHeld') ?? ''),
+      evidenceHash: String(fd.get('evidenceHash') ?? ''),
+      sourceDocumentRef: String(fd.get('sourceDocumentRef') ?? ''),
+      caReviewerId: String(fd.get('caReviewerId') ?? ''),
+    });
   }
 
   return (
@@ -201,18 +214,64 @@ export default function CustomerComplianceClient({
           <div className="card-header">
             <h2 id="customer-policy-versions-title">{copy.policyReview}</h2>
           </div>
-          <div className="table-container">
+          {reviewerRole === 'maker' && (
+            <form className="workspace-form-grid" onSubmit={(e) => void proposePolicyVersion(e)}>
+              <label className="workspace-field">
+                <span>{copy.opsPolicyVersion}</span>
+                <input name="versionCode" className="form-control" defaultValue="v2026-01" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerLegalEntityRefLabel}</span>
+                <input name="legalEntityRef" className="form-control" defaultValue="nidhi-entity-01" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerLegalRegimeLabel}</span>
+                <input name="legalRegime" className="form-control" defaultValue="NIDHI_RULES_2014" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPeriodFromLabel}</span>
+                <input name="appliesFrom" type="date" className="form-control" defaultValue={businessDate} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPeriodToLabel}</span>
+                <input name="appliesUntil" type="date" className="form-control" defaultValue="2027-12-31" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerRuleOutcomeLabel}</span>
+                <input name="ruleIds" className="form-control" defaultValue="N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11,N12,N13" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerSourceUrlLabel}</span>
+                <input name="sourceUrl" className="form-control" defaultValue="https://www.mca.gov.in/nidhi-rules" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerSourceSectionLabel}</span>
+                <input name="sourceSection" className="form-control" defaultValue="Nidhi Rules 2014" required />
+              </label>
+              <label className="workspace-field workspace-field--full">
+                <span>{copy.approvalHash}</span>
+                <input name="evidenceHash" className="form-control" defaultValue={'b'.repeat(64)} required />
+              </label>
+              <div className="workspace-form-actions">
+                <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                  {copy.customerProposePolicyVersionBtn}
+                </button>
+              </div>
+            </form>
+          )}
+          <div className="table-container workspace-subtable">
             <table className="table">
               <thead>
                 <tr>
                   <th>{copy.opsPolicyVersion}</th>
                   <th>{copy.opsValueDate}</th>
                   <th>{copy.statusLabel}</th>
+                  {reviewerRole === 'checker' && <th>{copy.customerActionsLabel}</th>}
                 </tr>
               </thead>
               <tbody>
                 {data.policyVersions.length === 0 ? (
-                  <tr><td colSpan={3}>{copy.noPolicyVersions}</td></tr>
+                  <tr><td colSpan={reviewerRole === 'checker' ? 4 : 3}>{copy.noPolicyVersions}</td></tr>
                 ) : data.policyVersions.map((pv) => (
                   <tr key={pv.id}>
                     <td>{pv.versionCode}</td>
@@ -222,6 +281,28 @@ export default function CustomerComplianceClient({
                         {pv.approved ? copy.policyApproved : copy.policyPending}
                       </span>
                     </td>
+                    {reviewerRole === 'checker' && (
+                      <td>
+                        {!pv.approved && pv.evidenceHash ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={busy || !ready}
+                            onClick={() =>
+                              void sendGovernanceCommand({
+                                command: 'approvePolicyVersion',
+                                versionId: pv.id,
+                                signedHash: pv.evidenceHash,
+                              })
+                            }
+                          >
+                            {copy.customerApprovePolicyVersionBtn}
+                          </button>
+                        ) : (
+                          copy.customerNone
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -295,6 +376,44 @@ export default function CustomerComplianceClient({
         </section>
       </div>
 
+      <section className="card workspace-panel" aria-labelledby="customer-policy-decisions-title">
+        <div className="card-header">
+          <h2 id="customer-policy-decisions-title">{copy.customerPolicyDecisionsTitle}</h2>
+        </div>
+        <div className="table-container">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{copy.customerDecisionIdLabel}</th>
+                <th>{copy.customerCommandLabel}</th>
+                <th>{copy.customerSubjectRefLabel}</th>
+                <th>{copy.statusLabel}</th>
+                <th>{copy.customerEvidenceRefLabel}</th>
+                <th>{copy.opsValueDate}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.policyDecisions.length === 0 ? (
+                <tr><td colSpan={6}>{copy.customerNoPolicyDecisions}</td></tr>
+              ) : data.policyDecisions.map((dec) => (
+                <tr key={dec.id}>
+                  <td><code>{dec.id}</code></td>
+                  <td>{dec.command}</td>
+                  <td><code>{dec.subjectRef.slice(0, 18)}</code></td>
+                  <td>
+                    <span className={`badge ${dec.status === 'ALLOW' ? 'badge-approved' : 'badge-pending'}`}>
+                      {dec.status}{dec.consumed ? ` · ${copy.customerConsumedTag}` : ''}
+                    </span>
+                  </td>
+                  <td>{dec.factsRef ?? '-'}</td>
+                  <td>{dec.evaluatedAt.slice(0, 10)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section className="card workspace-panel" aria-labelledby="customer-statutory-inputs-title">
         <div className="card-header">
           <h2 id="customer-statutory-inputs-title">{copy.customerStatutoryInputsTitle}</h2>
@@ -313,7 +432,7 @@ export default function CustomerComplianceClient({
             </thead>
             <tbody>
               {data.statutoryInputs.length === 0 ? (
-                <tr><td colSpan={reviewerRole === 'checker' ? 6 : 5}>{copy.noPolicyVersions}</td></tr>
+                <tr><td colSpan={reviewerRole === 'checker' ? 6 : 5}>{copy.customerNoStatutoryInputs}</td></tr>
               ) : data.statutoryInputs.map((item) => (
                 <tr key={item.id}>
                   <td>{item.asOfDate}</td>
@@ -346,7 +465,13 @@ export default function CustomerComplianceClient({
                             className="btn btn-secondary"
                             disabled={busy || !ready}
                             onClick={() => {
-                              if (item.evidenceHash) void approveInput(item.id, item.evidenceHash);
+                              if (item.evidenceHash) {
+                                void sendGovernanceCommand({
+                                  command: 'approveStatutoryInput',
+                                  statutoryInputId: item.id,
+                                  evidenceHash: item.evidenceHash,
+                                });
+                              }
                             }}
                           >
                             {copy.customerApproveInputBtn}
@@ -365,6 +490,16 @@ export default function CustomerComplianceClient({
       <section className="card workspace-panel" aria-labelledby="customer-report-catalogue-title">
         <div className="card-header">
           <h2 id="customer-report-catalogue-title">{copy.reportCatalogue}</h2>
+          <label className="workspace-preference">
+            <span>{copy.forecastAsOf}</span>
+            <input
+              type="date"
+              className="form-control"
+              value={reportAsOf}
+              max={businessDate}
+              onChange={(e) => setReportAsOf(e.target.value)}
+            />
+          </label>
         </div>
         <div className="table-container">
           <table className="table">
@@ -374,17 +509,33 @@ export default function CustomerComplianceClient({
                 <th>{copy.reportBasis}</th>
                 <th>{copy.reportScope}</th>
                 <th>{copy.reportSignoff}</th>
+                <th>{copy.customerActionsLabel}</th>
               </tr>
             </thead>
             <tbody>
-              {data.reportCatalogue.map((rep) => (
-                <tr key={rep.code}>
-                  <td>{rep.code}</td>
-                  <td>{rep.basis}</td>
-                  <td>{rep.scope}</td>
-                  <td>{rep.requiresCaCsSignoff ? copy.customerStatusActive : copy.customerNone}</td>
-                </tr>
-              ))}
+              {data.reportCatalogue.map((rep) => {
+                const params = new URLSearchParams({
+                  report: rep.code,
+                  asOf: reportAsOf || businessDate,
+                  branchId: activeBranchId,
+                });
+                return (
+                  <tr key={rep.code}>
+                    <td>{rep.code}</td>
+                    <td>{rep.basis}</td>
+                    <td>{rep.scope}</td>
+                    <td>{rep.requiresCaCsSignoff ? copy.customerStatusActive : copy.customerNone}</td>
+                    <td>
+                      <a
+                        className="btn btn-secondary"
+                        href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${params}`}
+                      >
+                        {copy.customerDownloadCsvBtn}
+                      </a>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

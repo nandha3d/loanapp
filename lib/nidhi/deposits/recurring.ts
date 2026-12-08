@@ -37,7 +37,7 @@ async function remainingSchedule(tx: Tx, { tenantId, appType, branchId }: Actor,
   }));
 }
 
-function recurringDraft(receipt: Receipt, allocation: Allocation[]) {
+export function recurringDraft(receipt: Receipt, allocation: Allocation[]) {
   const principal = new DepositDecimal(receipt.amount).toFixed(2);
   const digest = createHash('sha256')
     .update(JSON.stringify([receipt.accountId, receipt.requestKey, receipt.mode, receipt.valueDate, principal,

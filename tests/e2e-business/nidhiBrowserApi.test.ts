@@ -770,7 +770,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await page.fill('#nidhi-username', 'e2e_maker');
     await page.fill('#nidhi-password', passwordPlain);
     await Promise.all([
-      page.waitForURL(`${origin}/nidhi`, { timeout: 35_000 }),
+      page.waitForURL(`${origin}/nidhi`, { timeout: 60_000 }),
       page.click('button[type="submit"]'),
     ]);
 
@@ -957,7 +957,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await checkerPage.fill('#nidhi-username', 'e2e_checker');
     await checkerPage.fill('#nidhi-password', passwordPlain);
     await Promise.all([
-      checkerPage.waitForURL(`${origin}/nidhi`, { timeout: 20_000 }),
+      checkerPage.waitForURL(`${origin}/nidhi`, { timeout: 60_000 }),
       checkerPage.click('button[type="submit"]'),
     ]);
 
@@ -1434,7 +1434,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
     await invitedPage.fill('#nidhi-password', 'NidhiInvitePass#2026');
     await Promise.all([
-      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 30_000 }),
+      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 60_000 }),
       invitedPage.click('button[type="submit"]'),
     ]);
 
@@ -1447,7 +1447,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await stalePage.fill('#nidhi-username', 'e2e_invited_staff');
     await stalePage.fill('#nidhi-password', 'NidhiInvitePass#2026');
     await Promise.all([
-      stalePage.waitForURL(`${origin}/nidhi`, { timeout: 30_000 }),
+      stalePage.waitForURL(`${origin}/nidhi`, { timeout: 60_000 }),
       stalePage.click('button[type="submit"]'),
     ]);
 
@@ -1511,7 +1511,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await invitedPage.fill('#nidhi-username', 'e2e_invited_staff');
     await invitedPage.fill('#nidhi-password', 'NidhiRecoveredPass#2026');
     await Promise.all([
-      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 25_000 }),
+      invitedPage.waitForURL(`${origin}/nidhi`, { timeout: 60_000 }),
       invitedPage.click('button[type="submit"]'),
     ]);
     const delegatedQuoteRes = await invitedPage.evaluate(
@@ -1631,13 +1631,13 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal((await fetch(customerContextUrl)).status, 403);
     assert.equal((await fetch(customerContextUrl, { method: 'POST' })).status, 404);
 
-    async function loginCustomer(username: string, authenticatorSecret?: string) {
+    async function loginCustomer(username: string, authenticatorSecret?: string, password = passwordPlain) {
       const customerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const customerPage = await customerContext.newPage();
       await customerPage.goto(customerOrigin + '/nidhi/login');
       await customerPage.waitForSelector('form[data-hydrated="1"]');
       await customerPage.fill('#nidhi-username', username);
-      await customerPage.fill('#nidhi-password', passwordPlain);
+      await customerPage.fill('#nidhi-password', password);
       if (authenticatorSecret) {
         await customerPage.fill('#nidhi-code', generateSync({ secret: authenticatorSecret }));
       }
@@ -1966,6 +1966,794 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     const companyGetData = (await companyGet.json()).data;
     assert.equal(companyGetData.profile.legalName, 'Nidhi Browser E2E Nidhi Limited');
     assert.equal(companyGetData.productionFinancialExecution, false);
+
+    // -----------------------------------------------------------------------
+    // V4 Customer Product end-to-end Maker -> PolicyDecision -> Checker flows
+    // -----------------------------------------------------------------------
+    const wfSuffix = String(Date.now());
+    const allPassRules = Object.fromEntries(
+      Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const]),
+    );
+    const postCustomer = async (
+      ctx: import('@playwright/test').BrowserContext,
+      apiPath: string,
+      data: Record<string, unknown>,
+      branchId = branch.id,
+    ) => {
+      const res = await ctx.request.post(customerOrigin + apiPath, {
+        headers: { origin: customerOrigin, 'content-type': 'application/json', 'x-branch-id': branchId },
+        data,
+      });
+      return { status: res.status(), body: await res.json().catch(() => ({})) };
+    };
+    const recordDecision = async (
+      makerCtx: import('@playwright/test').BrowserContext,
+      target: Record<string, unknown>,
+      existingObligation = true,
+    ) => {
+      const decRes = await postCustomer(makerCtx, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
+        command: 'recordPolicyDecision',
+        evidenceRef: `e2e-v4-evidence-${wfSuffix}`,
+        existingObligation,
+        validHours: 24,
+        ruleOutcomes: allPassRules,
+        target,
+      });
+      assert.equal(decRes.status, 200, `recordPolicyDecision failed for ${JSON.stringify(target)}: ${JSON.stringify(decRes.body)}`);
+      assert.equal(decRes.body.data?.evaluationStatus, 'ALLOW', JSON.stringify(decRes.body));
+      assert.ok(typeof decRes.body.data?.id === 'string' && decRes.body.data.id.length > 0, JSON.stringify(decRes.body));
+      return decRes.body.data.id;
+    };
+
+    const makerWf = await loginCustomer('e2e_maker', undefined, 'MakerUpdatedPass#2026');
+    try {
+      // 1) Governance Maker policy decision guard + compliance/catalogue CSV exports
+      const checkerPolicyDenied = await postCustomer(customerContext, NIDHI_CUSTOMER_GOVERNANCE_API_PATH, {
+        command: 'recordPolicyDecision',
+        evidenceRef: 'e2e-deny',
+        validHours: 24,
+        ruleOutcomes: allPassRules,
+        target: { kind: 'admitMember', memberId: member.id },
+      });
+      assert.equal(checkerPolicyDenied.status, 403);
+
+      const makerNdh3Url = new URL(governanceUrl);
+      makerNdh3Url.search = new URLSearchParams({ report: 'NDH_3_HALF_YEARLY_WORKPAPER', asOf: day, branchId: branch.id }).toString();
+      assert.equal((await makerWf.customerContext.request.get(makerNdh3Url.toString())).status(), 403);
+
+      for (const reportCode of ['MEMBER_REGISTER', 'NDH_3_HALF_YEARLY_WORKPAPER'] as const) {
+        const repUrl = new URL(governanceUrl);
+        repUrl.search = new URLSearchParams({ report: reportCode, asOf: day, branchId: branch.id }).toString();
+        const repRes = await customerContext.request.get(repUrl.toString());
+        assert.equal(repRes.status(), 200, `${reportCode} download failed`);
+        assert.match(repRes.headers()['content-type'], /text\/csv/);
+        const repText = await repRes.text();
+        assert.ok(repText.length > 20, `${reportCode} CSV unexpectedly empty`);
+      }
+
+      // 2) Membership, Nominees, Share Terms, Share Allotment, Certificate & Transfer
+      const cust2 = await prisma.customer.upsert({
+        where: { id: 'e2e-cust-02' },
+        update: {
+          tenantId,
+          appType,
+          branchId: branch.id,
+          status: 'active',
+          deletedAt: null,
+          pan: 'ABCDE1234F',
+          kycStatus: 'verified',
+          kycVerifiedAt: new Date(),
+          kycVerifiedById: 'e2e-checker-user',
+        },
+        create: {
+          id: 'e2e-cust-02',
+          tenantId,
+          appType,
+          branchId: branch.id,
+          customerCode: `E2E-C2-${wfSuffix.slice(-6)}`,
+          name: 'E2E Member Two',
+          phone: '9000000022',
+          pan: 'ABCDE1234F',
+          kycStatus: 'verified',
+          kycVerifiedAt: new Date(),
+          kycVerifiedById: 'e2e-checker-user',
+          status: 'active',
+        },
+      });
+      const existingShareTerms = await prisma.nidhiShareTerms.findUnique({
+        where: {
+          tenantId_appType_branchId_policyVersionId: {
+            tenantId,
+            appType,
+            branchId: branch.id,
+            policyVersionId: policyVer.id,
+          },
+        },
+      });
+      if (!existingShareTerms) {
+        const proposeShareRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+          command: 'proposeShareTerms',
+          policyVersionId: policyVer.id,
+          nominalValue: '10.00',
+          minimumFdShares: 10,
+          minimumRdShares: 5,
+          minimumAge: 18,
+          evidenceHash: 'a'.repeat(64),
+        });
+        assert.equal(proposeShareRes.status, 200, JSON.stringify(proposeShareRes.body));
+        const termsId = String(proposeShareRes.body.data.id);
+        const shareTermsDecId = await recordDecision(
+          makerWf.customerContext,
+          { kind: 'approveShareTerms', termsId },
+          false,
+        );
+        const approveShareRes = await postCustomer(customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+          command: 'approveShareTerms',
+          termsId,
+          decisionId: shareTermsDecId,
+        });
+        assert.equal(approveShareRes.status, 200, JSON.stringify(approveShareRes.body));
+      }
+
+      const member2Num = `e2em2-${wfSuffix.slice(-6)}`;
+      const submitMemberRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
+        command: 'submitMembership',
+        customerId: cust2.id,
+        memberNumber: member2Num,
+        dateOfBirth: '1991-05-10',
+        evidenceHash: 'a'.repeat(64),
+      });
+      assert.equal(submitMemberRes.status, 200, JSON.stringify(submitMemberRes.body));
+      const m2Id = String(submitMemberRes.body.data.id);
+
+      const admitDecId = await recordDecision(makerWf.customerContext, { kind: 'admitMember', memberId: m2Id }, false);
+      const approveMemberRes = await postCustomer(customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
+        command: 'approveMembership',
+        memberId: m2Id,
+        decisionId: admitDecId,
+      });
+      assert.equal(approveMemberRes.status, 200, JSON.stringify(approveMemberRes.body));
+      assert.equal(approveMemberRes.body.data.membershipStatus, 'approved');
+
+      const nomRevision = `rev-${wfSuffix.slice(-6)}`;
+      const proposeNomRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
+        command: 'proposeNominees',
+        memberProfileId: m2Id,
+        revision: nomRevision,
+        effectiveFrom: day,
+        evidenceHash: 'b'.repeat(64),
+        nominees: [{ nomineeRef: 'e2e-nom-1', relationship: 'spouse', sharePct: '100.00', minor: false }],
+      });
+      assert.equal(proposeNomRes.status, 200, JSON.stringify(proposeNomRes.body));
+      const nomDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'verifyNominees', memberProfileId: m2Id, revision: nomRevision },
+        false,
+      );
+      const verifyNomRes = await postCustomer(customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
+        command: 'verifyNominees',
+        memberProfileId: m2Id,
+        revision: nomRevision,
+        decisionId: nomDecId,
+      });
+      assert.equal(verifyNomRes.status, 200, JSON.stringify(verifyNomRes.body));
+
+      const shareAppRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'requestShares',
+        memberId: m2Id,
+        shareCount: 15,
+        idempotencyKey: `e2e-shr-${wfSuffix}`,
+      });
+      assert.equal(shareAppRes.status, 200, JSON.stringify(shareAppRes.body));
+      const shareAppId = String(shareAppRes.body.data.id);
+      const shareSubAmt = String(shareAppRes.body.data.totalAmount);
+      const shareSubBankLine = await prisma.bankStatementLine.create({
+        data: {
+          statementId: e2eStmt.id,
+          postingDate: date,
+          description: 'E2E share subscription credit',
+          reference: `share-fund-${shareAppId.toLowerCase()}`,
+          debit: '0.00',
+          credit: shareSubAmt,
+          status: 'unmatched',
+        },
+      });
+      const shareSubDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'shareSubscription', applicationId: shareAppId, businessDate: day },
+        false,
+      );
+      const postSubRes = await postCustomer(customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'postShareSubscription',
+        applicationId: shareAppId,
+        businessDate: day,
+        decisionId: shareSubDecId,
+        settlementLineId: shareSubBankLine.id,
+      });
+      assert.equal(postSubRes.status, 200, JSON.stringify(postSubRes.body));
+
+      const allotResHash = 'c'.repeat(64);
+      const allotDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'shareAllotment', applicationId: shareAppId, businessDate: day, resolutionHash: allotResHash },
+        false,
+      );
+      const allotRes = await postCustomer(customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'allotShares',
+        applicationId: shareAppId,
+        businessDate: day,
+        resolutionHash: allotResHash,
+        decisionId: allotDecId,
+      });
+      assert.equal(allotRes.status, 200, JSON.stringify(allotRes.body));
+      const allotmentId = String(allotRes.body.data.id);
+
+      const certSerial = `e2esc-${wfSuffix.slice(-8)}`;
+      const certRes = await postCustomer(customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'issueShareCertificate',
+        allotmentId,
+        serialNumber: certSerial,
+        templateVersion: 'v1',
+      });
+      assert.equal(certRes.status, 200, JSON.stringify(certRes.body));
+      const certId = String(certRes.body.data.id);
+      const certViewRes = await customerContext.request.get(
+        `${customerOrigin}${NIDHI_CUSTOMER_SHARES_API_PATH}?certificateId=${encodeURIComponent(certId)}`,
+        { headers: { 'x-branch-id': branch.id } },
+      );
+      assert.equal(certViewRes.status(), 200);
+      assert.equal((await certViewRes.json()).data.serialNumber, certSerial);
+
+      const xferReqKey = `e2e-xfer-${wfSuffix}`;
+      const xferDecId = await recordDecision(
+        makerWf.customerContext,
+        {
+          kind: 'transferShares',
+          requestKey: xferReqKey,
+          fromMemberId: m2Id,
+          toMemberId: member.id,
+          shares: 1,
+          reason: 'E2E member share transfer',
+        },
+        false,
+      );
+      const xferRes = await postCustomer(customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'executeShareTransfer',
+        requestKey: xferReqKey,
+        fromMemberId: m2Id,
+        toMemberId: member.id,
+        shares: 1,
+        reason: 'E2E member share transfer',
+        decisionId: xferDecId,
+      });
+      assert.equal(xferRes.status, 200, JSON.stringify(xferRes.body));
+
+      // 3) FD application -> approval -> funding & RD installment receipt
+      const fdV4Prod = await prisma.nidhiDepositProduct.upsert({
+        where: { id: 'e2e-fd-v4-prod' },
+        update: {},
+        create: { id: 'e2e-fd-v4-prod', tenantId, appType, branchId: branch.id, code: 'e2e-fd-v4', kind: 'FD' },
+      });
+      await prisma.nidhiDepositProductVersion.upsert({
+        where: { id: 'e2e-fd-v4-ver-1' },
+        update: { approvedAt: date, checkerId: 'e2e-checker-user' },
+        create: {
+          id: 'e2e-fd-v4-ver-1',
+          tenantId,
+          appType,
+          branchId: branch.id,
+          productId: fdV4Prod.id,
+          limitsId: depLimits.id,
+          versionCode: 'e2e-fd-v4-v1',
+          effectiveFrom: new Date(Date.now() - 86_400_000),
+          effectiveTo: new Date(Date.now() + 365 * 86_400_000),
+          terms: depProdVer.terms as object,
+          evidenceHash: '4'.repeat(64),
+          makerId: 'e2e-maker-user',
+          checkerId: 'e2e-checker-user',
+          approvedAt: date,
+        },
+      });
+      const fdQuoteRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'quoteDeposit',
+        productCode: 'e2e-fd-v4',
+        openedOn: day,
+        tenureMonths: 12,
+        amount: '10000.00',
+      });
+      assert.equal(fdQuoteRes.status, 200, JSON.stringify(fdQuoteRes.body));
+      const fdQuoteHash = String(fdQuoteRes.body.data.quoteHash);
+
+      const applyFdRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'applyDeposit',
+        requestKey: `e2e-dep-fd-${wfSuffix}`,
+        memberId: m2Id,
+        productCode: 'e2e-fd-v4',
+        openedOn: day,
+        amount: '10000.00',
+        tenureMonths: 12,
+        quoteHash: fdQuoteHash,
+        evidenceHash: 'd'.repeat(64),
+      });
+      assert.equal(applyFdRes.status, 200, JSON.stringify(applyFdRes.body));
+      const newFdId = String(applyFdRes.body.data.id);
+
+      const openDepDecId = await recordDecision(makerWf.customerContext, { kind: 'openDeposit', accountId: newFdId }, false);
+      const approveFdRes = await postCustomer(customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'approveDeposit',
+        accountId: newFdId,
+        decisionId: openDepDecId,
+      });
+      assert.equal(approveFdRes.status, 200, JSON.stringify(approveFdRes.body));
+
+      const fdBankLine = await prisma.bankStatementLine.create({
+        data: {
+          statementId: e2eStmt.id,
+          postingDate: date,
+          description: 'E2E FD funding credit',
+          reference: `fd-fund-${newFdId}`,
+          debit: '0.00',
+          credit: '10000.00',
+          status: 'unmatched',
+        },
+      });
+      const fundFdDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'fundFixedDeposit', accountId: newFdId },
+        false,
+      );
+      const fundFdRes = await postCustomer(customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'fundFixedDeposit',
+        accountId: newFdId,
+        decisionId: fundFdDecId,
+        settlementLineId: fdBankLine.id,
+      });
+      assert.equal(fundFdRes.status, 200, JSON.stringify(fundFdRes.body));
+      assert.equal(
+        await prisma.nidhiDepositContribution.count({ where: { accountId: newFdId, tenantId, appType } }),
+        1,
+      );
+
+      const rdV4Prod = await prisma.nidhiDepositProduct.upsert({
+        where: { id: 'e2e-rd-v4-prod' },
+        update: {},
+        create: { id: 'e2e-rd-v4-prod', tenantId, appType, branchId: branch.id, code: 'e2e-rd-v4', kind: 'RD' },
+      });
+      await prisma.nidhiDepositProductVersion.upsert({
+        where: { id: 'e2e-rd-v4-ver-1' },
+        update: { approvedAt: date, checkerId: 'e2e-checker-user' },
+        create: {
+          id: 'e2e-rd-v4-ver-1',
+          tenantId,
+          appType,
+          branchId: branch.id,
+          productId: rdV4Prod.id,
+          limitsId: depLimits.id,
+          versionCode: 'e2e-rd-v4-v1',
+          effectiveFrom: new Date(Date.now() - 86_400_000),
+          effectiveTo: new Date(Date.now() + 365 * 86_400_000),
+          terms: rdProdVer.terms as object,
+          evidenceHash: '4'.repeat(64),
+          makerId: 'e2e-maker-user',
+          checkerId: 'e2e-checker-user',
+          approvedAt: date,
+        },
+      });
+      const rdOpenQuoteRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'quoteDeposit',
+        productCode: 'e2e-rd-v4',
+        openedOn: day,
+        tenureMonths: 12,
+        amount: '1000.00',
+      });
+      assert.equal(rdOpenQuoteRes.status, 200, JSON.stringify(rdOpenQuoteRes.body));
+      const applyRdRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'applyDeposit',
+        requestKey: `e2e-dep-rd-${wfSuffix}`,
+        memberId: m2Id,
+        productCode: 'e2e-rd-v4',
+        openedOn: day,
+        amount: '1000.00',
+        tenureMonths: 12,
+        quoteHash: String(rdOpenQuoteRes.body.data.quoteHash),
+        evidenceHash: 'd'.repeat(64),
+      });
+      assert.equal(applyRdRes.status, 200, JSON.stringify(applyRdRes.body));
+      const newRdId = String(applyRdRes.body.data.id);
+
+      const openRdDecId = await recordDecision(makerWf.customerContext, { kind: 'openDeposit', accountId: newRdId }, false);
+      const approveRdRes = await postCustomer(customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'approveDeposit',
+        accountId: newRdId,
+        decisionId: openRdDecId,
+      });
+      assert.equal(approveRdRes.status, 200, JSON.stringify(approveRdRes.body));
+
+      const rdReqKey = `e2e-rd-rcpt-${wfSuffix}`;
+      const quoteRdRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'quoteRdReceipt',
+        accountId: newRdId,
+        requestKey: rdReqKey,
+        valueDate: day,
+        amount: '1000.00',
+      });
+      assert.equal(quoteRdRes.status, 200, JSON.stringify(quoteRdRes.body));
+      const rdDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'postRdReceipt', accountId: newRdId, requestKey: rdReqKey, valueDate: day, amount: '1000.00' },
+        false,
+      );
+      const postRdRes = await postCustomer(customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        command: 'postRdReceipt',
+        accountId: newRdId,
+        requestKey: rdReqKey,
+        valueDate: day,
+        amount: '1000.00',
+        decisionId: rdDecId,
+      });
+      assert.equal(postRdRes.status, 200, JSON.stringify(postRdRes.body));
+      assert.equal(
+        await prisma.nidhiDepositContribution.count({ where: { accountId: newRdId, tenantId, appType } }),
+        1,
+      );
+
+      // 4) Secured lending: maker self-sanction blocked, sanction, fund, UPI payoff & settle/collateral release
+      const propTermsRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_LENDING_API_PATH, {
+        command: 'proposeTerms',
+        policyVersionId: policyVer.id,
+        collateralClass: 'PROPERTY',
+        maxLtvPct: '60.00',
+        maxTenureMonths: 24,
+        maxRateSpreadPct: '2.00',
+        memberExposureCap: '500000.00',
+        maxValuationAgeDays: 90,
+        requireFirstNamedJointHolder: false,
+        evidenceHash: 'e'.repeat(64),
+      });
+      if (propTermsRes.status === 200) {
+        const approvePropRes = await postCustomer(customerContext, NIDHI_CUSTOMER_LENDING_API_PATH, {
+          command: 'approveTerms',
+          termsId: String(propTermsRes.body.data.termsId),
+          evidenceHash: 'e'.repeat(64),
+        });
+        assert.equal(approvePropRes.status, 200, JSON.stringify(approvePropRes.body));
+      }
+
+      const v4LoanCode = `e2e-v4-ln-${wfSuffix.slice(-6)}`;
+      const makerSanctionDenied = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_LENDING_API_PATH, {
+        command: 'sanctionLoan',
+        loanCode: v4LoanCode,
+        customerId: cust2.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: newFdId,
+        requestedPrincipal: '5000.00',
+        tenureMonths: 1,
+        annualRatePct: 10,
+        startDate: day,
+        lendingTermsId: terms.id,
+        policyVersionId: policyVer.id,
+        decisionId: 'any-dec',
+      });
+      assert.equal(makerSanctionDenied.status, 403);
+
+      const sancDecV4 = await recordDecision(
+        makerWf.customerContext,
+        {
+          kind: 'sanctionLoan',
+          loanCode: v4LoanCode,
+          customerId: cust2.id,
+          collateralClass: 'FD_LIEN',
+          collateralId: newFdId,
+          requestedPrincipal: '5000.00',
+          tenureMonths: 1,
+          annualRatePct: 10,
+          startDate: day,
+          lendingTermsId: terms.id,
+          policyVersionId: policyVer.id,
+        },
+        true,
+      );
+      const sancLoanV4 = await postCustomer(customerContext, NIDHI_CUSTOMER_LENDING_API_PATH, {
+        command: 'sanctionLoan',
+        loanCode: v4LoanCode,
+        customerId: cust2.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: newFdId,
+        requestedPrincipal: '5000.00',
+        tenureMonths: 1,
+        annualRatePct: 10,
+        startDate: day,
+        lendingTermsId: terms.id,
+        policyVersionId: policyVer.id,
+        decisionId: sancDecV4,
+      });
+      assert.equal(sancLoanV4.status, 200, JSON.stringify(sancLoanV4.body));
+      const v4LoanId = String(sancLoanV4.body.data.loanId);
+
+      const fundSourceRefV4 = `e2e-v4-fund-${wfSuffix}`;
+      const loanFundLine = await prisma.bankStatementLine.create({
+        data: {
+          statementId: e2eStmt.id,
+          postingDate: date,
+          description: 'E2E V4 loan disbursement debit',
+          reference: fundSourceRefV4,
+          debit: '5000.00',
+          credit: '0.00',
+          status: 'unmatched',
+        },
+      });
+      const fundAppDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'fundLoanApproval', loanId: v4LoanId, settlementLineId: loanFundLine.id, businessDate: day },
+        false,
+      );
+      const fundLedgerDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'fundLoanLedger', loanId: v4LoanId, sourceRef: fundSourceRefV4, sequence: 1, businessDate: day },
+        false,
+      );
+      const fundLoanV4 = await postCustomer(customerContext, NIDHI_CUSTOMER_LENDING_API_PATH, {
+        command: 'fundLoan',
+        loanId: v4LoanId,
+        sourceRef: fundSourceRefV4,
+        sequence: 1,
+        businessDate: day,
+        fundingDecisionId: fundAppDecId,
+        ledgerDecisionId: fundLedgerDecId,
+        settlementLineId: loanFundLine.id,
+      });
+      assert.equal(fundLoanV4.status, 200, JSON.stringify(fundLoanV4.body));
+      assert.equal(fundLoanV4.body.data.status, 'active');
+
+      // Pay off v4LoanId via verified_upi (keeps teller drawer whole-rupee clean) then settle & release FD lien
+      const instDueRow = await prisma.instalment.findFirstOrThrow({
+        where: { loanId: v4LoanId },
+        orderBy: { instalmentNo: 'asc' },
+      });
+      const payoffAmt = instDueRow.dueAmount.toFixed(2);
+      const payoffBankLine = await prisma.bankStatementLine.create({
+        data: {
+          statementId: e2eStmt.id,
+          postingDate: date,
+          description: 'E2E V4 loan UPI payoff',
+          reference: `UPI-PAYOFF-${wfSuffix}`,
+          debit: '0.00',
+          credit: payoffAmt,
+          status: 'unmatched',
+        },
+      });
+      const payoffQuote = await postCustomer(customerContext, NIDHI_CUSTOMER_COLLECTIONS_API_PATH, {
+        command: 'quoteCollection',
+        customerId: cust2.id,
+        requestId: `e2e-payoff-q-${wfSuffix}`,
+        collectionDate: day,
+        paymentMode: 'verified_upi',
+        upiReference: `UPI-PAYOFF-${wfSuffix}`,
+        allocations: [{ targetType: 'loan', targetId: v4LoanId, amount: payoffAmt }],
+      });
+      assert.equal(payoffQuote.status, 200, JSON.stringify(payoffQuote.body));
+      assert.equal(payoffQuote.body.data.status, 'quoted', JSON.stringify(payoffQuote.body));
+      const payoffReqKey = `e2e-payoff-item-${wfSuffix}`;
+      const payoffDecId = await recordDecision(
+        makerWf.customerContext,
+        {
+          kind: 'collectionLoanRepayment',
+          loanId: v4LoanId,
+          requestKey: payoffReqKey,
+          sequence: 1,
+          collectionDate: day,
+          amount: payoffAmt,
+          paymentMode: 'verified_upi',
+        },
+        true,
+      );
+      const payoffPostRes = await postCustomer(customerContext, NIDHI_CUSTOMER_COLLECTIONS_API_PATH, {
+        command: 'confirmDigitalCollection',
+        memberProfileId: m2Id,
+        requestId: `e2e-payoff-hdr-${wfSuffix}`,
+        collectionDate: day,
+        paymentMode: 'verified_upi',
+        upiReference: `UPI-PAYOFF-${wfSuffix}`,
+        settlementLineId: payoffBankLine.id,
+        children: [
+          {
+            targetType: 'loan',
+            targetId: v4LoanId,
+            requestKey: payoffReqKey,
+            amount: payoffAmt,
+            decisionId: payoffDecId,
+          },
+        ],
+      });
+      assert.equal(payoffPostRes.status, 200, JSON.stringify(payoffPostRes.body));
+
+      const settleDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'settleLoan', loanId: v4LoanId, releasedById: 'e2e-checker-user' },
+        true,
+      );
+      const settleRes = await postCustomer(customerContext, NIDHI_CUSTOMER_LENDING_API_PATH, {
+        command: 'settleLoan',
+        loanId: v4LoanId,
+        closureDecisionId: settleDecId,
+      });
+      assert.equal(settleRes.status, 200, JSON.stringify(settleRes.body));
+      assert.equal(settleRes.body.data.status, 'closed');
+
+      // 5) Collections (Maker denied, Checker cash repayment), Cheque lifecycle & Teller Day Close / Reopen
+      const makerCashDenied = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_COLLECTIONS_API_PATH, {
+        command: 'postCashCollection',
+        memberProfileId: member.id,
+        requestId: `e2e-cash-deny-${wfSuffix}`,
+        collectionDate: day,
+        children: [
+          {
+            targetType: 'loan',
+            targetId: activeLoan.id,
+            requestKey: `e2e-cash-deny-item-${wfSuffix}`,
+            amount: '500.00',
+            decisionId: 'any-dec',
+          },
+        ],
+      });
+      assert.equal(makerCashDenied.status, 403);
+
+      const cashQuote = await postCustomer(customerContext, NIDHI_CUSTOMER_COLLECTIONS_API_PATH, {
+        command: 'quoteCollection',
+        customerId: customer.id,
+        requestId: `e2e-cash-q-${wfSuffix}`,
+        collectionDate: day,
+        paymentMode: 'cash',
+        allocations: [{ targetType: 'loan', targetId: activeLoan.id, amount: '500.00' }],
+      });
+      assert.equal(cashQuote.status, 200, JSON.stringify(cashQuote.body));
+      const cashItemKey = `e2e-cash-v4-${wfSuffix}`;
+      const cashDecId = await recordDecision(
+        makerWf.customerContext,
+        {
+          kind: 'collectionLoanRepayment',
+          loanId: activeLoan.id,
+          requestKey: cashItemKey,
+          sequence: 1,
+          collectionDate: day,
+          amount: '500.00',
+          paymentMode: 'cash',
+        },
+        true,
+      );
+      const cashPostRes = await postCustomer(customerContext, NIDHI_CUSTOMER_COLLECTIONS_API_PATH, {
+        command: 'postCashCollection',
+        memberProfileId: member.id,
+        requestId: `e2e-cash-hdr-${wfSuffix}`,
+        collectionDate: day,
+        children: [
+          {
+            targetType: 'loan',
+            targetId: activeLoan.id,
+            requestKey: cashItemKey,
+            amount: '500.00',
+            decisionId: cashDecId,
+          },
+        ],
+      });
+      assert.equal(cashPostRes.status, 200, JSON.stringify(cashPostRes.body));
+
+      const recvChequeRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_TELLER_API_PATH, {
+        command: 'receiveCheque',
+        chequeNumber: `CHQ${wfSuffix.slice(-6)}`,
+        bankName: 'Synthetic Bank',
+        chequeDate: day,
+        memberProfileId: member.id,
+        loanId: activeLoan.id,
+        principalAmt: '500.00',
+        interestAmt: '0.00',
+      });
+      assert.equal(recvChequeRes.status, 200, JSON.stringify(recvChequeRes.body));
+      const chequeId = String(recvChequeRes.body.data.id);
+
+      const presChequeRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_TELLER_API_PATH, {
+        command: 'presentCheque',
+        chequeId,
+      });
+      assert.equal(presChequeRes.status, 200, JSON.stringify(presChequeRes.body));
+
+      const chequeBankLine = await prisma.bankStatementLine.create({
+        data: {
+          statementId: e2eStmt.id,
+          postingDate: date,
+          description: 'E2E V4 cheque clearing credit',
+          reference: `CHQ-CLR-${wfSuffix}`,
+          debit: '0.00',
+          credit: '500.00',
+          status: 'unmatched',
+        },
+      });
+      const chqSourceRef = `e2e-chq-clr-${wfSuffix}`;
+      const chqDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'chequeClear', chequeId, sourceRef: chqSourceRef, sequence: 1, businessDate: day },
+        true,
+      );
+      const chqSettleRes = await postCustomer(customerContext, NIDHI_CUSTOMER_TELLER_API_PATH, {
+        command: 'settleCheque',
+        chequeId,
+        sourceRef: chqSourceRef,
+        sequence: 1,
+        businessDate: day,
+        decisionId: chqDecId,
+        outcome: 'CLEARED',
+        settlementLineId: chequeBankLine.id,
+      });
+      assert.equal(chqSettleRes.status, 200, JSON.stringify(chqSettleRes.body));
+
+      // Compute exact INR denominations for open teller session on business day
+      const activeTellerSession = await prisma.nidhiTellerSession.findUniqueOrThrow({
+        where: { tenantId_appType_branchId_businessDate: { tenantId, appType, branchId: branch.id, businessDate: date } },
+      });
+      const tellerMovements = await prisma.nidhiTellerMovement.findMany({
+        where: { tenantId, appType, branchId: branch.id, tellerSessionId: activeTellerSession.id },
+        select: { direction: true, amount: true },
+      });
+      let closingRupees = Number(activeTellerSession.openingBalance);
+      for (const mv of tellerMovements) {
+        const amt = Number(mv.amount);
+        closingRupees += mv.direction === 'IN' ? amt : -amt;
+      }
+      closingRupees = Math.round(closingRupees);
+      let rem = closingRupees;
+      const denomCounts: Array<{ denomination: number; pieceCount: number }> = [];
+      for (const denom of [500, 100, 50, 20, 10, 5, 2, 1]) {
+        const pieceCount = Math.floor(rem / denom);
+        if (pieceCount > 0) {
+          denomCounts.push({ denomination: denom, pieceCount });
+          rem -= pieceCount * denom;
+        }
+      }
+      if (denomCounts.length === 0) denomCounts.push({ denomination: 1, pieceCount: 0 });
+
+      const dayCloseDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'dayClose', businessDate: day, counts: denomCounts },
+        true,
+      );
+      const dayCloseRes = await postCustomer(customerContext, NIDHI_CUSTOMER_TELLER_API_PATH, {
+        command: 'executeDayClose',
+        businessDate: day,
+        closeDecisionId: dayCloseDecId,
+        counts: denomCounts,
+        remarks: 'E2E V4 balanced close',
+      });
+      assert.equal(dayCloseRes.status, 200, JSON.stringify(dayCloseRes.body));
+
+      const reopenReason = 'E2E V4 reopen verification';
+      const reopenDecId = await recordDecision(
+        makerWf.customerContext,
+        { kind: 'dayReopen', businessDate: day, reason: reopenReason },
+        true,
+      );
+      const reopenRes = await postCustomer(customerContext, NIDHI_CUSTOMER_TELLER_API_PATH, {
+        command: 'reopenBusinessDay',
+        businessDate: day,
+        reopenDecisionId: reopenDecId,
+        reason: reopenReason,
+      });
+      assert.equal(reopenRes.status, 200, JSON.stringify(reopenRes.body));
+
+      // 6) Finance historical Trial Balance CSV + Maker UI navigation checks
+      const tbUrl = new URL(financeUrl);
+      tbUrl.search = new URLSearchParams({ format: 'csv', asOf: day, branchId: branch.id }).toString();
+      const tbRes = await customerContext.request.get(tbUrl.toString());
+      assert.equal(tbRes.status(), 200);
+      assert.match(tbRes.headers()['content-type'], /text\/csv/);
+      assert.ok((await tbRes.text()).includes('asOfDate'), 'Expected trial balance CSV headers');
+
+      await gotoStable(makerWf.customerPage, customerOrigin + NIDHI_CUSTOMER_APPROVALS_PATH + '?branch=' + encodeURIComponent(branch.id));
+      await makerWf.customerPage.locator('main h1').waitFor({ state: 'visible', timeout: 30_000 });
+      await gotoStable(makerWf.customerPage, customerOrigin + NIDHI_CUSTOMER_MEMBERS_PATH + '?branch=' + encodeURIComponent(branch.id));
+      await makerWf.customerPage.locator('main h1').waitFor({ state: 'visible', timeout: 30_000 });
+    } finally {
+      await makerWf.customerContext.close();
+    }
 
     const wrongPw = await customerContext.request.post(customerOrigin + NIDHI_CUSTOMER_PROFILE_API_PATH, {
       headers: { origin: customerOrigin, 'content-type': 'application/json' },

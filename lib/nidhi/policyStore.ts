@@ -55,8 +55,15 @@ export async function assertSandboxPolicyAuthority(tx: Tx, actor: NidhiPolicyAct
     throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
   }
   const branch = await tx.branch.findFirst({
-    where: { id: branchId, tenantId, status: 'active', deletedAt: null,
-      ...(role === 'superadmin' ? { superadminId: userId } : {}) },
+    where: {
+      id: branchId,
+      tenantId,
+      status: 'active',
+      deletedAt: null,
+      ...(role === 'superadmin'
+        ? { OR: [{ superadminId: userId }, ...(user.branchId ? [{ id: user.branchId }] : [])] }
+        : {}),
+    },
     select: { enabledModules: true },
   });
   const grant = await tx.userBranchModule.findUnique({

@@ -3,7 +3,8 @@ import prisma from '@/lib/db';
 import { type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
-import { assertSandboxPolicyAuthority, sandboxPolicyReviewerRole, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
+import { resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
+import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 
 export type NidhiReportCategory =
   | 'MEMBERS_AND_SHARES'
@@ -230,9 +231,6 @@ export async function proposeNidhiStatutoryInput(
 ) {
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'make');
-    if (sandboxPolicyReviewerRole(actor.userId) !== 'maker') {
-      throw new Error('NIDHI_POLICY_MAKER_REQUIRED');
-    }
     if (!/^[a-f0-9]{64}$/i.test(input.evidenceHash)) {
       throw new Error('NIDHI_STATUTORY_EVIDENCE_HASH_REQUIRED');
     }
@@ -266,9 +264,6 @@ export async function approveNidhiStatutoryInput(
 ) {
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'check');
-    if (sandboxPolicyReviewerRole(actor.userId) !== 'checker') {
-      throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
-    }
     const existing = await tx.nidhiStatutoryInput.findFirst({
       where: { id: statutoryInputId, tenantId: actor.tenantId, appType: actor.appType },
     });
@@ -543,13 +538,16 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
   asOfDate: string,
   matrix?: NidhiPostingMatrix,
 ) {
-  if (actor.appType !== NIDHI_APP_TYPE || actor.role !== 'superadmin' || sandboxPolicyReviewerRole(actor.userId) !== 'checker') {
+  if (actor.appType !== NIDHI_APP_TYPE || actor.role !== 'superadmin') {
     throw new Error('NIDHI_ENTITY_COMPLIANCE_FORBIDDEN');
   }
   const now = new Date();
   const asOfDt = new Date(`${asOfDate}T00:00:00.000Z`);
 
   return prisma.$transaction(async (tx) => {
+    if ((await resolveNidhiAuthorityRoleInTx(tx, actor)) !== 'checker') {
+      throw new Error('NIDHI_ENTITY_COMPLIANCE_FORBIDDEN');
+    }
     const asOfEndOfDay = new Date(asOfDt.getTime() + 86_399_999);
     const [memberCount, policyVersion, approvedInput, candidateLoans, effectiveLoanEvents, anyFundedLoanRefs] =
       await Promise.all([

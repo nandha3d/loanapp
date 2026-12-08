@@ -12,7 +12,7 @@ import {
 import { nidhiApprovalIntentRef } from '@/lib/nidhi/approvalIntent';
 import { postNidhiLoanRepaymentInTx } from '@/lib/nidhi/collections';
 import { requireNidhiMember } from '@/lib/nidhi/membership/members';
-import { sandboxPolicyReviewerRole, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
+import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
 export type NidhiBusinessDayStatus = 'OPEN' | 'CLOSING' | 'EXCEPTION_REVIEW' | 'CLOSED';
@@ -514,9 +514,7 @@ export async function executeNidhiBusinessDayCloseInTx(
   },
 ) {
   const { tenantId, appType, branchId, userId } = actor;
-  if (sandboxPolicyReviewerRole(userId) !== 'checker') {
-    throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
-  }
+  await assertSandboxPolicyAuthority(tx, actor, 'check');
   const day = sandboxLedgerBusinessDay(input.businessDate);
 
   const existingClose = await tx.dayClosingLog.findFirst({
@@ -681,9 +679,7 @@ export async function approveNidhiCashVarianceAndCloseInTx(
 ) {
   const { tenantId, appType, branchId, userId } = actor;
   if (appType !== NIDHI_APP_TYPE || !branchId) throw new Error('NIDHI_INVALID_TELLER_SCOPE');
-  if (sandboxPolicyReviewerRole(userId) !== 'checker') {
-    throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
-  }
+  await assertSandboxPolicyAuthority(tx, actor, 'check');
   if (!input.remarks.trim()) throw new Error('NIDHI_CASH_VARIANCE_REMARKS_REQUIRED');
   const day = sandboxLedgerBusinessDay(input.businessDate);
 
@@ -813,9 +809,7 @@ export async function reopenNidhiBusinessDayInTx(
 ) {
   const { tenantId, appType, branchId, userId } = actor;
   if (appType !== NIDHI_APP_TYPE || !branchId) throw new Error('NIDHI_INVALID_TELLER_SCOPE');
-  if (sandboxPolicyReviewerRole(userId) !== 'checker') {
-    throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
-  }
+  await assertSandboxPolicyAuthority(tx, actor, 'check');
   if (!input.reason.trim()) throw new Error('NIDHI_DAY_REOPEN_REASON_REQUIRED');
   const day = sandboxLedgerBusinessDay(input.businessDate);
 

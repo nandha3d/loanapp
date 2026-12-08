@@ -15,7 +15,7 @@ import {
 import { requireNidhiMember } from './membership/members';
 import { nidhiApprovalIntentRef } from './approvalIntent';
 import { NIDHI_APP_TYPE } from './edition';
-import { assertSandboxPolicyAuthority, sandboxPolicyReviewerRole, type NidhiPolicyActor } from './policyStore';
+import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
 import {
   lockSandboxLedger,
   nidhiPostingIntentRef,
@@ -271,9 +271,6 @@ export async function proposeNidhiLendingPolicyTerms(
 ) {
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'make');
-    if (sandboxPolicyReviewerRole(actor.userId) !== 'maker') {
-      throw new Error('NIDHI_POLICY_MAKER_REQUIRED');
-    }
     const version = await tx.nidhiPolicyVersion.findFirst({
       where: {
         id: input.policyVersionId,
@@ -314,9 +311,6 @@ export async function approveNidhiLendingPolicyTerms(
 ) {
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'check');
-    if (sandboxPolicyReviewerRole(actor.userId) !== 'checker') {
-      throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
-    }
     const existing = await tx.nidhiLendingPolicyTerms.findFirst({
       where: { id: termsId, tenantId: actor.tenantId, appType: actor.appType },
     });

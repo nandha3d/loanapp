@@ -319,7 +319,7 @@ export const dividendDeclarationSchema = z.object({
 type DividendInput = z.infer<typeof dividendDeclarationSchema>;
 type DividendTerms = Omit<DividendInput, 'termsDecisionId' | 'decisionId'>;
 
-async function computeNidhiDividendEntitlements(tx: Tx, actor: Actor, input: DividendTerms) {
+export async function computeNidhiDividendEntitlements(tx: Tx, actor: Actor, input: DividendTerms) {
   const recordDate = depositCalendarDay(input.recordDate);
   if (recordDate > sandboxLedgerBusinessDay(input.businessDate)) throw new Error('NIDHI_DIVIDEND_RECORD_DATE_INVALID');
   const rate = new DepositDecimal(input.dividendRatePct);
@@ -364,7 +364,7 @@ async function computeNidhiDividendEntitlements(tx: Tx, actor: Actor, input: Div
   return { eligibleShares, totalGross: totalGross.toFixed(2), entitlements };
 }
 
-function dividendTermsIntentRef(actor: Actor, terms: DividendTerms, entitlements: Awaited<ReturnType<typeof computeNidhiDividendEntitlements>>) {
+export function dividendTermsIntentRef(actor: Actor, terms: DividendTerms, entitlements: Awaited<ReturnType<typeof computeNidhiDividendEntitlements>>) {
   const { fyCode, resolutionRef, recordDate, businessDate, distributableProfit, dividendRatePct, statutoryCapPct, faceValue, evidenceHash } = terms;
   return nidhiApprovalIntentRef(actor, 'payDividend', resolutionRef, [
     fyCode, recordDate, businessDate, distributableProfit, dividendRatePct, statutoryCapPct, faceValue, evidenceHash,

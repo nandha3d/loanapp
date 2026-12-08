@@ -28,7 +28,13 @@ export default async function NidhiCustomerApprovalsPage({
         <h1>{label.customerNavApprovals}</h1>
         <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
       </header>
-      <CustomerApprovalsClient copy={label} language={language} data={data} />
+      <CustomerApprovalsClient
+        copy={label}
+        language={language}
+        activeBranchId={workspace.activeBranch.id}
+        reviewerRole={workspace.financialAuthority.reviewer}
+        data={data}
+      />
     </CustomerWorkspaceFrame>
   );
 }

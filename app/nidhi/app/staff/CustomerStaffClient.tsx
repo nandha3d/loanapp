@@ -283,6 +283,8 @@ export default function CustomerStaffClient({
             <label className="workspace-filter">
               <span className="sr-only">{copy.search}</span>
               <input
+                id="staff-search"
+                name="query"
                 type="search"
                 className="form-control"
                 value={query}
@@ -293,7 +295,7 @@ export default function CustomerStaffClient({
             </label>
             <label className="workspace-filter">
               <span className="sr-only">{copy.roleLabel}</span>
-              <select className="form-control" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label={copy.roleLabel}>
+              <select id="staff-role-filter" name="roleFilter" className="form-control" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label={copy.roleLabel}>
                 <option value="all">{copy.customerAllRoles}</option>
                 <option value="superadmin">{roleName('superadmin')}</option>
                 <option value="admin">{roleName('admin')}</option>
@@ -302,7 +304,7 @@ export default function CustomerStaffClient({
             </label>
             <label className="workspace-filter">
               <span className="sr-only">{copy.statusLabel}</span>
-              <select className="form-control" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={copy.statusLabel}>
+              <select id="staff-status-filter" name="statusFilter" className="form-control" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={copy.statusLabel}>
                 <option value="all">{copy.customerAllStatuses}</option>
                 <option value="active">{copy.customerStatusActive}</option>
                 <option value="inactive">{copy.customerStatusInactive}</option>

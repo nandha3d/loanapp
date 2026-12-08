@@ -439,14 +439,21 @@ async function requireNidhiBranchContext(
   if (!user || user.role !== claims.role) return { response: fail('Unauthorized', 401) };
 
   const branchId = user.role === 'superadmin'
-    ? requestedBranchId ?? await resolveScopeBranchId({ ...claims, branchId: user.branchId }, null)
+    ? requestedBranchId ?? (await resolveScopeBranchId({ ...claims, branchId: user.branchId }, null)) ?? user.branchId
     : user.branchId;
   if (!branchId || (requestedBranchId && requestedBranchId !== branchId)) {
     return { response: fail('NIDHI_SCOPE_DENIED', 403) };
   }
   const branch = await prisma.branch.findFirst({
-    where: { id: branchId, tenantId: claims.tenantId, status: 'active', deletedAt: null,
-      ...(user.role === 'superadmin' ? { superadminId: claims.userId } : {}) },
+    where: {
+      id: branchId,
+      tenantId: claims.tenantId,
+      status: 'active',
+      deletedAt: null,
+      ...(user.role === 'superadmin'
+        ? { OR: [{ superadminId: claims.userId }, ...(user.branchId ? [{ id: user.branchId }] : [])] }
+        : {}),
+    },
     select: { id: true },
   });
   const { getUserModulesForBranch } = await import('../branch');

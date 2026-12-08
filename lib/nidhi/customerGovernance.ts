@@ -3,6 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { getNidhiOperationalQueueCounts } from '@/lib/nidhi/approvals';
+import { listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 
@@ -70,7 +71,7 @@ export async function getNidhiCustomerComplianceData(
 ) {
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
   const canReviewStatutoryInputs = reviewerRole === 'checker';
-  const [policyVersions, statutoryInputs] = await Promise.all([
+  const [policyVersions, statutoryInputs, policyDecisions] = await Promise.all([
     prisma.nidhiPolicyVersion.findMany({
       where: tenantScope,
       orderBy: { appliesFrom: 'desc' },
@@ -82,6 +83,7 @@ export async function getNidhiCustomerComplianceData(
       orderBy: { asOfDate: 'desc' },
       take: 25,
     }),
+    listCustomerPolicyDecisions(actor),
   ]);
 
   let snapshot: Awaited<ReturnType<typeof buildAuthoritativeEntityComplianceSnapshot>> | null = null;
@@ -97,11 +99,13 @@ export async function getNidhiCustomerComplianceData(
     policyVersions: policyVersions.map((p) => ({
       id: p.id,
       versionCode: p.versionCode,
+      evidenceHash: canReviewStatutoryInputs && !p.approval ? p.evidenceHash : null,
       appliesFrom: p.appliesFrom.toISOString().slice(0, 10),
       appliesUntil: p.appliesUntil.toISOString().slice(0, 10),
       approved: Boolean(p.approval),
       approvedAt: p.approval?.approvedAt ? p.approval.approvedAt.toISOString().slice(0, 10) : null,
     })),
+    policyDecisions,
     statutoryInputs: statutoryInputs.map((s) => ({
       id: s.id,
       asOfDate: s.asOfDate.toISOString().slice(0, 10),

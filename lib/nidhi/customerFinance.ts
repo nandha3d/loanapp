@@ -2,6 +2,7 @@ import 'server-only';
 
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 
 export type FinanceScopeActor = {
@@ -12,11 +13,22 @@ export type FinanceScopeActor = {
   role: string;
 };
 
-export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor) {
+export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf?: string) {
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
   const branchScope = { ...tenantScope, branchId: actor.branchId };
+  const asOfEnd = asOf ? new Date(`${asOf}T23:59:59.999Z`) : undefined;
 
-  const [accounts, periods, journalSums, payoutBatches, bankExports, tallyManifests] = await Promise.all([
+  const [
+    accounts,
+    periods,
+    journalSums,
+    payoutBatches,
+    bankExports,
+    tallyManifests,
+    withholdingPolicies,
+    policyDecisions,
+    bankLines,
+  ] = await Promise.all([
     prisma.account.findMany({
       where: { tenantId: actor.tenantId, isActive: true, deletedAt: null },
       orderBy: { code: 'asc' },
@@ -34,6 +46,7 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor) {
         entry: {
           ...branchScope,
           status: 'posted',
+          ...(asOfEnd ? { entryDate: { lte: asOfEnd } } : {}),
         },
       },
       _sum: { debit: true, credit: true },
@@ -48,10 +61,24 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor) {
         payoutType: true,
         businessDate: true,
         status: true,
+        payloadHash: true,
         itemCount: true,
         totalGross: true,
         totalTax: true,
         totalNet: true,
+        attempts: {
+          orderBy: [{ attemptNo: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            attemptNo: true,
+            status: true,
+            grossAmount: true,
+            taxAmount: true,
+            netAmount: true,
+            obligation: { select: { memberProfileId: true, beneficiarySnapshot: true } },
+            financialEventId: true,
+          },
+        },
       },
     }),
     prisma.nidhiBankExportBatch.findMany({
@@ -82,6 +109,20 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor) {
         createdAt: true,
       },
     }),
+    prisma.nidhiWithholdingPolicy.findMany({
+      where: tenantScope,
+      orderBy: { appliesFrom: 'desc' },
+      take: 25,
+      select: {
+        id: true,
+        policyCode: true,
+        residencyType: true,
+        ratePct: true,
+        approvedAt: true,
+      },
+    }),
+    listCustomerPolicyDecisions(actor, ['payInterest', 'payDividend', 'correctFinancialEvent']),
+    listAvailableBankStatementLines(actor),
   ]);
 
   const sumMap = new Map(
@@ -111,6 +152,7 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor) {
   });
 
   return {
+    asOf: asOf ?? null,
     summary: {
       coaCount: accounts.length,
       openPeriods: periods.filter((p) => p.status === 'open').length,
@@ -133,10 +175,28 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor) {
       payoutType: b.payoutType,
       businessDate: b.businessDate.toISOString().slice(0, 10),
       status: b.status,
+      payloadHash: b.payloadHash,
       itemCount: b.itemCount,
       totalGross: b.totalGross.toFixed(2),
       totalTax: b.totalTax.toFixed(2),
       totalNet: b.totalNet.toFixed(2),
+      attempts: b.attempts.map((a) => ({
+        id: a.id,
+        attemptNo: a.attemptNo,
+        status: a.status,
+        grossAmount: a.grossAmount.toFixed(2),
+        taxAmount: a.taxAmount.toFixed(2),
+        netAmount: a.netAmount.toFixed(2),
+        beneficiaryName: (() => {
+          const snap =
+            a.obligation.beneficiarySnapshot && typeof a.obligation.beneficiarySnapshot === 'object'
+              ? (a.obligation.beneficiarySnapshot as Record<string, unknown>)
+              : null;
+          const candidate = snap?.accountName ?? snap?.name ?? snap?.memberNumber;
+          return typeof candidate === 'string' && candidate.trim() ? candidate : a.obligation.memberProfileId;
+        })(),
+        financialEventId: a.financialEventId,
+      })),
     })),
     bankExports: bankExports.map((e) => ({
       id: e.id,
@@ -155,5 +215,14 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor) {
       totalCredit: m.totalCredit.toFixed(2),
       fileHash: m.fileHash,
     })),
+    withholdingPolicies: withholdingPolicies.map((w) => ({
+      id: w.id,
+      policyCode: w.policyCode,
+      residencyType: w.residencyType,
+      ratePct: w.ratePct.toFixed(2),
+      approved: Boolean(w.approvedAt),
+    })),
+    policyDecisions,
+    bankLines,
   };
 }

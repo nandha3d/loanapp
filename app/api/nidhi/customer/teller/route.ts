@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import prisma from '@/lib/db';
+import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerTellerData } from '@/lib/nidhi/customerCollectionsTeller';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
@@ -9,8 +10,11 @@ import {
   approveNidhiCashVarianceAndCloseInTx,
   executeNidhiBusinessDayCloseInTx,
   openNidhiTellerSessionInTx,
+  presentNidhiChequeInstrumentInTx,
   previewNidhiDayCloseFromServer,
+  receiveNidhiChequeInstrumentInTx,
   reopenNidhiBusinessDayInTx,
+  settleNidhiChequeInstrumentInTx,
 } from '@/lib/nidhi/teller';
 
 const countSchema = z.object({
@@ -49,6 +53,38 @@ const commandSchema = z.discriminatedUnion('command', [
     reopenDecisionId: nidhiReference,
     reason: z.string().trim().min(1).max(255),
   }).strict(),
+  z.object({
+    command: z.literal('receiveCheque'),
+    chequeNumber: z.string().trim().min(2).max(40),
+    bankName: z.string().trim().min(2).max(100),
+    chequeDate: z.iso.date(),
+    memberProfileId: nidhiReference,
+    loanId: nidhiReference,
+    principalAmt: nidhiMoney,
+    interestAmt: nidhiMoney.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('presentCheque'),
+    chequeId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('settleCheque'),
+    chequeId: nidhiReference,
+    sourceRef: nidhiReference,
+    sequence: z.number().int().positive(),
+    businessDate: z.iso.date(),
+    decisionId: nidhiReference,
+    outcome: z.enum(['CLEARED', 'RETURNED']),
+    settlementLineId: nidhiReference.optional(),
+    returnReason: z.string().trim().min(2).max(255).optional(),
+  }).strict(),
+]);
+
+const CHECKER_ONLY_COMMANDS = new Set([
+  'executeDayClose',
+  'approveCashVarianceClose',
+  'reopenBusinessDay',
+  'settleCheque',
 ]);
 
 function withNoStore(res: Response) {
@@ -84,12 +120,7 @@ export async function POST(request: Request) {
   const role = result.workspace.financialAuthority.reviewer;
   if (!role) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
   const input = parsed.data;
-  if (
-    (input.command === 'executeDayClose' ||
-      input.command === 'approveCashVarianceClose' ||
-      input.command === 'reopenBusinessDay') &&
-    role !== 'checker'
-  ) {
+  if (CHECKER_ONLY_COMMANDS.has(input.command) && role !== 'checker') {
     return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
   }
 
@@ -118,6 +149,32 @@ export async function POST(request: Request) {
         { isolationLevel: 'RepeatableRead' },
       );
       return withNoStore(ok(reopened));
+    }
+    if (input.command === 'receiveCheque') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const cheque = await prisma.$transaction(
+        (tx) => receiveNidhiChequeInstrumentInTx(tx, actor, rest),
+        { isolationLevel: 'RepeatableRead' },
+      );
+      return withNoStore(ok({ id: cheque.id, status: cheque.status }));
+    }
+    if (input.command === 'presentCheque') {
+      const cheque = await prisma.$transaction(
+        (tx) => presentNidhiChequeInstrumentInTx(tx, actor, input.chequeId),
+        { isolationLevel: 'RepeatableRead' },
+      );
+      return withNoStore(ok({ id: cheque.id, status: cheque.status }));
+    }
+    if (input.command === 'settleCheque') {
+      const { matrix } = buildSandboxLedgerMatrixSummary();
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      const settled = await prisma.$transaction(
+        (tx) => settleNidhiChequeInstrumentInTx(tx, actor, matrix, rest),
+        { isolationLevel: 'RepeatableRead' },
+      );
+      return withNoStore(ok({ id: settled.cheque.id, status: settled.status, replayed: settled.replayed }));
     }
     const closed = await prisma.$transaction(
       (tx) => executeNidhiBusinessDayCloseInTx(tx, actor, input),

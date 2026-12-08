@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import { headers } from 'next/headers';
+import Script from 'next/script';
 import MonitorBanner from '@/components/MonitorBanner';
 import AnnouncementProvider from '@/components/announcements/AnnouncementProvider';
 import { withBasePath } from '@/lib/public-path';
@@ -190,11 +191,9 @@ export default async function RootLayout({
             __html: JSON.stringify(structuredData),
           }}
         />}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var h=window.location.host.toLowerCase();var isS=h.indexOf('samuraibuiness.in')!==-1||h.indexOf('samurai')!==-1;document.documentElement.setAttribute('data-theme',isS?'samurai':'zolofunds');}catch(e){}})();`,
-          }}
-        />
+        <Script id="brand-theme-sync" strategy="beforeInteractive">
+          {`(function(){try{var h=window.location.host.toLowerCase();var isS=h.indexOf('samuraibuiness.in')!==-1||h.indexOf('samurai')!==-1;document.documentElement.setAttribute('data-theme',isS?'samurai':'zolofunds');}catch(e){}})();`}
+        </Script>
         {!nidhi && <>
           <link rel="icon" href={withBasePath('/assets/logo-square-dark.png')} media="(prefers-color-scheme: dark)" />
           <link rel="icon" href={withBasePath('/assets/logo-square-light.png')} media="(prefers-color-scheme: light)" />

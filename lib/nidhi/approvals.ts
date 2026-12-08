@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
-import { assertSandboxPolicyAuthority, sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
+import { assertSandboxPolicyAuthority } from '@/lib/nidhi/policyStore';
 
 export type NidhiApprovalResourceType =
   | 'MEMBERSHIP'
@@ -228,7 +228,7 @@ export async function evaluateNidhiApprovalFromServer(
     if (!subject) throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
   }
   if (reqRecord.requestedById === checker.id) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
-  if (sandboxPolicyReviewerRole(checker.id) !== 'checker') throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+  await prisma.$transaction((tx) => assertSandboxPolicyAuthority(tx, { ...scope, role: checker.role }, 'check'));
 
   let payloadObj: Record<string, unknown> = {};
   try {

@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_TELLER_API_PATH } from '@/lib/nidhi/edition';
 
+const subscribeToHydration = () => () => {};
 const DENOMINATIONS = [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
 
 type TellerData = {
@@ -40,9 +42,30 @@ type TellerData = {
     bankName: string;
     chequeDate: string;
     targetType: string;
+    targetId: string;
     amount: string;
     status: string;
+    clearedEventId: string | null;
     returnReason: string | null;
+  }[];
+  approvedMembers: { id: string; customerId: string; memberNumber: string; name: string }[];
+  loanTargets: { id: string; code: string; customerId: string; suggestedAmount: string }[];
+  policyDecisions: {
+    id: string;
+    command: string;
+    subjectRef: string;
+    status: string;
+    consumed: boolean;
+    evaluatedAt: string;
+  }[];
+  bankLines: {
+    id: string;
+    postingDate: string;
+    reference: string;
+    description: string;
+    direction: 'CREDIT' | 'DEBIT';
+    amount: string;
+    bankLabel: string;
   }[];
 };
 
@@ -62,10 +85,27 @@ export default function CustomerTellerClient({
   data: TellerData;
 }) {
   const router = useRouter();
+  const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
+  const [decisionKind, setDecisionKind] = useState<'dayClose' | 'dayReopen' | 'chequeClear' | 'reverseEvent'>('dayClose');
+  const [dDate, setDDate] = useState(businessDate);
+  const [dReopenReason, setDReopenReason] = useState('Teller adjustment needed');
+  const [dChequeId, setDChequeId] = useState(data.cheques[0]?.id ?? '');
+  const [dSourceRef, setDSourceRef] = useState('chq-clr-01');
+  const [dOrigEventId, setDOrigEventId] = useState(data.cheques.find((c) => c.clearedEventId)?.clearedEventId ?? '');
+  const [dCounts, setDCounts] = useState<Record<number, number>>({});
+
   const numbers = new Intl.NumberFormat(language);
+  const activeDecisions = useMemo(
+    () => data.policyDecisions.filter((d) => !d.consumed && d.status === 'ALLOW'),
+    [data.policyDecisions],
+  );
+  const creditBankLines = useMemo(
+    () => data.bankLines.filter((l) => l.direction === 'CREDIT'),
+    [data.bankLines],
+  );
 
   async function postTeller(payload: Record<string, unknown>, isPreview = false) {
     setBusy(true);
@@ -92,6 +132,13 @@ export default function CustomerTellerClient({
     } finally {
       setBusy(false);
     }
+  }
+
+  function countsFromState() {
+    return DENOMINATIONS.map((denomination) => ({
+      denomination,
+      pieceCount: Math.max(0, Number(dCounts[denomination] ?? 0)),
+    }));
   }
 
   function handlePreview(event: FormEvent<HTMLFormElement>) {
@@ -134,7 +181,7 @@ export default function CustomerTellerClient({
         </article>
         <article className="card workspace-metric">
           <span className="material-icons-outlined" aria-hidden="true">fact_check</span>
-          <div><h2 className="stat-label">{copy.chequeNumber}</h2><p className="stat-value">{numbers.format(data.summary.pendingCheques)}</p></div>
+          <div><h2 className="stat-label">{copy.customerPendingChequesLabel}</h2><p className="stat-value">{numbers.format(data.summary.pendingCheques)}</p></div>
         </article>
       </section>
 
@@ -166,7 +213,7 @@ export default function CustomerTellerClient({
                 <input name="openingBalance" className="form-control" defaultValue="0.00" />
               </label>
               <div className="workspace-form-actions">
-                <button type="submit" className="btn btn-primary" disabled={busy}>
+                <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                   {copy.openSessionBtn}
                 </button>
               </div>
@@ -189,11 +236,19 @@ export default function CustomerTellerClient({
               {DENOMINATIONS.map((d) => (
                 <label className="workspace-field" key={d}>
                   <span>{d}</span>
-                  <input name={`denom_${d}`} type="number" min={0} step={1} defaultValue={0} className="form-control" />
+                  <input
+                    name={`denom_${d}`}
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={dCounts[d] ?? 0}
+                    onChange={(e) => setDCounts((prev) => ({ ...prev, [d]: Math.max(0, Number(e.target.value || 0)) }))}
+                    className="form-control"
+                  />
                 </label>
               ))}
               <div className="workspace-form-actions">
-                <button type="submit" className="btn btn-primary" disabled={busy}>
+                <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                   {copy.previewDayCloseBtn}
                 </button>
               </div>
@@ -211,30 +266,356 @@ export default function CustomerTellerClient({
         </section>
       </div>
 
+      {reviewerRole === 'maker' ? (
+        <section className="card workspace-panel" aria-labelledby="customer-teller-policy-decision-title">
+          <div className="card-header">
+            <h2 id="customer-teller-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
+          </div>
+          <div className="workspace-form-grid">
+            <label className="workspace-field">
+              <span>{copy.customerCommandLabel}</span>
+              <select
+                name="tellerDecisionKind"
+                className="form-control"
+                value={decisionKind}
+                onChange={(e) => setDecisionKind(e.target.value as 'dayClose' | 'dayReopen' | 'chequeClear' | 'reverseEvent')}
+              >
+                <option value="dayClose">dayClose</option>
+                <option value="dayReopen">dayReopen</option>
+                <option value="chequeClear">chequeClear</option>
+                <option value="reverseEvent">reverseEvent</option>
+              </select>
+            </label>
+            <label className="workspace-field">
+              <span>{copy.opsValueDate}</span>
+              <input name="tellerDecisionDate" type="date" className="form-control" value={dDate} onChange={(e) => setDDate(e.target.value)} />
+            </label>
+            {decisionKind === 'dayReopen' && (
+              <label className="workspace-field workspace-field--full">
+                <span>{copy.remarksLabel}</span>
+                <input name="tellerReopenReason" className="form-control" value={dReopenReason} onChange={(e) => setDReopenReason(e.target.value)} />
+              </label>
+            )}
+            {decisionKind === 'chequeClear' && (
+              <>
+                <label className="workspace-field">
+                  <span>{copy.chequeNumber}</span>
+                  <select name="dChequeId" className="form-control" value={dChequeId} onChange={(e) => setDChequeId(e.target.value)}>
+                    <option value="">{copy.customerNone}</option>
+                    {data.cheques.map((c) => (
+                      <option key={c.id} value={c.id}>{c.chequeNumber} ({c.amount} &middot; {c.status})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.opsRequestRef}</span>
+                  <input name="dSourceRef" className="form-control" value={dSourceRef} onChange={(e) => setDSourceRef(e.target.value)} />
+                </label>
+              </>
+            )}
+            {decisionKind === 'reverseEvent' && (
+              <>
+                <label className="workspace-field">
+                  <span>{copy.customerContributionEventLabel}</span>
+                  <select name="dOrigEventId" className="form-control" value={dOrigEventId} onChange={(e) => setDOrigEventId(e.target.value)}>
+                    <option value="">{copy.customerNone}</option>
+                    {data.cheques.filter((c) => c.clearedEventId).map((c) => (
+                      <option key={c.id} value={c.clearedEventId!}>{c.chequeNumber} ({c.amount})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.opsRequestRef}</span>
+                  <input name="dRevSourceRef" className="form-control" value={dSourceRef} onChange={(e) => setDSourceRef(e.target.value)} />
+                </label>
+              </>
+            )}
+          </div>
+          <div className="workspace-subtable">
+            <CustomerPolicyDecisionPanel
+              key={decisionKind}
+              copy={copy}
+              activeBranchId={activeBranchId}
+              reviewerRole={reviewerRole}
+              title={copy.customerRecordDecisionBtn}
+              targetKind={decisionKind}
+              rules={['N13']}
+              existingObligationRequired={decisionKind === 'chequeClear' || decisionKind === 'reverseEvent'}
+              buildTarget={() => {
+                if (decisionKind === 'dayClose') {
+                  return { businessDate: dDate, counts: countsFromState() };
+                }
+                if (decisionKind === 'dayReopen') {
+                  return { businessDate: dDate, reason: dReopenReason.trim() };
+                }
+                if (decisionKind === 'chequeClear') {
+                  return dChequeId ? { chequeId: dChequeId, sourceRef: dSourceRef.trim(), sequence: 1, businessDate: dDate } : null;
+                }
+                return dOrigEventId ? { originalEventId: dOrigEventId, sourceRef: dSourceRef.trim(), sequence: 1, businessDate: dDate } : null;
+              }}
+              onRecorded={() => router.refresh()}
+            />
+          </div>
+        </section>
+      ) : (
+        <div className="workspace-grid-2">
+          <section className="card workspace-panel" aria-labelledby="customer-execute-day-close-title">
+            <div className="card-header">
+              <h2 id="customer-execute-day-close-title">{copy.customerExecuteDayCloseBtn}</h2>
+            </div>
+            {reviewerRole === 'checker' ? (
+              <form
+                className="workspace-form-grid"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  const remarks = String(fd.get('remarks') ?? '').trim();
+                  const variance = fd.get('withVariance') === 'true';
+                  void postTeller({
+                    command: variance ? 'approveCashVarianceClose' : 'executeDayClose',
+                    businessDate: String(fd.get('businessDate') ?? businessDate),
+                    closeDecisionId: String(fd.get('closeDecisionId') ?? ''),
+                    counts: countsFromState(),
+                    ...(variance ? { remarks: remarks || 'Approved variance' } : remarks ? { remarks } : {}),
+                  });
+                }}
+              >
+                <label className="workspace-field">
+                  <span>{copy.opsValueDate}</span>
+                  <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerDecisionIdLabel}</span>
+                  <select name="closeDecisionId" className="form-control" required defaultValue="">
+                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                    {activeDecisions.filter((d) => d.command === 'transferBranchCash').map((d) => (
+                      <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerCashVarianceModeLabel}</span>
+                  <select name="withVariance" className="form-control" defaultValue="false">
+                    <option value="false">{copy.customerNone}</option>
+                    <option value="true">{copy.customerStatusActive}</option>
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.remarksLabel}</span>
+                  <input name="remarks" className="form-control" />
+                </label>
+                <div className="workspace-form-actions">
+                  <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                    {copy.customerExecuteDayCloseBtn}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
+            )}
+          </section>
+
+          <section className="card workspace-panel" aria-labelledby="customer-reopen-day-title">
+            <div className="card-header">
+              <h2 id="customer-reopen-day-title">{copy.customerReopenDayBtn}</h2>
+            </div>
+            {reviewerRole === 'checker' ? (
+              <form
+                className="workspace-form-grid"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  void postTeller({
+                    command: 'reopenBusinessDay',
+                    businessDate: String(fd.get('businessDate') ?? businessDate),
+                    reopenDecisionId: String(fd.get('reopenDecisionId') ?? ''),
+                    reason: String(fd.get('reason') ?? '').trim(),
+                  });
+                }}
+              >
+                <label className="workspace-field">
+                  <span>{copy.opsValueDate}</span>
+                  <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerDecisionIdLabel}</span>
+                  <select name="reopenDecisionId" className="form-control" required defaultValue="">
+                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                    {activeDecisions.filter((d) => d.command === 'transferBranchCash').map((d) => (
+                      <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field workspace-field--full">
+                  <span>{copy.remarksLabel}</span>
+                  <input name="reason" className="form-control" defaultValue="Teller adjustment needed" required />
+                </label>
+                <div className="workspace-form-actions">
+                  <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
+                    {copy.customerReopenDayBtn}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
+            )}
+          </section>
+        </div>
+      )}
+
       <div className="workspace-grid-2">
         <section className="card workspace-panel" aria-labelledby="customer-cheque-register-title">
           <div className="card-header">
             <h2 id="customer-cheque-register-title">{copy.customerChequeRegisterTitle}</h2>
           </div>
-          <div className="table-container">
+          {reviewerRole && data.approvedMembers.length > 0 && data.loanTargets.length > 0 && (
+            <form
+              className="workspace-form-grid"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const fd = new FormData(e.currentTarget);
+                void postTeller({
+                  command: 'receiveCheque',
+                  chequeNumber: String(fd.get('chequeNumber') ?? '').trim(),
+                  bankName: String(fd.get('bankName') ?? '').trim(),
+                  chequeDate: String(fd.get('chequeDate') ?? businessDate),
+                  memberProfileId: String(fd.get('memberProfileId') ?? ''),
+                  loanId: String(fd.get('loanId') ?? ''),
+                  principalAmt: String(fd.get('principalAmt') ?? '').trim(),
+                  interestAmt: String(fd.get('interestAmt') ?? '0.00').trim(),
+                });
+              }}
+            >
+              <label className="workspace-field">
+                <span>{copy.chequeNumber}</span>
+                <input name="chequeNumber" className="form-control" defaultValue="CHQ-1001" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerBankNameLabel}</span>
+                <input name="bankName" className="form-control" defaultValue="SBI" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.opsValueDate}</span>
+                <input name="chequeDate" type="date" className="form-control" defaultValue={businessDate} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.members}</span>
+                <select name="memberProfileId" className="form-control" required defaultValue={data.approvedMembers[0]?.id}>
+                  {data.approvedMembers.map((m) => <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>)}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.loanCode}</span>
+                <select name="loanId" className="form-control" required defaultValue={data.loanTargets[0]?.id}>
+                  {data.loanTargets.map((l) => <option key={l.id} value={l.id}>{l.code} ({l.suggestedAmount})</option>)}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerCollectionAmountLabel}</span>
+                <input name="principalAmt" className="form-control" defaultValue={data.loanTargets[0]?.suggestedAmount ?? '1000.00'} required />
+              </label>
+              <input type="hidden" name="interestAmt" value="0.00" />
+              <div className="workspace-form-actions">
+                <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
+                  {copy.customerReceiveChequeBtn}
+                </button>
+              </div>
+            </form>
+          )}
+          <div className="table-container workspace-subtable">
             <table className="table">
               <thead>
                 <tr>
                   <th>{copy.chequeNumber}</th>
                   <th>{copy.netPayable}</th>
                   <th>{copy.statusLabel}</th>
+                  {reviewerRole && <th>{copy.customerActionsLabel}</th>}
                 </tr>
               </thead>
               <tbody>
                 {data.cheques.length === 0 ? (
-                  <tr><td colSpan={3}>{copy.customerNoCheques}</td></tr>
-                ) : data.cheques.map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.chequeNumber} ({c.bankName})</td>
-                    <td>{c.amount}</td>
-                    <td>{c.status}</td>
-                  </tr>
-                ))}
+                  <tr><td colSpan={reviewerRole ? 4 : 3}>{copy.customerNoCheques}</td></tr>
+                ) : data.cheques.map((c) => {
+                  const clrDecisions = activeDecisions.filter((d) => d.command === 'repayLoan' && d.subjectRef === c.targetId);
+                  const retDecisions = activeDecisions.filter((d) => d.command === 'correctFinancialEvent' && d.subjectRef === c.targetId);
+                  return (
+                    <tr key={c.id}>
+                      <td>{c.chequeNumber} ({c.bankName})</td>
+                      <td>{c.amount}</td>
+                      <td>{c.status}</td>
+                      {reviewerRole && (
+                        <td>
+                          <div className="workspace-row-actions">
+                            {c.status === 'RECEIVED' && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                disabled={busy || !ready}
+                                onClick={() => void postTeller({ command: 'presentCheque', chequeId: c.id })}
+                              >
+                                {copy.customerPresentChequeBtn}
+                              </button>
+                            )}
+                            {reviewerRole === 'checker' && c.status === 'PRESENTED' && (
+                              <>
+                                <form
+                                  className="workspace-inline-form"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const fd = new FormData(e.currentTarget);
+                                    void postTeller({
+                                      command: 'settleCheque',
+                                      chequeId: c.id,
+                                      sourceRef: String(fd.get('sourceRef') ?? '').trim(),
+                                      sequence: 1,
+                                      businessDate: String(fd.get('businessDate') ?? businessDate),
+                                      decisionId: String(fd.get('decisionId') ?? ''),
+                                      outcome: 'CLEARED',
+                                      settlementLineId: String(fd.get('settlementLineId') ?? ''),
+                                    });
+                                  }}
+                                >
+                                  <input name="sourceRef" className="form-control" defaultValue="chq-clr-01" required />
+                                  <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
+                                  <select name="decisionId" className="form-control" required defaultValue={clrDecisions[0]?.id ?? ''}>
+                                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                                    {clrDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 10)}</option>)}
+                                  </select>
+                                  <select name="settlementLineId" className="form-control" required defaultValue="">
+                                    <option value="" disabled>{copy.customerBankLineLabel}</option>
+                                    {creditBankLines.map((l) => <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>)}
+                                  </select>
+                                  <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>
+                                    {copy.customerClearChequeBtn}
+                                  </button>
+                                </form>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  disabled={busy || !ready}
+                                  onClick={() =>
+                                    void postTeller({
+                                      command: 'settleCheque',
+                                      chequeId: c.id,
+                                      sourceRef: `chq-ret-${c.id.slice(0, 8)}`,
+                                      sequence: 1,
+                                      businessDate,
+                                      decisionId: retDecisions[0]?.id ?? 'noop-ref-01',
+                                      outcome: 'RETURNED',
+                                      returnReason: 'Insufficient funds',
+                                    })
+                                  }
+                                >
+                                  {copy.customerBounceChequeBtn}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

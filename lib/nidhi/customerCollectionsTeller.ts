@@ -1,6 +1,7 @@
 import 'server-only';
 
 import prisma from '@/lib/db';
+import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 
 export type CollectionsScopeActor = {
@@ -14,7 +15,7 @@ export type CollectionsScopeActor = {
 export async function getNidhiCustomerCollectionsData(actor: CollectionsScopeActor) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
 
-  const [receipts, activeLoans, activeRds, approvedMembers] = await Promise.all([
+  const [receipts, activeLoans, activeRds, approvedMembers, policyDecisions, bankLines] = await Promise.all([
     prisma.nidhiCollectionReceipt.findMany({
       where: scope,
       orderBy: [{ collectionDate: 'desc' }, { createdAt: 'desc' }],
@@ -60,6 +61,8 @@ export async function getNidhiCustomerCollectionsData(actor: CollectionsScopeAct
         customer: { select: { name: true } },
       },
     }),
+    listCustomerPolicyDecisions(actor, ['repayLoan', 'acceptDeposit', 'correctFinancialEvent']),
+    listAvailableBankStatementLines(actor),
   ]);
 
   const customerIds = [...new Set(receipts.map((r) => r.customerId))];
@@ -98,6 +101,8 @@ export async function getNidhiCustomerCollectionsData(actor: CollectionsScopeAct
       customerName: rd.memberProfile.customer.name,
       suggestedAmount: rd.contractedAmount.toFixed(2),
     })),
+    policyDecisions,
+    bankLines,
     receipts: receipts.map((r) => ({
       id: r.id,
       receiptRef: r.receiptRef,
@@ -108,6 +113,7 @@ export async function getNidhiCustomerCollectionsData(actor: CollectionsScopeAct
       totalAmount: r.totalAmount.toFixed(2),
       status: r.status,
       itemCount: r.items.length,
+      firstEventId: r.items[0]?.eventId ?? null,
     })),
   };
 }
@@ -116,7 +122,7 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const today = new Date(`${businessDate}T00:00:00.000Z`);
 
-  const [sessions, movements, cheques] = await Promise.all([
+  const [sessions, movements, cheques, approvedMembers, activeLoans, policyDecisions, bankLines] = await Promise.all([
     prisma.nidhiTellerSession.findMany({
       where: scope,
       orderBy: [{ businessDate: 'desc' }, { openedAt: 'desc' }],
@@ -132,6 +138,25 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
       orderBy: [{ chequeDate: 'desc' }, { createdAt: 'desc' }],
       take: 50,
     }),
+    prisma.nidhiMemberProfile.findMany({
+      where: { ...scope, membershipStatus: 'approved', customer: { ...scope, status: 'active', deletedAt: null } },
+      orderBy: { memberNumber: 'asc' },
+      take: 100,
+      select: {
+        id: true,
+        customerId: true,
+        memberNumber: true,
+        customer: { select: { name: true } },
+      },
+    }),
+    prisma.loan.findMany({
+      where: { ...scope, status: { in: ['active', 'overdue'] }, deletedAt: null },
+      orderBy: { loanCode: 'asc' },
+      take: 100,
+      select: { id: true, loanCode: true, customerId: true, perInstalment: true },
+    }),
+    listCustomerPolicyDecisions(actor, ['transferBranchCash', 'repayLoan', 'correctFinancialEvent']),
+    listAvailableBankStatementLines(actor),
   ]);
 
   const activeSession = sessions.find(
@@ -165,14 +190,30 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
       balanceBefore: m.balanceBefore.toFixed(2),
       balanceAfter: m.balanceAfter.toFixed(2),
     })),
+    policyDecisions,
+    bankLines,
+    approvedMembers: approvedMembers.map((m) => ({
+      id: m.id,
+      customerId: m.customerId,
+      memberNumber: m.memberNumber,
+      name: m.customer.name,
+    })),
+    loanTargets: activeLoans.map((l) => ({
+      id: l.id,
+      code: l.loanCode,
+      customerId: l.customerId,
+      suggestedAmount: l.perInstalment.toFixed(2),
+    })),
     cheques: cheques.map((c) => ({
       id: c.id,
       chequeNumber: c.chequeNumber,
       bankName: c.bankName,
       chequeDate: c.chequeDate.toISOString().slice(0, 10),
       targetType: c.targetType,
+      targetId: c.targetId,
       amount: c.amount.toFixed(2),
       status: c.status,
+      clearedEventId: c.clearedEventId,
       returnReason: c.returnReason,
     })),
   };

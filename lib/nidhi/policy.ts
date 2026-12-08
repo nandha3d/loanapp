@@ -1,6 +1,6 @@
 import { NIDHI_APP_TYPE } from './edition';
 
-const commandRules = {
+export const commandRules = {
   admitMember: ['N02'],
   verifyNominees: ['N02', 'N13'],
   approveShareTerms: ['N02', 'N03'],
@@ -65,7 +65,7 @@ export type NidhiPolicyFacts = SubjectScope & Readonly<{
 type Reason = 'POLICY_SATISFIED' | 'PROHIBITED_COMMAND' | 'UNKNOWN_COMMAND' | 'SCOPE_MISMATCH' |
   'APPROVAL_REQUIRED' | 'FACTS_REQUIRED' | 'RULE_FAILED' | 'RULE_UNRESOLVED' | 'OBLIGATION_UNVERIFIED';
 
-const existingObligationCommands = new Set<NidhiCommand>([
+export const existingObligationCommands = new Set<NidhiCommand>([
   'repayLoan', 'closeDeposit', 'payInterest', 'recoverLoan', 'collectMixedReceipt', 'correctFinancialEvent',
 ]);
 

@@ -33,9 +33,12 @@ export default async function NidhiCustomerMembersPage({
         copy={label}
         language={language}
         activeBranchId={workspace.activeBranch.id}
+        businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         shareTerms={data.shareTerms}
         candidateCustomers={data.candidateCustomers}
+        policyDecisions={data.policyDecisions}
+        nominees={data.nominees}
         members={data.members}
       />
     </CustomerWorkspaceFrame>

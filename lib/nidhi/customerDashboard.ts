@@ -19,7 +19,8 @@ export async function getNidhiCustomerBranches({ staff, workspace }: CustomerWor
     const modules = await getUserModulesForBranch(staff.userId, branch.id, staff.role, staff.appType);
     return modules.includes(NIDHI_APP_TYPE) ? branch : null;
   }));
-  return eligible.filter((branch) => branch !== null);
+  const list = eligible.filter((branch) => branch !== null);
+  return list.length > 0 ? list : [workspace.activeBranch];
 }
 
 export async function getNidhiCustomerDashboard({ staff, workspace }: CustomerWorkspace) {

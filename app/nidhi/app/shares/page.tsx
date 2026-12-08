@@ -32,6 +32,7 @@ export default async function NidhiCustomerSharesPage({
         copy={label}
         language={language}
         activeBranchId={workspace.activeBranch.id}
+        businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
       />
