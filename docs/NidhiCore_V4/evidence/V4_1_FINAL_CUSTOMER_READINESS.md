@@ -23,6 +23,31 @@ Decision: **NO-GO for integration merge, customer UAT signoff, hosted deployment
 | F05 Browser journeys | Partial | B03 membership request, evidence review and approval use rendered controls with a persisted membership assertion. B13 adds rendered synthetic statement validation, staging and checker confirmation, with a database assertion that confirmation leaves the line unmatched and produces no event. Existing Playwright API and service coverage remains useful. Full B01–B16 rendered lifecycle coverage and independent ledger assertions remain open. |
 | F06 Release gates | Partial | Draft PR and a verified earlier corrective SHA exist. Later-head build, migration, browser, and Flutter evidence is tracked by PR checks. The hosted browser job uploads synthetic screenshots. Integration and release approval remain open. |
 
+## Policy evidence catalogue
+
+| Rules | Source and authority |
+| --- | --- |
+| N01 | Signed legal-entity eligibility and effective approved policy. Manual verifier checks signed applicability. |
+| N02–N03 | Scoped CIF, verified KYC, current membership and approved share terms. Admission checks age and introducer. Domain commands enforce current holdings and eligibility. External exceptions require signed evidence. |
+| N04–N05, N07 | Approved statutory inputs, liability capacity, published deposit terms and reserve requirements. The signed CA/CS limits and rate schedule supply manual evidence. |
+| N06 | Stored settlement quote, approved closure terms, authoritative cutoff and outstanding liabilities. Deceased and disputed exceptions require a separate approved route. |
+| N08–N10 | Canonical lending quote and scoped collateral records. Use approved lending terms, rates and ownership. Audited exposure limits and security/title documents require attestation. |
+| N11 | Authorized branch and signed field-collection terms. Customer field-deposit expansion remains gated. |
+| N12 | Effective share register, entitlement snapshot and independently reviewed resolution, statutory and profit evidence. |
+| N13 | Scoped service records, consent or disclosure evidence, and exact original transaction or bank evidence. A manual verifier checks documents the application cannot independently authenticate. |
+
+| Current customer policy targets | Applicable rules and authoritative inputs |
+| --- | --- |
+| admitMember, verifyNominees, approveShareTerms, shareSubscription, shareAllotment, transferShares, exitMembership | N02, N03 or N13 per command. Member, nominee revision, terms, application, share register and scoped exit data. |
+| declareDividend | N12 and N13. Effective shareholding entitlement and signed resolution or ledger intent. |
+| approveDepositLimits, publishDepositProduct, openDeposit, fundFixedDeposit, postRdReceipt | N01–N05, N07 and N13 as applicable. Approved limits/version, effective terms, nominee revision, member eligibility, account and canonical receipt allocation. |
+| accrualCorrection | N13 or the applicable deposit acceptance rules. Canonical quote and affected receipt/reversal/accrual intervals. |
+| approveSettlement, settlementLiability, maturityPayout, unclaimedClaim | N06 and N13 for closure; renewal uses N01–N05, N07 and N13. Settlement liability, reservation, exact payout, signed authority and claimant bank evidence. |
+| sanctionLoan, fundLoanApproval, fundLoanLedger, settleLoan | N01–N03, N08–N10 and N13 as applicable. Current quote, lending terms, scoped collateral record, funding evidence and actual release eligibility. |
+| collectionLoanRepayment, reverseEvent, chequeClear | N13. Scoped allocation, original immutable event, pending instrument, bank and replay evidence. |
+| dayClose, dayReopen | N13. Scoped open or locked teller session and exact denomination breakdown or reopening reason. |
+| approvePayoutBatch, confirmPayoutAttempt, recordPayoutOutcome, bankSplitSettle | N13 and N12 for dividend variants. Current batch intent, attempt state, scoped bank line, immutable obligation and resolution evidence. |
+
 ## Report semantics
 
 | Customer report code | Authority | Effective data |

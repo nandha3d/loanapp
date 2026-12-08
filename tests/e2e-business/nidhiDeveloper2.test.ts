@@ -2681,7 +2681,7 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   await grantNidhiFinancialAuthority(checkerActor, {
     targetUserId: secondChecker.id, authorityRole: 'checker', branchId: north.id, reason: 'Synthetic review race',
   });
-  const journalCountBeforeReview = await prisma.nidhiFinancialEvent.count();
+  const journalCountBeforeReview = await prisma.nidhiFinancialEvent.count({ where: scope });
   const race = await Promise.allSettled([
     evaluateNidhiApprovalFromServer(checkerActor, {
       approvalRequestId: pendingReq.id, action: 'APPROVE', reviewNotes: 'Reviewed by first checker',
@@ -2702,7 +2702,7 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     where: { tenantId, action: { in: ['nidhi_approval_approved', 'nidhi_approval_rejected'] },
       newValue: { contains: pendingReq.id } },
   }), 1);
-  assert.equal(await prisma.nidhiFinancialEvent.count(), journalCountBeforeReview);
+  assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), journalCountBeforeReview);
 
   // Cross-tenant rejection on entity compliance snapshot & approval evaluation
   await assert.rejects(

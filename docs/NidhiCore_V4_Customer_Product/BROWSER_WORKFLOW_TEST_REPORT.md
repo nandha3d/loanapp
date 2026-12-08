@@ -6,6 +6,8 @@ The corrective Chromium suite distinguishes rendered actions from authenticated 
 
 B13 now exercises synthetic statement upload, server preview, staging and checker confirmation in the accounting screen. The test verifies the exact debit, staged and unmatched line states, role denial, and that import creates no financial event. Use PR #32 checks and the synthetic browser artifact for the current run. [Draft and checks](https://github.com/nandha3d/loanapp/pull/32/checks)
 
+B06 adds rendered RD quoting and checker receipt posting. The test compares the stored installment allocation with the quote and checks exact API replay. B14 adds rendered review acknowledgment and verifies the review leaves the ledger unchanged. B15 adds direct report authorization, current-register date rejection and spreadsheet formula handling.
+
 The full rendered B01–B16 set remains open. See the [action matrix](UI_API_TRACEABILITY_MATRIX.md) and [readiness report](../NidhiCore_V4/evidence/V4_1_FINAL_CUSTOMER_READINESS.md).
 
 ## WP01 Nidhi sandbox regression

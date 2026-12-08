@@ -1261,6 +1261,7 @@ export async function listCustomerPolicyDecisions(
       status?: string;
       reason?: string;
       factsRef?: string | null;
+      facts?: { validUntil?: string };
       customerEvidence?: {
         receipt?: { requestKey: string; valueDate: string; amount: string };
         payoutOutcome?: { result: 'UNKNOWN' | 'FAILED'; observedOn: string; evidenceHash: string };
@@ -1281,7 +1282,8 @@ export async function listCustomerPolicyDecisions(
       decisionRef: row.decisionRef,
       command: row.command,
       subjectRef: row.subjectRef,
-      status: evalObj.status ?? 'UNKNOWN',
+      status: evalObj.status === 'ALLOW' && evalObj.facts?.validUntil &&
+        new Date(evalObj.facts.validUntil) <= new Date() ? 'EXPIRED' : evalObj.status ?? 'UNKNOWN',
       reason: evalObj.reason ?? null,
       factsRef: evalObj.factsRef ?? null,
       consumed: Boolean(row.financialEvent),
