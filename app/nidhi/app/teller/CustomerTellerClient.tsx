@@ -3,6 +3,14 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import {
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  SectionTabs,
+  StatusBadge,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import type { CustomerDecisionTarget } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_CUSTOMER_TELLER_API_PATH } from '@/lib/nidhi/edition';
@@ -88,6 +96,7 @@ export default function CustomerTellerClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [activeTab, setActiveTab] = useState<'session' | 'cheques' | 'movements' | 'policy'>('session');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
@@ -164,33 +173,38 @@ export default function CustomerTellerClient({
     );
   }
 
+  const metrics: MetricItem[] = [
+    { id: 'session-status', label: copy.statusLabel, value: data.summary.activeSessionStatus, icon: 'point_of_sale' },
+    { id: 'expected-closing', label: copy.tellerBalance, value: data.summary.expectedClosing, icon: 'account_balance' },
+    { id: 'movements', label: copy.customerCashMovementsTitle, value: numbers.format(data.movements.length), icon: 'payments' },
+    { id: 'pending-cheques', label: copy.customerPendingChequesLabel, value: numbers.format(data.summary.pendingCheques), icon: 'fact_check' },
+  ];
+
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        title={copy.tellerWorkbench}
+        subtitle={businessDate}
+        scope={<StatusBadge status={data.summary.activeSessionStatus} />}
+      />
 
-      <section className="workspace-metrics" aria-label={copy.tellerWorkbench}>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">point_of_sale</span>
-          <div><h2 className="stat-label">{copy.statusLabel}</h2><p className="stat-value">{data.summary.activeSessionStatus}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">account_balance</span>
-          <div><h2 className="stat-label">{copy.tellerBalance}</h2><p className="stat-value">{data.summary.expectedClosing}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">payments</span>
-          <div><h2 className="stat-label">{copy.customerCashMovementsTitle}</h2><p className="stat-value">{numbers.format(data.movements.length)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">fact_check</span>
-          <div><h2 className="stat-label">{copy.customerPendingChequesLabel}</h2><p className="stat-value">{numbers.format(data.summary.pendingCheques)}</p></div>
-        </article>
-      </section>
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
+      <MetricStrip items={metrics} ariaLabel={copy.tellerWorkbench} />
+
+      <SectionTabs
+        ariaLabel={copy.tellerWorkbench}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'session', label: copy.customerTellerSessionTitle, icon: 'point_of_sale' },
+          { id: 'cheques', label: copy.customerChequeRegisterTitle, count: data.cheques.length, icon: 'fact_check' },
+          { id: 'movements', label: copy.customerCashMovementsTitle, count: data.movements.length, icon: 'payments' },
+          { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
+        ]}
+      />
+
+      {activeTab === 'session' && (
       <div className="workspace-grid-2">
         <section className="card workspace-panel" aria-labelledby="customer-teller-session-title">
           <div className="card-header">
@@ -271,8 +285,9 @@ export default function CustomerTellerClient({
           )}
         </section>
       </div>
+      )}
 
-      {reviewerRole === 'maker' ? (
+      {activeTab === 'policy' && reviewerRole === 'maker' && (
         <section className="card workspace-panel" aria-labelledby="customer-teller-policy-decision-title">
           <div className="card-header">
             <h2 id="customer-teller-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
@@ -363,7 +378,8 @@ export default function CustomerTellerClient({
             />
           </div>
         </section>
-      ) : (
+      )}
+      {activeTab === 'session' && reviewerRole !== 'maker' && (
         <div className="workspace-grid-2">
           <section className="card workspace-panel" aria-labelledby="customer-execute-day-close-title">
             <div className="card-header">
@@ -466,6 +482,7 @@ export default function CustomerTellerClient({
         </div>
       )}
 
+      {activeTab === 'cheques' && (
       <div className="workspace-grid-2">
         <section className="card workspace-panel" aria-labelledby="customer-cheque-register-title">
           <div className="card-header">
@@ -623,7 +640,10 @@ export default function CustomerTellerClient({
             </table>
           </div>
         </section>
+        </div>
+      )}
 
+      {activeTab === 'movements' && (
         <section className="card workspace-panel" aria-labelledby="customer-cash-movements-title">
           <div className="card-header">
             <h2 id="customer-cash-movements-title">{copy.customerCashMovementsTitle}</h2>
@@ -651,7 +671,7 @@ export default function CustomerTellerClient({
             </table>
           </div>
         </section>
-      </div>
+      )}
     </div>
   );
 }

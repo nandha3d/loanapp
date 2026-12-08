@@ -3,6 +3,14 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import {
+  Drawer,
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  SectionTabs,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_LENDING_API_PATH } from '@/lib/nidhi/edition';
 
@@ -94,6 +102,8 @@ export default function CustomerLendingClient({
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [collateralFilter, setCollateralFilter] = useState('all');
   const [query, setQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<'portfolio' | 'pipeline' | 'terms' | 'policy'>('portfolio');
+  const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
   const [selectedClass, setSelectedClass] = useState<'FD_LIEN' | 'GOLD' | 'PROPERTY'>('FD_LIEN');
   const [busy, setBusy] = useState(false);
@@ -101,19 +111,19 @@ export default function CustomerLendingClient({
   const [quoteOutput, setQuoteOutput] = useState<Record<string, unknown> | null>(null);
 
   const [decisionKind, setDecisionKind] = useState<LendingDecisionKind>('sanctionLoan');
-  const [sLoanCode, setSLoanCode] = useState('ln-nidhi-01');
+  const [sLoanCode, setSLoanCode] = useState('');
   const [sCustomerId, setSCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
   const [sCollateralId, setSCollateralId] = useState(data.unencumberedFds[0]?.id ?? '');
-  const [sPrincipal, setSPrincipal] = useState('25000.00');
-  const [sTenure, setSTenure] = useState('6');
-  const [sRate, setSRate] = useState('12');
+  const [sPrincipal, setSPrincipal] = useState('');
+  const [sTenure, setSTenure] = useState('');
+  const [sRate, setSRate] = useState('');
   const [sStartDate, setSStartDate] = useState(businessDate);
   const [sTermsId, setSTermsId] = useState(data.terms[0]?.id ?? '');
   const [dLoanId, setDLoanId] = useState(data.loans[0]?.loanId ?? '');
   const [dSettlementLineId, setDSettlementLineId] = useState(
     data.bankLines.find((l) => l.direction === 'DEBIT')?.id ?? '',
   );
-  const [dSourceRef, setDSourceRef] = useState('loan-fund-01');
+  const [dSourceRef, setDSourceRef] = useState('');
   const [dReleasedById, setDReleasedById] = useState(data.checkerUsers[0]?.id ?? '');
 
   const numbers = new Intl.NumberFormat(language);
@@ -191,35 +201,49 @@ export default function CustomerLendingClient({
   }
 
   const pendingLoans = data.loans.filter((l) => l.status === 'sanctioned' && !l.funded);
+  const metrics: MetricItem[] = [
+    { id: 'total-loans', label: copy.securedLoansWorkbench, value: numbers.format(data.summary.totalLoans), icon: 'account_balance_wallet' },
+    { id: 'pending-funding', label: copy.customerPendingFunding, value: numbers.format(data.summary.pendingFunding), icon: 'hourglass_top' },
+    { id: 'active-loans', label: copy.customerActiveLoans, value: numbers.format(data.summary.activeLoans), icon: 'trending_up' },
+    { id: 'approved-terms', label: copy.lendingTermsTitle, value: numbers.format(data.summary.approvedTerms), icon: 'verified_user' },
+  ];
 
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        title={copy.securedLoansWorkbench}
+        subtitle={copy.customerLoanQuoteNote}
+        actions={reviewerRole ? (
+          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setQuoteDrawerOpen(true)}>
+            {copy.customerLoanQuoteTitle}
+          </button>
+        ) : undefined}
+      />
 
-      <section className="workspace-metrics" aria-label={copy.securedLoansWorkbench}>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">account_balance_wallet</span>
-          <div><h2 className="stat-label">{copy.securedLoansWorkbench}</h2><p className="stat-value">{numbers.format(data.summary.totalLoans)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">hourglass_top</span>
-          <div><h2 className="stat-label">{copy.customerPendingFunding}</h2><p className="stat-value">{numbers.format(data.summary.pendingFunding)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">trending_up</span>
-          <div><h2 className="stat-label">{copy.customerActiveLoans}</h2><p className="stat-value">{numbers.format(data.summary.activeLoans)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">verified_user</span>
-          <div><h2 className="stat-label">{copy.lendingTermsTitle}</h2><p className="stat-value">{numbers.format(data.summary.approvedTerms)}</p></div>
-        </article>
-      </section>
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <div className="workspace-grid-2">
+      <MetricStrip items={metrics} ariaLabel={copy.securedLoansWorkbench} />
+
+      <SectionTabs
+        ariaLabel={copy.securedLoansWorkbench}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'portfolio', label: copy.customerActiveLoans, count: data.loans.length, icon: 'account_balance_wallet' },
+          { id: 'pipeline', label: copy.customerSanctionLoanTitle, count: pendingLoans.length, icon: 'hourglass_top' },
+          { id: 'terms', label: copy.lendingTermsTitle, count: data.terms.length, icon: 'verified_user' },
+          { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
+        ]}
+      />
+
+      <Drawer
+        open={quoteDrawerOpen}
+        onClose={() => setQuoteDrawerOpen(false)}
+        title={copy.customerLoanQuoteTitle}
+        subtitle={copy.customerLoanQuoteNote}
+        wide
+        closeLabel={copy.uiClose}
+      >
         <section className="card workspace-panel" aria-labelledby="customer-loan-quote-title">
           <div className="card-header">
             <h2 id="customer-loan-quote-title">{copy.customerLoanQuoteTitle}</h2>
@@ -302,8 +326,9 @@ export default function CustomerLendingClient({
             </dl>
           )}
         </section>
+      </Drawer>
 
-        {reviewerRole === 'maker' ? (
+        {activeTab === 'policy' && reviewerRole === 'maker' && (
           <section className="card workspace-panel" aria-labelledby="customer-lending-policy-decision-title">
             <div className="card-header">
               <h2 id="customer-lending-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
@@ -460,7 +485,8 @@ export default function CustomerLendingClient({
               />
             </div>
           </section>
-        ) : (
+        )}
+        {activeTab === 'pipeline' && reviewerRole !== 'maker' && (
           <section className="card workspace-panel" aria-labelledby="customer-sanction-loan-title">
             <div className="card-header">
               <h2 id="customer-sanction-loan-title">{copy.customerSanctionLoanTitle}</h2>
@@ -551,8 +577,8 @@ export default function CustomerLendingClient({
             )}
           </section>
         )}
-      </div>
 
+      {activeTab === 'pipeline' && (
       <section className="card workspace-panel" aria-labelledby="customer-checker-loans-title">
         <div className="card-header">
           <h2 id="customer-checker-loans-title">{copy.customerCheckerActionsTitle}</h2>
@@ -636,7 +662,9 @@ export default function CustomerLendingClient({
           <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
         )}
       </section>
+      )}
 
+      {activeTab === 'portfolio' && (
       <section className="card workspace-panel" aria-labelledby="customer-loan-portfolio-title">
         <div className="card-header">
           <h2 id="customer-loan-portfolio-title">{copy.customerLoanPortfolioTitle}</h2>
@@ -715,7 +743,9 @@ export default function CustomerLendingClient({
           </table>
         </div>
       </section>
+      )}
 
+      {activeTab === 'terms' && (
       <section className="card workspace-panel" aria-labelledby="customer-lending-terms-title">
         <div className="card-header">
           <h2 id="customer-lending-terms-title">{copy.lendingTermsTitle}</h2>
@@ -834,6 +864,7 @@ export default function CustomerLendingClient({
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }
