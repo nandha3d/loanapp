@@ -39,6 +39,7 @@ export const en = {
     },
   },
   nidhi: {
+    customerApproveCashVariance: 'Approve recorded cash variance',
     customerPostedJournal: 'Posted journal entries',
     customerJournalReference: 'Journal reference',
     customerNoPostedJournal: 'No posted entries for this account and date.',

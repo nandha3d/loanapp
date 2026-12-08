@@ -2853,20 +2853,28 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         }
       }
       if (denomCounts.length === 0) denomCounts.push({ denomination: 1, pieceCount: 0 });
+      const singleCoins = denomCounts.find((row) => row.denomination === 1);
+      if (singleCoins) singleCoins.pieceCount += 1;
+      else denomCounts.push({ denomination: 1, pieceCount: 1 });
 
       const dayCloseDecId = await recordDecision(
         makerWf.customerContext,
         { kind: 'dayClose', businessDate: day, counts: denomCounts },
         true,
       );
-      const dayCloseRes = await postCustomer(customerContext, NIDHI_CUSTOMER_TELLER_API_PATH, {
-        command: 'executeDayClose',
-        businessDate: day,
-        closeDecisionId: dayCloseDecId,
-        counts: denomCounts,
-        remarks: 'E2E V4 balanced close',
-      });
-      assert.equal(dayCloseRes.status, 200, JSON.stringify(dayCloseRes.body));
+      const tellerUrl = `${customerOrigin}${NIDHI_CUSTOMER_TELLER_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`;
+      await gotoStable(customerPage, tellerUrl);
+      const closeForm = customerPage.locator('section[aria-labelledby="customer-execute-day-close-title"] form');
+      await closeForm.locator('select[name="closeDecisionId"]').selectOption(dayCloseDecId);
+      await closeForm.getByRole('button', { name: labels.customerExecuteDayCloseBtn, exact: true }).click();
+      await closeForm.getByRole('button', { name: labels.customerApproveCashVariance, exact: true }).waitFor();
+      const afterCount = await prisma.nidhiTellerSession.findUniqueOrThrow({ where: { id: activeTellerSession.id } });
+      assert.equal(afterCount.status, 'EXCEPTION_REVIEW');
+      assert.equal(afterCount.variance?.toFixed(2), '1.00');
+      await closeForm.locator('input[name="remarks"]').fill('Synthetic one-rupee variance checked');
+      await closeForm.getByRole('button', { name: labels.customerApproveCashVariance, exact: true }).click();
+      await customerPage.getByText('CLOSED', { exact: true }).first().waitFor();
+      assert.equal((await prisma.nidhiTellerSession.findUniqueOrThrow({ where: { id: activeTellerSession.id } })).status, 'CLOSED');
 
       const reopenReason = 'E2E V4 reopen verification';
       const reopenDecId = await recordDecision(
@@ -2874,13 +2882,13 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         { kind: 'dayReopen', businessDate: day, reason: reopenReason },
         true,
       );
-      const reopenRes = await postCustomer(customerContext, NIDHI_CUSTOMER_TELLER_API_PATH, {
-        command: 'reopenBusinessDay',
-        businessDate: day,
-        reopenDecisionId: reopenDecId,
-        reason: reopenReason,
-      });
-      assert.equal(reopenRes.status, 200, JSON.stringify(reopenRes.body));
+      await gotoStable(customerPage, tellerUrl);
+      const reopenForm = customerPage.locator('section[aria-labelledby="customer-reopen-day-title"] form');
+      await reopenForm.locator('select[name="reopenDecisionId"]').selectOption(reopenDecId);
+      await reopenForm.getByRole('button', { name: labels.customerReopenDayBtn, exact: true }).click();
+      await customerPage.getByText('OPEN', { exact: true }).first().waitFor();
+      assert.equal((await prisma.nidhiTellerSession.findUniqueOrThrow({ where: { id: activeTellerSession.id } })).status, 'OPEN');
+      if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'b12-teller-reopened.png'), animations: 'disabled' });
 
       const review = await prisma.approvalRequest.create({ data: {
         tenantId, appType, requestedById: 'e2e-maker-user', requestType: 'loan_sanction', entityType: 'loan',

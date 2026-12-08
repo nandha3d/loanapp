@@ -1185,6 +1185,7 @@ export async function recordCustomerPolicyDecision(actor: NidhiPolicyActor, evid
           eventId: evidence.target.originalEventId, businessDate: evidence.target.businessDate,
           settlementLineId: evidence.target.settlementLineId,
         } : undefined,
+      teller: evidence.target.kind === 'dayClose' || evidence.target.kind === 'dayReopen' ? evidence.target : undefined,
     },
   });
   const evaluation = (saved.evaluation ?? {}) as { status?: string; reason?: string; rules?: string[] };
@@ -1275,6 +1276,7 @@ export async function listCustomerPolicyDecisions(
         };
         settlement?: Extract<CustomerDecisionTarget, { kind: 'approveSettlement' | 'settlementLiability' | 'maturityPayout' }>;
         splitReturn?: { eventId: string; businessDate: string; settlementLineId: string };
+        teller?: Extract<CustomerDecisionTarget, { kind: 'dayClose' | 'dayReopen' }>;
       };
     };
     return {
@@ -1295,6 +1297,7 @@ export async function listCustomerPolicyDecisions(
       unclaimed: evalObj.customerEvidence?.unclaimed ?? null,
       settlement: evalObj.customerEvidence?.settlement ?? null,
       splitReturn: evalObj.customerEvidence?.splitReturn ?? null,
+      teller: evalObj.customerEvidence?.teller ?? null,
     };
   });
 }

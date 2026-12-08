@@ -434,6 +434,7 @@ export default function CustomerDepositsClient({
                 name="depositDecisionKind"
                 className="form-control"
                 value={decisionKind}
+                disabled={!ready}
                 onChange={(e) => setDecisionKind(e.target.value as DepositDecisionKind)}
               >
                 <option value="openDeposit">openDeposit</option>

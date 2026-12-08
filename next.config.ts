@@ -61,6 +61,9 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   compress: true,
   allowedDevOrigins: [
+    '127.0.0.1',
+    '127.0.0.1:3000',
+    '127.0.0.1:5170',
     'lvh.me',
     '*.lvh.me',
     'localhost:3000',

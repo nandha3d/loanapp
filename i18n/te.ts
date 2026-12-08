@@ -39,6 +39,7 @@ export const te = {
     },
   },
   nidhi: {
+    customerApproveCashVariance: 'నమోదైన నగదు వ్యత్యాసాన్ని ఆమోదించండి',
     customerPostedJournal: 'నమోదైన జర్నల్ ఎంట్రీలు',
     customerJournalReference: 'జర్నల్ సూచన',
     customerNoPostedJournal: 'ఈ ఖాతా మరియు తేదీకి నమోదైన ఎంట్రీలు లేవు.',

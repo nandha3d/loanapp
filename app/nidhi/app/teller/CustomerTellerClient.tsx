@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
 import type { en } from '@/i18n/en';
+import type { CustomerDecisionTarget } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_CUSTOMER_TELLER_API_PATH } from '@/lib/nidhi/edition';
 
 const subscribeToHydration = () => () => {};
@@ -57,6 +58,7 @@ type TellerData = {
     status: string;
     consumed: boolean;
     evaluatedAt: string;
+    teller: Extract<CustomerDecisionTarget, { kind: 'dayClose' | 'dayReopen' }> | null;
   }[];
   bankLines: {
     id: string;
@@ -91,17 +93,21 @@ export default function CustomerTellerClient({
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
   const [decisionKind, setDecisionKind] = useState<'dayClose' | 'dayReopen' | 'chequeClear' | 'reverseEvent'>('dayClose');
   const [dDate, setDDate] = useState(businessDate);
-  const [dReopenReason, setDReopenReason] = useState('Teller adjustment needed');
+  const [dReopenReason, setDReopenReason] = useState('');
   const [dChequeId, setDChequeId] = useState(data.cheques[0]?.id ?? '');
   const [dSourceRef, setDSourceRef] = useState('chq-clr-01');
   const [dOrigEventId, setDOrigEventId] = useState(data.cheques.find((c) => c.clearedEventId)?.clearedEventId ?? '');
   const [dCounts, setDCounts] = useState<Record<number, number>>({});
+  const [closeDecisionId, setCloseDecisionId] = useState('');
 
   const numbers = new Intl.NumberFormat(language);
   const activeDecisions = useMemo(
     () => data.policyDecisions.filter((d) => !d.consumed && d.status === 'ALLOW'),
     [data.policyDecisions],
   );
+  const closeDecisions = activeDecisions.filter((decision) => decision.teller?.kind === 'dayClose');
+  const selectedClose = closeDecisions.find((decision) => decision.id === closeDecisionId)?.teller;
+  const reopenDecisions = activeDecisions.filter((decision) => decision.teller?.kind === 'dayReopen');
   const creditBankLines = useMemo(
     () => data.bankLines.filter((l) => l.direction === 'CREDIT'),
     [data.bankLines],
@@ -346,7 +352,7 @@ export default function CustomerTellerClient({
                   return { businessDate: dDate, counts: countsFromState() };
                 }
                 if (decisionKind === 'dayReopen') {
-                  return { businessDate: dDate, reason: dReopenReason.trim() };
+                  return dReopenReason.trim() ? { businessDate: dDate, reason: dReopenReason.trim() } : null;
                 }
                 if (decisionKind === 'chequeClear') {
                   return dChequeId ? { chequeId: dChequeId, sourceRef: dSourceRef.trim(), sequence: 1, businessDate: dDate } : null;
@@ -370,43 +376,45 @@ export default function CustomerTellerClient({
                   e.preventDefault();
                   const fd = new FormData(e.currentTarget);
                   const remarks = String(fd.get('remarks') ?? '').trim();
-                  const variance = fd.get('withVariance') === 'true';
+                  const closeDecisionId = String(fd.get('closeDecisionId') ?? '');
+                  const target = closeDecisions.find((decision) => decision.id === closeDecisionId)?.teller;
+                  if (target?.kind !== 'dayClose') return;
+                  const variance = data.summary.activeSessionStatus === 'EXCEPTION_REVIEW';
                   void postTeller({
                     command: variance ? 'approveCashVarianceClose' : 'executeDayClose',
-                    businessDate: String(fd.get('businessDate') ?? businessDate),
-                    closeDecisionId: String(fd.get('closeDecisionId') ?? ''),
-                    counts: countsFromState(),
-                    ...(variance ? { remarks: remarks || 'Approved variance' } : remarks ? { remarks } : {}),
+                    businessDate: target.businessDate,
+                    closeDecisionId,
+                    counts: target.counts,
+                    ...(remarks ? { remarks } : {}),
                   });
                 }}
               >
                 <label className="workspace-field">
-                  <span>{copy.opsValueDate}</span>
-                  <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                </label>
-                <label className="workspace-field">
                   <span>{copy.customerDecisionIdLabel}</span>
-                  <select name="closeDecisionId" className="form-control" required defaultValue="">
+                  <select name="closeDecisionId" className="form-control" required value={closeDecisionId} disabled={!ready}
+                    onChange={(event) => setCloseDecisionId(event.target.value)}>
                     <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                    {activeDecisions.filter((d) => d.command === 'transferBranchCash').map((d) => (
-                      <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
+                    {closeDecisions.map((d) => (
+                      <option key={d.id} value={d.id}>{d.teller?.businessDate} · {d.evaluatedAt.slice(11, 16)}</option>
                     ))}
                   </select>
                 </label>
-                <label className="workspace-field">
-                  <span>{copy.customerCashVarianceModeLabel}</span>
-                  <select name="withVariance" className="form-control" defaultValue="false">
-                    <option value="false">{copy.customerNone}</option>
-                    <option value="true">{copy.customerStatusActive}</option>
-                  </select>
-                </label>
+                {selectedClose?.kind === 'dayClose' && (
+                  <dl className="workspace-kv-list workspace-field--full">
+                    {selectedClose.counts.filter((row) => row.pieceCount > 0).map((row) => (
+                      <div key={row.denomination}>
+                        <dt>{numbers.format(row.denomination)}</dt><dd>{numbers.format(row.pieceCount)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 <label className="workspace-field">
                   <span>{copy.remarksLabel}</span>
-                  <input name="remarks" className="form-control" />
+                  <input name="remarks" className="form-control" required={data.summary.activeSessionStatus === 'EXCEPTION_REVIEW'} />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
-                    {copy.customerExecuteDayCloseBtn}
+                    {data.summary.activeSessionStatus === 'EXCEPTION_REVIEW' ? copy.customerApproveCashVariance : copy.customerExecuteDayCloseBtn}
                   </button>
                 </div>
               </form>
@@ -425,30 +433,25 @@ export default function CustomerTellerClient({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const fd = new FormData(e.currentTarget);
+                  const reopenDecisionId = String(fd.get('reopenDecisionId') ?? '');
+                  const target = reopenDecisions.find((decision) => decision.id === reopenDecisionId)?.teller;
+                  if (target?.kind !== 'dayReopen') return;
                   void postTeller({
                     command: 'reopenBusinessDay',
-                    businessDate: String(fd.get('businessDate') ?? businessDate),
-                    reopenDecisionId: String(fd.get('reopenDecisionId') ?? ''),
-                    reason: String(fd.get('reason') ?? '').trim(),
+                    businessDate: target.businessDate,
+                    reopenDecisionId,
+                    reason: target.reason,
                   });
                 }}
               >
                 <label className="workspace-field">
-                  <span>{copy.opsValueDate}</span>
-                  <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                </label>
-                <label className="workspace-field">
                   <span>{copy.customerDecisionIdLabel}</span>
-                  <select name="reopenDecisionId" className="form-control" required defaultValue="">
+                  <select name="reopenDecisionId" className="form-control" required defaultValue="" disabled={!ready}>
                     <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                    {activeDecisions.filter((d) => d.command === 'transferBranchCash').map((d) => (
-                      <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
+                    {reopenDecisions.map((d) => (
+                      <option key={d.id} value={d.id}>{d.teller?.kind === 'dayReopen' && `${d.teller.businessDate} · ${d.teller.reason}`}</option>
                     ))}
                   </select>
-                </label>
-                <label className="workspace-field workspace-field--full">
-                  <span>{copy.remarksLabel}</span>
-                  <input name="reason" className="form-control" defaultValue="Teller adjustment needed" required />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>

@@ -39,6 +39,7 @@ export const hi = {
     },
   },
   nidhi: {
+    customerApproveCashVariance: 'दर्ज नकद अंतर मंजूर करें',
     customerPostedJournal: 'दर्ज जर्नल प्रविष्टियाँ',
     customerJournalReference: 'जर्नल संदर्भ',
     customerNoPostedJournal: 'इस खाते और तारीख के लिए कोई दर्ज प्रविष्टि नहीं है।',

@@ -39,6 +39,7 @@ export const kn = {
     },
   },
   nidhi: {
+    customerApproveCashVariance: 'ದಾಖಲಾದ ನಗದು ವ್ಯತ್ಯಾಸವನ್ನು ಅನುಮೋದಿಸಿ',
     customerPostedJournal: 'ದಾಖಲಾದ ಜರ್ನಲ್ ನಮೂದುಗಳು',
     customerJournalReference: 'ಜರ್ನಲ್ ಉಲ್ಲೇಖ',
     customerNoPostedJournal: 'ಈ ಖಾತೆ ಮತ್ತು ದಿನಾಂಕಕ್ಕೆ ದಾಖಲಾದ ನಮೂದುಗಳಿಲ್ಲ.',

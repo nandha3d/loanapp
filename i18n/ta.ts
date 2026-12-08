@@ -39,6 +39,7 @@ export const ta = {
     },
   },
   nidhi: {
+    customerApproveCashVariance: 'பதிவான ரொக்க வேறுபாட்டை அங்கீகரி',
     customerPostedJournal: 'பதிவு செய்யப்பட்ட பேரேட்டுப் பதிவுகள்',
     customerJournalReference: 'பேரேட்டுக் குறிப்பு',
     customerNoPostedJournal: 'இந்தக் கணக்கிற்கும் தேதிக்கும் பதிவுகள் இல்லை.',

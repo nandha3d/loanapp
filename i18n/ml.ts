@@ -39,6 +39,7 @@ export const ml = {
     },
   },
   nidhi: {
+    customerApproveCashVariance: 'രേഖപ്പെടുത്തിയ പണ വ്യത്യാസം അംഗീകരിക്കുക',
     customerPostedJournal: 'രേഖപ്പെടുത്തിയ ജേണൽ എൻട്രികൾ',
     customerJournalReference: 'ജേണൽ റഫറൻസ്',
     customerNoPostedJournal: 'ഈ അക്കൗണ്ടിനും തീയതിക്കും രേഖപ്പെടുത്തിയ എൻട്രികളില്ല.',
