@@ -2,6 +2,12 @@
 
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  InlineNotice,
+  PageHeader,
+  SectionTabs,
+  StatusBadge,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
 
@@ -70,6 +76,20 @@ type ComplianceData = {
     basis: string;
     scope: string;
     requiresCaCsSignoff: boolean;
+    canDownload: boolean;
+    currentOnly: boolean;
+  }[];
+  policyEvidence: {
+    id: string;
+    maker: string | null;
+    evidenceRef: string;
+    evidenceHash: string;
+    reason: string;
+    ruleOutcomes: Record<string, 'PASS' | 'FAIL' | 'UNRESOLVED'>;
+    expiresAt: string;
+    targetKind: string;
+    status: 'VERIFIED' | 'REJECTED' | 'PENDING';
+    canVerify: boolean;
   }[];
 };
 
@@ -90,6 +110,7 @@ export default function CustomerComplianceClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [activeTab, setActiveTab] = useState<'overview' | 'policies' | 'evidence' | 'statutory' | 'reports'>('overview');
   const [busy, setBusy] = useState(false);
   const [reportAsOf, setReportAsOf] = useState(businessDate);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
@@ -109,7 +130,7 @@ export default function CustomerComplianceClient({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || copy.approvalError);
-      setNotice({ error: false, message: copy.dividendSaved });
+      setNotice({ error: false, message: payload.command === 'verifyPolicyEvidence' ? copy.customerReviewSaved : copy.dividendSaved });
       router.refresh();
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.approvalError });
@@ -163,12 +184,34 @@ export default function CustomerComplianceClient({
 
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        as="h2"
+        title={copy.customerNavCompliance}
+        subtitle={`${copy.forecastAsOf}: ${businessDate}`}
+        scope={data.snapshot ? (
+          <StatusBadge
+            status={data.snapshot.overallStatus === 'COMPLIANT' ? 'APPROVED' : 'PENDING'}
+            label={data.snapshot.overallStatus}
+          />
+        ) : undefined}
+      />
 
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
+
+      <SectionTabs
+        ariaLabel={copy.customerNavCompliance}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'overview', label: copy.complianceSnapshot, icon: 'gavel' },
+          { id: 'policies', label: copy.policyReview, count: data.policyVersions.length, icon: 'policy' },
+          { id: 'evidence', label: copy.customerEvidenceQueue, count: data.policyEvidence.length, icon: 'fact_check' },
+          { id: 'statutory', label: copy.customerStatutoryInputsTitle, count: data.statutoryInputs.length, icon: 'assignment' },
+          { id: 'reports', label: copy.reportCatalogue, count: data.reportCatalogue.length, icon: 'description' },
+        ]}
+      />
+
+      {activeTab === 'overview' && (
       <section className="card workspace-panel" aria-labelledby="customer-compliance-snapshot-title">
         <div className="card-header">
           <h2 id="customer-compliance-snapshot-title">{copy.complianceSnapshot}</h2>
@@ -208,9 +251,10 @@ export default function CustomerComplianceClient({
           <p className="workspace-muted">{copy.complianceCheckerRequired}</p>
         )}
       </section>
+      )}
 
-      <div className="workspace-grid-2">
-        <section className="card workspace-panel" aria-labelledby="customer-policy-versions-title">
+      {activeTab === 'policies' && (
+      <section className="card workspace-panel" aria-labelledby="customer-policy-versions-title">
           <div className="card-header">
             <h2 id="customer-policy-versions-title">{copy.policyReview}</h2>
           </div>
@@ -309,7 +353,9 @@ export default function CustomerComplianceClient({
             </table>
           </div>
         </section>
+      )}
 
+      {activeTab === 'statutory' && (
         <section className="card workspace-panel" aria-labelledby="customer-propose-statutory-title">
           <div className="card-header">
             <h2 id="customer-propose-statutory-title">{copy.customerProposeInputTitle}</h2>
@@ -374,8 +420,73 @@ export default function CustomerComplianceClient({
             <p className="workspace-muted">{copy.customerMakerRequiredNote}</p>
           )}
         </section>
-      </div>
+      )}
 
+      {activeTab === 'evidence' && reviewerRole && (
+        <section className="card workspace-panel" id="customer-policy-evidence" aria-labelledby="customer-policy-evidence-title">
+          <div className="card-header"><h2 id="customer-policy-evidence-title">{copy.customerEvidenceQueue}</h2></div>
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{copy.customerEvidenceDocumentRef}</th>
+                  <th>{copy.customerRequestedByLabel}</th>
+                  <th>{copy.statusLabel}</th>
+                  <th>{copy.customerReviewEvidence}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.policyEvidence.length === 0 && (
+                  <tr><td colSpan={4}>{copy.customerNoPolicyDecisions}</td></tr>
+                )}
+                {data.policyEvidence.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.evidenceRef}</td>
+                    <td>{item.maker ?? copy.customerNone}</td>
+                    <td>{item.status === 'VERIFIED' ? copy.customerEvidenceVerified :
+                      item.status === 'REJECTED' ? copy.customerReviewRejected : copy.customerReviewPending}</td>
+                    <td>
+                      <details>
+                        <summary>{copy.customerReviewEvidence}</summary>
+                        <dl className="workspace-kv-list">
+                          <div><dt>{copy.customerEvidenceRequest}</dt><dd><code>{item.id}</code></dd></div>
+                          <div><dt>{copy.customerCommandLabel}</dt><dd>{item.targetKind}</dd></div>
+                          <div><dt>{copy.fileChecksum}</dt><dd><code>{item.evidenceHash}</code></dd></div>
+                          <div><dt>{copy.remarksLabel}</dt><dd>{item.reason}</dd></div>
+                          {Object.entries(item.ruleOutcomes).map(([rule, outcome]) => (
+                            <div key={rule}>
+                              <dt>{(copy.customerPolicyRuleNames as Record<string, string>)[rule]}</dt>
+                              <dd>{outcome === 'PASS' ? copy.customerRulePass : outcome === 'FAIL' ? copy.customerRuleFail : copy.customerRuleUnresolved}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        {item.canVerify && (
+                          <form className="workspace-inline-form" onSubmit={(event) => {
+                            event.preventDefault();
+                            const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+                            const review = submitter?.value;
+                            if (review !== 'VERIFIED' && review !== 'REJECTED') return;
+                            void sendGovernanceCommand({
+                              command: 'verifyPolicyEvidence', evidenceId: item.id, review,
+                              notes: String(new FormData(event.currentTarget).get('notes') ?? ''),
+                            });
+                          }}>
+                            <input name="notes" aria-label={copy.remarksLabel} className="form-control" required minLength={8} maxLength={500} />
+                            <button type="submit" value="VERIFIED" className="btn btn-primary" disabled={busy || !ready}>{copy.customerEvidenceVerify}</button>
+                            <button type="submit" value="REJECTED" className="btn btn-secondary" disabled={busy || !ready}>{copy.rejectButton}</button>
+                          </form>
+                        )}
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'policies' && (
       <section className="card workspace-panel" aria-labelledby="customer-policy-decisions-title">
         <div className="card-header">
           <h2 id="customer-policy-decisions-title">{copy.customerPolicyDecisionsTitle}</h2>
@@ -402,7 +513,8 @@ export default function CustomerComplianceClient({
                   <td><code>{dec.subjectRef.slice(0, 18)}</code></td>
                   <td>
                     <span className={`badge ${dec.status === 'ALLOW' ? 'badge-approved' : 'badge-pending'}`}>
-                      {dec.status}{dec.consumed ? ` · ${copy.customerConsumedTag}` : ''}
+                      {dec.status === 'ALLOW' ? copy.customerEvidenceVerified : dec.status === 'DENY' ? copy.customerRuleFail : copy.customerRuleUnresolved}
+                      {dec.consumed ? ` · ${copy.customerConsumedTag}` : ''}
                     </span>
                   </td>
                   <td>{dec.factsRef ?? '-'}</td>
@@ -413,7 +525,9 @@ export default function CustomerComplianceClient({
           </table>
         </div>
       </section>
+      )}
 
+      {activeTab === 'statutory' && (
       <section className="card workspace-panel" aria-labelledby="customer-statutory-inputs-title">
         <div className="card-header">
           <h2 id="customer-statutory-inputs-title">{copy.customerStatutoryInputsTitle}</h2>
@@ -486,7 +600,9 @@ export default function CustomerComplianceClient({
           </table>
         </div>
       </section>
+      )}
 
+      {activeTab === 'reports' && (
       <section className="card workspace-panel" aria-labelledby="customer-report-catalogue-title">
         <div className="card-header">
           <h2 id="customer-report-catalogue-title">{copy.reportCatalogue}</h2>
@@ -521,17 +637,21 @@ export default function CustomerComplianceClient({
                 });
                 return (
                   <tr key={rep.code}>
-                    <td>{rep.code}</td>
+                    <td>
+                      {rep.code === 'LOAN_OUTSTANDING_AND_OVERDUE' ? copy.customerReportPostedPrincipal : rep.code}
+                      {rep.currentOnly && <div className="workspace-cell-secondary">{copy.customerReportCurrentRegister}</div>}
+                    </td>
                     <td>{rep.basis}</td>
                     <td>{rep.scope}</td>
                     <td>{rep.requiresCaCsSignoff ? copy.customerStatusActive : copy.customerNone}</td>
                     <td>
-                      <a
+                      {!rep.canDownload ? copy.customerReportAccessRequired
+                        : rep.currentOnly && reportAsOf && reportAsOf !== businessDate ? copy.customerReportCurrentRegister : <a
                         className="btn btn-secondary"
                         href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${params}`}
                       >
                         {copy.customerDownloadCsvBtn}
-                      </a>
+                      </a>}
                     </td>
                   </tr>
                 );
@@ -540,6 +660,7 @@ export default function CustomerComplianceClient({
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

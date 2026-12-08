@@ -2,8 +2,9 @@ import 'server-only';
 
 import { z } from 'zod';
 import prisma from '@/lib/db';
-import { getNidhiOperationalQueueCounts } from '@/lib/nidhi/approvals';
-import { listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
+import { findScopedNidhiReviewSubject, getNidhiOperationalQueueCounts, nidhiReviewRequestScope } from '@/lib/nidhi/approvals';
+import { envReviewerRole, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
+import { listCustomerPolicyDecisions, listCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 
@@ -15,20 +16,40 @@ export type GovernanceScopeActor = {
   role: string;
 };
 
+const currentRegisterCodes = new Set([
+  'MEMBER_REGISTER', 'SHARE_ALLOTMENT_AND_TRANSFER', 'DIVIDEND_REGISTER',
+  'FD_RD_DEPOSIT_LEDGER', 'GOLD_CUSTODY_AND_VALUATION', 'NPA_AND_PROVISIONING',
+  'TELLER_DAYBOOK_AND_HANDOVER',
+]);
+
+export function isCurrentNidhiRegister(code: string) {
+  return currentRegisterCodes.has(code);
+}
+
+export async function getNidhiCustomerReportAuthority(actor: GovernanceScopeActor) {
+  const { reviewerRole, activeGrants } = await resolveNidhiStaffAuthoritiesInTx(prisma, actor);
+  return {
+    branch: reviewerRole !== null,
+    company: actor.role === 'superadmin' && reviewerRole === 'checker' &&
+      (envReviewerRole(actor.userId) === 'checker' ||
+        activeGrants.some((grant) => grant.role === 'checker' && grant.branchId === '*')),
+  };
+}
+
 export function getNidhiCustomerReportDate(value: unknown, businessDate: string) {
   if (value == null) return businessDate;
   const date = z.iso.date().safeParse(value);
   return date.success && date.data <= businessDate ? date.data : null;
 }
 
-export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor) {
+export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor, reviewer: 'maker' | 'checker' | null) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const [queues, requests] = await Promise.all([
     getNidhiOperationalQueueCounts(scope),
-    prisma.approvalRequest.findMany({
+    !reviewer ? [] : prisma.approvalRequest.findMany({
       where: {
-        tenantId: actor.tenantId,
-        appType: NIDHI_APP_TYPE,
+        ...nidhiReviewRequestScope(scope),
+        ...(reviewer === 'maker' ? { requestedById: actor.userId } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -39,6 +60,8 @@ export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor)
         entityId: true,
         status: true,
         reason: true,
+        reviewNotes: true,
+        requestedById: true,
         createdAt: true,
         reviewedAt: true,
         requestedBy: { select: { username: true } },
@@ -47,20 +70,27 @@ export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor)
     }),
   ]);
 
+  const visible = await Promise.all(requests.map(async (request) => {
+    const subject = await findScopedNidhiReviewSubject(prisma, scope, request);
+    if (!subject) return null;
+    return {
+      id: request.id,
+      requestType: request.requestType,
+      subject: 'loanCode' in subject ? subject.loanCode : subject.chequeNumber,
+      status: request.status,
+      reason: request.reason,
+      reviewNotes: request.reviewNotes,
+      requestedBy: request.requestedBy.username,
+      reviewedBy: request.reviewedBy?.username ?? null,
+      createdAt: request.createdAt.toISOString(),
+      reviewedAt: request.reviewedAt?.toISOString() ?? null,
+      canReview: reviewer === 'checker' && request.status === 'pending' && request.requestedById !== actor.userId,
+    };
+  }));
+
   return {
     queues,
-    requests: requests.map((r) => ({
-      id: r.id,
-      requestType: r.requestType,
-      entityType: r.entityType,
-      entityId: r.entityId,
-      status: r.status,
-      reason: r.reason,
-      requestedBy: r.requestedBy.username,
-      reviewedBy: r.reviewedBy?.username ?? null,
-      createdAt: r.createdAt.toISOString(),
-      reviewedAt: r.reviewedAt ? r.reviewedAt.toISOString() : null,
-    })),
+    requests: visible.filter((request) => request !== null),
   };
 }
 
@@ -70,24 +100,26 @@ export async function getNidhiCustomerComplianceData(
   reviewerRole: 'maker' | 'checker' | null,
 ) {
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
-  const canReviewStatutoryInputs = reviewerRole === 'checker';
-  const [policyVersions, statutoryInputs, policyDecisions] = await Promise.all([
+  const reportAuthority = await getNidhiCustomerReportAuthority(actor);
+  const canReviewStatutoryInputs = reportAuthority.company;
+  const [policyVersions, statutoryInputs, policyDecisions, policyEvidence] = await Promise.all([
     prisma.nidhiPolicyVersion.findMany({
       where: tenantScope,
       orderBy: { appliesFrom: 'desc' },
       take: 25,
       include: { approval: { select: { approvedAt: true, checkerId: true } } },
     }),
-    prisma.nidhiStatutoryInput.findMany({
-      where: tenantScope,
+    !reportAuthority.company && reviewerRole !== 'maker' ? [] : prisma.nidhiStatutoryInput.findMany({
+      where: { ...tenantScope, ...(!reportAuthority.company ? { makerId: actor.userId } : {}) },
       orderBy: { asOfDate: 'desc' },
       take: 25,
     }),
     listCustomerPolicyDecisions(actor),
+    listCustomerPolicyEvidence(actor, reviewerRole),
   ]);
 
   let snapshot: Awaited<ReturnType<typeof buildAuthoritativeEntityComplianceSnapshot>> | null = null;
-  if (actor.role === 'superadmin' && canReviewStatutoryInputs) {
+  if (canReviewStatutoryInputs) {
     try {
       snapshot = await buildAuthoritativeEntityComplianceSnapshot(actor, businessDate);
     } catch {
@@ -99,13 +131,14 @@ export async function getNidhiCustomerComplianceData(
     policyVersions: policyVersions.map((p) => ({
       id: p.id,
       versionCode: p.versionCode,
-      evidenceHash: canReviewStatutoryInputs && !p.approval ? p.evidenceHash : null,
+      evidenceHash: reviewerRole === 'checker' && !p.approval ? p.evidenceHash : null,
       appliesFrom: p.appliesFrom.toISOString().slice(0, 10),
       appliesUntil: p.appliesUntil.toISOString().slice(0, 10),
       approved: Boolean(p.approval),
       approvedAt: p.approval?.approvedAt ? p.approval.approvedAt.toISOString().slice(0, 10) : null,
     })),
     policyDecisions,
+    policyEvidence,
     statutoryInputs: statutoryInputs.map((s) => ({
       id: s.id,
       asOfDate: s.asOfDate.toISOString().slice(0, 10),
@@ -124,6 +157,10 @@ export async function getNidhiCustomerComplianceData(
       approved: Boolean(s.approvedAt),
     })),
     snapshot,
-    reportCatalogue: NIDHI_REPORT_CATALOGUE,
+    reportCatalogue: NIDHI_REPORT_CATALOGUE.map((report) => ({
+      ...report,
+      currentOnly: isCurrentNidhiRegister(report.code),
+      canDownload: report.scope === 'company_authorized' ? reportAuthority.company : reportAuthority.branch,
+    })),
   };
 }

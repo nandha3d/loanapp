@@ -3,6 +3,15 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import {
+  Drawer,
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  ReceiptTemplate,
+  SectionTabs,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_COLLECTIONS_API_PATH } from '@/lib/nidhi/edition';
 
@@ -94,6 +103,8 @@ export default function CustomerCollectionsClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [activeTab, setActiveTab] = useState<'receipts' | 'collect' | 'policy'>('receipts');
+  const [collectDrawerOpen, setCollectDrawerOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
   const [targetType, setTargetType] = useState<'loan' | 'rd_installment'>('loan');
   const [busy, setBusy] = useState(false);
@@ -102,7 +113,7 @@ export default function CustomerCollectionsClient({
   const [receiptDetail, setReceiptDetail] = useState<ReceiptDetail | null>(null);
   const [decisionKind, setDecisionKind] = useState<'collectionLoanRepayment' | 'postRdReceipt' | 'reverseEvent'>('collectionLoanRepayment');
   const [dTargetId, setDTargetId] = useState(data.loanTargets[0]?.id ?? '');
-  const [dRequestKey, setDRequestKey] = useState('coll-item-01');
+  const [dRequestKey, setDRequestKey] = useState('');
   const [dDate, setDDate] = useState(businessDate);
   const [dAmount, setDAmount] = useState(data.loanTargets[0]?.suggestedAmount ?? '1000.00');
   const [dEventId, setDEventId] = useState(data.receipts.find((r) => r.firstEventId)?.firstEventId ?? '');
@@ -191,35 +202,49 @@ export default function CustomerCollectionsClient({
   }
 
   const selectedMember = data.approvedMembers.find((m) => m.customerId === selectedCustomerId);
+  const metrics: MetricItem[] = [
+    { id: 'total-receipts', label: copy.customerReceiptsTitle, value: numbers.format(data.summary.totalReceipts), icon: 'receipt_long' },
+    { id: 'posted-receipts', label: copy.policyApproved, value: numbers.format(data.summary.postedReceipts), icon: 'check_circle' },
+    { id: 'reversed-receipts', label: copy.customerReversedReceiptsLabel, value: numbers.format(data.summary.reversedReceipts), icon: 'undo' },
+    { id: 'active-targets', label: copy.customerActiveTargetsLabel, value: numbers.format(data.summary.activeTargets), icon: 'assignment' },
+  ];
 
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
-      )}
+      <PageHeader
+        as="h2"
+        title={copy.collectionsWorkbench}
+        subtitle={copy.customerCollectionQuoteNote}
+        actions={reviewerRole ? (
+          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setCollectDrawerOpen(true)}>
+            {copy.customerCollectionQuoteTitle}
+          </button>
+        ) : undefined}
+      />
 
-      <section className="workspace-metrics" aria-label={copy.collectionsWorkbench}>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">receipt_long</span>
-          <div><h2 className="stat-label">{copy.customerReceiptsTitle}</h2><p className="stat-value">{numbers.format(data.summary.totalReceipts)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">check_circle</span>
-          <div><h2 className="stat-label">{copy.policyApproved}</h2><p className="stat-value">{numbers.format(data.summary.postedReceipts)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">undo</span>
-          <div><h2 className="stat-label">{copy.customerReversedReceiptsLabel}</h2><p className="stat-value">{numbers.format(data.summary.reversedReceipts)}</p></div>
-        </article>
-        <article className="card workspace-metric">
-          <span className="material-icons-outlined" aria-hidden="true">assignment</span>
-          <div><h2 className="stat-label">{copy.customerActiveTargetsLabel}</h2><p className="stat-value">{numbers.format(data.summary.activeTargets)}</p></div>
-        </article>
-      </section>
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <div className="workspace-grid-2">
+      <MetricStrip items={metrics} ariaLabel={copy.collectionsWorkbench} />
+
+      <SectionTabs
+        ariaLabel={copy.collectionsWorkbench}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'receipts', label: copy.customerReceiptsTitle, count: data.receipts.length, icon: 'receipt_long' },
+          { id: 'collect', label: copy.customerPostCollectionTitle, icon: 'payments' },
+          { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
+        ]}
+      />
+
+      <Drawer
+        open={collectDrawerOpen}
+        onClose={() => setCollectDrawerOpen(false)}
+        title={copy.customerCollectionQuoteTitle}
+        subtitle={copy.customerCollectionQuoteNote}
+        wide
+        closeLabel={copy.uiClose}
+      >
         <section className="card workspace-panel" aria-labelledby="customer-collection-quote-title">
           <div className="card-header">
             <h2 id="customer-collection-quote-title">{copy.customerCollectionQuoteTitle}</h2>
@@ -310,8 +335,9 @@ export default function CustomerCollectionsClient({
             </dl>
           )}
         </section>
+      </Drawer>
 
-        {reviewerRole === 'maker' ? (
+        {activeTab === 'policy' && reviewerRole === 'maker' && (
           <section className="card workspace-panel" aria-labelledby="customer-collections-policy-decision-title">
             <div className="card-header">
               <h2 id="customer-collections-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
@@ -412,7 +438,8 @@ export default function CustomerCollectionsClient({
               />
             </div>
           </section>
-        ) : (
+        )}
+        {activeTab === 'collect' && reviewerRole !== 'maker' && (
           <section className="card workspace-panel" aria-labelledby="customer-post-collection-title">
             <div className="card-header">
               <h2 id="customer-post-collection-title">{copy.customerPostCollectionTitle}</h2>
@@ -522,8 +549,8 @@ export default function CustomerCollectionsClient({
             )}
           </section>
         )}
-      </div>
 
+      {activeTab === 'receipts' && (
       <section className="card workspace-panel" aria-labelledby="customer-receipts-title">
         <div className="card-header">
           <h2 id="customer-receipts-title">{copy.customerReceiptsTitle}</h2>
@@ -598,23 +625,36 @@ export default function CustomerCollectionsClient({
           </table>
         </div>
       </section>
-
-      {receiptDetail && (
-        <section className="card workspace-panel" aria-labelledby="customer-receipt-detail-title">
-          <div className="card-header">
-            <h2 id="customer-receipt-detail-title">{receiptDetail.receiptRef}</h2>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
-              {copy.printReceiptBtn}
-            </button>
-          </div>
-          <dl className="workspace-kv-list">
-            <div><dt>{copy.memberNumber}</dt><dd>{receiptDetail.memberNumber} &middot; {receiptDetail.customerName}</dd></div>
-            <div><dt>{copy.opsValueDate}</dt><dd>{receiptDetail.collectionDate}</dd></div>
-            <div><dt>{copy.paymentMode}</dt><dd>{receiptDetail.paymentMode}</dd></div>
-            <div><dt>{copy.netPayable}</dt><dd>{receiptDetail.totalAmount}</dd></div>
-          </dl>
-        </section>
       )}
+
+      <Drawer
+        open={Boolean(receiptDetail)}
+        onClose={() => setReceiptDetail(null)}
+        title={receiptDetail ? receiptDetail.receiptRef : ''}
+        wide
+        closeLabel={copy.uiClose}
+      >
+        {receiptDetail && (
+          <section aria-labelledby="customer-receipt-detail-title">
+            <h2 id="customer-receipt-detail-title" className="sr-only">{receiptDetail.receiptRef}</h2>
+            <ReceiptTemplate
+              copy={copy}
+              companyName={copy.collectionsWorkbench}
+              branchName={activeBranchId}
+              documentType={copy.customerReceiptsTitle}
+              reference={receiptDetail.receiptRef}
+              effectiveDate={receiptDetail.collectionDate}
+              status="POSTED"
+              summaryItems={[
+                { label: copy.memberNumber, value: `${receiptDetail.memberNumber} · ${receiptDetail.customerName}` },
+                { label: copy.opsValueDate, value: receiptDetail.collectionDate },
+                { label: copy.paymentMode, value: receiptDetail.paymentMode },
+                { label: copy.netPayable, value: receiptDetail.totalAmount },
+              ]}
+            />
+          </section>
+        )}
+      </Drawer>
     </div>
   );
 }

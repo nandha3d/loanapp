@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SidebarFrame, TopbarFrame } from './WorkspaceFrames';
 
-export type WorkspaceNavigationItem = { href: string; label: string; icon: string };
+export type WorkspaceNavigationItem = { href: string; label: string; icon: string; badge?: number };
 type Navigation = { label: string; items: WorkspaceNavigationItem[] }[];
 
 const sidebarChange = 'workspace-sidebar-change';
@@ -18,16 +18,24 @@ function subscribeSidebar(callback: () => void) {
   };
 }
 
-export default function WorkspaceShell({ brand, home, title, navigation, activeHref, controls, children, labels }: {
+function stripQuery(href: string) {
+  const idx = href.indexOf('?');
+  return idx === -1 ? href : href.slice(0, idx);
+}
+
+export default function WorkspaceShell({ brand, home, title, navigation, activeHref, controls, footerSlot, children, labels }: {
   brand: string;
   home: string;
   title: string;
   navigation: Navigation;
   activeHref: string;
   controls: ReactNode;
+  footerSlot?: ReactNode;
   children: ReactNode;
   labels: { navigation: string; menu: string; close: string; collapse: string; expand: string };
 }) {
+  const activePath = stripQuery(activeHref);
+  const homePath = stripQuery(home);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -78,17 +86,28 @@ export default function WorkspaceShell({ brand, home, title, navigation, activeH
           {navigation.map((group) => (
             <details key={group.label} open>
               <summary className="nav-section">{group.label}</summary>
-              {group.items.map((item) => (
-                <Link key={item.href} href={item.href} className={item.href === activeHref ? 'active' : undefined}
-                  aria-current={item.href === activeHref ? 'page' : undefined} aria-label={item.label} onClick={closeDrawer}>
-                  <span className="material-icons-outlined" aria-hidden="true">{item.icon}</span>
-                  <span className="workspace-nav-label">{item.label}</span>
-                </Link>
-              ))}
+              {group.items.map((item) => {
+                const itemPath = stripQuery(item.href);
+                const isActive =
+                  item.href === activeHref ||
+                  itemPath === activePath ||
+                  (itemPath !== homePath && activePath.startsWith(itemPath + '/'));
+                return (
+                  <Link key={item.href} href={item.href} className={isActive ? 'active' : undefined}
+                    aria-current={isActive ? 'page' : undefined} aria-label={item.label} onClick={closeDrawer}>
+                    <span className="material-icons-outlined" aria-hidden="true">{item.icon}</span>
+                    <span className="workspace-nav-label">{item.label}</span>
+                    {typeof item.badge === 'number' && item.badge > 0 && (
+                      <span className="nav-badge workspace-nav-label">{item.badge}</span>
+                    )}
+                  </Link>
+                );
+              })}
             </details>
           ))}
         </nav>
         <div className="sidebar-footer">
+          {footerSlot}
           <button type="button" className="btn btn-ghost workspace-sidebar-toggle"
             aria-label={collapsed ? labels.expand : labels.collapse} aria-pressed={collapsed} onClick={toggleCollapse}>
             <span className="material-icons-outlined" aria-hidden="true">{collapsed ? 'chevron_right' : 'chevron_left'}</span>

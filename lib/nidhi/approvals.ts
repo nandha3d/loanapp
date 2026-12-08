@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { assertSandboxPolicyAuthority } from '@/lib/nidhi/policyStore';
@@ -161,145 +162,106 @@ export function buildDirectorWorkspaceSummary(input: {
   };
 }
 
-/**
- * Authoritative server-side approval evaluator:
- * Derives checkerId and checkerRole from the authenticated server User record,
- * and loads the pending ApprovalRequest from DB instead of trusting caller data.
- */
-export async function evaluateNidhiApprovalFromServer(
-  scope: { tenantId: string; appType: string; branchId: string; userId: string },
-  input: {
-    approvalRequestId: string;
-    action: 'APPROVE' | 'REJECT';
-  },
-) {
-  if (scope.appType !== NIDHI_APP_TYPE) {
-    throw new Error('NIDHI_INVALID_APP_SCOPE');
-  }
-
-  const checker = await prisma.user.findFirst({
-    where: {
-      id: scope.userId,
+export function nidhiReviewRequestScope(scope: { tenantId: string; appType: string; branchId: string }) {
+  return {
+    tenantId: scope.tenantId,
+    appType: scope.appType,
+    requestedBy: {
       tenantId: scope.tenantId,
       appType: scope.appType,
+      branchId: scope.branchId,
       status: 'active',
       deletedAt: null,
     },
-    select: { id: true, role: true },
-  });
-  if (!checker || !['admin', 'superadmin'].includes(checker.role)) {
-    throw new Error('NIDHI_CHECKER_ROLE_REVOKED');
-  }
-  await prisma.$transaction(tx => assertSandboxPolicyAuthority(tx, { ...scope, role: checker.role }, 'evaluate'));
+    OR: [
+      { entityType: 'loan', requestType: { in: ['loan_sanction', 'post_release_recovery_exception'] } },
+      { entityType: 'nidhi_cheque_instrument', requestType: 'cheque_return_reconciliation_exception' },
+    ],
+  } satisfies Prisma.ApprovalRequestWhereInput;
+}
 
-  const reqRecord = await prisma.approvalRequest.findFirst({
-    where: {
-      id: input.approvalRequestId,
-      tenantId: scope.tenantId,
-      appType: scope.appType,
-      requestedBy: { tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'active', deletedAt: null },
-    },
-    select: {
-      id: true,
-      tenantId: true,
-      requestType: true,
-      entityType: true,
-      entityId: true,
-      requestedById: true,
-      requestedChanges: true,
-      status: true,
-    },
-  });
-  if (!reqRecord) {
-    throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
+export async function findScopedNidhiReviewSubject(
+  db: Prisma.TransactionClient,
+  scope: { tenantId: string; appType: string; branchId: string },
+  request: { entityType: string; entityId: string },
+) {
+  const where = {
+    id: request.entityId,
+    tenantId: scope.tenantId,
+    appType: scope.appType,
+    branchId: scope.branchId,
+  };
+  if (request.entityType === 'loan') {
+    return db.loan.findFirst({ where: { ...where, deletedAt: null }, select: { id: true, loanCode: true } });
   }
+  if (request.entityType === 'nidhi_cheque_instrument') {
+    return db.nidhiChequeInstrument.findFirst({ where, select: { id: true, chequeNumber: true } });
+  }
+  return null;
+}
 
-  if (reqRecord.entityType === 'loan') {
-    const subject = await prisma.loan.findFirst({
+/** Record an acknowledgment. Financial execution uses canonical, separately bound decisions. */
+export async function evaluateNidhiApprovalFromServer(
+  scope: { tenantId: string; appType: string; branchId: string; userId: string },
+  input: { approvalRequestId: string; action: 'APPROVE' | 'REJECT'; reviewNotes?: string },
+) {
+  if (scope.appType !== NIDHI_APP_TYPE) throw new Error('NIDHI_INVALID_APP_SCOPE');
+
+  return prisma.$transaction(async (tx) => {
+    // Authority grants and revocations serialize on the same tenant row.
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${scope.tenantId} FOR UPDATE`;
+    const checker = await tx.user.findFirst({
       where: {
-        id: reqRecord.entityId,
+        id: scope.userId,
         tenantId: scope.tenantId,
         appType: scope.appType,
-        branchId: scope.branchId,
+        role: { in: ['admin', 'superadmin'] },
+        status: 'active',
         deletedAt: null,
       },
-      select: { id: true },
+      select: { id: true, role: true },
     });
-    if (!subject) throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
-  }
-  if (reqRecord.requestedById === checker.id) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
-  await prisma.$transaction((tx) => assertSandboxPolicyAuthority(tx, { ...scope, role: checker.role }, 'check'));
+    if (!checker) throw new Error('NIDHI_CHECKER_ROLE_REVOKED');
+    const actor = { ...scope, role: checker.role };
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
 
-  let payloadObj: Record<string, unknown> = {};
-  try {
-    const parsedChanges = JSON.parse(reqRecord.requestedChanges);
-    if (parsedChanges && typeof parsedChanges === 'object' && !Array.isArray(parsedChanges)) {
-      payloadObj = parsedChanges as Record<string, unknown>;
+    const where = { id: input.approvalRequestId, ...nidhiReviewRequestScope(scope) };
+    const request = await tx.approvalRequest.findFirst({ where });
+    if (!request || !await findScopedNidhiReviewSubject(tx, scope, request)) {
+      throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
     }
-  } catch {
-    payloadObj = { raw: reqRecord.requestedChanges };
-  }
-  const payloadHash = computeCanonicalPayloadHash(payloadObj);
+    if (request.requestedById === checker.id) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    await assertSandboxPolicyAuthority(tx, actor, 'check');
+    if (request.status !== 'pending') throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
 
-  const mappedStatus: NidhiApprovalStatus =
-    reqRecord.status === 'pending'
-      ? 'PENDING'
-      : reqRecord.status === 'approved'
-        ? 'APPROVED'
-        : reqRecord.status === 'rejected'
-          ? 'REJECTED'
-          : 'EXPIRED';
-
-  const resourceMap: Record<string, NidhiApprovalResourceType> = {
-    loan_sanction: 'LOAN_SANCTION',
-    lien_release: 'LIEN_RELEASE',
-    reversal: 'REVERSAL',
-    payout_export: 'PAYOUT_EXPORT',
-    business_day_close: 'BUSINESS_DAY_CLOSE',
-  };
-
-  const decision = evaluateApprovalAction({
-    request: {
-      id: reqRecord.id,
-      tenantId: reqRecord.tenantId,
-      branchId: scope.branchId,
-      resourceType: resourceMap[reqRecord.requestType] ?? 'POLICY_CHANGE',
-      resourceId: reqRecord.entityId ?? reqRecord.id,
-      makerId: reqRecord.requestedById ?? '',
-      payloadHash,
-      policyVersionCode: 'SERVER_VERIFIED',
-      status: mappedStatus,
-    },
-    checkerId: checker.id,
-    checkerRole: checker.role,
-    action: input.action,
-    currentPayload: payloadObj,
-  });
-
-  const nextDbStatus = input.action === 'APPROVE' ? 'approved' : 'rejected';
-  await prisma.$transaction(async (tx) => {
-    await tx.approvalRequest.update({
-      where: { id: reqRecord.id },
-      data: {
-        status: nextDbStatus,
-        reviewedById: checker.id,
-        reviewedAt: new Date(),
-      },
+    const status = input.action === 'APPROVE' ? 'approved' : 'rejected';
+    const reviewNotes = input.reviewNotes?.trim() || null;
+    const transition = await tx.approvalRequest.updateMany({
+      where: { ...where, status: 'pending', updatedAt: request.updatedAt },
+      data: { status, reviewedById: checker.id, reviewedAt: new Date(), reviewNotes },
     });
+    if (transition.count !== 1) throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
     await tx.auditLog.create({
       data: {
         tenantId: scope.tenantId,
         userId: checker.id,
-        action: `nidhi_approval_${nextDbStatus}`,
-        entityType: reqRecord.entityType,
-        entityId: reqRecord.entityId,
-        oldValue: reqRecord.status,
-        newValue: JSON.stringify({ approvalRequestId: reqRecord.id, status: nextDbStatus, payloadHash }),
+        action: `nidhi_approval_${status}`,
+        entityType: request.entityType,
+        entityId: request.entityId,
+        oldValue: request.status,
+        newValue: JSON.stringify({ approvalRequestId: request.id, status, reviewNotes }),
       },
     });
-  });
-
-  return { ...decision, executionAllowed: false as const, intentBound: false as const, reviewRequired: false as const };
+    return {
+      requestId: request.id,
+      previousStatus: 'PENDING' as const,
+      nextStatus: input.action === 'APPROVE' ? 'APPROVED' as const : 'REJECTED' as const,
+      checkerId: checker.id,
+      executionAllowed: false as const,
+      intentBound: false as const,
+      reviewRequired: false as const,
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export async function getNidhiOperationalQueueCounts(scope: {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import PasswordInput from '@/components/ui/PasswordInput';
 import type { en } from '@/i18n/en';
 import { NIDHI_AUTH_RESET_COMMAND_PATH } from '@/lib/nidhi/edition';
 
@@ -86,10 +87,9 @@ export default function ResetPasswordForm({
         <label className="form-label" htmlFor="nidhi-rp-password">
           {copy.newPasswordLabel}
         </label>
-        <input
+        <PasswordInput
           id="nidhi-rp-password"
           name="newPassword"
-          type="password"
           minLength={8}
           className="form-control"
           autoComplete="new-password"

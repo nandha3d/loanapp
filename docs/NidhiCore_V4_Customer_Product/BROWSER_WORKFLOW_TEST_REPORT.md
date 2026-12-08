@@ -1,5 +1,15 @@
 # Browser workflow verification
 
+## V4.1 corrective verification
+
+The corrective Chromium suite distinguishes rendered actions from authenticated API requests. On `619d0e9a`, B03 passed through the member application form, maker evidence submission, a separate checker browser, final decision recording and the member approval row. The test also verifies the persisted membership and starts from blank evidence and an unresolved rule. [Hosted run](https://github.com/nandha3d/loanapp/actions/runs/48034995729)
+
+B13 now exercises synthetic statement upload, server preview, staging and checker confirmation in the accounting screen. The test verifies the exact debit, staged and unmatched line states, role denial, and that import creates no financial event. Use PR #32 checks and the synthetic browser artifact for the current run. [Draft and checks](https://github.com/nandha3d/loanapp/pull/32/checks)
+
+B06 adds rendered RD quoting and checker receipt posting. The test compares the stored installment allocation with the quote and checks exact API replay. B14 adds rendered review acknowledgment and verifies the review leaves the ledger unchanged. B15 adds direct report authorization, current-register date rejection and spreadsheet formula handling.
+
+The full rendered B01–B16 set remains open. See the [action matrix](UI_API_TRACEABILITY_MATRIX.md) and [readiness report](../NidhiCore_V4/evidence/V4_1_FINAL_CUSTOMER_READINESS.md).
+
 ## WP01 Nidhi sandbox regression
 
 [PR #23 integration checks](https://github.com/nandha3d/loanapp/actions/runs/47789318255/job/146527335748) passed on head `a82f7c57`. The GitHub PR merge tree matched the head tree. The prescribed Chromium suite ran against newly migrated MySQL and passed its authenticated Nidhi V3 scenario. It exercised staff login, scoped reads, secured loan sanction and funding, collection and reversal, staff invitation and recovery, authority revocation, and direct authorization boundaries. These checks establish the engineering sandbox baseline.

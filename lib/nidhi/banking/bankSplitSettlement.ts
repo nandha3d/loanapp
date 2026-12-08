@@ -111,6 +111,10 @@ export function settleNidhiBankSplit(actor: NidhiPolicyActor, matrix: NidhiPosti
   });
 }
 
+export function nidhiBankSplitReturnSourceRef(eventId: string) {
+  return `payout-split-return-${eventId}`;
+}
+
 export function returnNidhiBankSplit(actor: NidhiPolicyActor, input: z.input<typeof returnSchema>) {
   const parsed = returnSchema.parse(input);
   const scope = getScope(actor);
@@ -129,7 +133,7 @@ export function returnNidhiBankSplit(actor: NidhiPolicyActor, input: z.input<typ
     }
     if (original.splitPayoutAttempts.some((row) => row.status !== 'CONFIRMED')) throw new Error('NIDHI_BANK_SPLIT_RETURN_REQUIRED');
     const { event } = await reverseNidhiSandboxEventInTx(tx, actor, {
-      originalId: original.id, sourceRef: `payout-split-return-${original.id}`, sequence: 1,
+      originalId: original.id, sourceRef: nidhiBankSplitReturnSourceRef(original.id), sequence: 1,
       businessDate: parsed.businessDate, decisionId: parsed.decisionId, settlementLineId: parsed.settlementLineId,
     }, { allowPayoutSplitReversal: true });
     for (const attempt of original.splitPayoutAttempts) {

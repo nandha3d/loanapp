@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import ModuleThemeSync from '@/components/layout/ModuleThemeSync';
@@ -13,6 +14,7 @@ import {
   getNidhiCustomerProfile,
   NIDHI_APP_TYPE,
   NIDHI_CUSTOMER_APP_PATH,
+  NIDHI_CUSTOMER_PROFILE_PATH,
   NIDHI_LOGIN_PATH,
   NIDHI_PRODUCT_NAME,
 } from '@/lib/nidhi/edition';
@@ -116,8 +118,15 @@ export default function CustomerWorkspaceFrame({
   activePath: string;
   children: ReactNode;
 }) {
-  const { language, dict, workspace, branches, theme, themeKey, variables, scopeQuery } = ctx;
+  const { language, dict, workspace, branches, theme, themeKey, variables, scopeQuery, session, formattedDate } = ctx;
   const label = dict.nidhi;
+  const roleLabel = dict.roles[workspace.role as keyof typeof dict.roles] ?? workspace.role;
+  const initials = (session.user.name || 'N')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part: string) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'N';
 
   return (
     <div lang={language} style={variables} className="nidhi-customer">
@@ -135,14 +144,32 @@ export default function CustomerWorkspaceFrame({
           collapse: label.customerCollapseMenu,
           expand: label.customerExpandMenu,
         }}
+        footerSlot={
+          <Link href={NIDHI_CUSTOMER_PROFILE_PATH + scopeQuery} className="user-info user-info-link" aria-label={label.customerNavProfile}>
+            <span className="avatar" aria-hidden="true">{initials}</span>
+            <span className="workspace-nav-label nidhi-sidebar-user">
+              <span className="user-name">{session.user.name}</span>
+              <span className="user-role">{roleLabel}</span>
+            </span>
+          </Link>
+        }
         controls={<>
-          {branches.length > 1 && (
+          <span className="nidhi-topbar-meta" title={workspace.companyName}>
+            <span className="material-icons-outlined" aria-hidden="true">calendar_today</span>
+            <time dateTime={workspace.businessDate}>{formattedDate}</time>
+          </span>
+          {branches.length > 1 ? (
             <WorkspacePreference
               name="branch"
               label={label.branch}
               value={workspace.activeBranch.id}
               options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
             />
+          ) : (
+            <span className="nidhi-topbar-meta">
+              <span className="material-icons-outlined" aria-hidden="true">location_on</span>
+              <span>{workspace.activeBranch.name}</span>
+            </span>
           )}
           <WorkspacePreference
             name="lang"
@@ -162,6 +189,15 @@ export default function CustomerWorkspaceFrame({
           <SignOutButton label={label.signOut} error={label.readError} />
         </>}
       >
+        <div className="nidhi-env-strip" role="status">
+          <span className="nidhi-env-pill">
+            <span className="material-icons-outlined" aria-hidden="true">science</span>
+            <span>{label.customerDemo}</span>
+          </span>
+          <span className="nidhi-env-company">
+            {workspace.companyName} &middot; {workspace.activeBranch.name} &middot; {roleLabel}
+          </span>
+        </div>
         {children}
       </WorkspaceShell>
     </div>

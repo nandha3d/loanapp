@@ -1,10 +1,12 @@
 # NidhiCore V4 customer workflow audit
 
+This page records the December 8 pre-corrective audit. The [V4.1 readiness report](V4_1_FINAL_CUSTOMER_READINESS.md) supersedes its completion assessments. The integration run on `ce178a05` failed on deposits overflow at 1440px. Several entries below described API coverage as rendered customer workflows. Those distinctions are recorded in the current action matrix.
+
 The audit started at `334b9f33` on `integration/nidhi-v4-customer-product`. The owner confirmed that customer UAT is local in EnvKit. Hosted deployment and production financial execution are deferred.
 
 ## Integration ancestry
 
-The integration branch now incorporates `f4612551` (PRs #24–#31 inclusive of PR #23 `nidhi-care` baseline and all WP05–WP11 feature branches) and completes all remaining NidhiCore V4 customer UI controls, server-side Maker policy decision persistence, and Checker execution routes. Hosted UAT and production financial execution remain deferred and blocked.
+The integration branch incorporates `f4612551` (PRs #24–#31, the PR #23 `nidhi-care` baseline, and all WP05–WP11 feature branches). Commit `ce178a05` added customer controls and authenticated API coverage. The remaining workflow and verification gaps are tracked in the V4.1 readiness report.
 
 ## Customer workflow coverage
 
@@ -17,7 +19,7 @@ The integration branch now incorporates `f4612551` (PRs #24–#31 inclusive of P
 | Secured lending | Loan quote, loan register and checker funding UI | Added lending terms propose/approve, Maker policy decision recording (`sanctionLoan`, `fundLoanApproval`, `fundLoanLedger`, `settleLoan`), Checker sanction and disbursement controls, Maker self-sanction 403 enforcement, and full loan settlement with collateral release across `/nidhi/app/lending` and `/api/nidhi/customer/lending`. |
 | Collection and teller | Collection quote, printable receipt view, teller session and day-close preview | Added Maker policy decision recording (`collectionLoanRepayment`, `reverseEvent`, `chequeClear`, `dayClose`, `dayReopen`), Checker cash collection posting, verified UPI/bank digital confirmation, allocation-backed collection reversal, full cheque receive/present/clear/return controls, and teller exact/variance close and business-day reopen across `/nidhi/app/{collections,teller}` and `/api/nidhi/customer/{collections,teller}`. |
 | Accounting and banking | Trial balance, period and payout registers, Tally manifest creation | Added withholding policy propose/approve, periodic payout preview, Maker policy decision recording (`approvePayoutBatch`, `confirmPayoutAttempt`, `recordPayoutOutcome`, `bankSplitSettle`), payout batch approve/export/confirm/outcome/return/retry, bank-split settlement, bank/Tally downloads, and historical as-of Trial Balance CSV export across `/nidhi/app/accounting` and `/api/nidhi/customer/finance`. |
-| Governance and reporting | Approval and exception register, statutory inputs and compliance view | Added `lib/nidhi/customerPolicyDecision.ts`, `components/nidhi/CustomerPolicyDecisionPanel.tsx`, and `/api/nidhi/customer/governance` (`recordPolicyDecision` with server-computed SHA-256 intent references across 31 target kinds and Maker-only gate), ApprovalRequest evaluate/approve/reject UI, and `lib/nidhi/customerReports.ts` streaming masked CSV downloads across all 11 `NIDHI_REPORT_CATALOGUE` report types plus `compliance`. |
+| Governance and reporting | Approval and exception register, statutory inputs and compliance view | Added `lib/nidhi/customerPolicyDecision.ts`, `components/nidhi/CustomerPolicyDecisionPanel.tsx`, and `/api/nidhi/customer/governance` (`recordPolicyDecision` with server-computed SHA-256 intent references across 31 target kinds and Maker-only gate), ApprovalRequest evaluate/approve/reject UI, and `lib/nidhi/customerReports.ts` in-memory masked CSV downloads across all 11 `NIDHI_REPORT_CATALOGUE` report types plus `compliance`. |
 
 ## Local verification results
 

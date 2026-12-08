@@ -402,6 +402,33 @@ function extractEventComponentAmount(allocation: Prisma.JsonValue, keys: string[
   return sum;
 }
 
+export async function readEffectiveNidhiLoanPrincipal(
+  tx: Prisma.TransactionClient,
+  scope: { tenantId: string; appType: string; branchId: string },
+  loanIds: string[],
+  asOf: Date,
+) {
+  const events = await tx.nidhiFinancialEvent.findMany({
+    where: {
+      ...effectiveNidhiEventWhere(scope.tenantId, scope.appType, asOf),
+      branchId: scope.branchId,
+      subjectRef: { in: loanIds },
+      kind: { in: ['loan_funded', 'loan_repaid'] },
+      reversesEventId: null,
+    },
+    select: { subjectRef: true, kind: true, allocation: true },
+  });
+  const byLoan = new Map<string, { funded: Prisma.Decimal; repaid: Prisma.Decimal }>();
+  for (const event of events) {
+    const principal = extractEventComponentAmount(event.allocation, ['principal']);
+    const balance = byLoan.get(event.subjectRef) ?? { funded: new Prisma.Decimal(0), repaid: new Prisma.Decimal(0) };
+    if (event.kind === 'loan_funded') balance.funded = balance.funded.plus(principal);
+    else balance.repaid = balance.repaid.plus(principal);
+    byLoan.set(event.subjectRef, balance);
+  }
+  return byLoan;
+}
+
 async function computeCanonicalLedgerBalancesFromEventsInTx(
   tx: Prisma.TransactionClient,
   tenantId: string,

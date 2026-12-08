@@ -159,6 +159,7 @@ jobs:
           NIDHI_BROWSER_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_browser_e2e
           NIDHI_PROVISIONING_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_provisioning_e2e
           NIDHI_PROVISIONING_TARGET_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_synthetic_cooperative
+          NIDHI_V4_EVIDENCE_DIR: ${{ runner.temp }}/nidhi-v4-browser-evidence
         run: |
           git fetch --no-tags --depth=1 origin 0c1a856961597d55fd136bc0b8cdef707f36ddd5
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_ci_ledger;' | npx prisma db execute --stdin --schema prisma/schema.prisma
@@ -171,6 +172,19 @@ jobs:
           npx playwright install chromium
           npm run test:ci:nidhi-browser
           npm run test:ci:nidhi-provisioning
+      - name: Upload Nidhi synthetic browser evidence
+        if: always() && inputs.integration_checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: nidhi-v4-browser-evidence
+          path: ${{ runner.temp }}/nidhi-v4-browser-evidence
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Verify production web build
+        if: inputs.integration_checks
+        env:
+          DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
+        run: npm run build
       - name: Flutter checks
         working-directory: mobile
         run: |

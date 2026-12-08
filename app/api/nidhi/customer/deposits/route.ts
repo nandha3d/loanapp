@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
+import prisma from '@/lib/db';
 import { reverseNidhiSandboxEventInTx, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
@@ -15,7 +16,11 @@ import {
   executeNidhiAccrualCorrection,
   quoteNidhiAccrualCorrection,
 } from '@/lib/nidhi/deposits/accrualCorrections';
-import { listNidhiMaturities } from '@/lib/nidhi/deposits/maturities';
+import { listNidhiMaturities, nidhiMaturityFilters } from '@/lib/nidhi/deposits/maturities';
+import {
+  approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsInputSchema, depositProductVersionInputSchema,
+  proposeNidhiDepositLimits, proposeNidhiDepositProduct,
+} from '@/lib/nidhi/deposits/products';
 import {
   postNidhiRecurringReceipt,
   quoteNidhiRecurringReceipt,
@@ -28,10 +33,24 @@ import {
   settleNidhiMaturityPayout,
   settleNidhiUnclaimedMaturity,
 } from '@/lib/nidhi/deposits/settlement';
-import { depositKind, depositMonths } from '@/lib/nidhi/deposits/terms';
+import { depositKind, depositMonths, depositRate, depositTerms } from '@/lib/nidhi/deposits/terms';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
+  z.object({ command: z.literal('proposeDepositLimits'), limits: depositLimitsInputSchema }).strict(),
+  z.object({ command: z.literal('approveDepositLimits'), limitsId: nidhiReference, decisionId: nidhiReference }).strict(),
+  z.object({ command: z.literal('proposeDepositProduct'), version: depositProductVersionInputSchema }).strict(),
+  z.object({ command: z.literal('publishDepositProduct'), versionId: nidhiReference, decisionId: nidhiReference }).strict(),
+  z.object({
+    command: z.literal('draftProductFromVersion'),
+    sourceVersionId: nidhiReference,
+    code: nidhiReference,
+    versionCode: nidhiReference,
+    effectiveFrom: z.iso.date(),
+    effectiveTo: z.iso.date(),
+    rates: z.array(depositRate).min(1).max(64),
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
   z.object({
     command: z.literal('quoteDeposit'),
     productCode: nidhiReference,
@@ -150,11 +169,15 @@ const commandSchema = z.discriminatedUnion('command', [
     through: z.iso.date(),
     kind: depositKind.optional(),
     query: z.string().trim().max(100).optional(),
+    cursor: nidhiMaturityFilters.shape.cursor.optional(),
   }).strict(),
 ]);
 
 const READ_COMMANDS = new Set(['quoteDeposit', 'listMaturities']);
-const MAKER_COMMANDS = new Set(['applyDeposit', 'quoteRdReceipt', 'quoteAccrualCorrection', 'quoteSettlement']);
+const MAKER_COMMANDS = new Set([
+  'applyDeposit', 'quoteRdReceipt', 'quoteAccrualCorrection', 'quoteSettlement',
+  'proposeDepositLimits', 'proposeDepositProduct', 'draftProductFromVersion',
+]);
 
 function withNoStore(res: Response) {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -199,6 +222,35 @@ export async function POST(request: Request) {
     const actor = result.staff;
     const { matrix } = buildSandboxLedgerMatrixSummary();
 
+    if (input.command === 'proposeDepositLimits' || input.command === 'approveDepositLimits') {
+      const record = input.command === 'proposeDepositLimits'
+        ? await proposeNidhiDepositLimits(actor, input.limits)
+        : await approveNidhiDepositLimits(actor, input.limitsId, input.decisionId);
+      return withNoStore(ok({ id: record.id, approvedAt: record.approvedAt }));
+    }
+    if (input.command === 'proposeDepositProduct' || input.command === 'publishDepositProduct') {
+      const record = input.command === 'proposeDepositProduct'
+        ? await proposeNidhiDepositProduct(actor, input.version)
+        : await approveNidhiDepositProduct(actor, input.versionId, input.decisionId);
+      return withNoStore(ok({ id: record.id, versionCode: record.versionCode, approvedAt: record.approvedAt }));
+    }
+    if (input.command === 'draftProductFromVersion') {
+      const template = await prisma.nidhiDepositProductVersion.findFirst({
+        where: { id: input.sourceVersionId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, approvedAt: { not: null } },
+        include: { product: { select: { kind: true } } },
+      });
+      if (!template) return withNoStore(fail('NIDHI_DEPOSIT_PRODUCT_NOT_FOUND', 404));
+      const terms = depositTerms.parse(template.terms);
+      if (terms.rateBands.length !== input.rates.length) {
+        return withNoStore(fail('NIDHI_DEPOSIT_RATE_BAND_INCOMPLETE', 400));
+      }
+      const record = await proposeNidhiDepositProduct(actor, {
+        code: input.code, versionCode: input.versionCode, kind: depositKind.parse(template.product.kind),
+        effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo, evidenceHash: input.evidenceHash,
+        terms: { ...terms, rateBands: terms.rateBands.map((band, index) => ({ ...band, annualRate: input.rates[index] })) },
+      });
+      return withNoStore(ok({ id: record.id, versionCode: record.versionCode, approvedAt: record.approvedAt }));
+    }
     if (input.command === 'quoteDeposit') {
       const { command: _cmd, ...rest } = input;
       void _cmd;
@@ -210,7 +262,7 @@ export async function POST(request: Request) {
         through: input.through,
         kind: input.kind,
         query: input.query ?? '',
-        cursor: null,
+        cursor: input.cursor ?? null,
         limit: 50,
       })));
     }

@@ -3,7 +3,10 @@ import 'server-only';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
+import { getNidhiCustomerReportAuthority } from '@/lib/nidhi/customerGovernance';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { listNidhiSyntheticStatements } from '@/lib/nidhi/banking/syntheticStatements';
+import { nidhiBankSplitReturnSourceRef } from '@/lib/nidhi/banking/bankSplitSettlement';
 
 export type FinanceScopeActor = {
   tenantId: string;
@@ -17,6 +20,7 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
   const branchScope = { ...tenantScope, branchId: actor.branchId };
   const asOfEnd = asOf ? new Date(`${asOf}T23:59:59.999Z`) : undefined;
+  const authority = await getNidhiCustomerReportAuthority(actor);
 
   const [
     accounts,
@@ -28,6 +32,8 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
     withholdingPolicies,
     policyDecisions,
     bankLines,
+    statementAccounts,
+    periodRequests,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { tenantId: actor.tenantId, isActive: true, deletedAt: null },
@@ -38,7 +44,7 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
       where: tenantScope,
       orderBy: { periodKey: 'desc' },
       take: 24,
-      select: { id: true, periodKey: true, fiscalYear: true, status: true },
+      select: { id: true, periodKey: true, fiscalYear: true, status: true, updatedAt: true },
     }),
     prisma.journalLine.groupBy({
       by: ['accountId'],
@@ -77,6 +83,7 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
             netAmount: true,
             obligation: { select: { memberProfileId: true, beneficiarySnapshot: true } },
             financialEventId: true,
+            splitSettlementEventId: true,
           },
         },
       },
@@ -110,7 +117,9 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
       },
     }),
     prisma.nidhiWithholdingPolicy.findMany({
-      where: tenantScope,
+      where: { ...tenantScope, ...(!authority.company ? {
+        OR: [{ approvedAt: { not: null } }, { makerId: actor.userId }],
+      } : {}) },
       orderBy: { appliesFrom: 'desc' },
       take: 25,
       select: {
@@ -118,11 +127,28 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
         policyCode: true,
         residencyType: true,
         ratePct: true,
+        missingPanRatePct: true,
+        thresholdAmount: true,
+        appliesFrom: true,
+        appliesUntil: true,
+        legislationRef: true,
+        evidenceHash: true,
         approvedAt: true,
       },
     }),
     listCustomerPolicyDecisions(actor, ['payInterest', 'payDividend', 'correctFinancialEvent']),
     listAvailableBankStatementLines(actor),
+    authority.branch ? listNidhiSyntheticStatements(actor) : [],
+    authority.branch ? prisma.accountingApproval.findMany({
+      where: {
+        ...branchScope, entityType: { in: ['nidhi_period_close', 'nidhi_period_reopen'] },
+        approverRole: 'nidhi_policy_checker', status: 'pending',
+        ...(!authority.company ? { requestedById: actor.userId } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { id: true, entityId: true, entityType: true, reviewNote: true, createdAt: true },
+    }) : [],
   ]);
 
   const sumMap = new Map(
@@ -168,6 +194,8 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
       periodKey: p.periodKey,
       fiscalYear: p.fiscalYear,
       status: p.status,
+      pending: periodRequests.filter((request) => request.entityId === p.id && request.createdAt >= p.updatedAt)
+        .map((request) => ({ id: request.id, action: request.entityType === 'nidhi_period_close' ? 'close' : 'reopen', note: request.reviewNote })),
     })),
     payoutBatches: payoutBatches.map((b) => ({
       id: b.id,
@@ -196,6 +224,8 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
           return typeof candidate === 'string' && candidate.trim() ? candidate : a.obligation.memberProfileId;
         })(),
         financialEventId: a.financialEventId,
+          splitSettlementEventId: a.splitSettlementEventId,
+          splitReturnRef: a.splitSettlementEventId ? nidhiBankSplitReturnSourceRef(a.splitSettlementEventId) : null,
       })),
     })),
     bankExports: bankExports.map((e) => ({
@@ -215,14 +245,51 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
       totalCredit: m.totalCredit.toFixed(2),
       fileHash: m.fileHash,
     })),
+    canApproveWithholding: authority.company,
+    canExportTrialBalance: authority.branch,
     withholdingPolicies: withholdingPolicies.map((w) => ({
       id: w.id,
       policyCode: w.policyCode,
       residencyType: w.residencyType,
-      ratePct: w.ratePct.toFixed(2),
+      ratePct: w.ratePct.toFixed(6),
+      missingPanRatePct: w.missingPanRatePct.toFixed(6),
+      thresholdAmount: w.thresholdAmount.toFixed(2),
+      appliesFrom: w.appliesFrom.toISOString().slice(0, 10),
+      appliesUntil: w.appliesUntil.toISOString().slice(0, 10),
+      legislationRef: w.legislationRef,
+      evidenceHash: authority.company ? w.evidenceHash : null,
       approved: Boolean(w.approvedAt),
     })),
     policyDecisions,
     bankLines,
+    statementAccounts,
+  };
+}
+
+export async function readNidhiCustomerAccountJournal(actor: FinanceScopeActor, accountId: string, asOf: string, cursor?: string) {
+  const where = {
+    accountId,
+    account: { tenantId: actor.tenantId },
+    entry: {
+      tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId,
+      entryDate: { lte: new Date(`${asOf}T00:00:00.000Z`) }, status: 'posted',
+    },
+  };
+  if (cursor && !await prisma.journalLine.findFirst({ where: { ...where, id: cursor }, select: { id: true } })) {
+    throw new Error('NIDHI_JOURNAL_CURSOR_INVALID');
+  }
+  const rows = await prisma.journalLine.findMany({
+    where, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    orderBy: [{ entry: { entryDate: 'desc' } }, { id: 'desc' }],
+    take: 31,
+    select: { id: true, debit: true, credit: true, entry: { select: { entryDate: true, entryNo: true, voucherType: true } } },
+  });
+  const page = rows.slice(0, 30);
+  return {
+    rows: page.map((row) => ({
+      id: row.id, date: row.entry.entryDate.toISOString().slice(0, 10), entryNo: row.entry.entryNo,
+      voucherType: row.entry.voucherType, debit: row.debit.toFixed(2), credit: row.credit.toFixed(2),
+    })),
+    nextCursor: rows.length > 30 ? page.at(-1)?.id ?? null : null,
   };
 }

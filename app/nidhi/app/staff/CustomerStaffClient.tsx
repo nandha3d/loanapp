@@ -2,6 +2,20 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  ConfirmDialog,
+  DataTable,
+  DetailLayout,
+  Drawer,
+  FilterBar,
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  SectionTabs,
+  StatusBadge,
+  type DataColumn,
+  type MetricItem,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_STAFF_API_PATH } from '@/lib/nidhi/edition';
 
@@ -39,6 +53,8 @@ type AuditRow = {
   createdAt: string;
 };
 
+type StaffTab = 'directory' | 'authority' | 'audit';
+
 const subscribeToHydration = () => () => {};
 
 export default function CustomerStaffClient({
@@ -66,9 +82,19 @@ export default function CustomerStaffClient({
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
+  const [activeTab, setActiveTab] = useState<StaffTab>('directory');
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [grantOpen, setGrantOpen] = useState(false);
+  const [selectedStaff, setSelectedStaff] = useState<StaffRow | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    danger?: boolean;
+    payload: Record<string, unknown>;
+  } | null>(null);
 
   const filteredStaff = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -85,6 +111,8 @@ export default function CustomerStaffClient({
     });
   }, [staff, query, roleFilter, statusFilter]);
 
+  const activeFilterCount = (query.trim() ? 1 : 0) + (roleFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
+
   const roleName = (role: string) =>
     roleLabels[role as keyof typeof roleLabels] ?? role;
 
@@ -95,7 +123,7 @@ export default function CustomerStaffClient({
     return copy.customerNone;
   };
 
-  async function sendCommand(payload: Record<string, unknown>, resetForm?: HTMLFormElement) {
+  async function sendCommand(payload: Record<string, unknown>, onSuccess?: () => void) {
     setBusy(true);
     setNotice(undefined);
     try {
@@ -120,7 +148,7 @@ export default function CustomerStaffClient({
           message: json?.data?.inviteSent ? `${copy.customerInviteDispatched}: ${json.data.username}` : copy.dividendSaved,
         });
       }
-      resetForm?.reset();
+      onSuccess?.();
       router.refresh();
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
@@ -129,364 +157,473 @@ export default function CustomerStaffClient({
     }
   }
 
-  function handleForm(event: FormEvent<HTMLFormElement>, build: (fd: FormData) => Record<string, unknown>, resetOnSuccess = false) {
+  function handleForm(event: FormEvent<HTMLFormElement>, build: (fd: FormData) => Record<string, unknown>, onSuccess?: () => void) {
     event.preventDefault();
     const form = event.currentTarget;
-    void sendCommand(build(new FormData(form)), resetOnSuccess ? form : undefined);
+    void sendCommand(build(new FormData(form)), () => {
+      form.reset();
+      onSuccess?.();
+    });
   }
 
   const eligibleAuthorityStaff = staff.filter((s) => s.status === 'active' && s.id !== currentUserId);
   const dateFmt = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
+  const activeStaffCount = staff.filter((s) => s.status === 'active').length;
+  const activeGrantsCount = authorityGrants.filter((g) => g.active).length;
+
+  const metrics: MetricItem[] = [
+    { id: 'active-staff', label: copy.customerStatusActive, value: `${activeStaffCount} / ${staff.length}`, icon: 'badge' },
+    { id: 'pending-invites', label: copy.reissueInviteBtn, value: staff.filter((s) => !s.hasPassword).length, icon: 'mark_email_unread' },
+    { id: 'active-grants', label: copy.customerAuthorityGrantsTitle, value: activeGrantsCount, icon: 'verified_user' },
+  ];
+
+  const staffColumns: DataColumn<StaffRow>[] = [
+    {
+      key: 'name',
+      label: copy.fullNameLabel,
+      sortValue: (m) => m.name,
+      render: (m) => (
+        <div>
+          <div className="workspace-cell-primary">{m.name}</div>
+          <div className="workspace-cell-secondary">@{m.username} &middot; {m.phone}</div>
+        </div>
+      ),
+    },
+    { key: 'role', label: copy.roleLabel, sortValue: (m) => m.role, render: (m) => roleName(m.role) },
+    { key: 'branch', label: copy.branch, sortValue: (m) => m.branchLabel, render: (m) => m.branchLabel },
+    {
+      key: 'authority',
+      label: copy.reviewerTag,
+      render: (m) => <StatusBadge status={m.reviewerTag ? 'PRIMARY' : 'NONE'} label={authorityName(m.reviewerTag)} />,
+    },
+    {
+      key: 'status',
+      label: copy.statusLabel,
+      sortValue: (m) => m.status,
+      render: (m) => (
+        <StatusBadge
+          status={m.status === 'active' ? 'ACTIVE' : 'SUSPENDED'}
+          label={m.status === 'active' ? copy.customerStatusActive : copy.customerStatusInactive}
+        />
+      ),
+    },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (m) => (
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedStaff(m)}>
+          {copy.uiDetails}
+        </button>
+      ),
+    },
+  ];
+
+  const grantColumns: DataColumn<GrantRow>[] = [
+    { key: 'username', label: copy.customerStaffMemberLabel, sortValue: (g) => g.username, render: (g) => `@${g.username}` },
+    { key: 'role', label: copy.authorityRoleLabel, render: (g) => authorityName(g.role) },
+    { key: 'branch', label: copy.branch, render: (g) => g.branchLabel },
+    { key: 'reason', label: copy.authorityReasonLabel, render: (g) => g.reason },
+    {
+      key: 'status',
+      label: copy.statusLabel,
+      render: (g) => (
+        <StatusBadge
+          status={g.active ? 'ACTIVE' : 'LOCKED'}
+          label={g.active ? copy.customerStatusActive : copy.customerStatusInactive}
+        />
+      ),
+    },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (g) => g.active ? (
+        <button
+          type="button"
+          className="btn btn-danger btn-sm"
+          disabled={busy}
+          onClick={() =>
+            setConfirmAction({
+              title: copy.revokeAuthorityBtn,
+              message: `@${g.username} · ${authorityName(g.role)} (${g.branchLabel})`,
+              danger: true,
+              payload: { command: 'revokeFinancialAuthority', grantId: g.id, reason: copy.revokeAuthorityBtn },
+            })
+          }
+        >
+          {copy.revokeAuthorityBtn}
+        </button>
+      ) : <span className="workspace-cell-secondary">—</span>,
+    },
+  ];
+
+  const auditColumns: DataColumn<AuditRow>[] = [
+    { key: 'action', label: copy.customerAuditAction, sortValue: (l) => l.action, render: (l) => l.action },
+    { key: 'actor', label: copy.customerAuditActor, sortValue: (l) => l.actorUsername, render: (l) => `@${l.actorUsername}` },
+    { key: 'when', label: copy.customerAuditWhen, sortValue: (l) => l.createdAt, render: (l) => dateFmt.format(new Date(l.createdAt)) },
+  ];
 
   return (
     <div className="workspace-stack">
-      {notice && (
-        <p className={notice.error ? 'workspace-alert workspace-alert--error' : 'workspace-alert workspace-alert--ok'} role="status">
-          {notice.message}
-        </p>
+      <PageHeader
+        as="h2"
+        title={copy.customerNavStaff}
+        subtitle={copy.customerAuthorityScopeNote}
+        actions={<>
+          <button type="button" className="btn btn-secondary" onClick={() => setGrantOpen(true)} disabled={!ready || eligibleAuthorityStaff.length === 0}>
+            {copy.grantAuthorityBtn}
+          </button>
+          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setInviteOpen(true)}>
+            {copy.inviteStaffBtn}
+          </button>
+        </>}
+      />
+
+      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
+
+      <MetricStrip items={metrics} ariaLabel={copy.customerNavStaff} />
+
+      <SectionTabs
+        ariaLabel={copy.customerNavStaff}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'directory', label: copy.customerStaffDirectory, count: staff.length, icon: 'badge' },
+          { id: 'authority', label: copy.customerAuthorityGrantsTitle, count: activeGrantsCount, icon: 'verified_user' },
+          { id: 'audit', label: copy.customerAuditHistoryTitle, count: auditLogs.length, icon: 'history' },
+        ]}
+      />
+
+      {activeTab === 'directory' && (
+        <section aria-labelledby="customer-staff-directory-title">
+          <h2 id="customer-staff-directory-title" className="sr-only">{copy.customerStaffDirectory}</h2>
+          <DataTable
+            copy={copy}
+            rows={filteredStaff}
+            columns={staffColumns}
+            rowKey={(m) => m.id}
+            caption={copy.customerStaffDirectory}
+            emptyTitle={copy.customerNoMatchingStaff}
+            toolbar={
+              <FilterBar
+                copy={copy}
+                search={query}
+                onSearchChange={setQuery}
+                searchPlaceholder={copy.search}
+                activeFilterCount={activeFilterCount}
+                onClear={() => {
+                  setQuery('');
+                  setRoleFilter('all');
+                  setStatusFilter('all');
+                }}
+                selects={[
+                  {
+                    id: 'staff-role-filter',
+                    label: copy.roleLabel,
+                    value: roleFilter,
+                    onChange: setRoleFilter,
+                    options: [
+                      { value: 'all', label: copy.customerAllRoles },
+                      { value: 'superadmin', label: roleName('superadmin') },
+                      { value: 'admin', label: roleName('admin') },
+                      { value: 'agent', label: roleName('agent') },
+                    ],
+                  },
+                  {
+                    id: 'staff-status-filter',
+                    label: copy.statusLabel,
+                    value: statusFilter,
+                    onChange: setStatusFilter,
+                    options: [
+                      { value: 'all', label: copy.customerAllStatuses },
+                      { value: 'active', label: copy.customerStatusActive },
+                      { value: 'inactive', label: copy.customerStatusInactive },
+                    ],
+                  },
+                ]}
+              />
+            }
+          />
+        </section>
       )}
 
-      <div className="workspace-grid-2">
-        <section className="card workspace-panel" aria-labelledby="customer-invite-staff-title">
-          <div className="card-header">
-            <h2 id="customer-invite-staff-title">{copy.inviteStaffBtn}</h2>
+      {activeTab === 'authority' && (
+        <section aria-labelledby="customer-authority-grants-title">
+          <h2 id="customer-authority-grants-title" className="sr-only">{copy.customerAuthorityGrantsTitle}</h2>
+          <DataTable
+            copy={copy}
+            rows={authorityGrants}
+            columns={grantColumns}
+            rowKey={(g) => g.id}
+            caption={copy.customerAuthorityGrantsTitle}
+            emptyTitle={copy.customerNoAuthorityGrants}
+          />
+        </section>
+      )}
+
+      {activeTab === 'audit' && (
+        <section aria-labelledby="customer-staff-audit-title">
+          <h2 id="customer-staff-audit-title" className="sr-only">{copy.customerAuditHistoryTitle}</h2>
+          <DataTable
+            copy={copy}
+            rows={auditLogs}
+            columns={auditColumns}
+            rowKey={(l) => l.id}
+            caption={copy.customerAuditHistoryTitle}
+            emptyTitle={copy.customerNoAuditEvents}
+          />
+        </section>
+      )}
+
+      <Drawer
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        title={copy.inviteStaffBtn}
+        closeLabel={copy.uiClose}
+      >
+        <form
+          className="workspace-form-grid"
+          data-hydrated={ready ? '1' : '0'}
+          onSubmit={(e) =>
+            handleForm(
+              e,
+              (fd) => ({
+                command: 'inviteStaff',
+                name: String(fd.get('name') ?? '').trim(),
+                username: String(fd.get('username') ?? '').trim(),
+                phone: String(fd.get('phone') ?? '').trim(),
+                email: String(fd.get('email') ?? '').trim(),
+                role: String(fd.get('role') ?? 'admin'),
+                branchId: activeBranchId,
+              }),
+              () => setInviteOpen(false),
+            )
+          }
+        >
+          <label className="workspace-field">
+            <span>{copy.fullNameLabel}</span>
+            <input name="name" className="form-control" required minLength={2} maxLength={80} />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.username}</span>
+            <input name="username" className="form-control" required minLength={3} maxLength={40} />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.phoneLabel}</span>
+            <input name="phone" className="form-control" required minLength={10} maxLength={15} />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.emailLabel}</span>
+            <input name="email" type="email" className="form-control" required aria-describedby="nidhi-invite-email-help" />
+            <small id="nidhi-invite-email-help">{copy.customerInvitationSyntheticEmail}</small>
+          </label>
+          <label className="workspace-field workspace-field--full">
+            <span>{copy.roleLabel}</span>
+            <select name="role" className="form-control" defaultValue="admin">
+              <option value="admin">{roleName('admin')}</option>
+              <option value="agent">{roleName('agent')}</option>
+              <option value="superadmin">{roleName('superadmin')}</option>
+            </select>
+          </label>
+          <div className="workspace-form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+              {copy.inviteStaffBtn}
+            </button>
           </div>
-          <form
-            className="workspace-form-grid"
-            data-hydrated={ready ? '1' : '0'}
-            onSubmit={(e) =>
-              handleForm(
-                e,
-                (fd) => {
-                  return {
-                    command: 'inviteStaff',
-                    name: String(fd.get('name') ?? '').trim(),
-                    username: String(fd.get('username') ?? '').trim(),
-                    phone: String(fd.get('phone') ?? '').trim(),
-                    email: String(fd.get('email') ?? '').trim(),
-                    role: String(fd.get('role') ?? 'admin'),
-                    branchId: activeBranchId,
-                  };
-                },
-                true,
-              )
-            }
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={grantOpen}
+        onClose={() => setGrantOpen(false)}
+        title={copy.grantAuthorityBtn}
+        subtitle={copy.customerAuthorityScopeNote}
+        closeLabel={copy.uiClose}
+      >
+        <form
+          className="workspace-form-grid"
+          onSubmit={(e) =>
+            handleForm(
+              e,
+              (fd) => {
+                const expiresAt = String(fd.get('expiresAt') ?? '').trim();
+                return {
+                  command: 'grantFinancialAuthority',
+                  targetUserId: String(fd.get('targetUserId') ?? ''),
+                  authorityRole: String(fd.get('authorityRole') ?? 'maker'),
+                  branchId: String(fd.get('branchId') ?? ''),
+                  reason: String(fd.get('reason') ?? '').trim(),
+                  ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString(), isDelegation: true } : {}),
+                };
+              },
+              () => setGrantOpen(false),
+            )
+          }
+        >
+          <label className="workspace-field workspace-field--full">
+            <span>{copy.customerStaffMemberLabel}</span>
+            <select name="targetUserId" className="form-control" required defaultValue="">
+              <option value="" disabled>{copy.customerSelectStaff}</option>
+              {eligibleAuthorityStaff.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.username}) &middot; {roleName(s.role)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.authorityRoleLabel}</span>
+            <select name="authorityRole" className="form-control" defaultValue="maker">
+              <option value="maker">{copy.customerMaker}</option>
+              <option value="checker">{copy.customerChecker}</option>
+              <option value="teller">{copy.customerTeller}</option>
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.branch}</span>
+            <select name="branchId" className="form-control" defaultValue={activeBranchId} required>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}{b.code ? ` (${b.code})` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="workspace-field workspace-field--full">
+            <span>{copy.delegationExpiryLabel}</span>
+            <input name="expiresAt" type="datetime-local" className="form-control" />
+          </label>
+          <label className="workspace-field workspace-field--full">
+            <span>{copy.authorityReasonLabel}</span>
+            <input name="reason" className="form-control" required minLength={2} maxLength={200} />
+          </label>
+          <div className="workspace-form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy || eligibleAuthorityStaff.length === 0}>
+              {copy.grantAuthorityBtn}
+            </button>
+          </div>
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={Boolean(selectedStaff)}
+        onClose={() => setSelectedStaff(null)}
+        title={selectedStaff?.name ?? ''}
+        subtitle={selectedStaff ? `@${selectedStaff.username}` : undefined}
+        closeLabel={copy.uiClose}
+      >
+        {selectedStaff && (
+          <DetailLayout
+            reference={`@${selectedStaff.username}`}
+            title={selectedStaff.name}
+            status={selectedStaff.status === 'active' ? 'ACTIVE' : 'SUSPENDED'}
+            statusLabel={selectedStaff.status === 'active' ? copy.customerStatusActive : copy.customerStatusInactive}
+            metadata={[
+              { label: copy.roleLabel, value: roleName(selectedStaff.role) },
+              { label: copy.branch, value: selectedStaff.branchLabel },
+              { label: copy.phoneLabel, value: selectedStaff.phone },
+              { label: copy.emailLabel, value: selectedStaff.email ?? '-' },
+              { label: copy.reviewerTag, value: authorityName(selectedStaff.reviewerTag) },
+            ]}
           >
-            <label className="workspace-field">
-              <span>{copy.fullNameLabel}</span>
-              <input name="name" className="form-control" required minLength={2} maxLength={80} />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.username}</span>
-              <input name="username" className="form-control" required minLength={3} maxLength={40} />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.phoneLabel}</span>
-              <input name="phone" className="form-control" required minLength={10} maxLength={15} />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.emailLabel}</span>
-              <input name="email" type="email" className="form-control" required aria-describedby="nidhi-invite-email-help" />
-              <small id="nidhi-invite-email-help">{copy.customerInvitationSyntheticEmail}</small>
-            </label>
-            <label className="workspace-field">
-              <span>{copy.roleLabel}</span>
-              <select name="role" className="form-control" defaultValue="admin">
-                <option value="admin">{roleName('admin')}</option>
-                <option value="agent">{roleName('agent')}</option>
-                <option value="superadmin">{roleName('superadmin')}</option>
-              </select>
-            </label>
-            <div className="workspace-form-actions">
-              <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
-                {copy.inviteStaffBtn}
+            <form
+              className="workspace-panel workspace-form-grid"
+              onSubmit={(e) =>
+                handleForm(
+                  e,
+                  (fd) => ({
+                    command: 'updateStaffRole',
+                    targetUserId: selectedStaff.id,
+                    role: String(fd.get('role') ?? selectedStaff.role),
+                    branchId: String(fd.get('branchId') ?? selectedStaff.branchId ?? activeBranchId),
+                  }),
+                  () => setSelectedStaff(null),
+                )
+              }
+            >
+              <label className="workspace-field">
+                <span>{copy.roleLabel}</span>
+                <select name="role" className="form-control" defaultValue={selectedStaff.role}>
+                  <option value="superadmin">{roleName('superadmin')}</option>
+                  <option value="admin">{roleName('admin')}</option>
+                  <option value="agent">{roleName('agent')}</option>
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.branch}</span>
+                <select name="branchId" className="form-control" defaultValue={selectedStaff.branchId ?? activeBranchId}>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="workspace-form-actions">
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  {copy.updateRoleBtn}
+                </button>
+              </div>
+            </form>
+
+            <div className="workspace-row-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || selectedStaff.status !== 'active'}
+                onClick={() => void sendCommand({ command: 'reissueInvite', targetUserId: selectedStaff.id })}
+              >
+                {copy.reissueInviteBtn}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() =>
+                  setConfirmAction({
+                    title: copy.customerRevokeSessionsBtn,
+                    message: `${selectedStaff.name} (@${selectedStaff.username})`,
+                    danger: true,
+                    payload: { command: 'revokeSessions', targetUserId: selectedStaff.id },
+                  })
+                }
+              >
+                {copy.customerRevokeSessionsBtn}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy || selectedStaff.id === currentUserId}
+                onClick={() =>
+                  setConfirmAction({
+                    title: copy.toggleStatusBtn,
+                    message: `${selectedStaff.name} (@${selectedStaff.username})`,
+                    danger: selectedStaff.status === 'active',
+                    payload: { command: 'toggleStaffStatus', targetUserId: selectedStaff.id },
+                  })
+                }
+              >
+                {copy.toggleStatusBtn}
               </button>
             </div>
-          </form>
-        </section>
+          </DetailLayout>
+        )}
+      </Drawer>
 
-        <section className="card workspace-panel" aria-labelledby="customer-grant-authority-title">
-          <div className="card-header">
-            <h2 id="customer-grant-authority-title">{copy.grantAuthorityBtn}</h2>
-          </div>
-          <p className="workspace-muted">{copy.customerAuthorityScopeNote}</p>
-          <form
-            className="workspace-form-grid"
-            onSubmit={(e) =>
-              handleForm(
-                e,
-                (fd) => {
-                  const expiresAt = String(fd.get('expiresAt') ?? '').trim();
-                  return {
-                    command: 'grantFinancialAuthority',
-                    targetUserId: String(fd.get('targetUserId') ?? ''),
-                    authorityRole: String(fd.get('authorityRole') ?? 'maker'),
-                    branchId: String(fd.get('branchId') ?? ''),
-                    reason: String(fd.get('reason') ?? '').trim(),
-                    ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString(), isDelegation: true } : {}),
-                  };
-                },
-                true,
-              )
-            }
-          >
-            <label className="workspace-field">
-              <span>{copy.customerStaffMemberLabel}</span>
-              <select name="targetUserId" className="form-control" required defaultValue="">
-                <option value="" disabled>{copy.customerSelectStaff}</option>
-                {eligibleAuthorityStaff.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.username}) &middot; {roleName(s.role)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="workspace-field">
-              <span>{copy.authorityRoleLabel}</span>
-              <select name="authorityRole" className="form-control" defaultValue="maker">
-                <option value="maker">{copy.customerMaker}</option>
-                <option value="checker">{copy.customerChecker}</option>
-                <option value="teller">{copy.customerTeller}</option>
-              </select>
-            </label>
-            <label className="workspace-field">
-              <span>{copy.branch}</span>
-              <select name="branchId" className="form-control" defaultValue={activeBranchId} required>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}{b.code ? ` (${b.code})` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="workspace-field">
-              <span>{copy.delegationExpiryLabel}</span>
-              <input name="expiresAt" type="datetime-local" className="form-control" />
-            </label>
-            <label className="workspace-field workspace-field--full">
-              <span>{copy.authorityReasonLabel}</span>
-              <input name="reason" className="form-control" required minLength={2} maxLength={200} />
-            </label>
-            <div className="workspace-form-actions">
-              <button type="submit" className="btn btn-primary" disabled={busy || eligibleAuthorityStaff.length === 0}>
-                {copy.grantAuthorityBtn}
-              </button>
-            </div>
-          </form>
-        </section>
-      </div>
-
-      <section className="card workspace-panel" aria-labelledby="customer-staff-directory-title">
-        <div className="card-header workspace-section-header">
-          <h2 id="customer-staff-directory-title">{copy.customerStaffDirectory}</h2>
-          <div className="workspace-filters">
-            <label className="workspace-filter">
-              <span className="sr-only">{copy.search}</span>
-              <input
-                id="staff-search"
-                name="query"
-                type="search"
-                className="form-control"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={copy.search}
-                aria-label={copy.search}
-              />
-            </label>
-            <label className="workspace-filter">
-              <span className="sr-only">{copy.roleLabel}</span>
-              <select id="staff-role-filter" name="roleFilter" className="form-control" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label={copy.roleLabel}>
-                <option value="all">{copy.customerAllRoles}</option>
-                <option value="superadmin">{roleName('superadmin')}</option>
-                <option value="admin">{roleName('admin')}</option>
-                <option value="agent">{roleName('agent')}</option>
-              </select>
-            </label>
-            <label className="workspace-filter">
-              <span className="sr-only">{copy.statusLabel}</span>
-              <select id="staff-status-filter" name="statusFilter" className="form-control" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={copy.statusLabel}>
-                <option value="all">{copy.customerAllStatuses}</option>
-                <option value="active">{copy.customerStatusActive}</option>
-                <option value="inactive">{copy.customerStatusInactive}</option>
-              </select>
-            </label>
-          </div>
-        </div>
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{copy.fullNameLabel}</th>
-                <th>{copy.roleLabel}</th>
-                <th>{copy.branch}</th>
-                <th>{copy.reviewerTag}</th>
-                <th>{copy.statusLabel}</th>
-                <th>{copy.customerActionsLabel}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredStaff.length === 0 ? (
-                <tr>
-                  <td colSpan={6}>{copy.customerNoMatchingStaff}</td>
-                </tr>
-              ) : filteredStaff.map((member) => (
-                <tr key={member.id}>
-                  <td>
-                    <div className="workspace-cell-primary">{member.name}</div>
-                    <div className="workspace-cell-secondary">@{member.username} &middot; {member.phone}</div>
-                  </td>
-                  <td>{roleName(member.role)}</td>
-                  <td>{member.branchLabel}</td>
-                  <td>
-                    <span className="badge badge-pending">{authorityName(member.reviewerTag)}</span>
-                  </td>
-                  <td>
-                    <span className={`badge ${member.status === 'active' ? 'badge-approved' : 'badge-rejected'}`}>
-                      {member.status === 'active' ? copy.customerStatusActive : copy.customerStatusInactive}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="workspace-row-actions">
-                      <form
-                        className="workspace-inline-form"
-                        onSubmit={(e) =>
-                          handleForm(e, (fd) => ({
-                            command: 'updateStaffRole',
-                            targetUserId: member.id,
-                            role: String(fd.get('role') ?? member.role),
-                            branchId: String(fd.get('branchId') ?? member.branchId ?? activeBranchId),
-                          }))
-                        }
-                      >
-                        <select name="role" className="form-control" defaultValue={member.role} aria-label={`${copy.roleLabel}: ${member.username}`}>
-                          <option value="superadmin">{roleName('superadmin')}</option>
-                          <option value="admin">{roleName('admin')}</option>
-                          <option value="agent">{roleName('agent')}</option>
-                        </select>
-                        <select name="branchId" className="form-control" defaultValue={member.branchId ?? activeBranchId} aria-label={`${copy.branch}: ${member.username}`}>
-                          {branches.map((b) => (
-                            <option key={b.id} value={b.id}>{b.code ?? b.name}</option>
-                          ))}
-                        </select>
-                        <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>
-                          {copy.updateRoleBtn}
-                        </button>
-                      </form>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={busy || member.id === currentUserId}
-                        onClick={() => void sendCommand({ command: 'toggleStaffStatus', targetUserId: member.id })}
-                      >
-                        {copy.toggleStatusBtn}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={busy || member.status !== 'active'}
-                        onClick={() => void sendCommand({ command: 'reissueInvite', targetUserId: member.id })}
-                      >
-                        {copy.reissueInviteBtn}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={busy}
-                        onClick={() => void sendCommand({ command: 'revokeSessions', targetUserId: member.id })}
-                      >
-                        {copy.customerRevokeSessionsBtn}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="card workspace-panel" aria-labelledby="customer-authority-grants-title">
-        <div className="card-header">
-          <h2 id="customer-authority-grants-title">{copy.customerAuthorityGrantsTitle}</h2>
-        </div>
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{copy.customerStaffMemberLabel}</th>
-                <th>{copy.authorityRoleLabel}</th>
-                <th>{copy.branch}</th>
-                <th>{copy.authorityReasonLabel}</th>
-                <th>{copy.statusLabel}</th>
-                <th>{copy.customerActionsLabel}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {authorityGrants.length === 0 ? (
-                <tr><td colSpan={6}>{copy.customerNoAuthorityGrants}</td></tr>
-              ) : authorityGrants.map((grant) => (
-                <tr key={grant.id}>
-                  <td>@{grant.username}</td>
-                  <td>{authorityName(grant.role)}</td>
-                  <td>{grant.branchLabel}</td>
-                  <td>{grant.reason}</td>
-                  <td>
-                    <span className={`badge ${grant.active ? 'badge-approved' : 'badge-rejected'}`}>
-                      {grant.active ? copy.customerStatusActive : copy.customerStatusInactive}
-                    </span>
-                  </td>
-                  <td>
-                    {grant.active && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={busy}
-                        onClick={() =>
-                          void sendCommand({
-                            command: 'revokeFinancialAuthority',
-                            grantId: grant.id,
-                            reason: copy.revokeAuthorityBtn,
-                          })
-                        }
-                      >
-                        {copy.revokeAuthorityBtn}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="card workspace-panel" aria-labelledby="customer-staff-audit-title">
-        <div className="card-header">
-          <h2 id="customer-staff-audit-title">{copy.customerAuditHistoryTitle}</h2>
-        </div>
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{copy.customerAuditAction}</th>
-                <th>{copy.customerAuditActor}</th>
-                <th>{copy.customerAuditWhen}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {auditLogs.length === 0 ? (
-                <tr><td colSpan={3}>{copy.customerNoAuditEvents}</td></tr>
-              ) : auditLogs.map((log) => (
-                <tr key={log.id}>
-                  <td>{log.action}</td>
-                  <td>@{log.actorUsername}</td>
-                  <td>{dateFmt.format(new Date(log.createdAt))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (!confirmAction) return;
+          void sendCommand(confirmAction.payload, () => {
+            setConfirmAction(null);
+            setSelectedStaff(null);
+          });
+        }}
+        title={confirmAction?.title ?? ''}
+        message={confirmAction?.message ?? ''}
+        confirmLabel={copy.uiConfirm}
+        cancelLabel={copy.uiCancel}
+        danger={confirmAction?.danger}
+        busy={busy}
+      />
     </div>
   );
 }
