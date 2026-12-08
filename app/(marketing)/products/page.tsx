@@ -33,8 +33,8 @@ const MODULE_ROWS = [
   },
   {
     ic: Users, v: 'mk-ic--green', t: 'Chit Funds', rev: true,
-    d: 'End-to-end chit group management — from member enrolment to auctions and dividends.',
-    points: ['Group creation and member tracking', 'Auction winner recording', 'Dividend distribution per member', 'Per-cycle payment reconciliation'],
+    d: 'End-to-end chit group management — live Poker-Table & sealed auctions, smart proxy auto-bidding (Max Cap & Compulsory Win), statutory registers and WhatsApp PDF period reports.',
+    points: ['Live auction table with 6-language voice callouts', 'Smart proxy auto-bidding & customer self-service portal', 'WhatsApp PDF period report broadcast (Business+ plans)', 'Chit Funds Act 1982 registers & GST reconciliation'],
   },
 ];
 

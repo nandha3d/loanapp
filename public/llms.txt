@@ -7,8 +7,8 @@ Zolo Funds (`https://zolofunds.com`) is enterprise operations software built by 
 **Important:** Zolo Funds is B2B operations software for finance staff. It does **not** offer, broker, or advertise personal loans to the general public.
 
 ## Core Modules
-- **Chit Funds ERP**: Live & sealed chit auctions, Reverse Prize and Standard Discount bidding, multi-language voice callouts, 3-bell auction timers, dividend ledgers, and state-wise Chit Funds Act 1982 statutory registers.
-- **Micro-Lending & Daily Vasool**: Daily, weekly, biweekly, and monthly EMI schedules, field agent route tracking, offline-capable Android collection app, and Bluetooth thermal / WhatsApp receipts.
+- **Chit Funds ERP**: Live Poker-Table & sealed chit auctions, Reverse Prize and Standard Discount bidding, intelligent customer **Proxy Auto-Bidding** (`Max Discount Cap` and `Compulsory Win`), **WhatsApp PDF Period Report Broadcast** (Business, Enterprise & Lifetime plans), multi-language voice callouts, 3-bell auction timers, dividend ledgers, and state-wise Chit Funds Act 1982 statutory registers.
+- **Micro-Lending & Daily Vasool (Thandal / Pigmy)**: Daily, weekly, biweekly, and monthly EMI schedules, live GPS Agent Radar + customer pin map tracking, 100-day repayment heatmap calendar, offline-capable Android collection app, and Bluetooth thermal / WhatsApp receipts.
 - **Gold & Auto Finance**: Collateral valuation, LTV tracking, pledge/release registers, HP/hypothecation schedules, and overdue aging.
 - **Deposits & Pigmy**: Recurring/daily deposits, interest calculation, maturity tracking, and consolidated receipts.
 - **Accounting & GST**: Double-entry general ledger, GSTR-1 / GSTR-3B summaries, branch cash handovers, and executive PDF/Excel reports.

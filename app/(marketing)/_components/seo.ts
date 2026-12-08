@@ -6,17 +6,17 @@ import type { Metadata } from 'next';
  * canonical URLs, sitemap and Open Graph tags all resolve to the live domain.
  */
 export const siteConfig = {
-  name: 'ZoloFund',
-  // Falls back to APP_URL, then a sensible production placeholder.
+  name: 'Zolo Funds',
+  // Falls back to APP_URL, then canonical production domain.
   url: (
     process.env.NEXT_PUBLIC_SITE_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
     'https://zolofunds.com'
   ).replace(/\/$/, ''),
-  tagline: 'Loan Tracking & Field Collection Software',
+  tagline: 'Chit Fund, Lending & Field Collection ERP',
   description:
-    'ZoloFund is all-in-one loan tracking and management software for micro-lending, auto finance, gold loans and chit funds — with GPS field collection, agent wallets, KYC and accounting. Built for Indian lenders in 6 languages.',
-  twitter: '@zolofund',
+    'Zolo Funds (ZoloFund) is India’s all-in-one B2B software for chit funds, micro-lending, gold loans, auto finance, and daily collection (vasool) — with live proxy auto-bidding, WhatsApp PDF reports, GPS field tracking, offline Android sync, and double-entry accounting in 6 languages.',
+  twitter: '@zolofunds',
   locale: 'en_IN',
 };
 
@@ -25,23 +25,30 @@ export const siteConfig = {
  * These target the high-intent searches a lender would actually type.
  */
 export const baseKeywords = [
+  'chit fund software India',
+  'chit fund auction software',
+  'online chit fund auto bidding software',
+  'Chit Funds Act 1982 software',
+  'chitty software Kerala',
+  'seettu software Tamil Nadu',
   'loan tracking software',
-  'loan management software',
   'loan management software India',
-  'microfinance software',
+  'microfinance software India',
   'micro lending software',
   'loan collection software',
   'daily collection software',
+  'vasool collection app',
+  'thandal collection app',
+  'pigmy collection software',
+  'nidhi company software',
   'EMI collection software',
-  'field collection app',
-  'loan collection app with GPS',
-  'NBFC software',
-  'chit fund software',
-  'gold loan software',
-  'vehicle loan software',
+  'field collection app with GPS',
+  'offline loan collection app Android',
+  'Bluetooth thermal printer loan app',
+  'WhatsApp loan receipt software',
+  'NBFC loan management software',
+  'gold loan management software',
   'auto finance software',
-  'loan app for lenders',
-  'agent collection software',
   'lending management system',
 ];
 

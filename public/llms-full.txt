@@ -11,12 +11,13 @@ Zolo Funds (`https://zolofunds.com`, Android package `com.zolofund.app`) is an I
 - Pigmy / Recurring Deposit & Nidhi Operations
 
 ## Detailed Capabilities
-1. **Chit Funds & Live Auctions**
+1. **Chit Funds, Live Auctions & Smart Auto-Bidding**
    - Group creation with custom reusable templates and Indian currency (`₹`, `en-IN`) formatting
-   - Reverse Prize (`₹9,500 ↓`) and Standard Discount (`₹500 ↑`) auction bidding modes
-   - Live auction room with 3-bell timer, auto-lock, and 6-language spoken bid announcements
-   - Pot-value and winning-prize foreman commission modes, GST calculation, and dividend distribution (`ALL_MEMBERS`, `NON_PRIZED_ONLY`, `NON_WINNERS_ONLY`)
-   - Statutory registers (Form I–VIII / state rules) and ready-to-file GSTR-1 / GSTR-3B reports
+   - Live circular Poker-Table auctions and sealed bids with Reverse Prize (`₹9,500 ↓`) and Standard Discount (`₹500 ↑`) bidding modes
+   - Admin-controlled **Intelligent Proxy Auto-Bidding**: absent subscribers can configure a `Max Discount Cap` or `Compulsory Win` rule while server logic bids only the minimum winning step
+   - **WhatsApp PDF Period Report Broadcast** for higher plans (`Business`, `Enterprise`, `Lifetime`) with signed short-lived report links
+   - Customer Self-Service Portal with live room access, auto-bid setup, dividend/savings preview, and period PDF reports
+   - 3-bell timer, auto-lock, 6-language spoken bid announcements, and state-wise Chit Funds Act 1982 registers plus GSTR-1 / GSTR-3B reports
 
 2. **Field Collection & Mobile App (`ZoloFund – Chit & Loan ERP`)**
    - Available on Google Play (`com.zolofund.app`) for organization staff

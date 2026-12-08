@@ -16,17 +16,27 @@ const plusJakarta = Plus_Jakarta_Sans({
 // Shared by app/zolofunds/layout.tsx and app/page.tsx (which renders the
 // landing for the zolofunds.com host directly — see proxy.ts marketing block).
 export const zoloFundsMetadata: Metadata = {
-  title: 'Zolo Funds — Complete Lending & Microfinance OS for India',
+  title: 'Zolo Funds — Chit Fund, Lending & Daily Collection ERP for India',
   description:
-    'The all-in-one lending management platform for microfinance companies, auto finance firms, and chit fund operators. Field collections with GPS proof, RBI compliance, CRIF/CIBIL credit checks, and cross-platform apps.',
+    'All-in-one B2B software for chit fund companies, daily finance (vasool / pigmy), microfinance, gold loans, and auto finance in India. Live & proxy auto-bid chit auctions, WhatsApp PDF reports, GPS agent + customer tracking, CRIF/CIBIL checks, and offline Android sync.',
+  alternates: { canonical: 'https://zolofunds.com' },
   keywords: [
-    'microfinance software',
+    'chit fund software India',
+    'chit fund auction software',
+    'online chit fund auto bidding software',
+    'Chit Funds Act 1982 software',
+    'chitty software Kerala',
+    'seettu software Tamil Nadu',
+    'daily finance software',
+    'vasool collection app',
+    'thandal software',
+    'pigmy collection software',
+    'nidhi company software',
+    'microfinance software India',
     'loan management software',
-    'field collection app',
-    'chit fund software',
-    'auto finance software',
+    'GPS field collection tracking',
     'gold loan software',
-    'GPS collection tracking',
+    'auto finance software',
   ],
 };
 

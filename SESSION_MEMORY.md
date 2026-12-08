@@ -240,3 +240,8 @@
 ### 2026-12-08 — Disable Cleartext Traffic for Play Store Bundle (`merged-all-branches`)
 - Run `#318` failed `Verify final Play bundle` with `Cleartext must be disabled` because `src/main/AndroidManifest.xml` hardcoded `android:usesCleartextTraffic="true"` after switching `PLAY_RELEASE=true` off `src/play/AndroidManifest.xml`.
 - Parameterized `android:usesCleartextTraffic="${usesCleartextTraffic}"` via `manifestPlaceholders` in `mobile/android/app/build.gradle.kts` (`"false"` for `isPlayRelease` / `isPlayInternal`, `"true"` for local/dev APKs).
+
+### 2026-12-08 — SEO Audit, AI-SEO (GEO) & Keyword Research Upgrade (`merged-all-branches`)
+- Installed `seo-audit`, `ai-seo`, `schema-markup`, and `keyword-research` skills into `.agents/skills/`.
+- Fixed duplicate/conflicting JSON-LD across `app/layout.tsx` and `app/(marketing)/_components/JsonLd.tsx`: consolidated onto one `SoftwareApplication` (`AggregateOffer` ₹0–₹7,999, `downloadUrl` to Play Store) + `Organization` (`sameAs` Play Store) + `WebSite` (removed broken `/products?q=...` SearchAction & fake global `FAQPage`), and moved `FAQPage` JSON-LD to `app/page.tsx` and `app/(marketing)/pricing/page.tsx`.
+- Added `robots: { index: false, follow: true }` + canonical `https://zolofunds.com` on `/zolofunds`, env-driven `GOOGLE_SITE_VERIFICATION` & `BING_SITE_VERIFICATION` in `app/layout.tsx`, and enriched keyword clusters (Chit Funds Act 1982, chitty/seettu/thandal/vasool/pigmy/nidhi, proxy auto-bidding, WhatsApp PDF reports, GPS radar) across `seo.ts`, `ZoloFundsShell.tsx`, `products/page.tsx`, `llms.txt`, and `llms-full.txt`.
