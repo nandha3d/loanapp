@@ -60,6 +60,7 @@ import {
   buildNidhiComplianceSnapshotFromServer,
   computeEffectiveDepositLiabilityInTx,
   proposeNidhiStatutoryInput,
+  readEffectiveNidhiLoanPrincipal,
 } from '../../lib/nidhi/reports';
 
 test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, duplicates, reversal & reconciliation', async (t) => {
@@ -2052,10 +2053,15 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     collectedCash: '1000.00',
     disbursedCash: '0.00',
     expectedClosing: '2000.00',
-    countedClosing: '2000.00',
+    countedClosing: '1500.00',
     receiptCount: 1,
+    counts: [{ denomination: 500, pieceCount: 3 }],
   });
   const dayCloseDec = await makeDecision(openSession.id, 'transferBranchCash', dayCloseIntent);
+
+  await assert.rejects(() => prisma.$transaction((tx) => executeNidhiBusinessDayCloseInTx(tx, checkerActor, {
+    businessDate: day, closeDecisionId: dayCloseDec.id, counts: [{ denomination: 100, pieceCount: 15 }],
+  })), /NIDHI_LEDGER_POLICY_REQUIRED/);
 
   const varianceClose = await prisma.$transaction((tx) =>
     executeNidhiBusinessDayCloseInTx(tx, checkerActor, {
@@ -2070,21 +2076,10 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
   assert.equal(sessionInReview.variance?.toFixed(2), '-500.00');
 
   // Independent checker approves cash variance and closes the day
-  const varCloseIntent = buildNidhiDayCloseApprovalIntent(checkerActor, {
-    sessionId: openSession.id,
-    businessDate: day,
-    openingCash: '1000.00',
-    collectedCash: '1000.00',
-    disbursedCash: '0.00',
-    expectedClosing: '2000.00',
-    countedClosing: '1500.00',
-    receiptCount: 1,
-  });
-  const varCloseDec = await makeDecision(openSession.id, 'transferBranchCash', varCloseIntent);
   const approvedVarClose = await prisma.$transaction((tx) =>
     approveNidhiCashVarianceAndCloseInTx(tx, checkerActor, {
       businessDate: day,
-      closeDecisionId: varCloseDec.id,
+      closeDecisionId: dayCloseDec.id,
       counts: [{ denomination: 500, pieceCount: 3 }],
       remarks: 'Approved ₹500 cash shortage for review',
     }),
@@ -2810,6 +2805,54 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     loanBeforeChequeExc.outstandingPrincipal?.toFixed(2),
   );
   assert.equal(loanAfterChequeExc.totalCollected.toFixed(2), loanBeforeChequeExc.totalCollected.toFixed(2));
+
+  // A subsequent bank return must leave the earlier booked principal reproducible.
+  const priorDate = new Date(date);
+  priorDate.setUTCDate(priorDate.getUTCDate() - 1);
+  const priorDay = priorDate.toISOString().slice(0, 10);
+  if (priorDay.slice(0, 7) !== periodKey) {
+    await prisma.accountingPeriod.create({ data: {
+      tenantId, appType, periodKey: priorDay.slice(0, 7),
+      periodFrom: new Date(Date.UTC(priorDate.getUTCFullYear(), priorDate.getUTCMonth(), 1)),
+      periodTo: priorDate, fiscalYear: String(priorDate.getUTCFullYear()), status: 'open',
+    } });
+  }
+  const reportLoanId = 'loan-historical-principal';
+  const historicalStatement = await prisma.bankStatement.create({ data: {
+    bankAccountId: bankAcct.id, fileName: 'historical-fixture.csv', fileFormat: 'csv',
+    statementFrom: priorDate, statementTo: date, openingBalance: '100000.00',
+    closingBalance: '100000.00', importedById: maker.id,
+  } });
+  const [historicalDebit, historicalCredit] = await Promise.all([
+    prisma.bankStatementLine.create({ data: {
+      statementId: historicalStatement.id, postingDate: priorDate, reference: 'historic-fund',
+      description: 'Synthetic historical loan disbursement', debit: '100000.00', credit: '0.00', status: 'unmatched',
+    } }),
+    prisma.bankStatementLine.create({ data: {
+      statementId: historicalStatement.id, postingDate: date, reference: 'historic-return',
+      description: 'Synthetic historical loan disbursement return', debit: '0.00', credit: '100000.00', status: 'unmatched',
+    } }),
+  ]);
+  const reportFund = { sourceRef: 'historic-fund', sequence: 1, businessDate: priorDay, loanId: reportLoanId, principal: '100000.00' };
+  const reportFundDecision = await makeDecision(reportLoanId, 'fundSecuredLoan', nidhiPostingIntentRef(checkerActor, matrix, {
+    ...reportFund, kind: 'loan_funded', subjectRef: reportLoanId, components: { principal: reportFund.principal },
+  }));
+  const reportFunding = await runNidhiLedgerTransaction((tx) => postNidhiLoanFundingInTx(tx, checkerActor, matrix, {
+    ...reportFund, decisionId: reportFundDecision.id, settlementLineId: historicalDebit.id,
+  }));
+  const reportReturn = { sourceRef: 'historic-return', sequence: 1, businessDate: day, originalId: reportFunding.event.id };
+  const reportReversalDecision = await makeDecision(reportLoanId, 'correctFinancialEvent',
+    nidhiReversalIntentRef(checkerActor, reportReturn));
+  await runNidhiLedgerTransaction((tx) => reverseNidhiSandboxEventInTx(tx, checkerActor, {
+    ...reportReturn, decisionId: reportReversalDecision.id, settlementLineId: historicalCredit.id,
+  }));
+  await prisma.$transaction(async (tx) => {
+    const prior = await readEffectiveNidhiLoanPrincipal(tx, scope, [reportLoanId], priorDate);
+    assert.equal(prior.get(reportLoanId)?.funded.toFixed(2), '100000.00');
+    assert.equal(prior.get(reportLoanId)?.repaid.toFixed(2), '0.00');
+    assert.equal((await readEffectiveNidhiLoanPrincipal(tx, scope, [reportLoanId], date)).size, 0);
+    assert.equal((await readEffectiveNidhiLoanPrincipal(tx, { ...scope, branchId: south.id }, [reportLoanId], priorDate)).size, 0);
+  });
 
   // Password reset concurrency: exactly one concurrent consumer succeeds
   const prevReturnCode = process.env.NIDHI_SANDBOX_RETURN_RECOVERY_CODE;

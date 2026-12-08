@@ -5,6 +5,7 @@ import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/
 import { calculateDepositPreview, depositCalendarDay, depositQuoteHash } from '@/lib/nidhi/deposits/calculation';
 import { depositTerms } from '@/lib/nidhi/deposits/terms';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 
 export type DepositScopeActor = {
   tenantId: string;
@@ -17,8 +18,9 @@ export type DepositScopeActor = {
 export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const now = new Date();
+  const reviewer = await resolveNidhiAuthorityRole(actor);
 
-  const [products, accounts, approvedMembers, corrections, settlements, contributions, activePolicyVersion, policyDecisions, bankLines] = await Promise.all([
+  const [products, accounts, approvedMembers, corrections, settlements, contributions, activePolicyVersion, policyDecisions, bankLines, limits, productVersions] = await Promise.all([
     prisma.nidhiDepositProductVersion.findMany({
       where: {
         ...scope,
@@ -121,8 +123,16 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       orderBy: { appliesFrom: 'desc' },
       select: { id: true },
     }),
-    listCustomerPolicyDecisions(actor, ['openDeposit', 'acceptDeposit', 'correctFinancialEvent', 'closeDeposit', 'renewDeposit']),
+    listCustomerPolicyDecisions(actor, [
+      'openDeposit', 'acceptDeposit', 'correctFinancialEvent', 'closeDeposit', 'renewDeposit',
+      'approveDepositLimits', 'publishDepositProduct', 'payInterest',
+    ]),
     listAvailableBankStatementLines(actor),
+    !reviewer ? [] : prisma.nidhiDepositLimits.findMany({ where: scope, orderBy: { id: 'desc' }, take: 50 }),
+    !reviewer ? [] : prisma.nidhiDepositProductVersion.findMany({
+      where: scope, orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }], take: 50,
+      include: { product: { select: { code: true, kind: true } } },
+    }),
   ]);
 
   const activeFds = accounts.filter((a) => a.kind === 'FD' && a.status === 'active').length;
@@ -148,6 +158,19 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
         payoutFrequency: parsed.success ? parsed.data.payoutFrequency : '-',
       };
     }),
+    limits: limits.map((limit) => ({
+      id: limit.id, policyVersionId: limit.policyVersionId,
+      minimumFdMonths: limit.minimumFdMonths, minimumRdMonths: limit.minimumRdMonths,
+      maximumMonths: limit.maximumMonths, maximumRate: limit.maximumRate.toFixed(6),
+      maximumDepositLiability: limit.maximumDepositLiability.toFixed(2),
+      evidenceHash: limit.evidenceHash, approved: Boolean(limit.approvedAt),
+    })),
+    productVersions: productVersions.map((version) => ({
+      id: version.id, code: version.product.code, kind: version.product.kind, versionCode: version.versionCode,
+      effectiveFrom: version.effectiveFrom.toISOString().slice(0, 10), effectiveTo: version.effectiveTo.toISOString().slice(0, 10),
+      evidenceHash: version.evidenceHash, approved: Boolean(version.approvedAt),
+      rateBands: depositTerms.parse(version.terms).rateBands,
+    })),
     approvedMembers: approvedMembers.map((m) => ({
       id: m.id,
       memberNumber: m.memberNumber,

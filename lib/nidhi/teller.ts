@@ -490,6 +490,7 @@ export function buildNidhiDayCloseApprovalIntent(
     expectedClosing: string;
     countedClosing: string;
     receiptCount: number;
+    counts: Array<{ denomination: number; pieceCount: number }>;
   },
 ) {
   return nidhiApprovalIntentRef(actor, 'transferBranchCash', input.sessionId, [
@@ -500,7 +501,15 @@ export function buildNidhiDayCloseApprovalIntent(
     input.expectedClosing,
     input.countedClosing,
     input.receiptCount,
+    denominationSnapshot(input.counts),
   ]);
+}
+
+function denominationSnapshot(counts: Array<{ denomination: number; pieceCount: number }>) {
+  countCashDenominations(counts);
+  return JSON.stringify(counts.filter((row) => row.pieceCount > 0)
+    .toSorted((left, right) => right.denomination - left.denomination)
+    .map(({ denomination, pieceCount }) => [denomination, pieceCount]));
 }
 
 export async function executeNidhiBusinessDayCloseInTx(
@@ -521,6 +530,13 @@ export async function executeNidhiBusinessDayCloseInTx(
     where: { tenantId, appType, branchId, businessDate: day },
   });
   if (existingClose) {
+    const priorSession = await tx.nidhiTellerSession.findFirst({
+      where: { tenantId, appType, branchId, businessDate: day, dayClosingLogId: existingClose.id },
+      select: { closeDecisionId: true, denominationCountsJson: true },
+    });
+    if (priorSession?.closeDecisionId !== input.closeDecisionId || !Array.isArray(priorSession.denominationCountsJson) ||
+        denominationSnapshot(priorSession.denominationCountsJson as typeof input.counts) !==
+          denominationSnapshot(input.counts)) throw new Error('NIDHI_BUSINESS_DAY_ALREADY_CLOSED');
     return { status: 'CLOSED' as const, dayClosingLog: existingClose, replayed: true };
   }
 
@@ -556,6 +572,13 @@ export async function executeNidhiBusinessDayCloseInTx(
   const pendingHandovers = await tx.cashHandover.count({
     where: { tenantId, appType, branchId, status: 'pending' },
   });
+  const intentRef = buildNidhiDayCloseApprovalIntent(actor, {
+    sessionId: session.id, businessDate: input.businessDate, openingCash: formatPaise(openingPaise),
+    collectedCash: formatPaise(inPaise), disbursedCash: formatPaise(outPaise),
+    expectedClosing: formatPaise(expectedPaise), countedClosing: counted.totalAmount,
+    receiptCount, counts: input.counts,
+  });
+  await requireNidhiSandboxDecision(tx, actor, input.closeDecisionId, session.id, 'transferBranchCash', intentRef);
 
   if (variancePaise !== BigInt(0) || pendingHandovers > 0) {
     const blockers = [
@@ -601,18 +624,6 @@ export async function executeNidhiBusinessDayCloseInTx(
       blockers,
     };
   }
-
-  const intentRef = buildNidhiDayCloseApprovalIntent(actor, {
-    sessionId: session.id,
-    businessDate: input.businessDate,
-    openingCash: formatPaise(openingPaise),
-    collectedCash: formatPaise(inPaise),
-    disbursedCash: formatPaise(outPaise),
-    expectedClosing: formatPaise(expectedPaise),
-    countedClosing: counted.totalAmount,
-    receiptCount,
-  });
-  await requireNidhiSandboxDecision(tx, actor, input.closeDecisionId, session.id, 'transferBranchCash', intentRef);
 
   const closedAt = new Date();
   const log = await tx.dayClosingLog.create({
@@ -693,7 +704,10 @@ export async function approveNidhiCashVarianceAndCloseInTx(
   }
   if (session.status === 'CLOSED' && session.dayClosingLogId) {
     const existingLog = await tx.dayClosingLog.findUnique({ where: { id: session.dayClosingLogId } });
-    if (existingLog && session.closeDecisionId === input.closeDecisionId) {
+    if (existingLog && session.closeDecisionId === input.closeDecisionId &&
+        Array.isArray(session.denominationCountsJson) &&
+        denominationSnapshot(session.denominationCountsJson as typeof input.counts) ===
+          denominationSnapshot(input.counts)) {
       return { status: 'CLOSED' as const, dayClosingLog: existingLog, replayed: true };
     }
     throw new Error('NIDHI_BUSINESS_DAY_ALREADY_CLOSED');
@@ -701,6 +715,9 @@ export async function approveNidhiCashVarianceAndCloseInTx(
   if (session.status !== 'EXCEPTION_REVIEW') {
     throw new Error(`NIDHI_TELLER_SESSION_NOT_IN_EXCEPTION_REVIEW:${session.status}`);
   }
+  if (!Array.isArray(session.denominationCountsJson) ||
+      denominationSnapshot(session.denominationCountsJson as typeof input.counts) !==
+        denominationSnapshot(input.counts)) throw new Error('NIDHI_CASH_VARIANCE_COUNTS_CHANGED');
 
   const pendingHandovers = await tx.cashHandover.count({
     where: { tenantId, appType, branchId, status: 'pending' },
@@ -737,6 +754,7 @@ export async function approveNidhiCashVarianceAndCloseInTx(
     expectedClosing: formatPaise(expectedPaise),
     countedClosing: counted.totalAmount,
     receiptCount,
+    counts: input.counts,
   });
   await requireNidhiSandboxDecision(tx, actor, input.closeDecisionId, session.id, 'transferBranchCash', intentRef);
 

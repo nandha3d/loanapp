@@ -4,11 +4,15 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
 import type { en } from '@/i18n/en';
+import type { getNidhiCustomerDepositsData } from '@/lib/nidhi/customerDeposits';
+import type { NidhiMaturityRow } from '@/lib/nidhi/deposits/maturities';
 import { NIDHI_CUSTOMER_DEPOSITS_API_PATH } from '@/lib/nidhi/edition';
+import CustomerDepositProducts from './CustomerDepositProducts';
+import CustomerAccrualCorrections from './CustomerAccrualCorrections';
 
 const subscribeToHydration = () => () => {};
 
-type DepositsData = {
+type DepositsData = Pick<Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>, 'limits' | 'productVersions'> & {
   summary: {
     activeFds: number;
     activeRds: number;
@@ -82,6 +86,9 @@ type DepositsData = {
     consumed: boolean;
     evaluatedAt: string;
     receipt: { requestKey: string; valueDate: string; amount: string } | null;
+    correction: Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>['policyDecisions'][number]['correction'];
+    unclaimed: Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>['policyDecisions'][number]['unclaimed'];
+    settlement: Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>['policyDecisions'][number]['settlement'];
   }[];
   bankLines: {
     id: string;
@@ -122,6 +129,7 @@ type RecurringQuote = {
   draft: { components: { principal: string } };
   allocation: { installmentId: string; sequence: number; dueDate: string; amount: string }[];
 };
+type MaturityPage = { rows: NidhiMaturityRow[]; nextCursor: string | null };
 
 export default function CustomerDepositsClient({
   copy,
@@ -151,6 +159,10 @@ export default function CustomerDepositsClient({
   const [rdDate, setRdDate] = useState(businessDate);
   const [rdAmount, setRdAmount] = useState('');
   const [rdQuote, setRdQuote] = useState<{ key: string; data: RecurringQuote } | null>(null);
+  const [maturities, setMaturities] = useState<MaturityPage | null>(null);
+  const [claimSettlementId, setClaimSettlementId] = useState('');
+  const [claimBankLineId, setClaimBankLineId] = useState('');
+  const [claimHash, setClaimHash] = useState('');
   const rdTarget = { accountId: decisionAccountId, requestKey: rdKey.trim(), valueDate: rdDate, amount: rdAmount.trim() };
   const rdQuoteKey = JSON.stringify([activeBranchId, data.activePolicyVersionId, rdTarget]);
   const currentRdQuote = rdQuote?.key === rdQuoteKey ? rdQuote.data : null;
@@ -160,7 +172,7 @@ export default function CustomerDepositsClient({
   const [settlementPostingKind, setSettlementPostingKind] = useState<'matured' | 'unclaimed' | 'renewal_transfer'>('matured');
   const [renewProductCode, setRenewProductCode] = useState(data.products.find((p) => p.kind === 'FD')?.productCode ?? '');
   const [renewTenure, setRenewTenure] = useState('12');
-  const renewEvidenceHash = 'e'.repeat(64);
+  const [renewEvidenceHash, setRenewEvidenceHash] = useState('');
 
   const numbers = new Intl.NumberFormat(language);
 
@@ -190,6 +202,21 @@ export default function CustomerDepositsClient({
     () => data.bankLines.filter((l) => l.direction === 'DEBIT'),
     [data.bankLines],
   );
+  const unclaimed = data.settlements.filter((settlement) => settlement.status === 'UNCLAIMED');
+  const claimBankLine = debitBankLines.find((line) => line.id === claimBankLineId);
+  const isRenewalDecision = (decisionKind === 'approveSettlement' &&
+    data.settlements.find((record) => record.id === decisionSettlementId)?.settlementType === 'RENEWAL') ||
+    (decisionKind === 'settlementLiability' && settlementPostingKind === 'renewal_transfer');
+  const claimPairs = activeDecisions.flatMap((claimant) => {
+    const claim = claimant.unclaimed;
+    if (claim?.phase !== 'claimant' || !claim.settlementLineId) return [];
+    const record = unclaimed.find((settlement) => settlement.id === claim.settlementId);
+    const posting = activeDecisions.find((decision) => decision.unclaimed?.phase === 'posting' &&
+      decision.unclaimed.settlementId === claim.settlementId && decision.unclaimed.businessDate === claim.businessDate &&
+      decision.unclaimed.claimantEvidenceHash === claim.claimantEvidenceHash);
+    const line = debitBankLines.find((item) => item.id === claim.settlementLineId);
+    return record && posting && line ? [{ claimant, claim, record, posting, line }] : [];
+  });
 
   async function sendDepositCommand(
     payload: Record<string, unknown>,
@@ -209,7 +236,7 @@ export default function CustomerDepositsClient({
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || copy.readError);
       options?.onData?.(json?.data);
-      if (!['quoteDeposit', 'quoteRdReceipt', 'listMaturities'].includes(String(payload.command))) {
+      if (!['quoteDeposit', 'quoteRdReceipt', 'listMaturities', 'quoteAccrualCorrection'].includes(String(payload.command))) {
         setNotice({ error: false, message: copy.dividendSaved });
         options?.resetForm?.reset();
         router.refresh();
@@ -255,6 +282,23 @@ export default function CustomerDepositsClient({
       },
       { resetForm: form },
     );
+  }
+
+  function loadMaturities(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const kind = String(fields.get('kind') ?? '');
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const next = submitter?.value === 'next';
+    const cursor = next ? maturities?.nextCursor : undefined;
+    void sendDepositCommand({
+      command: 'listMaturities',
+      asOf: String(fields.get('asOf')),
+      through: String(fields.get('through')),
+      query: String(fields.get('query') ?? ''),
+      ...(kind ? { kind } : {}),
+      ...(cursor ? { cursor } : {}),
+    }, { onData: (value) => setMaturities(value as MaturityPage) });
   }
 
   return (
@@ -507,6 +551,11 @@ export default function CustomerDepositsClient({
                       <span>{copy.tenureMonths}</span>
                       <input name="renewTenure" type="number" className="form-control" value={renewTenure} onChange={(e) => setRenewTenure(e.target.value)} />
                     </label>
+                    <label className="workspace-field">
+                      <span>{copy.fileChecksum}</span>
+                      <input name="renewEvidenceHash" className="form-control" value={renewEvidenceHash} maxLength={64}
+                        onChange={(event) => setRenewEvidenceHash(event.target.value)} />
+                    </label>
                   </>
                 )}
               </>
@@ -527,13 +576,13 @@ export default function CustomerDepositsClient({
                     ? ['N01', 'N02', 'N04', 'N07', 'N13']
                     : decisionKind === 'reverseEvent'
                       ? ['N13']
-                      : ['N06', 'N13']
+                      : isRenewalDecision ? ['N01', 'N02', 'N03', 'N04', 'N05', 'N07', 'N13'] : ['N06', 'N13']
               }
               existingObligationRequired={
-                decisionKind === 'reverseEvent' ||
+                !isRenewalDecision && (decisionKind === 'reverseEvent' ||
                 decisionKind === 'approveSettlement' ||
                 decisionKind === 'settlementLiability' ||
-                decisionKind === 'maturityPayout'
+                decisionKind === 'maturityPayout')
               }
               buildTarget={() => {
                 if (decisionKind === 'openDeposit' || decisionKind === 'fundFixedDeposit') {
@@ -551,6 +600,7 @@ export default function CustomerDepositsClient({
                 if (decisionKind === 'approveSettlement') {
                   const sel = data.settlements.find((s) => s.id === decisionSettlementId);
                   if (sel?.settlementType === 'RENEWAL') {
+                    if (!/^[a-f0-9]{64}$/i.test(renewEvidenceHash)) return null;
                     return {
                       settlementId: decisionSettlementId,
                       businessDate: sel.businessDate,
@@ -710,6 +760,106 @@ export default function CustomerDepositsClient({
         </div>
       </section>
 
+      {reviewerRole && <CustomerDepositProducts copy={copy} data={data} branchId={activeBranchId}
+        reviewer={reviewerRole} busy={busy || !ready} send={sendDepositCommand} />}
+      {reviewerRole && <CustomerAccrualCorrections key={activeBranchId} copy={copy} activeBranchId={activeBranchId}
+        reviewer={reviewerRole} businessDate={businessDate} accounts={data.accounts} contributions={data.contributions}
+        decisions={data.policyDecisions} busy={busy || !ready} send={sendDepositCommand} />}
+      {reviewerRole && unclaimed.length > 0 && (
+        <section className="card workspace-panel" aria-labelledby="customer-unclaimed-maturity">
+          <div className="card-header"><h2 id="customer-unclaimed-maturity">{copy.customerUnclaimedMaturity}</h2></div>
+          <p className="workspace-muted">{copy.customerUnclaimedOriginalDepositor}</p>
+          {reviewerRole === 'maker' ? (
+            <>
+              <div className="workspace-form-grid">
+                <label className="workspace-field"><span>{copy.opsAccountId}</span>
+                  <select className="form-control" value={claimSettlementId} onChange={(event) => setClaimSettlementId(event.target.value)}>
+                    <option value="">{copy.customerNone}</option>
+                    {unclaimed.map((item) => <option key={item.id} value={item.id}>{item.accountNumber} · {item.netPayable}</option>)}
+                  </select>
+                </label>
+                <label className="workspace-field"><span>{copy.customerBankLineLabel}</span>
+                  <select className="form-control" value={claimBankLineId} onChange={(event) => setClaimBankLineId(event.target.value)}>
+                    <option value="">{copy.customerNone}</option>
+                    {debitBankLines.map((line) => <option key={line.id} value={line.id}>{line.reference} · {line.postingDate} · {line.amount}</option>)}
+                  </select>
+                </label>
+                <label className="workspace-field"><span>{copy.customerClaimDocumentHash}</span>
+                  <input className="form-control" value={claimHash} onChange={(event) => setClaimHash(event.target.value)} maxLength={64} />
+                </label>
+              </div>
+              {(['unclaimedClaim', 'maturityPayout'] as const).map((kind) => (
+                <CustomerPolicyDecisionPanel key={kind} copy={copy} activeBranchId={activeBranchId}
+                  reviewerRole={reviewerRole} targetKind={kind} rules={['N06', 'N13']} existingObligationRequired
+                  title={kind === 'unclaimedClaim' ? copy.customerClaimEvidenceApproval : copy.customerPayoutMaturityBtn}
+                  buildTarget={() => {
+                    if (!claimBankLine || !claimSettlementId || !/^[a-f0-9]{64}$/i.test(claimHash)) return null;
+                    return {
+                      settlementId: claimSettlementId, businessDate: claimBankLine.postingDate, claimantEvidenceHash: claimHash,
+                      ...(kind === 'unclaimedClaim' ? { settlementLineId: claimBankLine.id } : { unclaimed: true }),
+                    };
+                  }} />
+              ))}
+            </>
+          ) : claimPairs.length === 0 ? <p className="workspace-muted">{copy.customerNoPolicyDecisions}</p> :
+            claimPairs.map(({ claimant, claim, record, posting, line }) => (
+              <div className="workspace-row-actions" key={claimant.id}>
+                <span>{record.accountNumber} · {record.netPayable} · {line.reference}</span>
+                <button type="button" className="btn btn-primary" disabled={busy || !ready}
+                  onClick={() => void sendDepositCommand({
+                    command: 'settleUnclaimedMaturity', settlementId: record.id, businessDate: claim.businessDate,
+                    settlementLineId: line.id, claimantEvidenceHash: claim.claimantEvidenceHash,
+                    claimantDecisionId: claimant.id, decisionId: posting.id,
+                  })}>{copy.customerSettleUnclaimedClaim}</button>
+              </div>
+            ))}
+        </section>
+      )}
+      {reviewerRole && (
+        <section className="card workspace-panel" aria-labelledby="customer-maturity-forecast">
+          <div className="card-header"><h2 id="customer-maturity-forecast">{copy.maturityForecast}</h2></div>
+          <p className="workspace-muted">{copy.maturityForecastNote}</p>
+          <form className="workspace-form-grid" onSubmit={loadMaturities} onChange={() => setMaturities(null)}>
+            <label className="workspace-field"><span>{copy.forecastAsOf}</span>
+              <input type="date" name="asOf" className="form-control" defaultValue={businessDate} max={businessDate} required />
+            </label>
+            <label className="workspace-field"><span>{copy.forecastThrough}</span>
+              <input type="date" name="through" className="form-control" defaultValue={businessDate} required />
+            </label>
+            <label className="workspace-field"><span>{copy.depositType}</span>
+              <select name="kind" className="form-control" defaultValue="">
+                <option value="">{copy.customerAllTypes}</option>
+                <option value="FD">{copy.fixedDeposit}</option>
+                <option value="RD">{copy.recurringDeposit}</option>
+              </select>
+            </label>
+            <label className="workspace-field"><span>{copy.maturitySearch}</span>
+              <input type="search" name="query" className="form-control" maxLength={100} />
+            </label>
+            <div className="workspace-form-actions">
+              <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.search}</button>
+              {maturities?.nextCursor && <button type="submit" value="next" className="btn btn-secondary" disabled={busy}>{copy.next}</button>}
+            </div>
+          </form>
+          {maturities && (
+            <div className="table-container workspace-subtable">
+              <table className="table">
+                <thead><tr>
+                  <th>{copy.opsAccountId}</th><th>{copy.scheduledPayoutDate}</th>
+                  <th>{copy.postedPrincipal}</th><th>{copy.recognizedGrossAccrual}</th><th>{copy.maturityGrossInterest}</th>
+                </tr></thead>
+                <tbody>
+                  {maturities.rows.length ? maturities.rows.map((item) => (
+                    <tr key={item.id}><td>{item.accountNumber}</td><td>{item.scheduledPayoutDate}</td>
+                      <td>{item.postedPrincipal}</td><td>{item.recognizedGrossAccrual}</td><td>{item.maturityGrossInterest}</td></tr>
+                  )) : <tr><td colSpan={5}>{copy.noDeposits}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="workspace-grid-2">
         <section className="card workspace-panel" aria-labelledby="customer-deposit-contributions-title">
           <div className="card-header">
@@ -812,7 +962,7 @@ export default function CustomerDepositsClient({
               </label>
               <label className="workspace-field">
                 <span>{copy.opsRequestRef}</span>
-                <input name="requestKey" className="form-control" defaultValue="settle-01" required />
+                <input name="requestKey" className="form-control" required />
               </label>
               <label className="workspace-field">
                 <span>{copy.opsValueDate}</span>
@@ -824,7 +974,7 @@ export default function CustomerDepositsClient({
               </label>
               <label className="workspace-field">
                 <span>{copy.approvalHash}</span>
-                <input name="evidenceHash" className="form-control" defaultValue={'d'.repeat(64)} required />
+                <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
               </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
@@ -859,6 +1009,15 @@ export default function CustomerDepositsClient({
               ) : data.settlements.map((s) => {
                 const closeDecisions = activeDecisions.filter((d) => d.command === 'closeDeposit' && d.subjectRef === s.accountId);
                 const renewDecisions = activeDecisions.filter((d) => d.command === 'renewDeposit' && d.subjectRef === s.accountId);
+                const terms = [...closeDecisions, ...renewDecisions].filter((entry) => entry.settlement?.kind === 'approveSettlement' && entry.settlement.settlementId === s.id);
+                const liability = closeDecisions.filter((entry) => entry.settlement?.kind === 'settlementLiability' &&
+                  entry.settlement.settlementId === s.id && entry.settlement.postingKind === 'matured');
+                const unclaimedMovement = closeDecisions.filter((entry) => entry.settlement?.kind === 'settlementLiability' &&
+                  entry.settlement.settlementId === s.id && entry.settlement.postingKind === 'unclaimed');
+                const transfers = renewDecisions.filter((entry) => entry.settlement?.kind === 'settlementLiability' &&
+                  entry.settlement.settlementId === s.id && entry.settlement.postingKind === 'renewal_transfer');
+                const payout = closeDecisions.filter((entry) => entry.settlement?.kind === 'maturityPayout' &&
+                  entry.settlement.settlementId === s.id && !entry.settlement.unclaimed);
                 return (
                   <tr key={s.id}>
                     <td>{s.accountNumber}</td>
@@ -873,6 +1032,7 @@ export default function CustomerDepositsClient({
                             onSubmit={(e) => {
                               e.preventDefault();
                               const fd = new FormData(e.currentTarget);
+                              const unclaimedDecisionId = String(fd.get('unclaimedDecisionId') ?? '');
                               void sendDepositCommand({
                                 command: 'executeSettlement',
                                 settlementId: s.id,
@@ -880,17 +1040,24 @@ export default function CustomerDepositsClient({
                                 businessDate: s.businessDate,
                                 approvalDecisionId: String(fd.get('approvalDecisionId') ?? ''),
                                 decisionId: String(fd.get('decisionId') ?? ''),
+                                ...(unclaimedDecisionId ? { unclaimed: true, unclaimedDecisionId } : {}),
                               });
                             }}
                           >
                             <select name="approvalDecisionId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerTermsDecisionLabel}</option>
-                              {closeDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
+                              {terms.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
                             </select>
                             <select name="decisionId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerPostingDecisionLabel}</option>
-                              {closeDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
+                              {liability.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
                             </select>
+                            {s.settlementType === 'MATURITY' && unclaimedMovement.length > 0 && (
+                              <select name="unclaimedDecisionId" className="form-control" defaultValue="" aria-label={copy.customerUnclaimedMaturity}>
+                                <option value="">{copy.customerPayoutMaturityBtn}</option>
+                                {unclaimedMovement.map((d) => <option key={d.id} value={d.id}>{copy.customerUnclaimedMaturity} · {d.evaluatedAt.slice(0, 16)}</option>)}
+                              </select>
+                            )}
                             <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerExecuteSettlementBtn}</button>
                           </form>
                         )}
@@ -900,37 +1067,37 @@ export default function CustomerDepositsClient({
                             onSubmit={(e) => {
                               e.preventDefault();
                               const fd = new FormData(e.currentTarget);
+                              const approvalDecisionId = String(fd.get('approvalDecisionId') ?? '');
+                              const renewal = terms.find((decision) => decision.id === approvalDecisionId)?.settlement;
+                              if (renewal?.kind !== 'approveSettlement' || !renewal.newProductCode ||
+                                  !renewal.tenureMonths || !renewal.newEvidenceHash) return;
                               void sendDepositCommand({
                                 command: 'renewDeposit',
                                 settlementId: s.id,
                                 expectedQuoteHash: s.quoteHash,
                                 businessDate: s.businessDate,
-                                newProductCode: String(fd.get('newProductCode') ?? renewProductCode),
-                                tenureMonths: Number(fd.get('tenureMonths') ?? 12),
-                                newEvidenceHash: renewEvidenceHash,
-                                approvalDecisionId: String(fd.get('approvalDecisionId') ?? ''),
+                                newProductCode: renewal.newProductCode,
+                                tenureMonths: renewal.tenureMonths,
+                                newEvidenceHash: renewal.newEvidenceHash,
+                                approvalDecisionId,
                                 liabilityDecisionId: String(fd.get('liabilityDecisionId') ?? ''),
                                 renewalDecisionId: String(fd.get('renewalDecisionId') ?? ''),
                               });
                             }}
                           >
-                            <select name="newProductCode" className="form-control" defaultValue={renewProductCode}>
-                              {data.products.filter((p) => p.kind === 'FD').map((p) => (
-                                <option key={p.versionId} value={p.productCode}>{p.productCode}</option>
-                              ))}
-                            </select>
-                            <input name="tenureMonths" type="number" className="form-control" defaultValue={12} required />
                             <select name="approvalDecisionId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {renewDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 10)}</option>)}
+                              {terms.map((d) => d.settlement?.kind === 'approveSettlement' && (
+                                <option key={d.id} value={d.id}>{d.settlement.newProductCode} · {d.settlement.tenureMonths}</option>
+                              ))}
                             </select>
                             <select name="liabilityDecisionId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerPostingDecisionLabel}</option>
-                              {closeDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 10)}</option>)}
+                              {liability.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
                             </select>
                             <select name="renewalDecisionId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerRenewDepositBtn}</option>
-                              {renewDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 10)}</option>)}
+                              {transfers.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
                             </select>
                             <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerRenewDepositBtn}</button>
                           </form>
@@ -953,7 +1120,7 @@ export default function CustomerDepositsClient({
                             <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
                             <select name="decisionId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {closeDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
+                              {payout.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
                             </select>
                             <select name="settlementLineId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerBankLineLabel}</option>

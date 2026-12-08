@@ -2158,6 +2158,52 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       assert.equal((await prisma.nidhiMemberProfile.findUniqueOrThrow({ where: { id: m2Id } })).membershipStatus, 'approved');
       if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'b03-member-approved.png'), animations: 'disabled' });
 
+      const statementAccount = await prisma.bankAccount.create({ data: {
+        tenantId, appType, branchId: branch.id, name: 'Synthetic import account', bankName: 'Synthetic Bank',
+        accountNo: '888800009930', ledgerAccountId: bankCoa.id, openingBalance: '100.00', openingAsOf: date,
+      } });
+      const accountingUrl = `${customerOrigin}${NIDHI_CUSTOMER_ACCOUNTING_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`;
+      await gotoStable(makerPage, accountingUrl);
+      const importPanel = makerPage.locator('section[aria-labelledby="customer-bank-statement-import"]');
+      const statementRef = `import-proof-${wfSuffix}`;
+      const openingInput = importPanel.locator('input[name="openingBalance"]');
+      const closingInput = importPanel.locator('input[name="closingBalance"]');
+      const eventCountBeforeImport = await prisma.nidhiFinancialEvent.count();
+      await importPanel.locator('select[name="bankAccountId"]').selectOption(statementAccount.id);
+      await importPanel.locator('input[name="statementFile"]').setInputFiles({
+        name: 'synthetic-fixture.csv', mimeType: 'text/csv',
+        buffer: Buffer.from(`date,reference,debit,credit\r\n${day},${statementRef},25.00,0.00\r\n`),
+      });
+      await importPanel.locator('input[name="from"]').fill(day);
+      await importPanel.locator('input[name="to"]').fill(day);
+      await openingInput.fill('100.00');
+      await closingInput.fill('75.00');
+      await importPanel.getByRole('button', { name: labels.customerStatementValidate }).click();
+      await importPanel.getByRole('row').filter({ hasText: statementRef }).waitFor();
+      await importPanel.getByRole('button', { name: labels.customerEvidenceSubmit }).click();
+      await importPanel.locator('summary').filter({ hasText: 'Synthetic import account' }).filter({ hasText: labels.customerReviewPending }).waitFor();
+      const staged = await prisma.bankStatement.findFirstOrThrow({
+        where: { bankAccountId: statementAccount.id }, include: { lines: true },
+      });
+      assert.equal(staged.status, 'staged');
+      assert.equal(staged.lines[0].status, 'staged');
+      const makerConfirm = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_FINANCE_API_PATH, {
+        command: 'confirmSyntheticStatement', statementId: staged.id, expectedHash: staged.fileHash,
+      });
+      assert.equal(makerConfirm.status, 403);
+      await gotoStable(customerPage, accountingUrl);
+      const checkerStatement = customerPage.locator('section[aria-labelledby="customer-bank-statement-import"] details')
+        .filter({ hasText: 'Synthetic import account' });
+      await checkerStatement.locator('summary').click();
+      await checkerStatement.getByRole('button', { name: labels.customerStatementConfirm }).click();
+      await checkerStatement.locator('summary').filter({ hasText: labels.customerStatementImported }).waitFor();
+      const importedLine = await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: staged.lines[0].id } });
+      assert.equal(importedLine.status, 'unmatched');
+      assert.equal(importedLine.matchedJournalLineId, null);
+      assert.equal(importedLine.debit.toFixed(2), '25.00');
+      assert.equal(await prisma.nidhiFinancialEvent.count(), eventCountBeforeImport);
+      if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'b13-statement-imported.png'), animations: 'disabled' });
+
       const nomRevision = `rev-${wfSuffix.slice(-6)}`;
       const proposeNomRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
         command: 'proposeNominees',

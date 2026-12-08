@@ -13,6 +13,7 @@ import { nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from './app
 import {
   nidhiAccrualCorrectionIntentRef,
   quoteNidhiAccrualCorrection,
+  type NidhiAccrualCorrectionInput,
 } from './deposits/accrualCorrections';
 import {
   depositAccountAdmissionIntent,
@@ -30,6 +31,7 @@ import {
   nidhiRenewalApprovalIntentRef,
   nidhiSettlementApprovalIntentRef,
   nidhiUnclaimedClaimIntentRef,
+  nidhiUnclaimedClaimSourceRef,
 } from './deposits/settlement';
 import { depositMonths } from './deposits/terms';
 import { NIDHI_APP_TYPE } from './edition';
@@ -76,7 +78,7 @@ import {
   buildNidhiDayReopenApprovalIntent,
   countCashDenominations,
 } from './teller';
-import { quoteNidhiBankSplit } from './banking/bankSplitSettlement';
+import { nidhiBankSplitReturnSourceRef, quoteNidhiBankSplit } from './banking/bankSplitSettlement';
 
 const ruleOutcomeSchema = z.enum(['PASS', 'FAIL', 'UNRESOLVED']);
 const ruleOutcomesMapSchema = z.record(
@@ -323,7 +325,10 @@ export const CUSTOMER_POLICY_TARGET_RULES = KIND_COMMAND_META;
 async function resolveIntentForTarget(
   actor: NidhiPolicyActor,
   target: CustomerDecisionTarget,
-): Promise<{ command: NidhiCommand; subjectRef: string; decisionRef: string }> {
+): Promise<{
+  command: NidhiCommand; subjectRef: string; decisionRef: string;
+  correctionPlan?: { quoteHash: string; phases: string[]; input: NidhiAccrualCorrectionInput };
+}> {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const { matrix } = buildSandboxLedgerMatrixSummary();
 
@@ -505,7 +510,7 @@ async function resolveIntentForTarget(
       };
     }
     case 'accrualCorrection': {
-      const quote = await quoteNidhiAccrualCorrection(actor, {
+      const input: NidhiAccrualCorrectionInput = {
         accountId: target.accountId,
         requestKey: target.requestKey,
         correctionType: target.correctionType,
@@ -515,12 +520,23 @@ async function resolveIntentForTarget(
         amount: target.amount,
         mode: target.correctionType === 'BACKDATED_CONTRIBUTION' ? 'BRANCH_CASH' : undefined,
         targetContributionId: target.targetContributionId,
-      });
+      };
+      const quote = await quoteNidhiAccrualCorrection(actor, input);
+      const correctionPlan = {
+        quoteHash: quote.quoteHash, input,
+        phases: [
+          'correction',
+          ...(quote.receiptDraft ? ['receipt'] : []),
+          ...(quote.reversalDraft ? ['reversal'] : []),
+          ...(quote.adjustmentDraft ? ['adjustment'] : []),
+        ],
+      };
       if (target.phase === 'correction') {
         return {
           command: 'correctFinancialEvent',
           subjectRef: quote.accountId,
           decisionRef: nidhiAccrualCorrectionIntentRef(actor, quote),
+          correctionPlan,
         };
       }
       if (target.phase === 'receipt') {
@@ -529,6 +545,7 @@ async function resolveIntentForTarget(
           command: planNidhiPosting(quote.receiptDraft.kind, quote.receiptDraft.components).command,
           subjectRef: quote.receiptDraft.subjectRef,
           decisionRef: nidhiPostingIntentRef(actor, matrix, quote.receiptDraft),
+          correctionPlan,
         };
       }
       if (target.phase === 'reversal') {
@@ -537,6 +554,7 @@ async function resolveIntentForTarget(
           command: 'correctFinancialEvent',
           subjectRef: quote.accountId,
           decisionRef: nidhiReversalIntentRef(actor, quote.reversalDraft),
+          correctionPlan,
         };
       }
       if (!quote.adjustmentDraft) throw new Error('NIDHI_ACCRUAL_CORRECTION_NO_DELTA');
@@ -544,6 +562,7 @@ async function resolveIntentForTarget(
         command: planNidhiPosting(quote.adjustmentDraft.kind, quote.adjustmentDraft.components).command,
         subjectRef: quote.adjustmentDraft.subjectRef,
         decisionRef: nidhiPostingIntentRef(actor, matrix, quote.adjustmentDraft),
+        correctionPlan,
       };
     }
     case 'approveSettlement': {
@@ -653,7 +672,7 @@ async function resolveIntentForTarget(
       }
       const kind = unclaimed ? ('unclaimed_maturity_paid' as const) : ('maturity_paid' as const);
       const sourceRef = unclaimed
-        ? `settle-claim-${createHash('sha256').update(JSON.stringify([settlement.id, nidhiEvidenceHash.parse(target.claimantEvidenceHash)])).digest('hex')}`
+        ? nidhiUnclaimedClaimSourceRef(settlement.id, nidhiEvidenceHash.parse(target.claimantEvidenceHash))
         : `settle-pay-${settlement.id}`;
       const draft = {
         kind,
@@ -674,6 +693,18 @@ async function resolveIntentForTarget(
         where: { id: target.settlementId, ...scope },
         include: { account: { include: { memberProfile: { select: { customerId: true } } } } },
       });
+      if (settlement.status !== 'UNCLAIMED') throw new Error('NIDHI_SETTLEMENT_STATE');
+      await prisma.$transaction((tx) => requireNidhiMember(tx, actor, settlement.account.memberProfileId));
+      const bankLine = await prisma.bankStatementLine.findFirst({
+        where: {
+          id: target.settlementLineId, postingDate: sandboxLedgerBusinessDay(target.businessDate),
+          reference: nidhiUnclaimedClaimSourceRef(settlement.id, target.claimantEvidenceHash),
+          debit: settlement.netPayable, credit: 0, matchedJournalLineId: null, status: 'unmatched',
+          statement: { bankAccount: { ...scope, isActive: true } },
+        },
+        select: { id: true },
+      });
+      if (!bankLine) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
       return {
         command: 'closeDeposit',
         subjectRef: settlement.accountId,
@@ -783,8 +814,12 @@ async function resolveIntentForTarget(
     case 'reverseEvent': {
       const original = await prisma.nidhiFinancialEvent.findFirstOrThrow({
         where: { id: target.originalEventId, ...scope },
-        select: { id: true, subjectRef: true },
+        select: { id: true, subjectRef: true, _count: { select: { splitPayoutAttempts: true } } },
       });
+      if (target.sourceRef === nidhiBankSplitReturnSourceRef(original.id) &&
+          (original._count.splitPayoutAttempts < 2 || !target.settlementLineId || target.sequence !== 1)) {
+        throw new Error('NIDHI_BANK_SPLIT_RETURN_REQUIRED');
+      }
       return {
         command: 'correctFinancialEvent',
         subjectRef: original.subjectRef,
@@ -852,6 +887,7 @@ async function resolveIntentForTarget(
           expectedClosing: expected.toFixed(2),
           countedClosing: counted.totalAmount,
           receiptCount,
+          counts: target.counts,
         }),
       };
     }
@@ -1054,7 +1090,17 @@ async function loadCustomerEvidence(actor: NidhiPolicyActor, evidenceId: string)
   const evidence = payload.data.customerEvidence;
   const now = new Date();
   const policy = await currentCustomerPolicy(now, actor);
-  const intent = await resolveIntentForTarget(actor, evidence.target);
+  const maker = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findFirst({
+      where: { id: row.actorId, tenantId: scope.tenantId, appType: scope.appType, status: 'active', deletedAt: null },
+      select: { role: true },
+    });
+    if (!user) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    const currentMaker = { ...scope, userId: row.actorId, role: user.role };
+    await assertSandboxPolicyAuthority(tx, currentMaker, 'make');
+    return currentMaker;
+  });
+  const intent = await resolveIntentForTarget(maker, evidence.target);
   if (evidence.policyVersionId !== policy.id || new Date(evidence.validUntil) <= now ||
       intent.decisionRef !== evidence.intentRef || intent.command !== row.command || intent.subjectRef !== row.subjectRef) {
     throw new Error('NIDHI_CUSTOMER_EVIDENCE_STALE');
@@ -1118,6 +1164,27 @@ export async function recordCustomerPolicyDecision(actor: NidhiPolicyActor, evid
       payoutOutcome: evidence.target.kind === 'recordPayoutOutcome' ? {
         result: evidence.target.result, observedOn: evidence.target.observedOn, evidenceHash: evidence.target.evidenceHash,
       } : undefined,
+      bankSplit: evidence.target.kind === 'bankSplitSettle' ? {
+        phase: evidence.target.phase, bankLineId: evidence.target.bankLineId, attemptIds: evidence.target.attemptIds,
+      } : undefined,
+      correction: evidence.target.kind === 'accrualCorrection' && intent.correctionPlan ? {
+        ...intent.correctionPlan, phase: evidence.target.phase,
+      } : undefined,
+      unclaimed: evidence.target.kind === 'unclaimedClaim' || (
+        evidence.target.kind === 'maturityPayout' && evidence.target.unclaimed
+      ) ? {
+        phase: evidence.target.kind === 'unclaimedClaim' ? 'claimant' : 'posting',
+        settlementId: evidence.target.settlementId, businessDate: evidence.target.businessDate,
+        claimantEvidenceHash: evidence.target.claimantEvidenceHash,
+        settlementLineId: evidence.target.kind === 'unclaimedClaim' ? evidence.target.settlementLineId : undefined,
+      } : undefined,
+      settlement: evidence.target.kind === 'approveSettlement' || evidence.target.kind === 'settlementLiability' ||
+        evidence.target.kind === 'maturityPayout' ? evidence.target : undefined,
+      splitReturn: evidence.target.kind === 'reverseEvent' && evidence.target.settlementLineId &&
+        evidence.target.sourceRef === nidhiBankSplitReturnSourceRef(evidence.target.originalEventId) ? {
+          eventId: evidence.target.originalEventId, businessDate: evidence.target.businessDate,
+          settlementLineId: evidence.target.settlementLineId,
+        } : undefined,
     },
   });
   const evaluation = (saved.evaluation ?? {}) as { status?: string; reason?: string; rules?: string[] };
@@ -1197,6 +1264,16 @@ export async function listCustomerPolicyDecisions(
       customerEvidence?: {
         receipt?: { requestKey: string; valueDate: string; amount: string };
         payoutOutcome?: { result: 'UNKNOWN' | 'FAILED'; observedOn: string; evidenceHash: string };
+        bankSplit?: { phase: 'approval' | 'ledger'; bankLineId: string; attemptIds: string[] };
+        correction?: {
+          phase: string; phases: string[]; quoteHash: string; input: NidhiAccrualCorrectionInput;
+        };
+        unclaimed?: {
+          phase: 'claimant' | 'posting'; settlementId: string; businessDate: string;
+          claimantEvidenceHash: string; settlementLineId?: string;
+        };
+        settlement?: Extract<CustomerDecisionTarget, { kind: 'approveSettlement' | 'settlementLiability' | 'maturityPayout' }>;
+        splitReturn?: { eventId: string; businessDate: string; settlementLineId: string };
       };
     };
     return {
@@ -1211,6 +1288,11 @@ export async function listCustomerPolicyDecisions(
       evaluatedAt: row.evaluatedAt.toISOString(),
       receipt: evalObj.customerEvidence?.receipt ?? null,
       payoutOutcome: evalObj.customerEvidence?.payoutOutcome ?? null,
+      bankSplit: evalObj.customerEvidence?.bankSplit ?? null,
+      correction: evalObj.customerEvidence?.correction ?? null,
+      unclaimed: evalObj.customerEvidence?.unclaimed ?? null,
+      settlement: evalObj.customerEvidence?.settlement ?? null,
+      splitReturn: evalObj.customerEvidence?.splitReturn ?? null,
     };
   });
 }

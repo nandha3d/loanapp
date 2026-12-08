@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
+import { approveNidhiPeriodChange, requestNidhiPeriodChange } from '@/lib/accounting/nidhiLedgerControls';
 import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiReference } from '@/lib/nidhi/approvalIntent';
@@ -9,8 +10,11 @@ import {
   exportNidhiTallyManifest,
   tallyManifestInputSchema,
 } from '@/lib/nidhi/banking/bankReconciliation';
-import { returnNidhiBankSplit, settleNidhiBankSplit } from '@/lib/nidhi/banking/bankSplitSettlement';
-import { getNidhiCustomerFinanceData } from '@/lib/nidhi/customerFinance';
+import { quoteNidhiBankSplit, returnNidhiBankSplit, settleNidhiBankSplit } from '@/lib/nidhi/banking/bankSplitSettlement';
+import {
+  confirmNidhiSyntheticStatement, previewNidhiSyntheticStatement, stageNidhiSyntheticStatement, syntheticBankStatementInput,
+} from '@/lib/nidhi/banking/syntheticStatements';
+import { getNidhiCustomerFinanceData, readNidhiCustomerAccountJournal } from '@/lib/nidhi/customerFinance';
 import { getNidhiCustomerReportAuthority, getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
@@ -30,6 +34,17 @@ import {
 } from '@/lib/nidhi/payouts/payoutEngine';
 
 const commandSchema = z.discriminatedUnion('command', [
+  z.object({ command: z.literal('previewSyntheticStatement'), statement: syntheticBankStatementInput }).strict(),
+  z.object({ command: z.literal('stageSyntheticStatement'), statement: syntheticBankStatementInput, expectedHash: nidhiEvidenceHash }).strict(),
+  z.object({ command: z.literal('confirmSyntheticStatement'), statementId: nidhiReference, expectedHash: nidhiEvidenceHash }).strict(),
+  z.object({
+    command: z.literal('requestPeriodChange'), periodKey: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    action: z.enum(['close', 'reopen']), reason: z.string().trim().min(2).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('approvePeriodChange'), periodKey: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    action: z.enum(['close', 'reopen']), approvalId: nidhiReference,
+  }).strict(),
   z.object({
     command: z.literal('exportBankPayout'),
     payoutBatchId: nidhiReference,
@@ -93,6 +108,11 @@ const commandSchema = z.discriminatedUnion('command', [
     businessDate: z.iso.date(),
   }).strict(),
   z.object({
+    command: z.literal('quoteBankSplit'),
+    bankLineId: nidhiReference,
+    attemptIds: z.array(nidhiReference).min(2).max(500),
+  }).strict(),
+  z.object({
     command: z.literal('settleBankSplit'),
     bankLineId: nidhiReference,
     attemptIds: z.array(nidhiReference).min(2).max(500),
@@ -108,7 +128,10 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
 ]);
 
-const MAKER_COMMANDS = new Set(['proposeWithholdingPolicy', 'createPayoutBatch', 'createPayoutRetryBatch']);
+const MAKER_COMMANDS = new Set([
+  'proposeWithholdingPolicy', 'createPayoutBatch', 'createPayoutRetryBatch', 'quoteBankSplit',
+  'previewSyntheticStatement', 'stageSyntheticStatement', 'requestPeriodChange',
+]);
 const READ_COMMANDS = new Set(['previewPeriodicPayouts']);
 
 function withNoStore(res: Response) {
@@ -121,7 +144,7 @@ export async function GET(request: Request) {
   const artifact = query.get('artifact');
   const format = query.get('format');
   const result = await getNidhiCustomerWorkspace(
-    request.headers.get('x-branch-id') ?? (artifact || format === 'csv' ? query.get('branchId') : null) ?? undefined,
+    request.headers.get('x-branch-id') ?? (artifact || format === 'csv' || query.has('accountId') ? query.get('branchId') : null) ?? undefined,
   );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
@@ -153,6 +176,19 @@ export async function GET(request: Request) {
 
   const asOf = getNidhiCustomerReportDate(query.get('asOf'), result.workspace.businessDate);
   if (!asOf) return withNoStore(fail('NIDHI_GOVERNANCE_DATE_INVALID', 400));
+  if (query.has('accountId')) {
+    if (!(await getNidhiCustomerReportAuthority(result.staff)).branch) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    const input = z.object({ accountId: nidhiReference, cursor: nidhiReference.nullable() }).safeParse({
+      accountId: query.get('accountId'), cursor: query.get('cursor'),
+    });
+    if (!input.success) return withNoStore(fail('NIDHI_FINANCE_COMMAND_INVALID', 400));
+    try {
+      return withNoStore(ok(await readNidhiCustomerAccountJournal(result.staff, input.data.accountId, asOf, input.data.cursor ?? undefined)));
+    } catch (error) {
+      if (error instanceof Error && error.message === 'NIDHI_JOURNAL_CURSOR_INVALID') return withNoStore(fail(error.message, 404));
+      throw error;
+    }
+  }
   if (format === 'csv') {
     if (!(await getNidhiCustomerReportAuthority(result.staff)).branch) {
       return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
@@ -199,6 +235,24 @@ export async function POST(request: Request) {
 
   try {
     const actor = result.staff;
+    if (input.command === 'requestPeriodChange') {
+      const change = await requestNidhiPeriodChange(actor, input.periodKey, input.action, input.reason);
+      return withNoStore(ok({ id: change.id, status: change.status }));
+    }
+    if (input.command === 'approvePeriodChange') {
+      if (!(await getNidhiCustomerReportAuthority(actor)).company) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      const change = await approveNidhiPeriodChange(actor, input.periodKey, input.action, input.approvalId);
+      return withNoStore(ok({ id: change.id, status: change.status }));
+    }
+    if (input.command === 'previewSyntheticStatement') {
+      return withNoStore(ok(await previewNidhiSyntheticStatement(actor, input.statement)));
+    }
+    if (input.command === 'stageSyntheticStatement' || input.command === 'confirmSyntheticStatement') {
+      const statement = input.command === 'stageSyntheticStatement'
+        ? await stageNidhiSyntheticStatement(actor, input.statement, input.expectedHash)
+        : await confirmNidhiSyntheticStatement(actor, input.statementId, input.expectedHash);
+      return withNoStore(ok({ id: statement.id, status: statement.status, fileHash: statement.fileHash }));
+    }
     const { matrix } = buildSandboxLedgerMatrixSummary();
 
     if (input.command === 'exportBankPayout') {
@@ -220,6 +274,9 @@ export async function POST(request: Request) {
       return withNoStore(ok({ id: policy.id, policyCode: policy.policyCode }));
     }
     if (input.command === 'approveWithholdingPolicy') {
+      if (!(await getNidhiCustomerReportAuthority(actor)).company) {
+        return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      }
       const policy = await approveNidhiWithholdingPolicy(actor, input.policyId);
       return withNoStore(ok({ id: policy.id, approvedAt: policy.approvedAt }));
     }
@@ -270,6 +327,11 @@ export async function POST(request: Request) {
       void _cmd;
       const batch = await createNidhiPayoutRetryBatch(actor, rest);
       return withNoStore(ok({ id: batch.id, batchKey: batch.batchKey, status: batch.status }));
+    }
+    if (input.command === 'quoteBankSplit') {
+      return withNoStore(ok(await quoteNidhiBankSplit(actor, {
+        bankLineId: input.bankLineId, attemptIds: input.attemptIds,
+      })));
     }
     if (input.command === 'settleBankSplit') {
       const { command: _cmd, ...rest } = input;

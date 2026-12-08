@@ -204,7 +204,7 @@ export function approveNidhiPeriodChange(actor: Actor, periodKey: string, action
     const scope = ledgerScope(actor);
     const request = await tx.accountingApproval.findFirst({
       where: { id: approvalId, ...scope, entityType: `nidhi_period_${requested}`, entityId: period.id,
-        requestedById: process.env.NIDHI_POLICY_MAKER_ID, approverRole: 'nidhi_policy_checker' },
+        approverRole: 'nidhi_policy_checker' },
     });
     if (!request || request.requestedById === actor.userId) throw new Error('NIDHI_LEDGER_PERIOD_APPROVAL_REQUIRED');
     if (request.status === 'approved' && request.approvedById === actor.userId) return request;

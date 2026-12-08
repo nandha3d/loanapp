@@ -9,13 +9,13 @@ import { DepositDecimal, depositKind, depositMonths, depositRate, depositTerms, 
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
-const limitsSchema = z.object({
+export const depositLimitsInputSchema = z.object({
   policyVersionId: nidhiReference, minimumFdMonths: depositMonths, minimumRdMonths: depositMonths,
   maximumMonths: depositMonths, maximumRate: depositRate, maximumDepositLiability: nidhiMoney,
   evidenceHash: nidhiEvidenceHash,
 }).strict().refine((row) => row.maximumMonths >= row.minimumFdMonths && row.maximumMonths >= row.minimumRdMonths &&
   new DepositDecimal(row.maximumDepositLiability).gt(0));
-const productVersionSchema = z.object({
+export const depositProductVersionInputSchema = z.object({
   code: nidhiReference, kind: depositKind, versionCode: nidhiReference,
   effectiveFrom: z.iso.date(), effectiveTo: z.iso.date(), terms: depositTerms, evidenceHash: nidhiEvidenceHash,
 }).strict().refine((record) => record.effectiveFrom < record.effectiveTo);
@@ -34,9 +34,9 @@ export function depositProductIntent(actor: Actor, version: NidhiDepositProductV
   ]);
 }
 
-export function proposeNidhiDepositLimits(actor: Actor, input: z.input<typeof limitsSchema>) {
+export function proposeNidhiDepositLimits(actor: Actor, input: z.input<typeof depositLimitsInputSchema>) {
   const { tenantId, appType, branchId, userId: makerId } = actor;
-  const data = limitsSchema.parse(input);
+  const data = depositLimitsInputSchema.parse(input);
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     await requireCurrentPolicyVersion(tx, actor, data.policyVersionId);
@@ -77,9 +77,9 @@ export async function currentNidhiDepositLimits(tx: Tx, actor: Actor) {
   return limits;
 }
 
-export function proposeNidhiDepositProduct(actor: Actor, input: z.input<typeof productVersionSchema>) {
+export function proposeNidhiDepositProduct(actor: Actor, input: z.input<typeof depositProductVersionInputSchema>) {
   const { tenantId, appType, branchId, userId: makerId } = actor;
-  const { code, kind, versionCode, effectiveFrom, effectiveTo, terms, evidenceHash } = productVersionSchema.parse(input);
+  const { code, kind, versionCode, effectiveFrom, effectiveTo, terms, evidenceHash } = depositProductVersionInputSchema.parse(input);
   const from = depositCalendarDay(effectiveFrom);
   const to = depositCalendarDay(effectiveTo);
   return runNidhiLedgerTransaction(async (tx) => {
