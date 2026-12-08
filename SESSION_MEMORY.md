@@ -227,3 +227,8 @@
 - Guarded `Platform.environment.containsKey('FLUTTER_TEST')` with `!kIsWeb` in `mobile/lib/core/router/app_router.dart` (`splashReadyProvider`), fixing the startup crash on Chrome/Web.
 - Verified zero errors with `flutter analyze --no-fatal-infos lib/core/router/app_router.dart` and `flutter build web --release`.
 - Captured full multi-stage mobile viewport (`390×844`) screenshots (Splash, Login, Portal, Dashboard, Customer 360 Risk Gauge, Loan Calendar Heatmap, Chit Funds) via Chrome DevTools.
+
+### 2026-12-08 — Customer + Agent GPS Tracking & Full Play Routes (`merged-all-branches`)
+- Added `agentTrackedCustomersProvider` in `mobile/lib/features/admin/tracking/tracking_provider.dart` and rendered geotagged pending/overdue loan customer pins alongside the live agent pulsing beacon + ping trail in `mobile/lib/features/admin/tracking/agent_tracking_screen.dart` (`/#/tracking`).
+- Removed legacy `_playBuildBlocks` / `kPlayRelease` vertical blocks in `mobile/lib/core/router/app_router.dart` so Play Store builds unlock `/chits`, `/register`, `/borrower`, `/vehicles`, `/gold-reports`, and `/portal/billing`.
+- Verified `flutter analyze --no-fatal-infos` (0 errors) on modified Dart files and captured updated Chrome mobile (`390×844`) screenshots of Chit Funds list/detail/auctions, 5-seat Poker Table View, Live Agent Radar (`Agents (1) + Customers (1)`), and Admin Agent Tracking (`Tamil + Nandha`).

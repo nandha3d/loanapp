@@ -16,6 +16,7 @@ import 'package:zolofund/core/theme/app_tokens.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/data/models/agent_location.dart';
+import 'package:zolofund/data/models/customer.dart';
 import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/features/admin/tracking/agent_customer_map_screen.dart';
 import 'package:zolofund/features/admin/tracking/tracking_provider.dart';
@@ -303,8 +304,22 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
         ref.watch(agentHistoryProvider(query)).value ?? const <AgentPing>[];
     final collections = ref.watch(agentCollectionsProvider(query)).value ??
         const <AgentCollection>[];
+    final trackedCustomers =
+        ref.watch(agentTrackedCustomersProvider(a.agentId)).value ??
+            const <Customer>[];
     final pinnedCollections =
         collections.where((c) => c.hasLocation).toList(growable: false);
+    final collectedCustomerNames = pinnedCollections
+        .map((c) => c.customerName.trim().toLowerCase())
+        .toSet();
+    final pendingCustomerPins = trackedCustomers
+        .where(
+          (c) =>
+              c.lat != null &&
+              c.lng != null &&
+              !collectedCustomerNames.contains(c.name.trim().toLowerCase()),
+        )
+        .toList(growable: false);
 
     // Real-time live collection detection
     if (_liveGpsMode && collections.isNotEmpty) {
@@ -403,6 +418,43 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
                       ),
                     MarkerLayer(
                       markers: [
+                        // Pending/overdue loan customer pins (with name badge)
+                        for (final c in pendingCustomerPins)
+                          Marker(
+                            point: LatLng(c.lat!, c.lng!),
+                            width: 96,
+                            height: 54,
+                            child: GestureDetector(
+                              onTap: () => context.push('/customers/${c.id}'),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: AppColors.warning, width: 1.5),
+                                      boxShadow: const [
+                                        BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 1)),
+                                      ],
+                                    ),
+                                    child: Text(
+                                      c.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ),
+                                  const Icon(Icons.person_pin_circle, color: AppColors.warning, size: 28),
+                                ],
+                              ),
+                            ),
+                          ),
                         // Customers visited — pinned with their photo
                         for (final c in pinnedCollections)
                           Marker(

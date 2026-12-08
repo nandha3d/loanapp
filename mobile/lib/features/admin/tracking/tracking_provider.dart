@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zolofund/core/network/dio_client.dart';
 import 'package:zolofund/data/models/agent_location.dart';
+import 'package:zolofund/data/models/customer.dart';
+import 'package:zolofund/data/services/customer_service.dart';
 import 'package:zolofund/shared/constants/endpoints.dart';
 
 final liveAgentLocationsProvider = FutureProvider<List<AgentLocation>>((ref) async {
@@ -78,4 +80,20 @@ final agentCollectionsProvider = FutureProvider.autoDispose
           .toList();
     },
   );
+});
+
+/// Geotagged customers with active/overdue loans so admin GPS tracking shows
+/// both customer locations and the agent's live location on the same map.
+final agentTrackedCustomersProvider = FutureProvider.autoDispose
+    .family<List<Customer>, String>((ref, agentId) async {
+  final all = await ref.watch(customerServiceProvider).list(
+        limit: 100,
+        hasActiveLoan: true,
+      );
+  final geotagged = all
+      .where((c) => c.lat != null && c.lng != null)
+      .toList(growable: false);
+  final assigned =
+      geotagged.where((c) => c.agentId == agentId).toList(growable: false);
+  return assigned.isNotEmpty ? assigned : geotagged;
 });
