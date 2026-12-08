@@ -109,6 +109,8 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["usesCleartextTraffic"] =
+            if (isPlayRelease || isPlayInternal) "false" else "true"
     }
 
     signingConfigs {

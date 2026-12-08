@@ -59,7 +59,7 @@
     <application
         android:label="ZoloFund"
         android:name="${applicationName}"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:largeHeap="true"

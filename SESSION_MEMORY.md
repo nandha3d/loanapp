@@ -232,3 +232,11 @@
 - Added `agentTrackedCustomersProvider` in `mobile/lib/features/admin/tracking/tracking_provider.dart` and rendered geotagged pending/overdue loan customer pins alongside the live agent pulsing beacon + ping trail in `mobile/lib/features/admin/tracking/agent_tracking_screen.dart` (`/#/tracking`).
 - Removed legacy `_playBuildBlocks` / `kPlayRelease` vertical blocks in `mobile/lib/core/router/app_router.dart` so Play Store builds unlock `/chits`, `/register`, `/borrower`, `/vehicles`, `/gold-reports`, and `/portal/billing`.
 - Verified `flutter analyze --no-fatal-infos` (0 errors) on modified Dart files and captured updated Chrome mobile (`390×844`) screenshots of Chit Funds list/detail/auctions, 5-seat Poker Table View, Live Agent Radar (`Agents (1) + Customers (1)`), and Admin Agent Tracking (`Tamil + Nandha`).
+
+### 2026-12-08 — Play Bundle Verifier Permission Fix & Version 44 Release Triggered (`merged-all-branches`)
+- Added `android.permission.READ_BASIC_PHONE_STATE` and `android.permission.NFC` to `FULL_APP_PERMISSIONS` in `scripts/verify-play-bundle.py` (`3c06b135`); verified `python tests/play_bundle_verifier_test.py` (4/4 OK).
+- Triggered `Build Android APK` Run `#318` (`https://github.com/nandha3d/loanapp/actions/runs/48006776614`) on `merged-all-branches` (`3c06b135`) with `play_bundle=true`, `play_version_code=44`, `upload_to_play=true`, `play_track=production`.
+
+### 2026-12-08 — Disable Cleartext Traffic for Play Store Bundle (`merged-all-branches`)
+- Run `#318` failed `Verify final Play bundle` with `Cleartext must be disabled` because `src/main/AndroidManifest.xml` hardcoded `android:usesCleartextTraffic="true"` after switching `PLAY_RELEASE=true` off `src/play/AndroidManifest.xml`.
+- Parameterized `android:usesCleartextTraffic="${usesCleartextTraffic}"` via `manifestPlaceholders` in `mobile/android/app/build.gradle.kts` (`"false"` for `isPlayRelease` / `isPlayInternal`, `"true"` for local/dev APKs).
