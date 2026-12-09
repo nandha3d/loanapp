@@ -1236,14 +1236,17 @@ class _CollectionMap extends ConsumerWidget {
         .where((g) => !seenIds.contains(g.id))
         .map((g) => g.point)
         .toList();
-    final hasAgent = agentLat != null && agentLng != null;
+    final livePos = ref.watch(devicePositionProvider).valueOrNull;
+    final effectiveLat = agentLat ?? livePos?.latitude;
+    final effectiveLng = agentLng ?? livePos?.longitude;
+    final hasAgent = effectiveLat != null && effectiveLng != null;
 
     // Centre on agent or centroid of pins, fallback India.
     LatLng center;
     double zoom;
     if (hasAgent) {
-      center = LatLng(agentLat!, agentLng!);
-      zoom = 13.0;
+      center = LatLng(effectiveLat, effectiveLng);
+      zoom = 14.5;
     } else if (customerPins.isNotEmpty) {
       final avgLat = customerPins.map((p) => p.lat).reduce((a, b) => a + b) /
           customerPins.length;
@@ -1273,7 +1276,7 @@ class _CollectionMap extends ConsumerWidget {
                 // Agent's own position
                 if (hasAgent)
                   Marker(
-                    point: LatLng(agentLat!, agentLng!),
+                    point: LatLng(effectiveLat, effectiveLng),
                     width: 40,
                     height: 40,
                     child: const Icon(
@@ -1357,7 +1360,41 @@ class _CollectionMap extends ConsumerWidget {
             ),
           ),
         ),
-        if (customerPins.isEmpty)
+        if (customerPins.isEmpty && extraPins.isEmpty && hasAgent)
+          Positioned(
+            bottom: 12,
+            left: 12,
+            right: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.surface.withAlpha(242),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+                boxShadow: AppTokens.shadow,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.my_location_rounded,
+                    size: 16,
+                    color: Color(0xFF2563EB),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      t.x('map.no_customer_pins_you'),
+                      style: AppTypography.extraTiny.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (customerPins.isEmpty && extraPins.isEmpty)
           Positioned.fill(
             child: Container(
               color: Colors.black12,

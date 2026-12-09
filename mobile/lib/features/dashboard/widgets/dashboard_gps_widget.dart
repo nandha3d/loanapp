@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
+import 'package:zolofund/core/gps/gps_service.dart';
 import 'package:zolofund/data/repositories/dashboard_repository.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
@@ -22,6 +25,7 @@ import 'package:zolofund/features/admin/tracking/tracking_provider.dart';
 import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
 import 'package:zolofund/features/collection/collection_screen.dart';
 import 'package:zolofund/features/collection/quick_collect_sheet.dart';
+import 'package:zolofund/features/onboarding/location_permission_overlay.dart';
 import 'package:zolofund/shared/widgets/osm_attribution.dart';
 
 // ── Map pin data ──────────────────────────────────────────────────────────────
@@ -376,20 +380,45 @@ class DashboardGpsWidget extends ConsumerStatefulWidget {
   ConsumerState<DashboardGpsWidget> createState() => _DashboardGpsWidgetState();
 }
 
-class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
+class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
+    with SingleTickerProviderStateMixin {
   // 'all' | 'agents' | 'customers'
   String _pinFilter = 'all';
   final MapController _mapController = MapController();
+  late final AnimationController _pulseController;
   int? _lastPinCount;
+  bool _hadAgentPoint = false;
   bool _cameraFitted = false;
 
-  void _checkCameraFit(List<MapPin> pins) {
-    if (pins.isEmpty) return;
-    if (_cameraFitted && _lastPinCount == pins.length) return;
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1700),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  void _checkCameraFit(List<MapPin> pins, LatLng? agentPoint) {
+    final hasAgentPoint = agentPoint != null;
+    if (pins.isEmpty && !hasAgentPoint) return;
+    if (_cameraFitted &&
+        _lastPinCount == pins.length &&
+        _hadAgentPoint == hasAgentPoint) {
+      return;
+    }
     _lastPinCount = pins.length;
+    _hadAgentPoint = hasAgentPoint;
     _cameraFitted = true;
-    final center = _calcCenter(pins);
-    final zoom = _calcZoom(pins);
+    final center = _calcCenter(pins, agentPoint: agentPoint);
+    final zoom = _calcZoom(pins, agentPoint: agentPoint);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       try {
@@ -398,16 +427,76 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
     });
   }
 
+  Future<void> _activateOrFocusGps(T t) async {
+    final gps = ref.read(gpsServiceProvider);
+    final status = await gps.checkGpsStatus();
+    if (!status.serviceEnabled) {
+      await gps.openLocationSettings();
+      if (!mounted) return;
+      ref.invalidate(gpsStatusProvider);
+      ref.invalidate(devicePositionProvider);
+      return;
+    }
+    if (!status.isFullyEnabled) {
+      final ok = await gps.ensurePermission();
+      if (!mounted) return;
+      ref.invalidate(gpsStatusProvider);
+      ref.invalidate(devicePositionProvider);
+      if (!ok) return;
+    }
+    final pos = await gps.passiveCurrentOrLastKnown(
+      timeout: const Duration(seconds: 5),
+    );
+    if (!mounted) return;
+    if (pos != null) {
+      ref.invalidate(devicePositionProvider);
+      _mapController.move(LatLng(pos.latitude, pos.longitude), 15.5);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(t.x('map.gps_needed_hint'))),
+      );
+    }
+  }
+
+  Future<void> _upgradeToAlwaysGps(T t) async {
+    final status = await ref.read(gpsServiceProvider).checkGpsStatus();
+    if (!mounted) return;
+    if (!status.isFullyEnabled) {
+      await _activateOrFocusGps(t);
+      return;
+    }
+    if (status.permission == LocationPermission.always) {
+      ref.invalidate(gpsStatusProvider);
+      return;
+    }
+    final proceed = await confirmBackgroundLocationDisclosure(context, t: t);
+    if (!proceed || !mounted) return;
+    await ref.read(gpsServiceProvider).requestAlwaysPermission();
+    if (mounted) {
+      ref.invalidate(gpsStatusProvider);
+      ref.invalidate(devicePositionProvider);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAgent = ref.watch(authControllerProvider).user?.role == UserRole.agent;
     final pinsAsync = ref.watch(mapPinsProvider);
+    final devicePos = ref.watch(devicePositionProvider).valueOrNull;
+    final gpsStatus = ref.watch(gpsStatusProvider).valueOrNull;
+    final agentPoint =
+        devicePos != null ? LatLng(devicePos.latitude, devicePos.longitude) : null;
     // Agents must not call /gps/live (server returns 403 for non-admin roles).
     final agentsAsync = isAgent
         ? const AsyncValue<List<AgentLocation>>.data([])
         : ref.watch(liveAgentLocationsProvider);
     final fmt = ref.watch(currencyFmtProvider);
     final t = T.of(ref);
+
+    final isAlways = gpsStatus?.permission == LocationPermission.always;
+    final hasGps = agentPoint != null;
+    final accuracyText =
+        devicePos != null ? '±${devicePos.accuracy.round()}m' : null;
 
     return Container(
       decoration: BoxDecoration(
@@ -459,16 +548,30 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: (isAgent ? AppColors.primary : const Color(0xFF10B981)).withAlpha(24),
+                  color: (isAgent
+                          ? (hasGps ? const Color(0xFF2563EB) : AppColors.warning)
+                          : const Color(0xFF10B981))
+                      .withAlpha(24),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: (isAgent ? AppColors.primary : const Color(0xFF10B981)).withAlpha(60),
+                    color: (isAgent
+                            ? (hasGps
+                                ? const Color(0xFF2563EB)
+                                : AppColors.warning)
+                            : const Color(0xFF10B981))
+                        .withAlpha(60),
                   ),
                 ),
                 child: Center(
                   child: Icon(
-                    isAgent ? Icons.location_on_rounded : Icons.radar_rounded,
-                    color: isAgent ? AppColors.primary : const Color(0xFF10B981),
+                    isAgent
+                        ? (hasGps
+                            ? Icons.my_location_rounded
+                            : Icons.location_searching_rounded)
+                        : Icons.radar_rounded,
+                    color: isAgent
+                        ? (hasGps ? const Color(0xFF2563EB) : AppColors.warning)
+                        : const Color(0xFF10B981),
                     size: 20,
                   ),
                 ),
@@ -480,16 +583,22 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          isAgent ? 'CUSTOMER LOCATIONS' : 'LIVE AGENT RADAR',
-                          style: AppTypography.caption.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.6,
-                            color: AppColors.textPrimary,
+                        Flexible(
+                          child: Text(
+                            isAgent
+                                ? t.x('map.live_field_gps')
+                                : 'LIVE AGENT RADAR',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: AppColors.textPrimary,
+                            ),
                           ),
                         ),
-                        if (!isAgent) ...[
-                          const SizedBox(width: 6),
+                        const SizedBox(width: 6),
+                        if (!isAgent)
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
@@ -521,15 +630,61 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                                 ),
                               ],
                             ),
+                          )
+                        else
+                          GestureDetector(
+                            onTap: () => _activateOrFocusGps(t),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (hasGps
+                                        ? const Color(0xFF10B981)
+                                        : AppColors.warning)
+                                    .withAlpha(25),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: hasGps
+                                          ? const Color(0xFF10B981)
+                                          : AppColors.warning,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    hasGps
+                                        ? (accuracyText ?? t.x('map.gps_active'))
+                                        : t.x('map.gps_off'),
+                                    style: AppTypography.extraTiny.copyWith(
+                                      color: hasGps
+                                          ? const Color(0xFF10B981)
+                                          : AppColors.warning,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 8.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
                     Text(
                       isAgent
-                          ? 'Geotagged customer collection points'
+                          ? t.x('map.live_field_sub')
                           : 'Real-time fleet tracking & verified field visits',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTypography.extraTiny.copyWith(
                         color: AppColors.textSecondary,
                         fontSize: 10.5,
@@ -570,6 +725,106 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
             ],
           ),
           const SizedBox(height: 12),
+
+          // ── Agent Live Field Telemetry KPI Strip ────────────────────
+          if (isAgent)
+            pinsAsync.when(
+              loading: () => const SizedBox.shrink(),
+              error: (_, __) => const SizedBox.shrink(),
+              data: (allPins) {
+                final customerPins =
+                    allPins.where((p) => p.type == PinType.customer).toList();
+                int nearbyCount = 0;
+                MapPin? nearestPin;
+                double? nearestMeters;
+                if (agentPoint != null) {
+                  for (final p in customerPins) {
+                    final d = GpsGeo.distanceMeters(
+                      agentPoint.latitude,
+                      agentPoint.longitude,
+                      p.point.latitude,
+                      p.point.longitude,
+                    );
+                    if (d <= 2000) nearbyCount++;
+                    if (!p.isPaid && (nearestMeters == null || d < nearestMeters)) {
+                      nearestMeters = d;
+                      nearestPin = p;
+                    }
+                  }
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => isAlways
+                              ? _activateOrFocusGps(t)
+                              : _upgradeToAlwaysGps(t),
+                          child: _GpsKpiTile(
+                            icon: isAlways
+                                ? Icons.verified_user_outlined
+                                : Icons.gps_fixed_rounded,
+                            iconColor: isAlways
+                                ? const Color(0xFF10B981)
+                                : (hasGps
+                                    ? const Color(0xFF2563EB)
+                                    : AppColors.warning),
+                            label: 'GPS LOCK',
+                            value: hasGps
+                                ? (accuracyText ?? t.x('map.gps_active'))
+                                : t.x('map.gps_off'),
+                            sub: isAlways
+                                ? t.x('map.gps_bg_on')
+                                : (hasGps
+                                    ? t.x('map.gps_fg_only')
+                                    : t.x('map.enable_gps')),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _GpsKpiTile(
+                          icon: Icons.radar_rounded,
+                          iconColor: AppColors.primary,
+                          label: 'NEARBY (<2KM)',
+                          value: '$nearbyCount ${t.x('map.tour_stops')}',
+                          sub: '${customerPins.length} geotagged',
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: nearestPin != null
+                              ? () {
+                                  _mapController.move(nearestPin!.point, 15.5);
+                                  _showPinSheet(
+                                    context,
+                                    ref,
+                                    t,
+                                    nearestPin,
+                                    fmt,
+                                  );
+                                }
+                              : () => context.push('/tracking'),
+                          child: _GpsKpiTile(
+                            icon: Icons.near_me_rounded,
+                            iconColor: const Color(0xFF2563EB),
+                            label: t.x('map.nearest_stop').toUpperCase(),
+                            value: nearestMeters != null
+                                ? GpsGeo.formatDistance(nearestMeters)
+                                : '—',
+                            sub: nearestPin != null
+                                ? '${GpsGeo.formatEta(nearestMeters)} · ${nearestPin.label}'
+                                : t.x('map.geotag_customer'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
 
           // ── Real-time Fleet Performance KPI Strip ────────────────────
           if (!isAgent)
@@ -692,10 +947,10 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                     return true;
                   }).toList();
 
-                  _checkCameraFit(filteredPins);
+                  _checkCameraFit(filteredPins, agentPoint);
 
-                  final center = _calcCenter(filteredPins);
-                  final zoom = _calcZoom(filteredPins);
+                  final center = _calcCenter(filteredPins, agentPoint: agentPoint);
+                  final zoom = _calcZoom(filteredPins, agentPoint: agentPoint);
 
                   return Stack(
                     children: [
@@ -713,44 +968,107 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                             keepBuffer: 3,
                           ),
                           const OsmAttribution(),
-                          MarkerLayer(
-                            markers: filteredPins.map((pin) {
-                              final isAgentPin = pin.type == PinType.agent;
-                              return Marker(
-                                point: pin.point,
-                                width: isAgentPin ? 38 : 58,
-                                height: isAgentPin ? 38 : 66,
-                                alignment: Alignment.topCenter,
-                                child: GestureDetector(
-                                  onTap: () => _showPinSheet(context, ref, t, pin, fmt),
-                                  child: isAgentPin
-                                      ? _AgentMapMarker(pin: pin)
-                                      : _CustomerPhotoMapMarker(pin: pin, fmt: fmt),
+                          if (agentPoint != null)
+                            CircleLayer(
+                              circles: [
+                                CircleMarker(
+                                  point: agentPoint,
+                                  radius: 1000,
+                                  useRadiusInMeter: true,
+                                  color: const Color(0xFF2563EB).withAlpha(14),
+                                  borderColor:
+                                      const Color(0xFF2563EB).withAlpha(65),
+                                  borderStrokeWidth: 1,
                                 ),
-                              );
-                            }).toList(),
+                                CircleMarker(
+                                  point: agentPoint,
+                                  radius: (devicePos?.accuracy ?? 35)
+                                      .clamp(18, 250)
+                                      .toDouble(),
+                                  useRadiusInMeter: true,
+                                  color: const Color(0xFF2563EB).withAlpha(28),
+                                  borderColor:
+                                      const Color(0xFF2563EB).withAlpha(110),
+                                  borderStrokeWidth: 1.2,
+                                ),
+                              ],
+                            ),
+                          MarkerLayer(
+                            markers: [
+                              for (final pin in filteredPins)
+                                Marker(
+                                  point: pin.point,
+                                  width: pin.type == PinType.agent ? 38 : 58,
+                                  height: pin.type == PinType.agent ? 38 : 66,
+                                  alignment: Alignment.topCenter,
+                                  child: GestureDetector(
+                                    onTap: () =>
+                                        _showPinSheet(context, ref, t, pin, fmt),
+                                    child: pin.type == PinType.agent
+                                        ? _AgentMapMarker(pin: pin)
+                                        : _CustomerPhotoMapMarker(pin: pin, fmt: fmt),
+                                  ),
+                                ),
+                              if (agentPoint != null)
+                                Marker(
+                                  point: agentPoint,
+                                  width: 64,
+                                  height: 64,
+                                  alignment: Alignment.center,
+                                  child: GestureDetector(
+                                    onTap: () => _showSelfGpsSheet(
+                                      context,
+                                      t,
+                                      agentPoint,
+                                      devicePos,
+                                      isAlways,
+                                    ),
+                                    child: _SelfGpsMarker(
+                                      pulse: _pulseController,
+                                      heading: devicePos?.heading,
+                                      label: t.x('map.you_are_here'),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ),
 
-                      // Re-center floating button
+                      // Re-center floating button (centers on live GPS or pins)
                       Positioned(
                         bottom: 8,
                         right: 8,
-                        child: FloatingActionButton.small(
-                          heroTag: 'gps_recenter_btn',
-                          backgroundColor: Colors.white,
-                          foregroundColor: AppColors.textPrimary,
-                          elevation: 2,
-                          onPressed: () {
-                            if (filteredPins.isNotEmpty) {
-                              _mapController.move(
-                                _calcCenter(filteredPins),
-                                _calcZoom(filteredPins),
-                              );
-                            }
-                          },
-                          child: const Icon(Icons.my_location_rounded, size: 18),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (agentPoint != null && filteredPins.isNotEmpty) ...[
+                              FloatingActionButton.small(
+                                heroTag: 'gps_fit_all_btn',
+                                backgroundColor: AppColors.surface,
+                                foregroundColor: AppColors.textPrimary,
+                                elevation: 2,
+                                onPressed: () => _mapController.move(
+                                  _calcCenter(filteredPins, agentPoint: agentPoint),
+                                  _calcZoom(filteredPins, agentPoint: agentPoint),
+                                ),
+                                child: const Icon(Icons.crop_free_rounded, size: 17),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            FloatingActionButton.small(
+                              heroTag: 'gps_recenter_btn',
+                              backgroundColor: agentPoint != null
+                                  ? const Color(0xFF2563EB)
+                                  : AppColors.surface,
+                              foregroundColor: agentPoint != null
+                                  ? Colors.white
+                                  : AppColors.textPrimary,
+                              elevation: 2,
+                              onPressed: () => _activateOrFocusGps(t),
+                              child: const Icon(Icons.my_location_rounded, size: 18),
+                            ),
+                          ],
                         ),
                       ),
 
@@ -763,7 +1081,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                           child: Container(
                             padding: const EdgeInsets.all(7),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppColors.surface,
                               borderRadius: BorderRadius.circular(8),
                               boxShadow: AppTokens.shadow,
                             ),
@@ -776,12 +1094,65 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                         ),
                       ),
 
-                      // Empty overlay if filtered list is empty
-                      if (filteredPins.isEmpty)
+                      // Non-blocking bottom status chip when agent GPS is active but 0 customer pins exist
+                      if (filteredPins.isEmpty && agentPoint != null)
+                        Positioned(
+                          left: 8,
+                          bottom: 10,
+                          right: 62,
+                          child: GestureDetector(
+                            onTap: () => context.push('/tracking'),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface.withAlpha(242),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.border),
+                                boxShadow: AppTokens.shadow,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.my_location_rounded,
+                                    size: 14,
+                                    color: Color(0xFF2563EB),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      t.x('map.no_customer_pins_you'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.extraTiny.copyWith(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    t.x('map.geotag_customer'),
+                                    style: AppTypography.extraTiny.copyWith(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      // Empty overlay ONLY if neither customer pins nor GPS location is available
+                      else if (filteredPins.isEmpty)
                         Positioned.fill(
                           child: Container(
-                            color: Colors.black26,
+                            color: Colors.black38,
                             alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -790,10 +1161,25 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
                                   color: Colors.white,
                                   size: 26,
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 6),
                                 Text(
-                                  'No locations matching filter',
-                                  style: AppTypography.caption.copyWith(color: Colors.white),
+                                  t.x('map.gps_needed_hint'),
+                                  textAlign: TextAlign.center,
+                                  style: AppTypography.caption.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                FilledButton.icon(
+                                  onPressed: () => _activateOrFocusGps(t),
+                                  icon: const Icon(Icons.gps_fixed_rounded, size: 15),
+                                  label: Text(t.x('map.enable_gps')),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFF2563EB),
+                                    foregroundColor: Colors.white,
+                                    visualDensity: VisualDensity.compact,
+                                  ),
                                 ),
                               ],
                             ),
@@ -805,6 +1191,141 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
               ),
             ),
           ),
+
+          // ── Agent Nearby Customers Strip (Sorted by GPS distance) ─────
+          if (isAgent)
+            pinsAsync.when(
+              loading: () => const SizedBox.shrink(),
+              error: (_, __) => const SizedBox.shrink(),
+              data: (allPins) {
+                final custPins = allPins
+                    .where((p) => p.type == PinType.customer)
+                    .toList();
+                if (custPins.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: InkWell(
+                      onTap: () => context.push('/tracking'),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.add_location_alt_outlined,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'No customer GPS pins yet — open Full Map to geotag customer addresses or capture GPS at collection.',
+                                style: AppTypography.extraTiny.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                if (agentPoint != null) {
+                  custPins.sort((a, b) {
+                    final da = GpsGeo.distanceMeters(
+                      agentPoint.latitude,
+                      agentPoint.longitude,
+                      a.point.latitude,
+                      a.point.longitude,
+                    );
+                    final db = GpsGeo.distanceMeters(
+                      agentPoint.latitude,
+                      agentPoint.longitude,
+                      b.point.latitude,
+                      b.point.longitude,
+                    );
+                    return da.compareTo(db);
+                  });
+                }
+
+                return Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'NEAREST CUSTOMER STOPS',
+                            style: AppTypography.extraTiny.copyWith(
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => context.push('/tracking'),
+                            child: Text(
+                              '${t.x('map.smart_tour')} \u2192',
+                              style: AppTypography.extraTiny.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 76,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: custPins.length.clamp(0, 10),
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (ctx, i) {
+                            final p = custPins[i];
+                            final dist = agentPoint != null
+                                ? GpsGeo.distanceMeters(
+                                    agentPoint.latitude,
+                                    agentPoint.longitude,
+                                    p.point.latitude,
+                                    p.point.longitude,
+                                  )
+                                : null;
+                            return _CustomerStopMiniCard(
+                              pin: p,
+                              fmt: fmt,
+                              distanceText: GpsGeo.formatDistance(dist),
+                              etaText: GpsGeo.formatEta(dist),
+                              onTap: () {
+                                _mapController.move(p.point, 15.5);
+                                _showPinSheet(context, ref, t, p, fmt);
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
 
           // ── Live Agents List Strip (Horizontal Scroll) ───────────────
           if (!isAgent) ...[
@@ -894,29 +1415,158 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget> {
     );
   }
 
-  LatLng _calcCenter(List<MapPin> pins) {
-    if (pins.isEmpty) return const LatLng(20.5937, 78.9629);
-    final lat =
-        pins.map((p) => p.point.latitude).reduce((a, b) => a + b) / pins.length;
-    final lng = pins.map((p) => p.point.longitude).reduce((a, b) => a + b) /
-        pins.length;
+  void _showSelfGpsSheet(
+    BuildContext context,
+    T t,
+    LatLng point,
+    Position? pos,
+    bool isAlways,
+  ) {
+    final coords = GpsGeo.formatCoords(point.latitude, point.longitude);
+    final speedKmh = pos != null && pos.speed > 0 ? (pos.speed * 3.6) : 0.0;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: const Color(0xFF2563EB).withAlpha(25),
+                    child: const Icon(
+                      Icons.my_location_rounded,
+                      color: Color(0xFF2563EB),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t.x('map.you_are_here'), style: AppTypography.sectionTitle),
+                        Text(
+                          coords,
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: coords));
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(t.x('map.coords_copied'))),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _GpsKpiTile(
+                      icon: Icons.gps_fixed_rounded,
+                      iconColor: const Color(0xFF10B981),
+                      label: 'ACCURACY',
+                      value: pos != null ? '±${pos.accuracy.round()} m' : '—',
+                      sub: isAlways ? t.x('map.gps_bg_on') : t.x('map.gps_fg_only'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _GpsKpiTile(
+                      icon: Icons.speed_rounded,
+                      iconColor: const Color(0xFF2563EB),
+                      label: 'SPEED',
+                      value: '${speedKmh.toStringAsFixed(0)} km/h',
+                      sub: 'Live telemetry',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  if (!isAlways) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _upgradeToAlwaysGps(t);
+                        },
+                        icon: const Icon(Icons.location_on_outlined, size: 16),
+                        label: Text(t.x('map.enable_gps')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        context.push('/tracking');
+                      },
+                      icon: const Icon(Icons.map_rounded, size: 16),
+                      label: Text(t.x('map.customer_map')),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  LatLng _calcCenter(List<MapPin> pins, {LatLng? agentPoint}) {
+    final pts = <LatLng>[
+      ...pins.map((p) => p.point),
+      if (agentPoint != null) agentPoint,
+    ];
+    if (pts.isEmpty) return const LatLng(20.5937, 78.9629);
+    if (pins.isEmpty && agentPoint != null) return agentPoint;
+    final lat = pts.map((p) => p.latitude).reduce((a, b) => a + b) / pts.length;
+    final lng = pts.map((p) => p.longitude).reduce((a, b) => a + b) / pts.length;
     return LatLng(lat, lng);
   }
 
-  double _calcZoom(List<MapPin> pins) {
-    if (pins.isEmpty) return 4.5;
-    if (pins.length == 1) return 14.5;
-    double minLat = pins.first.point.latitude;
+  double _calcZoom(List<MapPin> pins, {LatLng? agentPoint}) {
+    final pts = <LatLng>[
+      ...pins.map((p) => p.point),
+      if (agentPoint != null) agentPoint,
+    ];
+    if (pts.isEmpty) return 4.5;
+    if (pts.length == 1) return 15.0;
+    double minLat = pts.first.latitude;
     double maxLat = minLat;
-    double minLng = pins.first.point.longitude;
+    double minLng = pts.first.longitude;
     double maxLng = minLng;
-    for (final p in pins) {
-      if (p.point.latitude < minLat) minLat = p.point.latitude;
-      if (p.point.latitude > maxLat) maxLat = p.point.latitude;
-      if (p.point.longitude < minLng) minLng = p.point.longitude;
-      if (p.point.longitude > maxLng) maxLng = p.point.longitude;
+    for (final p in pts) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
     }
     final spread = (maxLat - minLat) + (maxLng - minLng);
+    if (spread < 0.02) return 14.5;
     if (spread < 0.05) return 13.5;
     if (spread < 0.5) return 11.5;
     if (spread < 5) return 8.5;
@@ -1017,6 +1667,187 @@ class _AgentMiniCard extends StatelessWidget {
                       fontSize: 9,
                     ),
                   ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Self Live GPS Beacon & Nearby Customer Card ───────────────────────────────
+
+class _SelfGpsMarker extends StatelessWidget {
+  const _SelfGpsMarker({
+    required this.pulse,
+    required this.label,
+    this.heading,
+  });
+
+  final Animation<double> pulse;
+  final String label;
+  final double? heading;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: pulse,
+      builder: (context, _) {
+        final wave = pulse.value;
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: 50 * wave,
+              height: 50 * wave,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF2563EB).withValues(alpha: (1 - wave) * 0.45),
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFF2563EB),
+                    border: Border.all(color: Colors.white, width: 2.5),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black38,
+                        blurRadius: 5,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Transform.rotate(
+                      angle: ((heading ?? 0) * 3.1415926535) / 180.0,
+                      child: const Icon(
+                        Icons.navigation_rounded,
+                        size: 13,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E3A8A),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.white, width: 1),
+                  ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 7.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _CustomerStopMiniCard extends ConsumerWidget {
+  const _CustomerStopMiniCard({
+    required this.pin,
+    required this.fmt,
+    required this.distanceText,
+    required this.etaText,
+    required this.onTap,
+  });
+
+  final MapPin pin;
+  final NumberFormat fmt;
+  final String distanceText;
+  final String etaText;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final statusColor = pin.isPaid
+        ? const Color(0xFF10B981)
+        : (pin.isOverdue ? AppColors.danger : const Color(0xFFF59E0B));
+    final amountText = pin.isPaid
+        ? 'Paid'
+        : fmt.format(pin.outstanding > 0 ? pin.outstanding : pin.dueAmount);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 192,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: statusColor.withAlpha(75)),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 17,
+              backgroundColor: statusColor.withAlpha(25),
+              child: Text(
+                pin.label.isNotEmpty ? pin.label[0].toUpperCase() : 'C',
+                style: TextStyle(
+                  color: statusColor,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    pin.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    amountText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.extraTiny.copyWith(
+                      color: statusColor,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (distanceText.isNotEmpty)
+                    Text(
+                      '$distanceText · $etaText',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.extraTiny.copyWith(
+                        color: const Color(0xFF2563EB),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 9.5,
+                      ),
+                    ),
                 ],
               ),
             ),

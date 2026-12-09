@@ -81,7 +81,7 @@ Future<void> maybeRequestCorePermissions(BuildContext context, {T? t}) async {
 /// without it.
 /// Shows Google Play-compliant prominent in-app disclosure before triggering
 /// Android's "Allow all the time" background location prompt/settings screen.
-Future<bool> _confirmBackgroundLocationDisclosure(
+Future<bool> confirmBackgroundLocationDisclosure(
   BuildContext context, {
   T? t,
 }) async {
@@ -130,7 +130,7 @@ Future<void> maybeRequestAlwaysLocation(
   await box.put(_kAskedKey, true);
   if (!context.mounted) return;
 
-  final proceed = await _confirmBackgroundLocationDisclosure(context, t: t);
+  final proceed = await confirmBackgroundLocationDisclosure(context, t: t);
   if (!proceed || !context.mounted) return;
 
   await ref.read(gpsServiceProvider).requestAlwaysPermission();
@@ -177,7 +177,7 @@ class _LocationStatusBannerState extends ConsumerState<LocationStatusBanner>
 
   Future<void> _fix() async {
     final t = T.of(ref);
-    final proceed = await _confirmBackgroundLocationDisclosure(context, t: t);
+    final proceed = await confirmBackgroundLocationDisclosure(context, t: t);
     if (!proceed || !mounted) return;
 
     if (_permission == LocationPermission.deniedForever) {
