@@ -14,7 +14,7 @@ class ModuleAppBarTitle extends ConsumerWidget {
     super.key,
     this.title,
     this.subtitle,
-    this.logoHeight = 28,
+    this.logoHeight = 22,
   });
 
   /// Explicit module title (e.g. "Micro Lending", "Auto Finance", "Chit Funds").
@@ -36,16 +36,16 @@ class ModuleAppBarTitle extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        AppLogo.square(
-          size: logoHeight,
+        AppLogo.horizontal(
+          height: logoHeight,
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         Container(
-          width: 1.5,
+          width: 1,
           height: 18,
           color: AppColors.border,
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         Flexible(
           child: Column(
             mainAxisSize: MainAxisSize.min,

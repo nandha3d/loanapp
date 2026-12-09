@@ -381,7 +381,7 @@ class DashboardGpsWidget extends ConsumerStatefulWidget {
 }
 
 class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   // 'all' | 'agents' | 'customers'
   String _pinFilter = 'all';
   final MapController _mapController = MapController();
@@ -393,6 +393,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1700),
@@ -400,7 +401,16 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(gpsStatusProvider);
+      ref.invalidate(devicePositionProvider);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pulseController.dispose();
     _mapController.dispose();
     super.dispose();

@@ -210,7 +210,7 @@ class AgentCustomerMapScreen extends ConsumerStatefulWidget {
 }
 
 class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final MapController _mapController = MapController();
   late final AnimationController _pulseController;
 
@@ -234,6 +234,7 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1600),
@@ -242,7 +243,17 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(gpsStatusProvider);
+      ref.invalidate(devicePositionProvider);
+      _fetchAgentLocation();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pulseController.dispose();
     _mapController.dispose();
     _searchCtrl.dispose();
