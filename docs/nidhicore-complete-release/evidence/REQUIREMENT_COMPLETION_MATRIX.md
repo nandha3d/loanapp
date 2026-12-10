@@ -47,7 +47,7 @@
 | WP00 | Baseline gates & 129-story audit | 129 audited | 258 registered | Complete | [WP00_BASELINE_AUDIT.md](WP00_BASELINE_AUDIT.md) |
 | WP14 | Hosted demo foundation | 9 | 18 | Foundation complete (live deploy in WP24) | [WP14_HOSTED_DEMO_FOUNDATION.md](WP14_HOSTED_DEMO_FOUNDATION.md) |
 | WP15 | Financial rules & ledger (GL, INT) | 13 | 26 | Complete (`pending CA/CS signature`) | [WP15_FINANCIAL_RULES_AND_LEDGER.md](WP15_FINANCIAL_RULES_AND_LEDGER.md) |
-| WP16 | Company, people & approvals (ORG, SEC, MEM) | 14 | 28 | Pending | — |
+| WP16 | Company, people & approvals (ORG, SEC, MEM) | 14 | 28 | Implemented (3 stories Partial: `ORG-004`, `SEC-004`, `MEM-005`) | [WP16_ORG_SEC_MEM.md](WP16_ORG_SEC_MEM.md) |
 | WP17 | Shares & exceptional claims (SHR, MEM, FD) | 7 | 14 | Pending | — |
 | WP18 | Deposits & schemes (PRD, FD, RD) | 16 | 32 | Pending | — |
 | WP19 | Secured lending & collateral (LON, COL) | 14 | 28 | Pending | — |

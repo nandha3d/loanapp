@@ -124,6 +124,11 @@ export function submitNidhiMembership(actor: Actor, input: z.input<typeof member
     const terms = await currentNidhiShareTerms(tx, actor);
     if (ageOn(dateOfBirth, startOfBusinessDayUtc()) < terms.minimumAge) throw new Error('NIDHI_MEMBER_AGE');
     if (proposed.introducerMemberId) await requireNidhiMember(tx, actor, proposed.introducerMemberId);
+    const dupNumber = await tx.nidhiMemberProfile.findFirst({
+      where: { tenantId, appType, memberNumber: proposed.memberNumber, NOT: { customerId: proposed.customerId } },
+      select: { id: true },
+    });
+    if (dupNumber) throw new Error('NIDHI_MEMBER_NUMBER_DUPLICATE');
     const prior = await tx.nidhiMemberProfile.findFirst({ where: { tenantId, appType, branchId, customerId: proposed.customerId } });
     if (prior) {
       if (prior.makerId !== makerId || prior.memberNumber !== proposed.memberNumber ||
@@ -162,12 +167,19 @@ export function approveNidhiMembership(actor: Actor, id: string, decisionId: str
     });
     if (prior) return prior;
     const { member, terms } = await readNidhiMembershipAdmission(tx, actor, id);
+    const dupNumber = await tx.nidhiMemberProfile.findFirst({
+      where: { tenantId, appType, memberNumber: member.memberNumber, NOT: { id } },
+      select: { id: true },
+    });
+    if (dupNumber) throw new Error('NIDHI_MEMBER_NUMBER_DUPLICATE');
     const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'admitMember', memberAdmissionIntent(actor, member, terms));
     if (makerId !== member.makerId) throw new Error('NIDHI_MEMBER_MAKER');
-    return tx.nidhiMemberProfile.update({
-      where: { id, tenantId, appType, branchId },
+    const updated = await tx.nidhiMemberProfile.updateMany({
+      where: { id, tenantId, appType, branchId, membershipStatus: 'verification_pending' },
       data: { membershipStatus: 'approved', checkerId, decisionId, joinedAt: new Date() },
     });
+    if (updated.count !== 1) throw new Error('NIDHI_MEMBER_APPROVAL_STATE');
+    return tx.nidhiMemberProfile.findUniqueOrThrow({ where: { id } });
   });
 }
 

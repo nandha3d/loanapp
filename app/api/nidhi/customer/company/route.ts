@@ -1,9 +1,24 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
-import { createSandboxBranch } from '@/lib/nidhi/activation';
+import { buildSandboxLedgerMatrixSummary, createSandboxBranch } from '@/lib/nidhi/activation';
+import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCompanyAdminWorkspace, updateNidhiCompanyProfile } from '@/lib/nidhi/customerAdmin';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
+import { companyLegalRevisionSchema } from '@/lib/nidhi/orgGovernance';
+import {
+  activatePlannedBranch,
+  approveBranchClosure,
+  approveBranchControlLimits,
+  approveCompanyLegalRevision,
+  approveOperatingStatusChange,
+  postInterbranchTransfer,
+  proposeBranchControlLimits,
+  proposeCompanyLegalRevision,
+  proposeOperatingStatusChange,
+  proposePlannedBranch,
+  requestBranchClosure,
+} from '@/lib/nidhi/orgLifecycle';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -20,6 +35,84 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('createBranch'),
     name: z.string().trim().min(2).max(80),
     code: z.string().trim().regex(/^[A-Za-z0-9_-]{2,16}$/),
+  }).strict(),
+  z.object({
+    command: z.literal('proposeLegalRevision'),
+    revision: companyLegalRevisionSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('approveLegalRevision'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('proposeOperatingStatus'),
+    nextStatus: z.enum(['DRAFT', 'SANDBOX', 'ACTIVE_SANDBOX_SIM', 'SUSPENDED']),
+    effectiveDate: z.iso.date(),
+    evidenceHash: nidhiEvidenceHash,
+    reason: z.string().trim().min(3).max(300),
+  }).strict(),
+  z.object({
+    command: z.literal('approveOperatingStatus'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('proposePlannedBranch'),
+    name: z.string().trim().min(2).max(80),
+    code: z.string().trim().regex(/^[A-Za-z0-9_-]{2,16}$/),
+    state: z.string().trim().min(2).max(80),
+    district: z.string().trim().min(2).max(80),
+    address: z.string().trim().min(5).max(240),
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
+  z.object({
+    command: z.literal('activatePlannedBranch'),
+    branchId: nidhiReference,
+    profitableThreeYears: z.boolean(),
+    filingsCurrent: z.boolean(),
+    hasPermission: z.boolean(),
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
+  z.object({
+    command: z.literal('requestBranchClosure'),
+    branchId: nidhiReference,
+    targetBranchId: nidhiReference,
+    settlementPlan: z.string().trim().min(5).max(500),
+    recoveryPlan: z.string().trim().min(5).max(500),
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
+  z.object({
+    command: z.literal('approveBranchClosure'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('proposeBranchLimits'),
+    branchId: nidhiReference,
+    effectiveFrom: z.iso.date(),
+    maxMakerAmount: nidhiMoney,
+    maxCashAmount: nidhiMoney,
+    reason: z.string().trim().min(3).max(300),
+  }).strict(),
+  z.object({
+    command: z.literal('approveBranchLimits'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('postInterbranchTransferOut'),
+    counterpartyBranchId: nidhiReference,
+    sourceRef: nidhiReference,
+    sequence: z.number().int().min(1).max(10000),
+    businessDate: z.iso.date(),
+    amount: nidhiMoney,
+    decisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('acknowledgeInterbranchTransferIn'),
+    counterpartyBranchId: nidhiReference,
+    sourceRef: nidhiReference,
+    sequence: z.number().int().min(1).max(10000),
+    businessDate: z.iso.date(),
+    amount: nidhiMoney,
+    decisionId: nidhiReference,
   }).strict(),
 ]);
 
@@ -62,10 +155,53 @@ export async function POST(request: Request) {
   }
 
   try {
-    if (parsed.data.command === 'updateCompanyProfile') {
-      return withNoStore(ok(await updateNidhiCompanyProfile(result.staff, parsed.data)));
+    const input = parsed.data;
+    if (input.command === 'updateCompanyProfile') {
+      return withNoStore(ok(await updateNidhiCompanyProfile(result.staff, input)));
     }
-    return withNoStore(ok(await createSandboxBranch(result.staff, { name: parsed.data.name, code: parsed.data.code })));
+    if (input.command === 'createBranch') {
+      return withNoStore(ok(await createSandboxBranch(result.staff, { name: input.name, code: input.code })));
+    }
+    if (input.command === 'proposeLegalRevision') {
+      return withNoStore(ok(await proposeCompanyLegalRevision(result.staff, input.revision)));
+    }
+    if (input.command === 'approveLegalRevision') {
+      return withNoStore(ok(await approveCompanyLegalRevision(result.staff, input.approvalId)));
+    }
+    if (input.command === 'proposeOperatingStatus') {
+      return withNoStore(ok(await proposeOperatingStatusChange(result.staff, input)));
+    }
+    if (input.command === 'approveOperatingStatus') {
+      return withNoStore(ok(await approveOperatingStatusChange(result.staff, input.approvalId)));
+    }
+    if (input.command === 'proposePlannedBranch') {
+      return withNoStore(ok(await proposePlannedBranch(result.staff, input)));
+    }
+    if (input.command === 'activatePlannedBranch') {
+      return withNoStore(ok(await activatePlannedBranch(result.staff, input.branchId, input)));
+    }
+    if (input.command === 'requestBranchClosure') {
+      return withNoStore(ok(await requestBranchClosure(result.staff, input.branchId, input)));
+    }
+    if (input.command === 'approveBranchClosure') {
+      return withNoStore(ok(await approveBranchClosure(result.staff, input.approvalId)));
+    }
+    if (input.command === 'proposeBranchLimits') {
+      return withNoStore(ok(await proposeBranchControlLimits(result.staff, input)));
+    }
+    if (input.command === 'approveBranchLimits') {
+      return withNoStore(ok(await approveBranchControlLimits(result.staff, input.approvalId)));
+    }
+    const { matrix } = buildSandboxLedgerMatrixSummary();
+    return withNoStore(ok(await postInterbranchTransfer(result.staff, matrix, {
+      direction: input.command === 'postInterbranchTransferOut' ? 'out' : 'in',
+      counterpartyBranchId: input.counterpartyBranchId,
+      sourceRef: input.sourceRef,
+      sequence: input.sequence,
+      businessDate: input.businessDate,
+      amount: input.amount,
+      decisionId: input.decisionId,
+    })));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_COMPANY_COMMAND_FAILED';
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));

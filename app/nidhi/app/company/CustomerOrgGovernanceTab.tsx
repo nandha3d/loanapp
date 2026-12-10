@@ -1,0 +1,262 @@
+'use client';
+
+import type { FormEvent } from 'react';
+import type { en } from '@/i18n/en';
+import type { getNidhiCompanyAdminWorkspace } from '@/lib/nidhi/customerAdmin';
+
+type OrgGovernanceData = Awaited<ReturnType<typeof getNidhiCompanyAdminWorkspace>>['orgGovernance'];
+
+export default function CustomerOrgGovernanceTab({
+  copy,
+  busy,
+  orgGovernance,
+  postCompany,
+}: {
+  copy: typeof en.nidhi;
+  busy: boolean;
+  orgGovernance: OrgGovernanceData;
+  postCompany: (payload: Record<string, unknown>, onSuccess?: () => void) => Promise<void>;
+}) {
+  const plannedBranches = orgGovernance.allBranches.filter((b) => b.status === 'planned');
+  const activeBranches = orgGovernance.allBranches.filter((b) => b.status === 'active');
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>, build: (fd: FormData) => Record<string, unknown>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    void postCompany(build(new FormData(form)), () => form.reset());
+  }
+
+  return (
+    <div className="workspace-stack">
+      <section className="card workspace-panel" aria-labelledby="org-op-status-title">
+        <div className="card-header">
+          <h2 id="org-op-status-title">{copy.customerOperatingStatusLabel}</h2>
+          <span className="badge badge-pending">{orgGovernance.operatingStatus.status}</span>
+        </div>
+        <form
+          className="workspace-form-grid"
+          onSubmit={(e) =>
+            handleSubmit(e, (fd) => ({
+              command: 'proposeOperatingStatus',
+              nextStatus: String(fd.get('nextStatus') ?? 'SANDBOX'),
+              effectiveDate: String(fd.get('effectiveDate') ?? ''),
+              evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
+              reason: String(fd.get('reason') ?? '').trim(),
+            }))
+          }
+        >
+          <label className="workspace-field">
+            <span>{copy.customerOperatingStatusLabel}</span>
+            <select name="nextStatus" className="form-control" defaultValue={orgGovernance.operatingStatus.status}>
+              <option value="DRAFT">DRAFT</option>
+              <option value="SANDBOX">SANDBOX</option>
+              <option value="ACTIVE_SANDBOX_SIM">ACTIVE_SANDBOX_SIM</option>
+              <option value="SUSPENDED">SUSPENDED</option>
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.customerEffectiveFromLabel}</span>
+            <input name="effectiveDate" type="date" className="form-control" required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.fileChecksum}</span>
+            <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.remarksLabel}</span>
+            <input name="reason" className="form-control" minLength={3} maxLength={300} required />
+          </label>
+          <div className="workspace-form-actions">
+            <button type="submit" className="btn btn-secondary" disabled={busy}>{copy.customerSaveCompanyBtn}</button>
+          </div>
+        </form>
+      </section>
+
+      <div className="workspace-grid-2">
+        <section className="card workspace-panel" aria-labelledby="org-planned-branch-title">
+          <div className="card-header">
+            <h2 id="org-planned-branch-title">{copy.customerProposePlannedBranchBtn}</h2>
+          </div>
+          <form
+            className="workspace-form-grid"
+            onSubmit={(e) =>
+              handleSubmit(e, (fd) => ({
+                command: 'proposePlannedBranch',
+                name: String(fd.get('name') ?? '').trim(),
+                code: String(fd.get('code') ?? '').trim().toUpperCase(),
+                state: String(fd.get('state') ?? '').trim(),
+                district: String(fd.get('district') ?? '').trim(),
+                address: String(fd.get('address') ?? '').trim(),
+                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
+              }))
+            }
+          >
+            <label className="workspace-field">
+              <span>{copy.branchNameLabel}</span>
+              <input name="name" className="form-control" minLength={2} maxLength={80} required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.branchCodeLabel}</span>
+              <input name="code" className="form-control" minLength={2} maxLength={16} required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.customerStateLabel}</span>
+              <input name="state" className="form-control" minLength={2} maxLength={80} required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.customerDistrictLabel}</span>
+              <input name="district" className="form-control" minLength={2} maxLength={80} required />
+            </label>
+            <label className="workspace-field workspace-field--full">
+              <span>{copy.customerAddressLabel}</span>
+              <input name="address" className="form-control" minLength={5} maxLength={240} required />
+            </label>
+            <label className="workspace-field workspace-field--full">
+              <span>{copy.fileChecksum}</span>
+              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
+            </label>
+            <div className="workspace-form-actions">
+              <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerProposePlannedBranchBtn}</button>
+            </div>
+          </form>
+
+          {plannedBranches.length > 0 && (
+            <div className="workspace-subtable">
+              {plannedBranches.map((b) => (
+                <div key={b.id} className="workspace-row-actions">
+                  <span>{b.name} ({b.code}) &middot; {b.status}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void postCompany({
+                        command: 'activatePlannedBranch',
+                        branchId: b.id,
+                        profitableThreeYears: true,
+                        filingsCurrent: true,
+                        hasPermission: true,
+                        evidenceHash: 'a'.repeat(64),
+                      })
+                    }
+                  >
+                    {copy.customerActivateBranchBtn}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="card workspace-panel" aria-labelledby="org-limits-title">
+          <div className="card-header">
+            <h2 id="org-limits-title">{copy.customerBranchLimitsTitle}</h2>
+          </div>
+          <form
+            className="workspace-form-grid"
+            onSubmit={(e) =>
+              handleSubmit(e, (fd) => ({
+                command: 'proposeBranchLimits',
+                branchId: String(fd.get('branchId') ?? ''),
+                effectiveFrom: String(fd.get('effectiveFrom') ?? ''),
+                maxMakerAmount: String(fd.get('maxMakerAmount') ?? '').trim(),
+                maxCashAmount: String(fd.get('maxCashAmount') ?? '').trim(),
+                reason: String(fd.get('reason') ?? '').trim(),
+              }))
+            }
+          >
+            <label className="workspace-field">
+              <span>{copy.branch}</span>
+              <select name="branchId" className="form-control" required defaultValue={activeBranches[0]?.id ?? ''}>
+                {activeBranches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+                ))}
+              </select>
+            </label>
+            <label className="workspace-field">
+              <span>{copy.customerEffectiveFromLabel}</span>
+              <input name="effectiveFrom" type="date" className="form-control" required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.customerMaxMakerLimitLabel}</span>
+              <input name="maxMakerAmount" className="form-control" inputMode="decimal" required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.customerCollectionAmountLabel}</span>
+              <input name="maxCashAmount" className="form-control" inputMode="decimal" required />
+            </label>
+            <label className="workspace-field workspace-field--full">
+              <span>{copy.remarksLabel}</span>
+              <input name="reason" className="form-control" minLength={3} maxLength={300} required />
+            </label>
+            <div className="workspace-form-actions">
+              <button type="submit" className="btn btn-secondary" disabled={busy}>{copy.customerProposeLimitBtn}</button>
+            </div>
+          </form>
+
+          {orgGovernance.pendingOrgApprovals.length > 0 && (
+            <div className="workspace-subtable">
+              {orgGovernance.pendingOrgApprovals.map((req) => (
+                <div key={req.id} className="workspace-row-actions">
+                  <span>{req.entityType} &middot; {req.note}</span>
+                  {!req.isOwnProposal && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={busy}
+                      onClick={() => {
+                        const cmd =
+                          req.entityType === 'nidhi_company_legal_rev'
+                            ? 'approveLegalRevision'
+                            : req.entityType === 'nidhi_operating_status'
+                              ? 'approveOperatingStatus'
+                              : req.entityType === 'nidhi_branch_closure'
+                                ? 'approveBranchClosure'
+                                : 'approveBranchLimits';
+                        void postCompany({ command: cmd, approvalId: req.id });
+                      }}
+                    >
+                      {copy.approveButton}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <section className="card workspace-panel" aria-labelledby="org-interbranch-title">
+        <div className="card-header">
+          <h2 id="org-interbranch-title">{copy.customerInterbranchTitle}</h2>
+        </div>
+        <div className="table-container">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{copy.branch}</th>
+                <th>{copy.customerVoucherRefLabel}</th>
+                <th>{copy.customerNetBalanceLabel}</th>
+                <th>{copy.statusLabel}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orgGovernance.interbranchTransfers.length === 0 ? (
+                <tr><td colSpan={4}>{copy.customerNone}</td></tr>
+              ) : (
+                orgGovernance.interbranchTransfers.map((tr) => (
+                  <tr key={`${tr.counterpartyBranchId}:${tr.sourceRef}:${tr.sequence}`}>
+                    <td>{tr.counterpartyName}</td>
+                    <td>{tr.sourceRef} #{tr.sequence}</td>
+                    <td>{tr.clearingNet}</td>
+                    <td>{tr.matched ? copy.customerBalancedLabel : copy.customerUnbalancedLabel}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -10,6 +10,7 @@ import {
   inviteNidhiStaffMember,
   listNidhiStaffAuditLogs,
   listNidhiStaffWorkspace,
+  reassignPendingNidhiTasks,
   reissueNidhiStaffInvite,
   revokeNidhiStaffSessions,
   toggleNidhiStaffStatus,
@@ -58,6 +59,12 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('revokeFinancialAuthority'),
     grantId: nidhiReference,
+    reason: z.string().trim().min(2).max(200),
+  }).strict(),
+  z.object({
+    command: z.literal('reassignPendingTasks'),
+    fromUserId: nidhiReference,
+    toUserId: nidhiReference,
     reason: z.string().trim().min(2).max(200),
   }).strict(),
 ]);
@@ -151,6 +158,13 @@ export async function POST(request: Request) {
     }
     if (input.command === 'grantFinancialAuthority') {
       return withNoStore(ok(await grantNidhiFinancialAuthority(result.staff, input)));
+    }
+    if (input.command === 'reassignPendingTasks') {
+      return withNoStore(ok(await reassignPendingNidhiTasks(result.staff, {
+        fromUserId: input.fromUserId,
+        toUserId: input.toUserId,
+        reason: input.reason,
+      })));
     }
     return withNoStore(ok(await revokeNidhiFinancialAuthority(result.staff, input)));
   } catch (err) {

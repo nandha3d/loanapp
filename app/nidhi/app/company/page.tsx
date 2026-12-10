@@ -46,6 +46,7 @@ export default async function NidhiCustomerCompanyPage({
         profile={companyData.profile}
         branches={companyData.branches}
         readiness={companyData.readiness}
+        orgGovernance={companyData.orgGovernance}
       />
     </CustomerWorkspaceFrame>
   );

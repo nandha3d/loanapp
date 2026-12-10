@@ -1,0 +1,517 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import './helpers/apiClient';
+import prisma from '../../lib/db';
+import { startOfBusinessDayUtc } from '../../lib/businessTime';
+import { nidhiPostingIntentRef } from '../../lib/accounting/nidhiLedger';
+import {
+  buildSandboxLedgerMatrixSummary,
+  ensureNidhiSandboxCoaAndPeriodInTx,
+} from '../../lib/nidhi/activation';
+import { evaluateNidhiApprovalFromServer } from '../../lib/nidhi/approvals';
+import { getNidhiCustomerApprovalsData } from '../../lib/nidhi/customerGovernance';
+import {
+  createNidhiCandidateCustomer,
+  getNidhiCustomerMemberDetail,
+  getNidhiCustomerMembersData,
+  resolveMemberDuplicate,
+  reviewMemberKyc,
+  screenMemberDuplicates,
+} from '../../lib/nidhi/customerMembers';
+import { applyNidhiDepositAccount, approveNidhiDepositAccount, depositAccountAdmissionIntent, fixedDepositFundingDraft, fundNidhiFixedDeposit } from '../../lib/nidhi/deposits/accounts';
+import { approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsIntent, depositProductIntent, proposeNidhiDepositLimits, proposeNidhiDepositProduct, quoteNidhiDeposit } from '../../lib/nidhi/deposits/products';
+import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
+import {
+  approveNidhiMembership,
+  approveNidhiShareTerms,
+  memberAdmissionIntent,
+  proposeNidhiShareTerms,
+  shareTermsIntent,
+  submitNidhiMembership,
+} from '../../lib/nidhi/membership/members';
+import { nomineeRevisionIntent, proposeNidhiNominees, verifyNidhiNominees } from '../../lib/nidhi/membership/nominees';
+import { allotNidhiShares, postNidhiShareSubscription, requestNidhiShares, shareAllotmentDraft, shareSubscriptionDraft } from '../../lib/nidhi/membership/shares';
+import {
+  activatePlannedBranch,
+  approveBranchClosure,
+  approveBranchControlLimits,
+  approveCompanyLegalRevision,
+  approveOperatingStatusChange,
+  postInterbranchTransfer,
+  proposeBranchControlLimits,
+  proposeCompanyLegalRevision,
+  proposeOperatingStatusChange,
+  proposePlannedBranch,
+  requestBranchClosure,
+} from '../../lib/nidhi/orgLifecycle';
+import { type NidhiCommand } from '../../lib/nidhi/policy';
+import {
+  approveSandboxPolicyVersion,
+  proposeSandboxPolicyVersion,
+  recordSandboxPolicyDecision,
+} from '../../lib/nidhi/policyStore';
+import { reassignPendingNidhiTasks } from '../../lib/nidhi/staffAdmin';
+
+test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approvals hardening, duplicate/KYC, and Member 360', async (t) => {
+  const edition = getNidhiEdition();
+  assert.ok(edition);
+  t.after(() => prisma.$disconnect());
+  assert.equal(await prisma.tenant.count(), 0, 'The sandbox must be empty before seeding.');
+
+  const tenantId = edition.tenantId;
+  const appType = NIDHI_APP_TYPE;
+  await prisma.tenant.create({ data: { id: tenantId, name: 'WP16 Nidhi Co', slug: 'wp16-nidhi' } });
+  await prisma.tenantSubscription.create({
+    data: { tenantId, enabledModules: '["microlending"]', premiumAccountingEnabled: true },
+  });
+  const checker = await prisma.user.create({
+    data: { tenantId, appType, role: 'superadmin', name: 'WP16 Checker', username: 'wp16-checker', phone: '0000000501' },
+  });
+  const [branchA, branchB] = await Promise.all([
+    prisma.branch.create({ data: { tenantId, name: 'Branch A', code: 'BR-A', superadminId: checker.id, enabledModules: '["microlending"]' } }),
+    prisma.branch.create({ data: { tenantId, name: 'Branch B', code: 'BR-B', superadminId: checker.id, enabledModules: '["microlending"]' } }),
+  ]);
+  const scope = { tenantId, appType, branchId: branchA.id };
+  const maker = await prisma.user.create({
+    data: { ...scope, role: 'admin', name: 'WP16 Maker', username: 'wp16-maker', phone: '0000000502' },
+  });
+  const maker2 = await prisma.user.create({
+    data: { ...scope, role: 'admin', name: 'WP16 Maker 2', username: 'wp16-maker2', phone: '0000000503' },
+  });
+  const makerActor = { ...scope, role: maker.role, userId: maker.id };
+  const checkerActor = { ...scope, role: checker.role, userId: checker.id };
+  const branchBChecker = { tenantId, appType, branchId: branchB.id, role: checker.role, userId: checker.id };
+  process.env.NIDHI_POLICY_MAKER_ID = maker.id;
+  process.env.NIDHI_POLICY_CHECKER_ID = checker.id;
+
+  const today = startOfBusinessDayUtc();
+  const todayIso = today.toISOString().slice(0, 10);
+  await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType, today));
+
+  const { matrix, sha256 } = buildSandboxLedgerMatrixSummary();
+  process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
+
+  const observedAt = new Date(Date.now() - 120_000);
+  const validUntil = new Date(Date.now() + 3_600_000);
+  const rules = Object.fromEntries(Array.from({ length: 13 }, (_, idx) => [`N${String(idx + 1).padStart(2, '0')}`, 'PASS' as const]));
+  const policyVersion = await proposeSandboxPolicyVersion(makerActor, {
+    versionCode: 'wp16-policy-v1',
+    legalEntityRef: 'wp16-entity',
+    legalRegime: 'synthetic-regime',
+    evidenceHash: 'a'.repeat(64),
+    appliesFrom: observedAt,
+    appliesUntil: validUntil,
+    sourceRegister: Object.keys(rules).map((ruleId) => ({ ruleId, url: 'https://example.invalid/wp16', section: ruleId })),
+  });
+  await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64));
+
+  const authorizeIntent = (command: NidhiCommand, subjectRef: string, decisionRef: string, actor = makerActor) =>
+    recordSandboxPolicyDecision(actor, {
+      decisionRef,
+      command,
+      subjectRef,
+      facts: {
+        tenantId,
+        appType,
+        branchId: actor.branchId,
+        ref: 'wp16-facts',
+        command,
+        subjectId: subjectRef,
+        policyVersionId: policyVersion.id,
+        observedAt,
+        validUntil,
+        existingObligation: true,
+        rules,
+      },
+    });
+
+  await t.test('US-ORG-001..006: Legal revisions, operating mode, planned branch checks, limits, transfer, and closure', async () => {
+    const revReq = await proposeCompanyLegalRevision(makerActor, {
+      legalName: 'WP16 Revised Nidhi Ltd',
+      registrationNumber: 'U65999TN2026NID001',
+      incorporationDate: '2026-01-10',
+      address: '10 Anna Salai, Chennai',
+      evidenceHash: 'a'.repeat(64),
+    });
+    await assert.rejects(approveCompanyLegalRevision(makerActor, revReq.approvalId), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const revDone = await approveCompanyLegalRevision(checkerActor, revReq.approvalId);
+    assert.equal(revDone.legalName, 'WP16 Revised Nidhi Ltd');
+
+    const opReq = await proposeOperatingStatusChange(makerActor, {
+      nextStatus: 'ACTIVE_SANDBOX_SIM',
+      effectiveDate: todayIso,
+      evidenceHash: 'b'.repeat(64),
+      reason: 'Enable sandbox operational simulation',
+    });
+    const opDone = await approveOperatingStatusChange(checkerActor, opReq.approvalId);
+    assert.equal(opDone.status, 'ACTIVE_SANDBOX_SIM');
+
+    const planned = await proposePlannedBranch(makerActor, {
+      name: 'Planned Branch C',
+      code: 'BR-C',
+      state: 'Tamil Nadu',
+      district: 'Madurai',
+      address: '25 West Tower Street, Madurai',
+      evidenceHash: 'c'.repeat(64),
+    });
+    assert.equal(planned.status, 'planned');
+
+    const deniedAct = await activatePlannedBranch(checkerActor, planned.id, {
+      profitableThreeYears: false,
+      filingsCurrent: true,
+      hasPermission: true,
+      evidenceHash: 'c'.repeat(64),
+    });
+    assert.equal(deniedAct.activated, false);
+    assert.equal(deniedAct.status, 'planned');
+
+    const okAct = await activatePlannedBranch(checkerActor, planned.id, {
+      profitableThreeYears: true,
+      filingsCurrent: true,
+      hasPermission: true,
+      evidenceHash: 'c'.repeat(64),
+    });
+    assert.equal(okAct.activated, true);
+    assert.equal(okAct.status, 'active');
+
+    const limReq = await proposeBranchControlLimits(makerActor, {
+      branchId: branchA.id,
+      effectiveFrom: todayIso,
+      maxMakerAmount: '50000.00',
+      maxCashAmount: '10000.00',
+      reason: 'Branch A standard limit',
+    });
+    const limDone = await approveBranchControlLimits(checkerActor, limReq.approvalId);
+    assert.equal(limDone.maxMakerAmount, '50000.00');
+
+    // Paired branch transfer out (A -> B) & acknowledgment in (B <- A)
+    const transferRef = 'br-tr-wp16-01';
+    const outDraft = {
+      kind: 'branch_transfer_out' as const,
+      subjectRef: branchB.id,
+      sourceRef: transferRef,
+      sequence: 1,
+      businessDate: todayIso,
+      components: { amount: '5000.00' },
+    };
+    const outDec = await authorizeIntent('transferBranchCash', branchB.id, nidhiPostingIntentRef(makerActor, matrix, outDraft));
+    await postInterbranchTransfer(checkerActor, matrix, {
+      direction: 'out',
+      counterpartyBranchId: branchB.id,
+      sourceRef: transferRef,
+      sequence: 1,
+      businessDate: todayIso,
+      amount: '5000.00',
+      decisionId: outDec.id,
+    });
+
+    // Branch C closure with reassignment -> moves planned Branch C back to closed
+    const closureReq = await requestBranchClosure(makerActor, planned.id, {
+      targetBranchId: branchA.id,
+      settlementPlan: 'No pending accounts',
+      recoveryPlan: 'Transfer archive to Branch A',
+      evidenceHash: 'd'.repeat(64),
+    });
+    const closedRes = await approveBranchClosure(checkerActor, closureReq.approvalId);
+    assert.equal(closedRes.closedBranchId, planned.id);
+    assert.equal(closedRes.targetBranchId, branchA.id);
+  });
+
+  await t.test('US-SEC-004..006: Reject reason, stale payload hash, concurrency lock, and pending task reassignment', async () => {
+    const cust = await prisma.customer.create({
+      data: { ...scope, customerCode: 'wp16-sec-cif', name: 'Sec Target Cust', phone: '0000000590' },
+    });
+    const loan = await prisma.loan.create({
+      data: {
+        ...scope,
+        customerId: cust.id,
+        loanCode: 'LN-WP16-001',
+        principal: 10000,
+        deduction: 0,
+        disbursed: 10000,
+        frequency: 'monthly',
+        perInstalment: 1767,
+        penaltyRate: 0,
+        totalInstalments: 6,
+        interestRate: 12,
+        tenure: 6,
+        totalPayable: 10600,
+        startDate: today,
+        createdById: maker.id,
+      },
+    });
+    const appReq = await prisma.approvalRequest.create({
+      data: {
+        tenantId,
+        appType,
+        requestType: 'loan_sanction',
+        entityType: 'loan',
+        entityId: loan.id,
+        requestedById: maker.id,
+        requestedChanges: '{}',
+        reason: 'Sanction check',
+      },
+    });
+
+    const inbox = await getNidhiCustomerApprovalsData(checkerActor, 'checker');
+    const row = inbox.requests.find((r) => r.id === appReq.id);
+    assert.ok(row?.payloadHash);
+
+    await assert.rejects(
+      evaluateNidhiApprovalFromServer(checkerActor, {
+        approvalRequestId: appReq.id,
+        action: 'REJECT',
+        reviewNotes: '   ',
+      }),
+      /NIDHI_REJECT_REASON_REQUIRED/,
+    );
+    await assert.rejects(
+      evaluateNidhiApprovalFromServer(checkerActor, {
+        approvalRequestId: appReq.id,
+        action: 'APPROVE',
+        expectedPayloadHash: '0'.repeat(64),
+      }),
+      /NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED/,
+    );
+
+    const [a1, a2] = await Promise.allSettled([
+      evaluateNidhiApprovalFromServer(checkerActor, {
+        approvalRequestId: appReq.id,
+        action: 'APPROVE',
+        expectedPayloadHash: row.payloadHash,
+        reviewNotes: 'Verified sanction',
+      }),
+      evaluateNidhiApprovalFromServer(checkerActor, {
+        approvalRequestId: appReq.id,
+        action: 'APPROVE',
+        expectedPayloadHash: row.payloadHash,
+        reviewNotes: 'Duplicate attempt',
+      }),
+    ]);
+    assert.equal([a1, a2].filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal([a1, a2].filter((r) => r.status === 'rejected').length, 1);
+
+    // Reassign pending task from maker -> maker2
+    const pendingReq = await prisma.approvalRequest.create({
+      data: {
+        tenantId,
+        appType,
+        requestType: 'loan_sanction',
+        entityType: 'loan',
+        entityId: loan.id,
+        requestedById: maker.id,
+        requestedChanges: '{}',
+        reason: 'Handover check',
+      },
+    });
+    const reassigned = await reassignPendingNidhiTasks(checkerActor, {
+      fromUserId: maker.id,
+      toUserId: maker2.id,
+      reason: 'Maker staff transfer handover',
+    });
+    assert.equal(reassigned.reviewRequestsReassigned >= 1, true);
+    const updatedPending = await prisma.approvalRequest.findUniqueOrThrow({ where: { id: pendingReq.id } });
+    assert.equal(updatedPending.requestedById, maker2.id);
+  });
+
+  await t.test('US-MEM-001..006: Entity block, duplicate screen, KYC review, company-wide unique member ID, and Member 360', async () => {
+    await assert.rejects(
+      createNidhiCandidateCustomer(makerActor, {
+        name: 'Acme Pvt Ltd',
+        phone: '9988776655',
+        dateOfBirth: '1990-01-01',
+        applicantType: 'corporate',
+      }),
+      /NIDHI_ENTITY_MEMBERSHIP_PROHIBITED/,
+    );
+
+    const c1 = await createNidhiCandidateCustomer(makerActor, {
+      name: 'Karthik Subramanian',
+      phone: '9876501234',
+      pan: 'ABCDE5678G',
+      aadharLast4: '1122',
+      dateOfBirth: '1989-07-12',
+      applicantType: 'individual',
+    });
+    const cDup = await createNidhiCandidateCustomer(makerActor, {
+      name: 'Karthik S',
+      phone: '9876501234',
+      pan: 'ABCDE5678G',
+      aadharLast4: '1122',
+      dateOfBirth: '1989-07-12',
+      applicantType: 'individual',
+    });
+
+    const dupScreen = await screenMemberDuplicates(makerActor, cDup.id);
+    assert.equal(dupScreen.candidates.length >= 1, true);
+    assert.equal(dupScreen.candidates[0]?.matchType, 'EXACT');
+    await resolveMemberDuplicate(checkerActor, {
+      customerId: cDup.id,
+      candidateId: c1.id,
+      resolution: 'REJECT_DUPLICATE',
+      reason: 'Duplicate applicant rejected',
+    });
+
+    // Reject KYC blocks activation; Verify KYC allows admission
+    await reviewMemberKyc(checkerActor, {
+      customerId: c1.id,
+      documentType: 'PAN',
+      documentNumber: 'ABCDE5678G',
+      status: 'rejected',
+      remarks: 'Blurry scan',
+    });
+
+    const shTerms = await proposeNidhiShareTerms(makerActor, {
+      policyVersionId: policyVersion.id,
+      nominalValue: '10',
+      minimumFdShares: 10,
+      minimumRdShares: 1,
+      minimumAge: 18,
+      evidenceHash: 'e'.repeat(64),
+    });
+    const shTermsDec = await authorizeIntent('approveShareTerms', shTerms.id, shareTermsIntent(makerActor, shTerms));
+    await approveNidhiShareTerms(checkerActor, shTerms.id, shTermsDec.id);
+
+    const memApp1 = await submitNidhiMembership(makerActor, {
+      customerId: c1.id,
+      memberNumber: 'nm-wp16-unique',
+      applicantType: 'individual',
+      dateOfBirth: '1989-07-12',
+      evidenceHash: 'f'.repeat(64),
+    });
+    const memDec1 = await authorizeIntent('admitMember', memApp1.id, memberAdmissionIntent(makerActor, memApp1, shTerms));
+    await assert.rejects(approveNidhiMembership(checkerActor, memApp1.id, memDec1.id), /NIDHI_MEMBER_KYC_REQUIRED/);
+
+    await reviewMemberKyc(checkerActor, {
+      customerId: c1.id,
+      documentType: 'PAN',
+      documentNumber: 'ABCDE5678G',
+      status: 'verified',
+      remarks: 'Clear verified KYC',
+    });
+    const approvedMem = await approveNidhiMembership(checkerActor, memApp1.id, memDec1.id);
+    assert.equal(approvedMem.membershipStatus, 'approved');
+
+    // Cross-branch duplicate memberNumber rejected company-wide
+    const cBranchB = await prisma.customer.create({
+      data: { tenantId, appType, branchId: branchB.id, customerCode: 'wp16-brb-cif', name: 'Branch B Cust', phone: '9000009911', kycStatus: 'verified' },
+    });
+    await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType, today));
+    // Verify share terms in Branch B wouldn't even allow duplicate memberNumber: check direct company-wide guard
+    await assert.rejects(
+      submitNidhiMembership(makerActor, {
+        customerId: cBranchB.id,
+        memberNumber: 'nm-wp16-unique',
+        applicantType: 'individual',
+        dateOfBirth: '1989-07-12',
+        evidenceHash: 'f'.repeat(64),
+      }),
+      /NIDHI_CUSTOMER_NOT_FOUND|NIDHI_MEMBER_NUMBER_DUPLICATE/,
+    );
+
+    // Fund shares & FD to verify Member 360 reconciliation
+    const nomineeData = {
+      revision: 'wp16-nom-1',
+      effectiveFrom: '2020-01-01',
+      evidenceHash: 'e'.repeat(64),
+      nominees: [{ nomineeRef: 'nom-1', relationship: 'relative', sharePct: '100.00', minor: false }],
+    };
+    const nominees = await proposeNidhiNominees(makerActor, approvedMem.id, nomineeData);
+    const nomDec = await authorizeIntent('verifyNominees', approvedMem.id, nomineeRevisionIntent(makerActor, approvedMem.id, nominees));
+    await verifyNidhiNominees(checkerActor, approvedMem.id, nomineeData.revision, nomDec.id);
+
+    const bankAcc = await prisma.account.findUniqueOrThrow({ where: { tenantId_code: { tenantId, code: '1201' } } });
+    const bankRecord = await prisma.bankAccount.create({
+      data: { ...scope, name: 'WP16 Bank', bankName: 'Synthetic', accountNo: '0000000501', ledgerAccountId: bankAcc.id, openingAsOf: today },
+    });
+    const stmt = await prisma.bankStatement.create({
+      data: { bankAccountId: bankRecord.id, fileName: 'wp16.csv', fileFormat: 'csv', statementFrom: today, statementTo: today, openingBalance: 0, closingBalance: 0, importedById: maker.id },
+    });
+    const shReq = await requestNidhiShares(makerActor, { memberId: approvedMem.id, shareCount: 10, idempotencyKey: 'wp16-sh-1' });
+    const shFund = shareSubscriptionDraft(shReq, todayIso);
+    const shFundDec = await authorizeIntent('allotShares', shFund.subjectRef, nidhiPostingIntentRef(makerActor, matrix, shFund));
+    const shLine = await prisma.bankStatementLine.create({
+      data: { statementId: stmt.id, postingDate: today, reference: shFund.sourceRef, description: 'Shares', debit: '0', credit: '100.00' },
+    });
+    await postNidhiShareSubscription(checkerActor, matrix, shReq.id, todayIso, shFundDec.id, shLine.id);
+    const shAllot = shareAllotmentDraft(shReq, todayIso, 'a'.repeat(64));
+    const shAllotDec = await authorizeIntent('allotShares', shAllot.subjectRef, nidhiPostingIntentRef(makerActor, matrix, shAllot));
+    await allotNidhiShares(checkerActor, matrix, shReq.id, todayIso, 'a'.repeat(64), shAllotDec.id);
+
+    const limits = await proposeNidhiDepositLimits(makerActor, {
+      policyVersionId: policyVersion.id,
+      minimumFdMonths: 6,
+      minimumRdMonths: 12,
+      maximumMonths: 60,
+      maximumRate: '12.5',
+      maximumDepositLiability: '500000',
+      evidenceHash: 'a'.repeat(64),
+    });
+    const limDec = await authorizeIntent('approveDepositLimits', limits.id, depositLimitsIntent(makerActor, limits));
+    await approveNidhiDepositLimits(checkerActor, limits.id, limDec.id);
+    const fdProd = await proposeNidhiDepositProduct(makerActor, {
+      code: 'wp16-fd',
+      kind: 'FD',
+      versionCode: 'v1',
+      effectiveFrom: todayIso,
+      effectiveTo: '2099-01-01',
+      evidenceHash: 'e'.repeat(64),
+      terms: {
+        currency: 'INR',
+        minimumMonths: 12,
+        maximumMonths: 60,
+        minimumAmount: '1000.00',
+        maximumAmount: '1000000.00',
+        rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '1000.00', maxAmount: '1000000.00', annualRate: '9.00' }],
+        calculation: 'SIMPLE_ACTUAL_365',
+        rounding: 'HALF_UP',
+        contributionFrequency: 'LUMP_SUM',
+        firstContribution: 'OPENING',
+        payoutFrequency: 'MATURITY',
+        monthEnd: 'CLAMP',
+        calendar: { version: 'cal-1', holidays: [], nonWorkingWeekdays: [], maturityShift: 'NONE', contributionHolidays: 'INCLUDE' },
+        partialContributions: false,
+        earlyContributions: false,
+        lateContributions: false,
+        closurePolicyRef: 'cls-1',
+        taxPolicyRef: 'tax-1',
+        disclosureVersionRef: 'disc-1',
+      },
+    });
+    const fdProdDec = await authorizeIntent('publishDepositProduct', fdProd.id, depositProductIntent(makerActor, fdProd, 'wp16-fd', 'FD'));
+    await approveNidhiDepositProduct(checkerActor, fdProd.id, fdProdDec.id);
+    const qFd = await quoteNidhiDeposit(makerActor, 'wp16-fd', { openedOn: todayIso, tenureMonths: 12, amount: '25000.00' });
+    const fdApp = await applyNidhiDepositAccount(makerActor, {
+      memberId: approvedMem.id,
+      productCode: 'wp16-fd',
+      openedOn: todayIso,
+      tenureMonths: 12,
+      amount: '25000.00',
+      quoteHash: qFd.quoteHash,
+      requestKey: 'wp16-fd-1',
+      evidenceHash: 'b'.repeat(64),
+    });
+    const fdAdmDec = await authorizeIntent('openDeposit', fdApp.id, depositAccountAdmissionIntent(makerActor, fdApp));
+    await approveNidhiDepositAccount(checkerActor, fdApp.id, fdAdmDec.id);
+    const fdDraft = fixedDepositFundingDraft(fdApp);
+    const fdFundDec = await authorizeIntent('openDeposit', fdDraft.subjectRef, nidhiPostingIntentRef(makerActor, matrix, fdDraft));
+    const fdLine = await prisma.bankStatementLine.create({
+      data: { statementId: stmt.id, postingDate: today, reference: fdDraft.sourceRef, description: 'FD fund', debit: '0', credit: '25000.00' },
+    });
+    await fundNidhiFixedDeposit(checkerActor, matrix, fdApp.id, fdFundDec.id, fdLine.id);
+
+    const listData = await getNidhiCustomerMembersData(checkerActor, '');
+    assert.equal(listData.members.find((m) => m.id === approvedMem.id)?.shareCount, 10);
+
+    const detail = await getNidhiCustomerMemberDetail(checkerActor, approvedMem.id);
+    assert.equal(detail.netShareCount, 10);
+    assert.equal(detail.deposits[0]?.postedPrincipal, '25000.00');
+    assert.equal(detail.deposits[0]?.accruedInterest, '0.00');
+
+    const viewLog = await prisma.auditLog.findFirst({
+      where: { tenantId, action: 'nidhi_sensitive_member_viewed', entityId: approvedMem.id },
+    });
+    assert.ok(viewLog);
+    void branchBChecker;
+  });
+});

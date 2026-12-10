@@ -203,7 +203,7 @@ export async function findScopedNidhiReviewSubject(
 /** Record an acknowledgment. Financial execution uses canonical, separately bound decisions. */
 export async function evaluateNidhiApprovalFromServer(
   scope: { tenantId: string; appType: string; branchId: string; userId: string },
-  input: { approvalRequestId: string; action: 'APPROVE' | 'REJECT'; reviewNotes?: string },
+  input: { approvalRequestId: string; action: 'APPROVE' | 'REJECT'; reviewNotes?: string; expectedPayloadHash?: string },
 ) {
   if (scope.appType !== NIDHI_APP_TYPE) throw new Error('NIDHI_INVALID_APP_SCOPE');
 
@@ -234,8 +234,22 @@ export async function evaluateNidhiApprovalFromServer(
     await assertSandboxPolicyAuthority(tx, actor, 'check');
     if (request.status !== 'pending') throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
 
+    const currentHash = computeCanonicalPayloadHash({
+      entityType: request.entityType,
+      entityId: request.entityId,
+      requestType: request.requestType,
+      requestedById: request.requestedById,
+      reason: request.reason ?? '',
+    });
+    if (input.expectedPayloadHash && input.expectedPayloadHash !== currentHash) {
+      throw new Error('NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED');
+    }
+
     const status = input.action === 'APPROVE' ? 'approved' : 'rejected';
     const reviewNotes = input.reviewNotes?.trim() || null;
+    if (input.action === 'REJECT' && !reviewNotes) {
+      throw new Error('NIDHI_REJECT_REASON_REQUIRED');
+    }
     const transition = await tx.approvalRequest.updateMany({
       where: { ...where, status: 'pending', updatedAt: request.updatedAt },
       data: { status, reviewedById: checker.id, reviewedAt: new Date(), reviewNotes },

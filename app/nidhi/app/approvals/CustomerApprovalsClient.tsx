@@ -27,7 +27,9 @@ type ApprovalsData = {
   requests: {
     id: string;
     requestType: string;
+    entityType?: string;
     subject: string;
+    payloadHash?: string;
     status: string;
     reason: string | null;
     reviewNotes: string | null;
@@ -86,7 +88,7 @@ export default function CustomerApprovalsClient({
     cheque_return_reconciliation_exception: copy.customerReviewChequeReturn,
   };
 
-  async function evaluateRequest(approvalRequestId: string, action: 'APPROVE' | 'REJECT', reviewNotes: string) {
+  async function evaluateRequest(approvalRequestId: string, action: 'APPROVE' | 'REJECT', reviewNotes: string, expectedPayloadHash?: string) {
     setBusy(true);
     setNotice(undefined);
     try {
@@ -101,6 +103,7 @@ export default function CustomerApprovalsClient({
           approvalRequestId,
           action,
           reviewNotes,
+          ...(expectedPayloadHash ? { expectedPayloadHash } : {}),
         }),
       });
       if (!res.ok) throw new Error(res.status === 409 ? copy.customerReviewConflict : copy.approvalError);
@@ -181,7 +184,10 @@ export default function CustomerApprovalsClient({
               ) : filtered.map((req) => (
                 <tr key={req.id}>
                   <td>{requestLabels[req.requestType] ?? req.requestType}</td>
-                  <td>{req.subject}</td>
+                  <td>
+                    <div>{req.subject}</div>
+                    {req.payloadHash && <div className="workspace-cell-secondary"><code>{req.payloadHash.slice(0, 12)}...</code></div>}
+                  </td>
                   <td>
                     <StatusBadge
                       status={req.status}
@@ -200,7 +206,7 @@ export default function CustomerApprovalsClient({
                           const action = submitter?.value;
                           if (action === 'APPROVE' || action === 'REJECT') {
                             const notes = String(new FormData(event.currentTarget).get('reviewNotes') ?? '');
-                            void evaluateRequest(req.id, action, notes);
+                            void evaluateRequest(req.id, action, notes, req.payloadHash);
                           }
                         }}>
                           <input name="reviewNotes" className="form-control" aria-label={copy.remarksLabel} required minLength={2} maxLength={500} />

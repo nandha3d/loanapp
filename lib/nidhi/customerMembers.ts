@@ -2,7 +2,9 @@ import 'server-only';
 
 import prisma from '@/lib/db';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
+import { effectiveAccrualsByCutoff } from '@/lib/nidhi/deposits/accrual';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { findMemberDuplicateCandidates } from '@/lib/nidhi/membership/duplicateMatch';
 
 export type CustomerScopeActor = {
   tenantId: string;
@@ -96,7 +98,7 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
   const memberIds = members.map((m) => m.id);
   const customerIds = members.map((m) => m.customer.id);
 
-  const [shareTotals, loanCounts, policyDecisions, nominees] = await Promise.all([
+  const [shareTotals, transfersIn, transfersOut, loanCounts, policyDecisions, nominees] = await Promise.all([
     memberIds.length > 0
       ? prisma.nidhiShareTransaction.groupBy({
           by: ['memberProfileId'],
@@ -106,6 +108,20 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
             event: { ...scope, reversal: { is: null } },
           },
           _sum: { shareCount: true },
+        })
+      : Promise.resolve([]),
+    memberIds.length > 0
+      ? prisma.nidhiShareTransfer.groupBy({
+          by: ['toMemberId'],
+          where: { ...scope, toMemberId: { in: memberIds }, status: 'EXECUTED' },
+          _sum: { shares: true },
+        })
+      : Promise.resolve([]),
+    memberIds.length > 0
+      ? prisma.nidhiShareTransfer.groupBy({
+          by: ['fromMemberId'],
+          where: { ...scope, fromMemberId: { in: memberIds }, status: 'EXECUTED' },
+          _sum: { shares: true },
         })
       : Promise.resolve([]),
     customerIds.length > 0
@@ -140,7 +156,10 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
       : Promise.resolve([]),
   ]);
 
-  const shareMap = new Map(shareTotals.map((s) => [s.memberProfileId, s._sum.shareCount ?? 0]));
+  const shareMap = new Map<string, number>();
+  for (const s of shareTotals) shareMap.set(s.memberProfileId, s._sum.shareCount ?? 0);
+  for (const t of transfersIn) shareMap.set(t.toMemberId, (shareMap.get(t.toMemberId) ?? 0) + (t._sum.shares ?? 0));
+  for (const t of transfersOut) shareMap.set(t.fromMemberId, (shareMap.get(t.fromMemberId) ?? 0) - (t._sum.shares ?? 0));
   const loanMap = new Map(loanCounts.map((l) => [l.customerId, l._count._all]));
 
   return {
@@ -202,7 +221,7 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
   });
   if (!member) throw new Error('NIDHI_MEMBER_NOT_FOUND');
 
-  const [nominees, allotments, deposits, loans] = await Promise.all([
+  const [nominees, allotments, shareTxSum, trIn, trOut, deposits, loans] = await Promise.all([
     prisma.nidhiMemberNominee.findMany({
       where: { ...scope, memberProfileId: member.id },
       orderBy: [{ effectiveFrom: 'desc' }, { nomineeNumber: 'asc' }],
@@ -210,6 +229,18 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
     prisma.nidhiShareAllotment.findMany({
       where: { ...scope, memberProfileId: member.id },
       orderBy: { allotmentDate: 'desc' },
+    }),
+    prisma.nidhiShareTransaction.aggregate({
+      where: { ...scope, memberProfileId: member.id, event: { ...scope, reversal: { is: null } } },
+      _sum: { shareCount: true },
+    }),
+    prisma.nidhiShareTransfer.aggregate({
+      where: { ...scope, toMemberId: member.id, status: 'EXECUTED' },
+      _sum: { shares: true },
+    }),
+    prisma.nidhiShareTransfer.aggregate({
+      where: { ...scope, fromMemberId: member.id, status: 'EXECUTED' },
+      _sum: { shares: true },
     }),
     prisma.nidhiDepositAccount.findMany({
       where: { ...scope, memberProfileId: member.id },
@@ -223,6 +254,39 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
     }),
   ]);
 
+  const depositIds = deposits.map((d) => d.id);
+  const contributionSums = depositIds.length > 0
+    ? await prisma.nidhiDepositContribution.groupBy({
+        by: ['accountId'],
+        where: { ...scope, accountId: { in: depositIds }, event: { ...scope, reversal: { is: null } } },
+        _sum: { amount: true },
+      })
+    : [];
+  const principalByDeposit = new Map(contributionSums.map((c) => [c.accountId, Number(c._sum.amount ?? 0).toFixed(2)]));
+  const accrualByDeposit = new Map<string, string>();
+  if (depositIds.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      for (const dep of deposits) {
+        const cutoffs = await effectiveAccrualsByCutoff(tx, scope, dep.id);
+        const totalAccrued = cutoffs.reduce((acc, c) => acc + Number(c.effectiveAmount.toFixed(2)), 0);
+        accrualByDeposit.set(dep.id, totalAccrued.toFixed(2));
+      }
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      action: 'nidhi_sensitive_member_viewed',
+      entityType: 'nidhi_member_profile',
+      entityId: member.id,
+      newValue: JSON.stringify({ branchId: actor.branchId, memberNumber: member.memberNumber }),
+    },
+  });
+
+  const netShareCount = (shareTxSum._sum.shareCount ?? 0) + (trIn._sum.shares ?? 0) - (trOut._sum.shares ?? 0);
+
   return {
     id: member.id,
     memberNumber: member.memberNumber,
@@ -233,6 +297,7 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
     name: member.customer.name,
     maskedPhone: maskTail(member.customer.phone, 4),
     kycStatus: member.customer.kycStatus,
+    netShareCount,
     nominees: nominees.map((n) => ({
       id: n.id,
       revision: n.revision,
@@ -256,6 +321,8 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
       kind: d.kind,
       status: d.status,
       contractedAmount: d.contractedAmount.toFixed(2),
+      postedPrincipal: principalByDeposit.get(d.id) ?? '0.00',
+      accruedInterest: accrualByDeposit.get(d.id) ?? '0.00',
     })),
     loans: loans.map((l) => ({
       id: l.id,
@@ -265,6 +332,209 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
       outstandingPrincipal: (l.outstandingPrincipal ?? l.principal).toFixed(2),
     })),
   };
+}
+
+export async function createNidhiCandidateCustomer(
+  actor: CustomerScopeActor,
+  input: {
+    name: string;
+    phone: string;
+    pan?: string;
+    aadharLast4?: string;
+    dateOfBirth: string;
+    applicantType: string;
+  },
+) {
+  if (input.applicantType !== 'individual') {
+    throw new Error('NIDHI_ENTITY_MEMBERSHIP_PROHIBITED');
+  }
+  const customerCode = `CIF-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 900 + 100)}`;
+  const panClean = input.pan?.trim().toUpperCase() || null;
+  const aadharClean = input.aadharLast4?.trim() ? `XXXX-XXXX-${input.aadharLast4.trim().slice(-4)}` : null;
+
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.customer.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: actor.branchId,
+        customerCode,
+        name: input.name.trim(),
+        phone: input.phone.trim(),
+        pan: panClean,
+        aadharNumber: aadharClean,
+        aadhaarDob: input.dateOfBirth,
+        kycStatus: 'pending',
+        status: 'active',
+      },
+      select: { id: true, customerCode: true, name: true, kycStatus: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_candidate_customer_created',
+        entityType: 'customer',
+        entityId: created.id,
+        newValue: JSON.stringify({ branchId: actor.branchId, customerCode, applicantType: 'individual' }),
+      },
+    });
+    return created;
+  });
+}
+
+export async function screenMemberDuplicates(actor: CustomerScopeActor, customerId: string) {
+  const applicant = await prisma.customer.findFirst({
+    where: { id: customerId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, deletedAt: null },
+    select: { id: true, customerCode: true, name: true, phone: true, pan: true, aadharNumber: true, aadhaarDob: true },
+  });
+  if (!applicant) throw new Error('NIDHI_CUSTOMER_NOT_FOUND');
+
+  // Screen company-wide across all branches in the tenant
+  const peers = await prisma.customer.findMany({
+    where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, deletedAt: null, id: { not: applicant.id } },
+    take: 500,
+    select: {
+      id: true,
+      customerCode: true,
+      name: true,
+      phone: true,
+      pan: true,
+      aadharNumber: true,
+      aadhaarDob: true,
+      nidhiMembership: { select: { memberNumber: true } },
+    },
+  });
+
+  const candidates = findMemberDuplicateCandidates(
+    {
+      name: applicant.name,
+      phone: applicant.phone,
+      pan: applicant.pan,
+      aadhaarLast4: applicant.aadharNumber?.slice(-4) ?? null,
+      dateOfBirth: applicant.aadhaarDob,
+      customerCode: applicant.customerCode,
+    },
+    peers.map((p) => ({
+      id: p.id,
+      customerCode: p.customerCode,
+      name: p.name,
+      phone: p.phone,
+      pan: p.pan,
+      aadhaarLast4: p.aadharNumber?.slice(-4) ?? null,
+      memberNumber: p.nidhiMembership?.memberNumber ?? null,
+      dateOfBirth: p.aadhaarDob,
+    })),
+    applicant.id,
+  );
+
+  await prisma.auditLog.create({
+    data: {
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      action: 'nidhi_duplicate_screened',
+      entityType: 'customer',
+      entityId: applicant.id,
+      newValue: JSON.stringify({ matchCount: candidates.length }),
+    },
+  });
+
+  return { customerId: applicant.id, candidates };
+}
+
+export async function resolveMemberDuplicate(
+  actor: CustomerScopeActor,
+  input: { customerId: string; candidateId: string; resolution: 'NOT_DUPLICATE' | 'REJECT_DUPLICATE'; reason: string },
+) {
+  const customer = await prisma.customer.findFirst({
+    where: { id: input.customerId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, deletedAt: null },
+    select: { id: true, status: true },
+  });
+  if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND');
+
+  return prisma.$transaction(async (tx) => {
+    if (input.resolution === 'REJECT_DUPLICATE') {
+      await tx.customer.update({
+        where: { id: customer.id },
+        data: { status: 'inactive', kycStatus: 'rejected', kycRejectedReason: input.reason.trim() },
+      });
+    }
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_duplicate_resolved',
+        entityType: 'customer',
+        entityId: customer.id,
+        newValue: JSON.stringify({
+          candidateId: input.candidateId,
+          resolution: input.resolution,
+          reason: input.reason.trim(),
+          mergedFinancialRecords: false,
+        }),
+      },
+    });
+    return { customerId: customer.id, resolution: input.resolution };
+  });
+}
+
+export async function reviewMemberKyc(
+  actor: CustomerScopeActor,
+  input: {
+    customerId: string;
+    documentType: string;
+    documentNumber: string;
+    expiryDate?: string;
+    status: 'verified' | 'rejected';
+    remarks: string;
+  },
+) {
+  const customer = await prisma.customer.findFirst({
+    where: { id: input.customerId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, deletedAt: null },
+    select: { id: true, kycStatus: true },
+  });
+  if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND');
+
+  const maskedDoc = maskTail(input.documentNumber, 4);
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    await tx.customer.update({
+      where: { id: customer.id },
+      data: input.status === 'verified'
+        ? {
+            kycStatus: 'verified',
+            kycMethod: input.documentType.trim(),
+            kycVerifiedAt: now,
+            kycVerifiedById: actor.userId,
+            kycRejectedReason: null,
+          }
+        : {
+            kycStatus: 'rejected',
+            kycMethod: input.documentType.trim(),
+            kycVerifiedAt: null,
+            kycVerifiedById: null,
+            kycRejectedReason: input.remarks.trim(),
+          },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: `nidhi_kyc_${input.status}`,
+        entityType: 'customer',
+        entityId: customer.id,
+        oldValue: customer.kycStatus,
+        newValue: JSON.stringify({
+          documentType: input.documentType.trim(),
+          maskedDoc,
+          expiryDate: input.expiryDate ?? null,
+          remarks: input.remarks.trim(),
+          reviewerId: actor.userId,
+        }),
+      },
+    });
+    return { customerId: customer.id, kycStatus: input.status, maskedDoc };
+  });
 }
 
 export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {

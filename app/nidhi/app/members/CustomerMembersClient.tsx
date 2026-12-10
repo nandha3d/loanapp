@@ -18,6 +18,7 @@ import {
 } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_MEMBERS_API_PATH } from '@/lib/nidhi/edition';
+import CustomerMembersKycPanel from './CustomerMembersKycPanel';
 
 const subscribeToHydration = () => () => {};
 
@@ -84,6 +85,7 @@ type MemberDetail = {
   name: string;
   maskedPhone: string;
   kycStatus: string;
+  netShareCount?: number;
   nominees: {
     id: string;
     revision: string;
@@ -107,6 +109,8 @@ type MemberDetail = {
     kind: string;
     status: string;
     contractedAmount: string;
+    postedPrincipal?: string;
+    accruedInterest?: string;
   }[];
   loans: {
     id: string;
@@ -117,7 +121,7 @@ type MemberDetail = {
   }[];
 };
 
-type MembersTab = 'directory' | 'nominees' | 'governance';
+type MembersTab = 'directory' | 'candidates' | 'nominees' | 'governance';
 type DetailTab = 'overview' | 'nominees' | 'portfolio';
 
 export default function CustomerMembersClient({
@@ -404,6 +408,7 @@ export default function CustomerMembersClient({
         onChange={setActiveTab}
         tabs={[
           { id: 'directory', label: copy.members, count: members.length, icon: 'groups' },
+          { id: 'candidates', label: copy.customerCandidateTab, count: candidateCustomers.length, icon: 'person_add' },
           { id: 'nominees', label: copy.customerNomineesTitle, count: nominees.length, icon: 'family_restroom' },
           { id: 'governance', label: `${copy.customerPolicyDecisionSection} / ${copy.customerMemberExitTitle}`, icon: 'policy' },
         ]}
@@ -448,6 +453,17 @@ export default function CustomerMembersClient({
             }
           />
         </section>
+      )}
+
+      {activeTab === 'candidates' && (
+        <CustomerMembersKycPanel
+          copy={copy}
+          businessDate={businessDate}
+          reviewerRole={reviewerRole}
+          busy={busy || !ready}
+          candidateCustomers={candidateCustomers}
+          sendMemberCommand={sendMemberCommand}
+        />
       )}
 
       {activeTab === 'nominees' && (
@@ -787,6 +803,9 @@ export default function CustomerMembersClient({
                 <div className="nidhi-kv-item"><dt>{copy.statusLabel}</dt><dd>{selectedDetail.membershipStatus}</dd></div>
                 <div className="nidhi-kv-item"><dt>{copy.kycVerified}</dt><dd>{selectedDetail.kycStatus}</dd></div>
                 <div className="nidhi-kv-item"><dt>{copy.phoneLabel}</dt><dd>{selectedDetail.maskedPhone}</dd></div>
+                {typeof selectedDetail.netShareCount === 'number' && (
+                  <div className="nidhi-kv-item"><dt>{copy.customerNetSharesLabel}</dt><dd>{numbers.format(selectedDetail.netShareCount)}</dd></div>
+                )}
               </dl>
             )}
             {detailTab === 'nominees' && (
@@ -837,11 +856,23 @@ export default function CustomerMembersClient({
                   <div className="nidhi-table-scroll">
                     <table className="nidhi-table">
                       <thead>
-                        <tr><th>{copy.deposits}</th><th>{copy.statusLabel}</th><th className="nidhi-num">{copy.customerCollectionAmountLabel}</th></tr>
+                        <tr>
+                          <th>{copy.deposits}</th>
+                          <th>{copy.statusLabel}</th>
+                          <th className="nidhi-num">{copy.customerCollectionAmountLabel}</th>
+                          <th className="nidhi-num">{copy.customerPostedPrincipalLabel}</th>
+                          <th className="nidhi-num">{copy.customerAccruedInterestLabel}</th>
+                        </tr>
                       </thead>
                       <tbody>
                         {selectedDetail.deposits.map((d) => (
-                          <tr key={d.id}><td>{d.accountNumber} ({d.kind})</td><td>{d.status}</td><td className="nidhi-num">{d.contractedAmount}</td></tr>
+                          <tr key={d.id}>
+                            <td>{d.accountNumber} ({d.kind})</td>
+                            <td>{d.status}</td>
+                            <td className="nidhi-num">{d.contractedAmount}</td>
+                            <td className="nidhi-num">{d.postedPrincipal ?? '-'}</td>
+                            <td className="nidhi-num">{d.accruedInterest ?? '-'}</td>
+                          </tr>
                         ))}
                       </tbody>
                     </table>

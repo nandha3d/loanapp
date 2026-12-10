@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
-import { getNidhiCustomerMemberDetail, getNidhiCustomerMembersData } from '@/lib/nidhi/customerMembers';
+import {
+  createNidhiCandidateCustomer,
+  getNidhiCustomerMemberDetail,
+  getNidhiCustomerMembersData,
+  resolveMemberDuplicate,
+  reviewMemberKyc,
+  screenMemberDuplicates,
+} from '@/lib/nidhi/customerMembers';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { approveNidhiMembership, submitNidhiMembership } from '@/lib/nidhi/membership/members';
@@ -58,10 +65,39 @@ const commandSchema = z.discriminatedUnion('command', [
     evidenceHash: nidhiEvidenceHash,
     decisionId: nidhiReference,
   }).strict(),
+  z.object({
+    command: z.literal('createCandidateCustomer'),
+    name: z.string().trim().min(2).max(120),
+    phone: z.string().trim().regex(/^[0-9]{10,15}$/),
+    pan: z.string().trim().max(16).optional(),
+    aadharLast4: z.string().trim().regex(/^\d{4}$/).optional(),
+    dateOfBirth: z.iso.date(),
+    applicantType: z.string().trim().min(2).max(40),
+  }).strict(),
+  z.object({
+    command: z.literal('screenMemberDuplicates'),
+    customerId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('resolveMemberDuplicate'),
+    customerId: nidhiReference,
+    candidateId: nidhiReference,
+    resolution: z.enum(['NOT_DUPLICATE', 'REJECT_DUPLICATE']),
+    reason: z.string().trim().min(3).max(300),
+  }).strict(),
+  z.object({
+    command: z.literal('reviewMemberKyc'),
+    customerId: nidhiReference,
+    documentType: z.string().trim().min(2).max(40),
+    documentNumber: z.string().trim().min(4).max(40),
+    expiryDate: z.iso.date().optional(),
+    status: z.enum(['verified', 'rejected']),
+    remarks: z.string().trim().min(3).max(300),
+  }).strict(),
 ]);
 
-const MAKER_COMMANDS = new Set(['submitMembership', 'proposeNominees']);
-const CHECKER_COMMANDS = new Set(['approveMembership', 'verifyNominees', 'executeMemberExit']);
+const MAKER_COMMANDS = new Set(['submitMembership', 'proposeNominees', 'createCandidateCustomer']);
+const CHECKER_COMMANDS = new Set(['approveMembership', 'verifyNominees', 'executeMemberExit', 'resolveMemberDuplicate', 'reviewMemberKyc']);
 
 function withNoStore(res: Response) {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -134,6 +170,18 @@ export async function POST(request: Request) {
     if (input.command === 'verifyNominees') {
       const rows = await verifyNidhiNominees(result.staff, input.memberProfileId, input.revision, input.decisionId);
       return withNoStore(ok({ revision: input.revision, verifiedCount: rows.length }));
+    }
+    if (input.command === 'createCandidateCustomer') {
+      return withNoStore(ok(await createNidhiCandidateCustomer(result.staff, input)));
+    }
+    if (input.command === 'screenMemberDuplicates') {
+      return withNoStore(ok(await screenMemberDuplicates(result.staff, input.customerId)));
+    }
+    if (input.command === 'resolveMemberDuplicate') {
+      return withNoStore(ok(await resolveMemberDuplicate(result.staff, input)));
+    }
+    if (input.command === 'reviewMemberKyc') {
+      return withNoStore(ok(await reviewMemberKyc(result.staff, input)));
     }
     const { command: _cmd, ...exitRest } = input;
     void _cmd;

@@ -9,6 +9,7 @@ export const NIDHI_SAFE_READ_POST_ACTIONS = new Set([
   'previewPeriodicPayouts',
   'previewSyntheticStatement',
   'previewCalculationTrace',
+  'screenMemberDuplicates',
   'listMaturities',
 ]);
 

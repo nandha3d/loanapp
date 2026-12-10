@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import prisma from '@/lib/db';
-import { findScopedNidhiReviewSubject, getNidhiOperationalQueueCounts, nidhiReviewRequestScope } from '@/lib/nidhi/approvals';
+import { computeCanonicalPayloadHash, findScopedNidhiReviewSubject, getNidhiOperationalQueueCounts, nidhiReviewRequestScope } from '@/lib/nidhi/approvals';
 import { envReviewerRole, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
 import { listCustomerPolicyDecisions, listCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
@@ -73,10 +73,19 @@ export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor,
   const visible = await Promise.all(requests.map(async (request) => {
     const subject = await findScopedNidhiReviewSubject(prisma, scope, request);
     if (!subject) return null;
+    const payloadHash = computeCanonicalPayloadHash({
+      entityType: request.entityType,
+      entityId: request.entityId,
+      requestType: request.requestType,
+      requestedById: request.requestedById,
+      reason: request.reason ?? '',
+    });
     return {
       id: request.id,
       requestType: request.requestType,
+      entityType: request.entityType,
       subject: 'loanCode' in subject ? subject.loanCode : subject.chequeNumber,
+      payloadHash,
       status: request.status,
       reason: request.reason,
       reviewNotes: request.reviewNotes,

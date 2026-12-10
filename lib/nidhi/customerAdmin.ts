@@ -3,8 +3,10 @@ import 'server-only';
 import { compare, hash } from 'bcryptjs';
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { formatBusinessDate } from '@/lib/businessTime';
 import { getNidhiActivationReadiness } from '@/lib/nidhi/activation';
 import { readAuthorityGrantsInTx, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
+import { listOrgGovernanceOverview } from '@/lib/nidhi/orgLifecycle';
 import {
   getNidhiEdition,
   isNidhiSandboxRuntimeAllowed,
@@ -72,7 +74,7 @@ export async function getNidhiCompanyAdminWorkspace(actor: StaffActor) {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
 
-  const [tenant, profileRow, branches, readiness] = await Promise.all([
+  const [tenant, profileRow, branches, readiness, orgGovernance] = await Promise.all([
     prisma.tenant.findFirst({
       where: { id: edition.tenantId, status: 'active', deletedAt: null },
       select: { id: true, name: true, slug: true },
@@ -87,6 +89,7 @@ export async function getNidhiCompanyAdminWorkspace(actor: StaffActor) {
       select: { id: true, name: true, code: true, status: true },
     }),
     getNidhiActivationReadiness(),
+    listOrgGovernanceOverview(edition.tenantId, actor.branchId, actor, formatBusinessDate(new Date())),
   ]);
 
   if (!tenant) throw new Error('NIDHI_TENANT_NOT_FOUND');
@@ -96,6 +99,7 @@ export async function getNidhiCompanyAdminWorkspace(actor: StaffActor) {
     profile: parseCompanyProfile(profileRow?.value, tenant.name),
     branches,
     readiness,
+    orgGovernance,
     productionFinancialExecution: false as const,
   };
 }

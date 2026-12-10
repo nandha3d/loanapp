@@ -468,3 +468,64 @@ export async function reissueNidhiStaffInvite(
     };
   });
 }
+
+export async function reassignPendingNidhiTasks(
+  actor: SuperadminActor,
+  input: { fromUserId: string; toUserId: string; reason: string },
+) {
+  const edition = assertSuperadminActor(actor);
+  const reason = input.reason.trim();
+  if (!reason || input.fromUserId === input.toUserId) {
+    throw new Error('NIDHI_TASK_REASSIGN_INVALID');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const [fromUser, toUser] = await Promise.all([
+      tx.user.findFirst({
+        where: { id: input.fromUserId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, deletedAt: null },
+        select: { id: true, username: true },
+      }),
+      tx.user.findFirst({
+        where: { id: input.toUserId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, status: 'active', deletedAt: null },
+        select: { id: true, username: true },
+      }),
+    ]);
+    if (!fromUser || !toUser) throw new Error('NIDHI_STAFF_NOT_FOUND');
+
+    const [acctRes, reqRes] = await Promise.all([
+      tx.accountingApproval.updateMany({
+        where: { tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, requestedById: fromUser.id, status: 'pending' },
+        data: { requestedById: toUser.id },
+      }),
+      tx.approvalRequest.updateMany({
+        where: { tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, requestedById: fromUser.id, status: 'pending' },
+        data: { requestedById: toUser.id },
+      }),
+    ]);
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_pending_tasks_reassigned',
+        entityType: 'user',
+        entityId: toUser.id,
+        oldValue: JSON.stringify({ fromUserId: fromUser.id, fromUsername: fromUser.username }),
+        newValue: JSON.stringify({
+          toUserId: toUser.id,
+          toUsername: toUser.username,
+          accountingReassigned: acctRes.count,
+          reviewRequestsReassigned: reqRes.count,
+          reason,
+        }),
+      },
+    });
+
+    return {
+      fromUserId: fromUser.id,
+      toUserId: toUser.id,
+      accountingReassigned: acctRes.count,
+      reviewRequestsReassigned: reqRes.count,
+    };
+  });
+}

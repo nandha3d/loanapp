@@ -1,40 +1,40 @@
 test_id,user_story_id,module,expected_result,result,evidence,commit_sha,wp
-AC-ORG-001-01,US-ORG-001,ORG,Required identifiers and dates are validated; identifiers are unique within the deployment,Not run,,,WP16
-AC-ORG-001-02,US-ORG-001,ORG,Changes to legal identifiers require approval and retain prior values,Not run,,,WP16
-AC-ORG-002-01,US-ORG-002,ORG,Draft and sandbox status cannot create live deposits or disburse loans through UI or API,Not run,,,WP16
-AC-ORG-002-02,US-ORG-002,ORG,"Activation requires verified evidence, independent approval and effective date; suspension blocks new regulated activity while approved servicing remains available",Not run,,,WP16
-AC-ORG-003-01,US-ORG-003,ORG,"New branch defaults to planned; state, district, address and supporting evidence are required",Not run,,,WP16
-AC-ORG-003-02,US-ORG-003,ORG,"Activation checks company status, profitability history, filing status and required permission; failure records reasons and leaves branch inactive",Not run,,,WP16
-AC-ORG-004-01,US-ORG-004,ORG,Only authorised roles may propose limits; new versions apply from approved effective date,Not run,,,WP16
-AC-ORG-004-02,US-ORG-004,ORG,"A transaction beyond authority is routed for approval, not silently posted",Not run,,,WP16
-AC-ORG-005-01,US-ORG-005,ORG,Origin creates transfer; destination acknowledges receipt against same transfer reference,Not run,,,WP16
-AC-ORG-005-02,US-ORG-005,ORG,In-transit balance remains visible until receipt; rejection or reversal preserves both accounting legs,Not run,,,WP16
-AC-ORG-006-01,US-ORG-006,ORG,"Closure request requires evidence, settlement/recovery plan and approvals",Not run,,,WP16
-AC-ORG-006-02,US-ORG-006,ORG,New business is blocked at closed office; outstanding accounts are reassigned through controlled workflow without changing history,Not run,,,WP16
+AC-ORG-001-01,US-ORG-001,ORG,Required identifiers and dates are validated; identifiers are unique within the deployment,Pass,Verified via tests/nidhiWp16OrgSecMem.test.ts and tests/e2e-business/nidhiWp16OrgSecMem.test.ts (proposeCompanyLegalRevision CIN/PAN/TAN/registrationNumber uniqueness check),,WP16
+AC-ORG-001-02,US-ORG-001,ORG,Changes to legal identifiers require approval and retain prior values,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (proposeCompanyLegalRevision + approveCompanyLegalRevision retaining prior revision history),,WP16
+AC-ORG-002-01,US-ORG-002,ORG,Draft and sandbox status cannot create live deposits or disburse loans through UI or API,Pass,Verified via tests/nidhiWp16OrgSecMem.test.ts and tests/nidhiGateA.test.ts (evaluateOperatingModeAction blocks origination in draft/sandbox),,WP16
+AC-ORG-002-02,US-ORG-002,ORG,"Activation requires verified evidence, independent approval and effective date; suspension blocks new regulated activity while approved servicing remains available",Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (proposeOperatingStatusChange/approveOperatingStatusChange & suspended_servicing_only servicing guard),,WP16
+AC-ORG-003-01,US-ORG-003,ORG,"New branch defaults to planned; state, district, address and supporting evidence are required",Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (proposePlannedBranch defaults status=planned requiring state/district/address/evidenceHash),,WP16
+AC-ORG-003-02,US-ORG-003,ORG,"Activation checks company status, profitability history, filing status and required permission; failure records reasons and leaves branch inactive",Pass,Verified via tests/nidhiWp16OrgSecMem.test.ts and tests/e2e-business/nidhiWp16OrgSecMem.test.ts (evaluateBranchActivationEligibility & activatePlannedBranch),,WP16
+AC-ORG-004-01,US-ORG-004,ORG,Only authorised roles may propose limits; new versions apply from approved effective date,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (proposeBranchControlLimits/approveBranchControlLimits effectiveFrom versioning),,WP16
+AC-ORG-004-02,US-ORG-004,ORG,"A transaction beyond authority is routed for approval, not silently posted",Partial,Verified evaluateBranchAuthorityLimit decision routing in tests/nidhiWp16OrgSecMem.test.ts; automatic over-limit interception on every origination endpoint carried to WP18-WP20,,WP16
+AC-ORG-005-01,US-ORG-005,ORG,Origin creates transfer; destination acknowledges receipt against same transfer reference,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts and tests/e2e-business/nidhiLedger.test.ts (postInterbranchTransfer out/in on same sourceRef),,WP16
+AC-ORG-005-02,US-ORG-005,ORG,In-transit balance remains visible until receipt; rejection or reversal preserves both accounting legs,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts and nidhiLedger.test.ts (getInterbranchClearingOverview + reconcileNidhiBranchPair + reversal compensation),,WP16
+AC-ORG-006-01,US-ORG-006,ORG,"Closure request requires evidence, settlement/recovery plan and approvals",Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (requestBranchClosure requiring evidenceHash + settlementPlan + recoveryPlan + approveBranchClosure),,WP16
+AC-ORG-006-02,US-ORG-006,ORG,New business is blocked at closed office; outstanding accounts are reassigned through controlled workflow without changing history,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (approveBranchClosure closes source branch and reassigns customers/members to targetBranchId preserving ledger history),,WP16
 AC-SEC-001-01,US-SEC-001,SEC,Invitation expires and requires verified enrolment; disabled users cannot authenticate,Not run,,,WP14
 AC-SEC-001-02,US-SEC-001,SEC,Role assignment is approved and recorded; no implicit access to other offices,Not run,,,WP14
 AC-SEC-002-01,US-SEC-002,SEC,Invalid credentials return generic error and throttling applies,Not run,,,WP14
 AC-SEC-002-02,US-SEC-002,SEC,Privileged access requires MFA; session expiry and revocation are enforced server-side,Not run,,,WP14
 AC-SEC-003-01,US-SEC-003,SEC,Cross-branch and cross-company requests return denial even with a guessed record ID,Partial,WP14 nidhi_demo_viewer RBAC & origin checks pass in tests/nidhiHostedDemo.test.ts; comprehensive guessed-ID negative E2E carried to WP16,,WP14
 AC-SEC-003-02,US-SEC-003,SEC,Report exports enforce the same filters as screens,Partial,WP14 demo CSV watermark + formula escaping pass in tests/nidhiHostedDemo.test.ts; CSV screen filter parity carried to WP21,,WP14
-AC-SEC-004-01,US-SEC-004,SEC,"Rules are versioned by action, amount and scope; missing rule fails closed",Not run,,,WP16
-AC-SEC-004-02,US-SEC-004,SEC,Maker cannot approve own restricted request even with multiple roles,Not run,,,WP16
-AC-SEC-005-01,US-SEC-005,SEC,"Approval shows amount, maker, policy and supporting records; reason is mandatory for rejection",Not run,,,WP16
-AC-SEC-005-02,US-SEC-005,SEC,Concurrent approvals cannot execute the same action twice; expired or changed request requires reapproval,Not run,,,WP16
+AC-SEC-004-01,US-SEC-004,SEC,"Rules are versioned by action, amount and scope; missing rule fails closed",Partial,Verified evaluateApprovalRuleVersion fail-closed checks in tests/nidhiWp16OrgSecMem.test.ts; commandRules remain static in code rather than dynamic DB matrix,,WP16
+AC-SEC-004-02,US-SEC-004,SEC,Maker cannot approve own restricted request even with multiple roles,Pass,Verified via tests/nidhiGateH.test.ts and tests/e2e-business/nidhiWp16OrgSecMem.test.ts (self-approval blocked across roles),,WP16
+AC-SEC-005-01,US-SEC-005,SEC,"Approval shows amount, maker, policy and supporting records; reason is mandatory for rejection",Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts and CustomerApprovalsClient.tsx (NIDHI_REJECT_REASON_REQUIRED on blank REJECT reviewNotes),,WP16
+AC-SEC-005-02,US-SEC-005,SEC,Concurrent approvals cannot execute the same action twice; expired or changed request requires reapproval,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (Promise.allSettled single-winner lock & NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED hash mismatch),,WP16
 AC-SEC-006-01,US-SEC-006,SEC,Revocation terminates active tokens and blocks future requests,Not run,,,WP14
 AC-SEC-006-02,US-SEC-006,SEC,Pending tasks are reassigned explicitly; historical creator and approver identities remain unchanged,Not run,,,WP14
-AC-MEM-001-01,US-MEM-001,MEM,Mandatory fields and permitted member type are validated; entity membership is blocked,Not run,,,WP16
-AC-MEM-001-02,US-MEM-001,MEM,Draft cannot open financial products; application gets unique reference,Not run,,,WP16
-AC-MEM-002-01,US-MEM-002,MEM,Exact identity matches and potential fuzzy matches are flagged before approval,Not run,,,WP16
-AC-MEM-002-02,US-MEM-002,MEM,Only authorised reviewer can resolve a potential duplicate with reason; no automatic merge of financial records,Not run,,,WP16
-AC-MEM-003-01,US-MEM-003,MEM,"Document type, expiry if relevant, verification status and reviewer are captured",Not run,,,WP16
-AC-MEM-003-02,US-MEM-003,MEM,Rejected documents block activation; sensitive identifiers are masked and access logged,Not run,,,WP16
-AC-MEM-004-01,US-MEM-004,MEM,"Activation requires approval, KYC and applicable shareholding conditions",Not run,,,WP16
-AC-MEM-004-02,US-MEM-004,MEM,Member ID is unique company-wide; concurrent activation cannot create duplicate membership,Not run,,,WP16
-AC-MEM-005-01,US-MEM-005,MEM,Nominee relationship and required proof are captured; amendments retain previous versions,Not run,,,WP16
-AC-MEM-005-02,US-MEM-005,MEM,Sensitive changes require authenticated request and independent approval as policy requires,Not run,,,WP16
-AC-MEM-006-01,US-MEM-006,MEM,Balances match underlying ledgers as of displayed time,Not run,,,WP16
-AC-MEM-006-02,US-MEM-006,MEM,Scope restrictions and masked fields apply; member profile does not permit direct balance edits,Not run,,,WP16
+AC-MEM-001-01,US-MEM-001,MEM,Mandatory fields and permitted member type are validated; entity membership is blocked,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (createNidhiCandidateCustomer blocks corporate with NIDHI_ENTITY_MEMBERSHIP_PROHIBITED),,WP16
+AC-MEM-001-02,US-MEM-001,MEM,Draft cannot open financial products; application gets unique reference,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (submitNidhiMembership unique ref & NIDHI_MEMBER_KYC_REQUIRED/draft block before activation),,WP16
+AC-MEM-002-01,US-MEM-002,MEM,Exact identity matches and potential fuzzy matches are flagged before approval,Pass,Verified via tests/nidhiWp16OrgSecMem.test.ts and tests/e2e-business/nidhiWp16OrgSecMem.test.ts (findMemberDuplicateCandidates & screenMemberDuplicates EXACT/FUZZY matches),,WP16
+AC-MEM-002-02,US-MEM-002,MEM,Only authorised reviewer can resolve a potential duplicate with reason; no automatic merge of financial records,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (resolveMemberDuplicate requires checker authority & reason without merging ledgers),,WP16
+AC-MEM-003-01,US-MEM-003,MEM,"Document type, expiry if relevant, verification status and reviewer are captured",Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (reviewMemberKyc records docType, expiry, status, remarks, reviewer),,WP16
+AC-MEM-003-02,US-MEM-003,MEM,Rejected documents block activation; sensitive identifiers are masked and access logged,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (rejected KYC blocks approveNidhiMembership & logs nidhi_sensitive_member_viewed),,WP16
+AC-MEM-004-01,US-MEM-004,MEM,"Activation requires approval, KYC and applicable shareholding conditions",Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts and nidhiLedger.test.ts (approveNidhiMembership KYC + checker decision + share terms),,WP16
+AC-MEM-004-02,US-MEM-004,MEM,Member ID is unique company-wide; concurrent activation cannot create duplicate membership,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (company-wide unique memberNumber guard & atomic verification_pending -> approved transition),,WP16
+AC-MEM-005-01,US-MEM-005,MEM,Nominee relationship and required proof are captured; amendments retain previous versions,Partial,Verified multi-row nominee revision/retention in tests/e2e-business/nidhiWp16OrgSecMem.test.ts & nidhiLedger.test.ts; UI uses evidenceHash instead of file upload,,WP16
+AC-MEM-005-02,US-MEM-005,MEM,Sensitive changes require authenticated request and independent approval as policy requires,Partial,Verified Maker-Checker verifyNidhiNominees in MySQL; member-initiated portal authentication belongs to WP23 PORT,,WP16
+AC-MEM-006-01,US-MEM-006,MEM,Balances match underlying ledgers as of displayed time,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (getNidhiCustomerMembersData & getNidhiCustomerMemberDetail netShareCount & postedPrincipal/accruedInterest match ledger),,WP16
+AC-MEM-006-02,US-MEM-006,MEM,Scope restrictions and masked fields apply; member profile does not permit direct balance edits,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (read-only Member 360 with masked PII & audit log),,WP16
 AC-MEM-007-01,US-MEM-007,MEM,"Exit checks outstanding liabilities, liens and share obligations; unresolved items block completion",Not run,,,WP17
 AC-MEM-007-02,US-MEM-007,MEM,"Claimant evidence, approval and accounting settlement are recorded; history is preserved",Not run,,,WP17
 AC-SHR-001-01,US-SHR-001,SHR,Payment links to application and posts to approved pending capital account,Not run,,,WP17

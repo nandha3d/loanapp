@@ -15,7 +15,9 @@ import {
 } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import type { ReadinessCheckRow } from '@/lib/nidhi/activation';
+import type { getNidhiCompanyAdminWorkspace } from '@/lib/nidhi/customerAdmin';
 import { NIDHI_CUSTOMER_COMPANY_API_PATH } from '@/lib/nidhi/edition';
+import CustomerOrgGovernanceTab from './CustomerOrgGovernanceTab';
 
 type CompanyProfile = {
   legalName: string;
@@ -36,7 +38,7 @@ type ReadinessSummary = {
   governanceGates: ReadinessCheckRow[];
 };
 
-type CompanyTab = 'branches' | 'profile' | 'readiness';
+type CompanyTab = 'branches' | 'profile' | 'governance' | 'readiness';
 
 export default function CustomerCompanyClient({
   copy,
@@ -44,12 +46,14 @@ export default function CustomerCompanyClient({
   profile,
   branches,
   readiness,
+  orgGovernance,
 }: {
   copy: typeof en.nidhi;
   activeBranchId: string;
   profile: CompanyProfile;
   branches: BranchRow[];
   readiness: ReadinessSummary;
+  orgGovernance?: Awaited<ReturnType<typeof getNidhiCompanyAdminWorkspace>>['orgGovernance'];
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -179,6 +183,7 @@ export default function CustomerCompanyClient({
         tabs={[
           { id: 'branches', label: copy.branch, count: branches.length, icon: 'domain' },
           { id: 'profile', label: copy.customerCompanyProfileTitle, icon: 'business' },
+          ...(orgGovernance ? [{ id: 'governance' as const, label: copy.customerOrgGovernanceTab, icon: 'policy' }] : []),
           { id: 'readiness', label: copy.readinessChecksTitle, count: allChecks.length, icon: 'fact_check' },
         ]}
       />
@@ -214,6 +219,15 @@ export default function CustomerCompanyClient({
             <div className="nidhi-kv-item" style={{ gridColumn: '1 / -1' }}><dt>{copy.customerAddressLabel}</dt><dd>{profile.address || '-'}</dd></div>
           </dl>
         </section>
+      )}
+
+      {activeTab === 'governance' && orgGovernance && (
+        <CustomerOrgGovernanceTab
+          copy={copy}
+          busy={busy}
+          orgGovernance={orgGovernance}
+          postCompany={postCompany}
+        />
       )}
 
       {activeTab === 'readiness' && (
