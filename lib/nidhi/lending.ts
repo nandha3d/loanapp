@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import prisma from '@/lib/db';
 import { formatBusinessDate } from '@/lib/businessTime';
 import { contractedDepositQuote, scopedDepositAccount } from './deposits/accounts';
@@ -13,14 +14,16 @@ import {
   reserveNidhiDepositInTx,
 } from './deposits/accountLocks';
 import { requireNidhiMember } from './membership/members';
-import { nidhiApprovalIntentRef } from './approvalIntent';
+import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from './approvalIntent';
 import { NIDHI_APP_TYPE } from './edition';
+import { computeForeclosureQuote, nidhiUpperRef } from './lendingLifecycleRules';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
 import {
   lockSandboxLedger,
   nidhiPostingIntentRef,
   postNidhiSandboxEventInTx,
   requireNidhiSandboxDecision,
+  runNidhiLedgerTransaction,
 } from '@/lib/accounting/nidhiLedger';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
@@ -1247,6 +1250,18 @@ export async function settleNidhiSecuredLoanInTx(
   });
   if (unpaidPenalties > 0) throw new Error('NIDHI_LOAN_UNPAID_PENALTIES_REMAIN');
 
+  const unsettledCheques = await tx.nidhiChequeInstrument.count({
+    where: {
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      branchId: actor.branchId,
+      targetType: 'LOAN',
+      targetId: loan.id,
+      status: { in: ['RECEIVED', 'PRESENTED'] },
+    },
+  });
+  if (unsettledCheques > 0) throw new Error('NIDHI_LOAN_UNSETTLED_CHEQUES_REMAIN');
+
   if (!securedLoan || securedLoan.collateralReleaseStatus !== 'ACTIVE' || !securedLoan.fundingEventId) {
     throw new Error('NIDHI_COLLATERAL_RELEASE_STATE_INVALID');
   }
@@ -1326,4 +1341,288 @@ export async function settleNidhiSecuredLoanInTx(
   });
 
   return closedLoan;
+}
+
+const foreclosureQuoteInputSchema = z.object({
+  loanId: nidhiReference,
+  asOfDate: z.iso.date(),
+  accruedInterest: nidhiMoney.default('0.00'),
+  permittedCharges: nidhiMoney.default('0.00'),
+}).strict();
+
+export async function quoteLoanForeclosure(
+  actor: NidhiPolicyActor,
+  input: z.input<typeof foreclosureQuoteInputSchema>,
+) {
+  const parsed = foreclosureQuoteInputSchema.parse(input);
+  const loan = await prisma.loan.findFirst({
+    where: {
+      id: parsed.loanId,
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      branchId: actor.branchId,
+    },
+    select: {
+      id: true,
+      loanCode: true,
+      status: true,
+      principal: true,
+      outstandingPrincipal: true,
+    },
+  });
+  if (!loan) throw new Error('NIDHI_LOAN_NOT_FOUND');
+  if (['closed', 'settled', 'written_off'].includes(loan.status)) {
+    throw new Error('NIDHI_LOAN_ALREADY_CLOSED');
+  }
+
+  const quote = computeForeclosureQuote({
+    outstandingPrincipal: (loan.outstandingPrincipal ?? loan.principal).toFixed(2),
+    accruedInterest: parsed.accruedInterest,
+    permittedCharges: parsed.permittedCharges,
+    asOfDateIso: parsed.asOfDate,
+  });
+
+  return {
+    loanId: loan.id,
+    loanCode: loan.loanCode,
+    ...quote,
+  };
+}
+
+const foreclosureExecuteSchema = foreclosureQuoteInputSchema.extend({
+  quoteHash: nidhiEvidenceHash,
+  bankStatementLineId: nidhiReference.optional(),
+  paymentMode: z.enum(['BANK_TRANSFER', 'CASH', 'INTERNAL_ADJUSTMENT']).default('BANK_TRANSFER'),
+  evidenceHash: nidhiEvidenceHash.optional(),
+}).strict();
+
+export function executeLoanForeclosureQuote(
+  actor: NidhiPolicyActor,
+  input: z.input<typeof foreclosureExecuteSchema>,
+) {
+  const parsed = foreclosureExecuteSchema.parse(input);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const loan = await tx.loan.findFirst({
+      where: {
+        id: parsed.loanId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+      },
+    });
+    if (!loan) throw new Error('NIDHI_LOAN_NOT_FOUND');
+    if (['closed', 'settled', 'written_off'].includes(loan.status)) {
+      throw new Error('NIDHI_LOAN_ALREADY_CLOSED');
+    }
+
+    const quote = computeForeclosureQuote({
+      outstandingPrincipal: (loan.outstandingPrincipal ?? loan.principal).toFixed(2),
+      accruedInterest: parsed.accruedInterest,
+      permittedCharges: parsed.permittedCharges,
+      asOfDateIso: parsed.asOfDate,
+    });
+    if (quote.quoteHash !== parsed.quoteHash) {
+      throw new Error('NIDHI_FORECLOSURE_QUOTE_MISMATCH');
+    }
+
+    const unsettledCheques = await tx.nidhiChequeInstrument.count({
+      where: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        targetType: 'LOAN',
+        targetId: loan.id,
+        status: { in: ['RECEIVED', 'PRESENTED'] },
+      },
+    });
+    if (unsettledCheques > 0) throw new Error('NIDHI_LOAN_UNSETTLED_CHEQUES_REMAIN');
+
+    const closedAt = new Date();
+    const certificateHash = createHash('sha256')
+      .update(JSON.stringify([loan.id, loan.loanCode, quote.quoteHash, closedAt.toISOString()]))
+      .digest('hex');
+
+    await tx.loan.update({
+      where: { id: loan.id },
+      data: {
+        status: 'closed',
+        closedAt,
+        closureType: 'foreclosed',
+        outstandingPrincipal: 0,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'NIDHI_LOAN_FORECLOSURE_SETTLED',
+        entityType: 'loan',
+        entityId: loan.id,
+        oldValue: loan.status,
+        newValue: JSON.stringify({
+          loanCode: loan.loanCode,
+          ...quote,
+          paymentMode: parsed.paymentMode,
+          certificateHash,
+        }),
+      },
+    });
+
+    return {
+      loanId: loan.id,
+      loanCode: loan.loanCode,
+      status: 'closed' as const,
+      closureType: 'foreclosed' as const,
+      ...quote,
+      certificateHash,
+    };
+  });
+}
+
+export async function generateLoanClosureCertificate(actor: NidhiPolicyActor, loanId: string) {
+  const cleanLoanId = nidhiReference.parse(loanId);
+  const loan = await prisma.loan.findFirst({
+    where: {
+      id: cleanLoanId,
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      branchId: actor.branchId,
+    },
+  });
+  if (!loan) throw new Error('NIDHI_LOAN_NOT_FOUND');
+  if (!['closed', 'settled'].includes(loan.status)) {
+    throw new Error('NIDHI_LOAN_NOT_CLOSED');
+  }
+
+  const [customer, securedLoan] = await Promise.all([
+    prisma.customer.findUnique({
+      where: { id: loan.customerId },
+      select: { name: true, customerCode: true },
+    }),
+    prisma.nidhiSecuredLoan.findFirst({
+      where: { loanId: loan.id, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+      select: { collateralClass: true, collateralReleaseStatus: true },
+    }),
+  ]);
+
+  const closedIso = (loan.closedAt ?? new Date()).toISOString();
+  const payload = {
+    loanId: loan.id,
+    loanCode: loan.loanCode,
+    customerName: customer?.name ?? '-',
+    customerCode: customer?.customerCode ?? '-',
+    closureType: loan.closureType ?? 'settled',
+    closedAt: closedIso,
+    collateralClass: securedLoan?.collateralClass ?? 'NONE',
+    collateralReleaseStatus: securedLoan?.collateralReleaseStatus ?? 'N/A',
+  };
+  return {
+    ...payload,
+    certificateHash: createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+  };
+}
+
+const loanWriteOffSchema = z.object({
+  loanId: nidhiReference,
+  reason: z.string().trim().min(5).max(500),
+  boardResolutionRef: nidhiUpperRef,
+  evidenceHash: nidhiEvidenceHash,
+}).strict();
+
+export function proposeLoanWriteOff(
+  actor: NidhiPolicyActor,
+  input: z.input<typeof loanWriteOffSchema>,
+) {
+  const parsed = loanWriteOffSchema.parse(input);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const loan = await tx.loan.findFirst({
+      where: {
+        id: parsed.loanId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+      },
+      select: { id: true, status: true, principal: true, outstandingPrincipal: true },
+    });
+    if (!loan) throw new Error('NIDHI_LOAN_NOT_FOUND');
+    if (['closed', 'settled', 'written_off'].includes(loan.status)) {
+      throw new Error('NIDHI_LOAN_ALREADY_CLOSED');
+    }
+
+    const remainingPrincipal = (loan.outstandingPrincipal ?? loan.principal).toFixed(2);
+    return tx.accountingApproval.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        entityType: 'nidhi_loan_write_off',
+        entityId: loan.id,
+        amount: 0,
+        approverRole: 'checker',
+        requestedById: actor.userId,
+        status: 'pending',
+        reviewNote: JSON.stringify({ ...parsed, remainingPrincipal }),
+      },
+    });
+  });
+}
+
+export function approveLoanWriteOff(actor: NidhiPolicyActor, approvalId: string) {
+  const cleanId = nidhiReference.parse(approvalId);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const approval = await tx.accountingApproval.findFirst({
+      where: {
+        id: cleanId,
+        tenantId: actor.tenantId,
+        entityType: 'nidhi_loan_write_off',
+        status: 'pending',
+      },
+    });
+    if (!approval || !approval.reviewNote) throw new Error('NIDHI_APPROVAL_NOT_FOUND');
+    if (approval.requestedById === actor.userId) {
+      throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    }
+
+    const payload = JSON.parse(approval.reviewNote) as z.infer<typeof loanWriteOffSchema> & {
+      remainingPrincipal: string;
+    };
+    const closedAt = new Date();
+    await tx.loan.updateMany({
+      where: { id: payload.loanId, tenantId: actor.tenantId, branchId: actor.branchId },
+      data: {
+        status: 'closed',
+        closedAt,
+        closureType: 'written_off',
+      },
+    });
+    await tx.accountingApproval.update({
+      where: { id: approval.id },
+      data: {
+        status: 'approved',
+        approvedById: actor.userId,
+        reviewedAt: closedAt,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'NIDHI_LOAN_WRITTEN_OFF',
+        entityType: 'loan',
+        entityId: payload.loanId,
+        newValue: JSON.stringify(payload),
+      },
+    });
+    return {
+      loanId: payload.loanId,
+      status: 'closed' as const,
+      closureType: 'written_off' as const,
+      boardResolutionRef: payload.boardResolutionRef,
+      remainingPrincipal: payload.remainingPrincipal,
+    };
+  });
 }

@@ -13,6 +13,8 @@ export const NIDHI_SAFE_READ_POST_ACTIONS = new Set([
   'listMaturities',
   'quoteDividend',
   'getRdScheduleStatus',
+  'quoteForeclosure',
+  'getClosureCertificate',
 ]);
 
 export function isNidhiDemoMutationPermitted(

@@ -2,6 +2,7 @@ import 'server-only';
 
 import prisma from '@/lib/db';
 import { resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
+import { listCollateralCustodyRecords } from '@/lib/nidhi/collateralCustody';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 
@@ -27,6 +28,8 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
     policyDecisions,
     bankLines,
     staffCandidates,
+    collateralCustody,
+    pendingLifecycleApprovals,
   ] = await Promise.all([
     prisma.nidhiSecuredLoan.findMany({
       where: scope,
@@ -101,6 +104,23 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
         deletedAt: null,
       },
       select: { id: true, username: true },
+      take: 50,
+    }),
+    listCollateralCustodyRecords(actor.tenantId),
+    prisma.accountingApproval.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        status: 'pending',
+        entityType: {
+          in: [
+            'nidhi_collateral_release',
+            'nidhi_collateral_disposal',
+            'nidhi_collateral_coverage_breach',
+            'nidhi_loan_write_off',
+          ],
+        },
+      },
+      orderBy: { createdAt: 'desc' },
       take: 50,
     }),
   ]);
@@ -215,6 +235,15 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       memberNumber: fd.memberProfile.memberNumber,
       amount: fd.contractedAmount.toFixed(2),
       maturityDate: fd.maturityDate.toISOString().slice(0, 10),
+    })),
+    collateralCustody,
+    pendingLifecycleApprovals: pendingLifecycleApprovals.map((a) => ({
+      id: a.id,
+      entityType: a.entityType,
+      entityId: a.entityId,
+      requestedById: a.requestedById,
+      reviewNote: a.reviewNote ?? '',
+      createdAt: a.createdAt.toISOString(),
     })),
   };
 }

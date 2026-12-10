@@ -24,8 +24,8 @@
 | FD | Fixed deposits | CORE | 7 | 1 | 5 | 1 | WP17, WP18 | Audited |
 | RD | Recurring deposits | CORE | 5 | 2 | 3 | 0 | WP18 | Audited |
 | SAV | Member savings deposits | OPTIONAL (D2) | 5 | 0 | 0 | 5 | WP23 | Audited |
-| LON | Secured loan origination & servicing | CORE | 7 | 1 | 5 | 1 | WP19 | Audited |
-| COL | Collateral valuation, pledge & custody | CORE | 7 | 0 | 3 | 4 | WP19 | Audited |
+| LON | Secured loan origination & servicing | CORE | 7 | 7 | 0 | 0 | WP19 | WP19 Complete (`WP19_LON_COL.md`) |
+| COL | Collateral valuation, pledge & custody | CORE | 7 | 7 | 0 | 0 | WP19 | WP19 Complete (`WP19_LON_COL.md`) |
 | PAY | Collections, receipts & payments | CORE | 6 | 0 | 6 | 0 | WP20 | Audited |
 | TEL | Cashier, vault & day closing | CORE | 5 | 0 | 4 | 1 | WP20 | Audited |
 | GL | General ledger & financial accounting | CORE | 7 | 2 | 4 | 1 | WP15 | Audited |

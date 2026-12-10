@@ -91,34 +91,34 @@ AC-SAV-004-01,US-SAV-004,SAV,"Calculation applies approved interest-qualifying b
 AC-SAV-004-02,US-SAV-004,SAV,Batch preview reconciles totals; retries do not duplicate credits,Not run,,,WP23
 AC-SAV-005-01,US-SAV-005,SAV,"Freeze stores scope, reason and effective date; authorised servicing rules are explicit",Not run,,,WP23
 AC-SAV-005-02,US-SAV-005,SAV,Closure requires zero or settled balance and no active hold; statements remain accessible,Not run,,,WP23
-AC-LON-001-01,US-LON-001,LON,"Eligible individual member, shareholding, declared company and branch verified",Not run,,,WP19
-AC-LON-001-02,US-LON-001,LON,"Non-member, unsecured and prohibited products are rejected even through API",Not run,,,WP19
-AC-LON-002-01,US-LON-002,LON,"Shows each cap, applicable rule version, evidence date and binding constraint",Not run,,,WP19
-AC-LON-002-02,US-LON-002,LON,Missing first-year audited basis or unresolved default blocks decision pending approved interpretation; concurrent exposure requests rechecked at disbursement,Not run,,,WP19
-AC-LON-003-01,US-LON-003,LON,"Approval includes terms, valuation validity, exposure and expiry",Not run,,,WP19
-AC-LON-003-02,US-LON-003,LON,Changed principal or terms invalidate prior approval; same maker cannot approve restricted request,Not run,,,WP19
-AC-LON-004-01,US-LON-004,LON,"System rechecks eligibility, custody, agreement, sanction and payment mode at commit",Not run,,,WP19
-AC-LON-004-02,US-LON-004,LON,External payment failure stays pending/failed with no duplicate or premature final posting; confirmation posts once,Not run,,,WP19
-AC-LON-005-01,US-LON-005,LON,"Allocation follows approved waterfall and shows principal, interest and permitted charges",Not run,,,WP19
-AC-LON-005-02,US-LON-005,LON,Schedule recalculates only per contract; duplicate request produces one receipt,Not run,,,WP19
-AC-LON-006-01,US-LON-006,LON,"Quote includes as-of date, outstanding principal, accrued interest and approved charges",Not run,,,WP19
-AC-LON-006-02,US-LON-006,LON,"Final payment revalidates quote, posts once and updates schedule or closes loan",Not run,,,WP19
-AC-LON-007-01,US-LON-007,LON,All amounts settled or approved write-off recorded; no unsettled payment pending,Not run,,,WP19
-AC-LON-007-02,US-LON-007,LON,Release request is separate custody approval; closure certificate and history remain available,Not run,,,WP19
-AC-COL-001-01,US-COL-001,COL,Gross/net weights and purity validated; rate source and valuation timestamp recorded,Not run,,,WP19
-AC-COL-001-02,US-COL-001,COL,Loanable amount applies approved legal and internal caps; manual override requires evidence and approval,Not run,,,WP19
-AC-COL-002-01,US-COL-002,COL,"Type-specific evidence, value, ownership and maturity/encumbrance checks required",Not run,,,WP19
-AC-COL-002-02,US-COL-002,COL,Ineligible security cannot be pledged; duplicate active pledge is blocked or reviewed per approved rule,Not run,,,WP19
-AC-COL-003-01,US-COL-003,COL,"Unique packet/barcode, item list and vault location recorded",Not run,,,WP19
-AC-COL-003-02,US-COL-003,COL,Dual custody acceptance required; disbursement blocked until pledge/custody verified,Not run,,,WP19
-AC-COL-004-01,US-COL-004,COL,"Each movement has source, destination, time and responsible staff",Not run,,,WP19
-AC-COL-004-02,US-COL-004,COL,Inventory discrepancies create exceptions; cannot silently edit prior event,Not run,,,WP19
-AC-COL-005-01,US-COL-005,COL,New valuation retains original and approved source,Not run,,,WP19
-AC-COL-005-02,US-COL-005,COL,Coverage breach triggers review rather than automatic seizure or unauthorised charges,Not run,,,WP19
-AC-COL-006-01,US-COL-006,COL,Loan settlement or legally approved substitution verified; independent release approval and recipient evidence required,Not run,,,WP19
-AC-COL-006-02,US-COL-006,COL,Packet cannot be released twice; custody history remains intact,Not run,,,WP19
-AC-COL-007-01,US-COL-007,COL,"Notice evidence, waiting period and approval checked per policy; no automatic disposal solely from arrears",Not run,,,WP19
-AC-COL-007-02,US-COL-007,COL,"Proceeds allocation, surplus/refund and shortfall reconcile to loan and ledger",Not run,,,WP19
+AC-LON-001-01,US-LON-001,LON,"Eligible individual member, shareholding, declared company and branch verified",Passed,WP19_LON_COL.md,"nidhiGateE.test.ts + nidhiBrowserApi.test.ts",WP19
+AC-LON-001-02,US-LON-001,LON,"Non-member, unsecured and prohibited products are rejected even through API",Passed,WP19_LON_COL.md,"nidhiGateE.test.ts + nidhiDeveloper2.test.ts",WP19
+AC-LON-002-01,US-LON-002,LON,"Shows each cap, applicable rule version, evidence date and binding constraint",Passed,WP19_LON_COL.md,"nidhiGateE.test.ts + CustomerLendingClient.tsx",WP19
+AC-LON-002-02,US-LON-002,LON,Missing first-year audited basis or unresolved default blocks decision pending approved interpretation; concurrent exposure requests rechecked at disbursement,Passed,WP19_LON_COL.md,"lending.ts + nidhiDeveloper2.test.ts",WP19
+AC-LON-003-01,US-LON-003,LON,"Approval includes terms, valuation validity, exposure and expiry",Passed,WP19_LON_COL.md,"nidhiDeveloper2.test.ts + nidhiBrowserApi.test.ts",WP19
+AC-LON-003-02,US-LON-003,LON,Changed principal or terms invalidate prior approval; same maker cannot approve restricted request,Passed,WP19_LON_COL.md,"nidhiDeveloper2.test.ts",WP19
+AC-LON-004-01,US-LON-004,LON,"System rechecks eligibility, custody, agreement, sanction and payment mode at commit",Passed,WP19_LON_COL.md,"fundNidhiSecuredLoanInTx + nidhiDeveloper2.test.ts",WP19
+AC-LON-004-02,US-LON-004,LON,External payment failure stays pending/failed with no duplicate or premature final posting; confirmation posts once,Passed,WP19_LON_COL.md,"nidhiLedger.test.ts + nidhiBrowserApi.test.ts",WP19
+AC-LON-005-01,US-LON-005,LON,"Allocation follows approved waterfall and shows principal, interest and permitted charges",Passed,WP19_LON_COL.md,"nidhiDeveloper2.test.ts + nidhiBrowserApi.test.ts",WP19
+AC-LON-005-02,US-LON-005,LON,Schedule recalculates only per contract; duplicate request produces one receipt,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts + nidhiDeveloper2.test.ts",WP19
+AC-LON-006-01,US-LON-006,LON,"Quote includes as-of date, outstanding principal, accrued interest and approved charges",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (quoteLoanForeclosure)",WP19
+AC-LON-006-02,US-LON-006,LON,"Final payment revalidates quote, posts once and updates schedule or closes loan",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (executeLoanForeclosureQuote)",WP19
+AC-LON-007-01,US-LON-007,LON,All amounts settled or approved write-off recorded; no unsettled payment pending,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (unsettled cheque + write-off)",WP19
+AC-LON-007-02,US-LON-007,LON,Release request is separate custody approval; closure certificate and history remain available,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (generateLoanClosureCertificate)",WP19
+AC-COL-001-01,US-COL-001,COL,Gross/net weights and purity validated; rate source and valuation timestamp recorded,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (intakeGoldOrSilverAppraisal)",WP19
+AC-COL-001-02,US-COL-001,COL,Loanable amount applies approved legal and internal caps; manual override requires evidence and approval,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts",WP19
+AC-COL-002-01,US-COL-002,COL,"Type-specific evidence, value, ownership and maturity/encumbrance checks required",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (intakePropertyCollateral)",WP19
+AC-COL-002-02,US-COL-002,COL,Ineligible security cannot be pledged; duplicate active pledge is blocked or reviewed per approved rule,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (encumbrance + duplicate title)",WP19
+AC-COL-003-01,US-COL-003,COL,"Unique packet/barcode, item list and vault location recorded",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (NIDHI_PACKET_BARCODE_DUPLICATE)",WP19
+AC-COL-003-02,US-COL-003,COL,Dual custody acceptance required; disbursement blocked until pledge/custody verified,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (acceptCollateralDualCustody)",WP19
+AC-COL-004-01,US-COL-004,COL,"Each movement has source, destination, time and responsible staff",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (moveCollateralPacket)",WP19
+AC-COL-004-02,US-COL-004,COL,Inventory discrepancies create exceptions; cannot silently edit prior event,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (reportCustodyDiscrepancy)",WP19
+AC-COL-005-01,US-COL-005,COL,New valuation retains original and approved source,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (revalueCollateral)",WP19
+AC-COL-005-02,US-COL-005,COL,Coverage breach triggers review rather than automatic seizure or unauthorised charges,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (coverageBreach)",WP19
+AC-COL-006-01,US-COL-006,COL,Loan settlement or legally approved substitution verified; independent release approval and recipient evidence required,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (propose/approveCollateralRelease)",WP19
+AC-COL-006-02,US-COL-006,COL,Packet cannot be released twice; custody history remains intact,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (NIDHI_COLLATERAL_ALREADY_RELEASED)",WP19
+AC-COL-007-01,US-COL-007,COL,"Notice evidence, waiting period and approval checked per policy; no automatic disposal solely from arrears",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (NIDHI_DISPOSAL_WAITING_PERIOD_ACTIVE)",WP19
+AC-COL-007-02,US-COL-007,COL,"Proceeds allocation, surplus/refund and shortfall reconcile to loan and ledger",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (allocateDisposalProceeds)",WP19
 AC-PAY-001-01,US-PAY-001,PAY,Shows account-level due amounts; allocation totals equal payment,Not run,,,WP20
 AC-PAY-001-02,US-PAY-001,PAY,Only authorised accounts and modes accepted; transaction and ledger commit atomically,Not run,,,WP20
 AC-PAY-002-01,US-PAY-002,PAY,Provider callback or verified reconciliation determines status; screenshots alone do not prove payment,Not run,,,WP20

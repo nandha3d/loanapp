@@ -2,7 +2,9 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import CustomerCollateralCustodyPanel from '@/components/nidhi/CustomerCollateralCustodyPanel';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import type { CollateralCustodyRecord } from '@/lib/nidhi/collateralCustody';
 import {
   Drawer,
   InlineNotice,
@@ -79,6 +81,15 @@ type LendingData = {
   checkerUsers: { id: string; username: string }[];
   approvedMembers: { id: string; customerId: string; memberNumber: string; name: string }[];
   unencumberedFds: { id: string; accountNumber: string; customerId: string; memberNumber: string; amount: string; maturityDate: string }[];
+  collateralCustody: CollateralCustodyRecord[];
+  pendingLifecycleApprovals: {
+    id: string;
+    entityType: string;
+    entityId: string;
+    requestedById: string;
+    reviewNote: string;
+    createdAt: string;
+  }[];
 };
 
 type LendingDecisionKind = 'sanctionLoan' | 'fundLoanApproval' | 'fundLoanLedger' | 'settleLoan';
@@ -102,7 +113,7 @@ export default function CustomerLendingClient({
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [collateralFilter, setCollateralFilter] = useState('all');
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'portfolio' | 'pipeline' | 'terms' | 'policy'>('portfolio');
+  const [activeTab, setActiveTab] = useState<'portfolio' | 'pipeline' | 'custody' | 'terms' | 'policy'>('portfolio');
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
   const [selectedClass, setSelectedClass] = useState<'FD_LIEN' | 'GOLD' | 'PROPERTY'>('FD_LIEN');
@@ -232,6 +243,7 @@ export default function CustomerLendingClient({
         tabs={[
           { id: 'portfolio', label: copy.customerActiveLoans, count: data.loans.length, icon: 'account_balance_wallet' },
           { id: 'pipeline', label: copy.customerSanctionLoanTitle, count: pendingLoans.length, icon: 'hourglass_top' },
+          { id: 'custody', label: copy.collateralCustodyTab, count: data.collateralCustody.length, icon: 'inventory_2' },
           { id: 'terms', label: copy.lendingTermsTitle, count: data.terms.length, icon: 'verified_user' },
           { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
         ]}
@@ -282,7 +294,7 @@ export default function CustomerLendingClient({
                     <option value="PROPERTY">PROPERTY</option>
                   </select>
                 </label>
-                {selectedClass === 'FD_LIEN' && (
+                {selectedClass === 'FD_LIEN' ? (
                   <label className="workspace-field workspace-field--full">
                     <span>{copy.securedFdOptional}</span>
                     <select name="collateralId" className="form-control" defaultValue="">
@@ -292,6 +304,20 @@ export default function CustomerLendingClient({
                           {fd.accountNumber} &middot; {fd.amount} ({fd.maturityDate})
                         </option>
                       ))}
+                    </select>
+                  </label>
+                ) : (
+                  <label className="workspace-field workspace-field--full">
+                    <span>{copy.packetBarcodeLabel}</span>
+                    <select name="collateralId" className="form-control" defaultValue="">
+                      <option value="">-</option>
+                      {data.collateralCustody
+                        .filter((c) => c.collateralClass === selectedClass && c.customerId === selectedCustomerId && c.status !== 'RELEASED' && c.status !== 'DISPOSED')
+                        .map((c) => (
+                          <option key={c.collateralRecordId} value={c.collateralRecordId}>
+                            {c.barcode} &middot; {c.marketValue} (Max {c.maxLoanable})
+                          </option>
+                        ))}
                     </select>
                   </label>
                 )}
@@ -904,6 +930,45 @@ export default function CustomerLendingClient({
           </table>
         </div>
       </section>
+      )}
+
+      {activeTab === 'custody' && (
+        <CustomerCollateralCustodyPanel
+          copy={copy}
+          reviewerRole={reviewerRole}
+          ready={ready}
+          businessDate={businessDate}
+          approvedMembers={data.approvedMembers}
+          loans={data.loans}
+          custodyRecords={data.collateralCustody}
+          pendingApprovals={data.pendingLifecycleApprovals}
+          runCommand={async (payload, successMsg) => {
+            setBusy(true);
+            setNotice(undefined);
+            try {
+              const res = await fetch(NIDHI_CUSTOMER_LENDING_API_PATH, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-branch-id': activeBranchId,
+                },
+                body: JSON.stringify(payload),
+              });
+              const json = await res.json().catch(() => null);
+              if (!res.ok) throw new Error(json?.error || copy.readError);
+              if (successMsg) {
+                setNotice({ error: false, message: successMsg });
+                router.refresh();
+              }
+              return (json?.data as Record<string, unknown>) ?? null;
+            } catch (err) {
+              setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
+              return null;
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
       )}
     </div>
   );
