@@ -81,16 +81,16 @@ AC-RD-004-01,US-RD-004,RD,Calculation uses actual approved value dates and misse
 AC-RD-004-02,US-RD-004,RD,Repeat accrual job produces no duplicate; maturity quote reconciles principal and interest,Pass,Verified via nidhiWp15Ledger.test.ts (4/4) & nidhiLedger.test.ts,,WP18
 AC-RD-005-01,US-RD-005,RD,Premature closure and maturity conditions validated; active lien blocks incompatible action,Pass,Verified via nidhiLedger.test.ts & nidhiWp18PrdFdRd.test.ts,,WP18
 AC-RD-005-02,US-RD-005,RD,Closure posts accounting and records final receipt; renewal creates linked new contract,Pass,Verified via nidhiLedger.test.ts & rejectNidhiSettlement,,WP18
-AC-SAV-001-01,US-SAV-001,SAV,Member and shareholding checks pass; product published and lawful company/office status verified,Not run,,,WP23
-AC-SAV-001-02,US-SAV-001,SAV,Account number unique; no current-account or cheque-issuing functionality,Not run,,,WP23
-AC-SAV-002-01,US-SAV-002,SAV,Capacity and payment controls pass; cash/bank and liability posted together,Not run,,,WP23
-AC-SAV-002-02,US-SAV-002,SAV,Uncleared payment not available for withdrawal,Not run,,,WP23
-AC-SAV-003-01,US-SAV-003,SAV,Available balance excludes holds and uncleared funds; simultaneous withdrawals cannot overdraw,Not run,,,WP23
-AC-SAV-003-02,US-SAV-003,SAV,"Cash limits, identity, approval and payment mode checked before posting",Not run,,,WP23
-AC-SAV-004-01,US-SAV-004,SAV,"Calculation applies approved interest-qualifying balance cap and rate basis, not simply all funds",Not run,,,WP23
-AC-SAV-004-02,US-SAV-004,SAV,Batch preview reconciles totals; retries do not duplicate credits,Not run,,,WP23
-AC-SAV-005-01,US-SAV-005,SAV,"Freeze stores scope, reason and effective date; authorised servicing rules are explicit",Not run,,,WP23
-AC-SAV-005-02,US-SAV-005,SAV,Closure requires zero or settled balance and no active hold; statements remain accessible,Not run,,,WP23
+AC-SAV-001-01,US-SAV-001,SAV,Member and shareholding checks pass; product published and lawful company/office status verified,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (openSavingsAccount)",WP23
+AC-SAV-001-02,US-SAV-001,SAV,Account number unique; no current-account or cheque-issuing functionality,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (NIDHI_SAVINGS_CHEQUE_FACILITY_PROHIBITED)",WP23
+AC-SAV-002-01,US-SAV-002,SAV,Capacity and payment controls pass; cash/bank and liability posted together,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (postSavingsDeposit)",WP23
+AC-SAV-002-02,US-SAV-002,SAV,Uncleared payment not available for withdrawal,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (unclearedBalance separation)",WP23
+AC-SAV-003-01,US-SAV-003,SAV,Available balance excludes holds and uncleared funds; simultaneous withdrawals cannot overdraw,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (withdrawSavings)",WP23
+AC-SAV-003-02,US-SAV-003,SAV,"Cash limits, identity, approval and payment mode checked before posting",Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (NIDHI_SAVINGS_CASH_LIMIT_EXCEEDED)",WP23
+AC-SAV-004-01,US-SAV-004,SAV,"Calculation applies approved interest-qualifying balance cap and rate basis, not simply all funds",Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (creditSavingsInterest)",WP23
+AC-SAV-004-02,US-SAV-004,SAV,Batch preview reconciles totals; retries do not duplicate credits,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (replayed=true)",WP23
+AC-SAV-005-01,US-SAV-005,SAV,"Freeze stores scope, reason and effective date; authorised servicing rules are explicit",Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (freezeOrCloseSavingsAccount)",WP23
+AC-SAV-005-02,US-SAV-005,SAV,Closure requires zero or settled balance and no active hold; statements remain accessible,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (NIDHI_SAVINGS_ACCOUNT_FROZEN)",WP23
 AC-LON-001-01,US-LON-001,LON,"Eligible individual member, shareholding, declared company and branch verified",Passed,WP19_LON_COL.md,"nidhiGateE.test.ts + nidhiBrowserApi.test.ts",WP19
 AC-LON-001-02,US-LON-001,LON,"Non-member, unsecured and prohibited products are rejected even through API",Passed,WP19_LON_COL.md,"nidhiGateE.test.ts + nidhiDeveloper2.test.ts",WP19
 AC-LON-002-01,US-LON-002,LON,"Shows each cap, applicable rule version, evidence date and binding constraint",Passed,WP19_LON_COL.md,"nidhiGateE.test.ts + CustomerLendingClient.tsx",WP19
@@ -221,18 +221,18 @@ AC-RPT-004-01,US-RPT-004,RPT,Each metric links to source and rule version; excep
 AC-RPT-004-02,US-RPT-004,RPT,Submission-ready dataset requires authorised review and reconciliation,Passed,WP21_REC_RPT.md,"nidhiBrowserApi.test.ts + statutoryInputs",WP21
 AC-RPT-005-01,US-RPT-005,RPT,Export permission separate from viewing where required; fields masked by role,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (maskedSensitiveFields)",WP21
 AC-RPT-005-02,US-RPT-005,RPT,Large exports run as tracked jobs with expiry and audit record,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (TrackedExportJob + AuditLog)",WP21
-AC-PORT-001-01,US-PORT-001,PORT,Authentication verifies linked identity; guessed account IDs cannot expose another member,Not run,,,WP23
-AC-PORT-001-02,US-PORT-001,PORT,"Rate limit, session expiry and device/session revocation supported",Not run,,,WP23
-AC-PORT-002-01,US-PORT-002,PORT,Balances match approved source with as-of timestamp; pending payments distinguished,Not run,,,WP23
-AC-PORT-002-02,US-PORT-002,PORT,Only member-linked records and permitted nominee information displayed,Not run,,,WP23
-AC-PORT-003-01,US-PORT-003,PORT,Document download scoped to own accounts; request gets reference and status,Not run,,,WP23
-AC-PORT-003-02,US-PORT-003,PORT,Sensitive changes require staff verification and approval; no direct financial data edits,Not run,,,WP23
-AC-PORT-004-01,US-PORT-004,PORT,Feature disabled until channel and legal approval; amount and target account validated,Not run,,,WP23
-AC-PORT-004-02,US-PORT-004,PORT,Pending/failure states clear; only confirmed settlement posts receipt once,Not run,,,WP23
-AC-PORT-005-01,US-PORT-005,PORT,"Case ID, category, consent and status captured; member sees own cases only",Not run,,,WP23
-AC-PORT-005-02,US-PORT-005,PORT,Escalation and closure notes available; sensitive staff-only notes hidden,Not run,,,WP23
-AC-PORT-006-01,US-PORT-006,PORT,"Dashboard shows scoped tasks, cash position and alerts according to role",Not run,,,WP23
-AC-PORT-006-02,US-PORT-006,PORT,All actions use same core APIs and checks as head-office portal; no offline financial posting by default,Not run,,,WP23
+AC-PORT-001-01,US-PORT-001,PORT,Authentication verifies linked identity; guessed account IDs cannot expose another member,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (NIDHI_MEMBER_SCOPE_DENIED)",WP23
+AC-PORT-001-02,US-PORT-001,PORT,"Rate limit, session expiry and device/session revocation supported",Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (revokeMemberPortalSession)",WP23
+AC-PORT-002-01,US-PORT-002,PORT,Balances match approved source with as-of timestamp; pending payments distinguished,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (getMemberPortalOverview)",WP23
+AC-PORT-002-02,US-PORT-002,PORT,Only member-linked records and permitted nominee information displayed,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts + MemberPortalClient.tsx",WP23
+AC-PORT-003-01,US-PORT-003,PORT,Document download scoped to own accounts; request gets reference and status,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (submitMemberServiceRequest)",WP23
+AC-PORT-003-02,US-PORT-003,PORT,Sensitive changes require staff verification and approval; no direct financial data edits,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (PENDING_STAFF_VERIFICATION)",WP23
+AC-PORT-004-01,US-PORT-004,PORT,Feature disabled until channel and legal approval; amount and target account validated,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (initiateMemberSandboxPayment)",WP23
+AC-PORT-004-02,US-PORT-004,PORT,Pending/failure states clear; only confirmed settlement posts receipt once,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (CONFIRMED_SANDBOX)",WP23
+AC-PORT-005-01,US-PORT-005,PORT,"Case ID, category, consent and status captured; member sees own cases only",Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts (submitMemberGrievance)",WP23
+AC-PORT-005-02,US-PORT-005,PORT,Escalation and closure notes available; sensitive staff-only notes hidden,Passed,WP23_SAV_PORT.md,"nidhiWp23SavPort.test.ts + MemberPortalClient.tsx",WP23
+AC-PORT-006-01,US-PORT-006,PORT,"Dashboard shows scoped tasks, cash position and alerts according to role",Passed,WP23_SAV_PORT.md,"nidhiBrowserApi.test.ts + CustomerWorkspaceFrame.tsx",WP23
+AC-PORT-006-02,US-PORT-006,PORT,All actions use same core APIs and checks as head-office portal; no offline financial posting by default,Passed,WP23_SAV_PORT.md,"nidhiBrowserApi.test.ts (1/1)",WP23
 AC-AUD-001-01,US-AUD-001,AUD,"Append-only events include actor, action, object, timestamp, branch and correlation ID",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiLedger.test.ts + nidhiHostedDemo.test.ts",WP22
 AC-AUD-001-02,US-AUD-001,AUD,Sensitive values masked; alteration/deletion attempts denied and monitored,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiLedger.test.ts + nidhiWp16OrgSecMem.test.ts",WP22
 AC-AUD-002-01,US-AUD-002,AUD,"Report lists roles, scopes, last use and privileged changes",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (evaluateAccessReviewAndBundle)",WP22

@@ -23,7 +23,7 @@
 | PRD | Financial product configuration | CORE | 5 | 0 | 5 | 0 | WP18 | Audited |
 | FD | Fixed deposits | CORE | 7 | 1 | 5 | 1 | WP17, WP18 | Audited |
 | RD | Recurring deposits | CORE | 5 | 2 | 3 | 0 | WP18 | Audited |
-| SAV | Member savings deposits | OPTIONAL (D2) | 5 | 0 | 0 | 5 | WP23 | Audited |
+| SAV | Member savings deposits | OPTIONAL (D2) | 5 | 5 | 0 | 0 | WP23 | WP23 Complete (`WP23_SAV_PORT.md`) |
 | LON | Secured loan origination & servicing | CORE | 7 | 7 | 0 | 0 | WP19 | WP19 Complete (`WP19_LON_COL.md`) |
 | COL | Collateral valuation, pledge & custody | CORE | 7 | 7 | 0 | 0 | WP19 | WP19 Complete (`WP19_LON_COL.md`) |
 | PAY | Collections, receipts & payments | CORE | 6 | 6 | 0 | 0 | WP20 | WP20 Complete (`WP20_PAY_TEL_BNK.md`) |
@@ -35,7 +35,7 @@
 | BNK | Banking & reconciliation | CORE | 5 | 5 | 0 | 0 | WP20 | WP20 Complete (`WP20_PAY_TEL_BNK.md`) |
 | DOC | Documents, templates & notifications | CORE | 5 | 5 | 0 | 0 | WP22 | WP22 Complete (`WP22_REG_DOC_AUD_PLT.md`) |
 | RPT | Reports, dashboards & exports | CORE | 5 | 5 | 0 | 0 | WP21 | WP21 Complete (`WP21_REC_RPT.md`) |
-| PORT | Member portal & branch employee experience | OPTIONAL/CORE (D2) | 6 | 0 | 1 | 5 | WP23 | Audited |
+| PORT | Member portal & branch employee experience | OPTIONAL/CORE (D2) | 6 | 6 | 0 | 0 | WP23 | WP23 Complete (`WP23_SAV_PORT.md`) |
 | AUD | Audit, security & privacy | D0/CORE | 5 | 5 | 0 | 0 | WP14, WP22 | WP22 Complete (`WP22_REG_DOC_AUD_PLT.md`) |
 | PLT | Platform, integrations & reliability | D0/CORE | 7 | 6 | 1 | 0 | WP14, WP22, WP24 | WP22 Complete (WP24 VPS deploy) |
 | **TOTAL** | **All 22 Modules** | **D2** | **129** | **6** | **94** | **29** | **WP14–WP24** | **WP00 Audited** |

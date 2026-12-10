@@ -31,6 +31,13 @@ import {
 } from '@/lib/nidhi/deposits/productLifecycleRules';
 import { listNidhiMaturities, nidhiMaturityFilters } from '@/lib/nidhi/deposits/maturities';
 import {
+  creditSavingsInterest,
+  freezeOrCloseSavingsAccount,
+  openSavingsAccount,
+  postSavingsDeposit,
+  withdrawSavings,
+} from '@/lib/nidhi/deposits/savingsAccount';
+import {
   approveNidhiDepositLimits, approveNidhiDepositProduct,
   approveDepositProductRetirement,
   depositLimitsInputSchema, depositProductVersionInputSchema,
@@ -274,6 +281,44 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('approveRdReschedule'),
     approvalId: nidhiReference,
   }).strict(),
+  z.object({
+    command: z.literal('openSavingsAccount'),
+    memberProfileId: nidhiReference,
+    accountNumber: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{3,40}$/),
+    productCode: z.string().trim().min(2).max(40).default('SAV-STD'),
+    initialDeposit: nidhiMoney.default('0.00'),
+    chequeFacilityRequested: z.boolean().default(false),
+  }).strict(),
+  z.object({
+    command: z.literal('postSavingsDeposit'),
+    accountNumber: z.string().trim().min(3).max(40),
+    amount: nidhiMoney,
+    mode: z.enum(['CASH', 'BANK_TRANSFER', 'CHEQUE']).default('CASH'),
+    cleared: z.boolean().default(true),
+  }).strict(),
+  z.object({
+    command: z.literal('withdrawSavings'),
+    accountNumber: z.string().trim().min(3).max(40),
+    amount: nidhiMoney,
+    cashLimit: nidhiMoney.optional(),
+    mode: z.enum(['CASH', 'BANK_TRANSFER']).default('CASH'),
+  }).strict(),
+  z.object({
+    command: z.literal('creditSavingsInterest'),
+    accountNumber: z.string().trim().min(3).max(40),
+    businessDate: z.iso.date(),
+    qualifyingCap: nidhiMoney,
+    annualRatePct: nidhiMoney,
+    days: z.number().int().positive().max(366),
+  }).strict(),
+  z.object({
+    command: z.literal('freezeOrCloseSavingsAccount'),
+    accountNumber: z.string().trim().min(3).max(40),
+    action: z.enum(['FREEZE', 'UNFREEZE', 'CLOSE']),
+    reason: z.string().trim().min(3).max(255),
+    scope: z.enum(['DEBIT_ONLY', 'FULL']).optional(),
+    evidenceHash: nidhiEvidenceHash.optional(),
+  }).strict(),
 ]);
 
 const READ_COMMANDS = new Set(['quoteDeposit', 'listMaturities', 'getRdScheduleStatus']);
@@ -281,7 +326,7 @@ const MAKER_COMMANDS = new Set([
   'applyDeposit', 'quoteRdReceipt', 'quoteAccrualCorrection', 'quoteSettlement',
   'proposeDepositLimits', 'proposeDepositProduct', 'draftProductFromVersion',
   'proposeDepositProductRetirement', 'proposeLoanScheme', 'proposeLoanSchemeRetirement',
-  'proposeRdReschedule',
+  'proposeRdReschedule', 'openSavingsAccount', 'postSavingsDeposit',
 ]);
 
 function withNoStore(res: Response) {
@@ -519,6 +564,26 @@ export async function POST(request: Request) {
     }
     if (input.command === 'approveRdReschedule') {
       return withNoStore(ok(await approveRdReschedule(actor, input.approvalId)));
+    }
+    if (input.command === 'openSavingsAccount') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await openSavingsAccount(actor, rest)));
+    }
+    if (input.command === 'postSavingsDeposit') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await postSavingsDeposit(actor, rest)));
+    }
+    if (input.command === 'withdrawSavings') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await withdrawSavings(actor, rest)));
+    }
+    if (input.command === 'creditSavingsInterest') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await creditSavingsInterest(actor, rest)));
+    }
+    if (input.command === 'freezeOrCloseSavingsAccount') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await freezeOrCloseSavingsAccount(actor, rest)));
     }
     const { command: _cmd, ...renewRest } = input;
     void _cmd;

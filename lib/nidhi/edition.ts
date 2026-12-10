@@ -14,6 +14,9 @@ export const NIDHI_CUSTOMER_COMPLIANCE_PATH = '/nidhi/app/compliance';
 export const NIDHI_CUSTOMER_STAFF_PATH = '/nidhi/app/staff';
 export const NIDHI_CUSTOMER_COMPANY_PATH = '/nidhi/app/company';
 export const NIDHI_CUSTOMER_PROFILE_PATH = '/nidhi/app/profile';
+export const NIDHI_MEMBER_PORTAL_PATH = '/nidhi/member';
+export const NIDHI_MEMBER_PORTAL_LOGIN_PATH = '/nidhi/member/login';
+export const NIDHI_MEMBER_PORTAL_API_PATH = '/api/nidhi/member';
 export const NIDHI_LOGIN_PATH = '/nidhi/login';
 export const NIDHI_POLICY_PATH = '/nidhi/policy';
 export const NIDHI_OPERATIONS_PATH = '/nidhi/operations';
@@ -244,8 +247,12 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
     NIDHI_LOGIN_PATH,
     NIDHI_FORGOT_PASSWORD_PATH,
     NIDHI_RESET_PASSWORD_PATH,
+    NIDHI_MEMBER_PORTAL_PATH,
+    NIDHI_MEMBER_PORTAL_LOGIN_PATH,
+    NIDHI_MEMBER_PORTAL_API_PATH,
   ].includes(path)) ||
     (method === 'POST' && [
+      NIDHI_MEMBER_PORTAL_API_PATH,
       NIDHI_AUTH_RESET_COMMAND_PATH,
       NIDHI_CUSTOMER_MEMBERS_API_PATH,
       NIDHI_CUSTOMER_SHARES_API_PATH,
