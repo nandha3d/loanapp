@@ -504,3 +504,9 @@
 - **Verification**: Post-final-edit `typecheck` PASS (`0` errors); `i18n:check` PASS (`3,663` web keys); `test:nidhi-gates` PASS (`55/55`, including `nidhiWp23SavPort.test.ts` `1/1`); `test:calc` PASS (`185/185`); `test:ci` PASS (`6/6` journal); migrated MariaDB `127.0.0.1:3307` `test:ci:nidhi-wp23` PASS (`3/3`).
 - **Evidence & Traceability**: Created `docs/nidhicore-complete-release/evidence/WP23_SAV_PORT.md` and updated `acceptance-test-results.csv` (22 WP23 ACs), `completion-traceability.csv`, and `REQUIREMENT_COMPLETION_MATRIX.md`.
 - **Next**: Proceed to **WP24** (full regression, Docker build verification, Hostinger VPS isolated sandbox deployment pending user approval, live HTTPS smoke checks, individual demo credentials, `FINAL_GO_NO_GO.md`).
+
+### 2026-12-10 — WP24 Full Regression & Release Deliverables (`integration/nidhi-v4-customer-product`)
+- **Verification**: Full post-edit run PASS (`prisma validate`, `typecheck` 0 errors, `i18n:check` `3,663` keys, `test:nidhi-gates` `55/55`, `test:calc` `185/185`, `test:ci` `6/6` journal, and all WP15–WP23 migrated MariaDB suites on `127.0.0.1:3307`).
+- **Hostinger VPS Read Check**: Discovered running VPS ID `1731573` (`srv1731573.hstgr.cloud`, IPv4 `187.127.177.121`, Ubuntu 24.04).
+- **Deliverables**: Created `docs/nidhicore-complete-release/evidence/DEPLOYMENT_RUNBOOK.md`, `DEMO_CREDENTIALS_GUIDE.md`, and `FINAL_GO_NO_GO.md`.
+- **Pending User Approval**: Remote write/deploy to Hostinger VPS `1731573` (`187.127.177.121`) to issue live hosted demo URL, execute `AC-PLT-001-02` rollback drill, and generate individual client demo credentials.
