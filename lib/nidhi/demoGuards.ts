@@ -12,6 +12,7 @@ export const NIDHI_SAFE_READ_POST_ACTIONS = new Set([
   'screenMemberDuplicates',
   'listMaturities',
   'quoteDividend',
+  'getRdScheduleStatus',
 ]);
 
 export function isNidhiDemoMutationPermitted(

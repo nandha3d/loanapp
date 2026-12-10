@@ -3,8 +3,10 @@ import 'server-only';
 import prisma from '@/lib/db';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { calculateDepositPreview, depositCalendarDay, depositQuoteHash } from '@/lib/nidhi/deposits/calculation';
+import { listStoredFdCertificates } from '@/lib/nidhi/deposits/fdLifecycle';
 import { depositTerms } from '@/lib/nidhi/deposits/terms';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { listApprovedLoanSchemes } from '@/lib/nidhi/loanSchemes';
 import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 
 export type DepositScopeActor = {
@@ -20,7 +22,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
   const now = new Date();
   const reviewer = await resolveNidhiAuthorityRole(actor);
 
-  const [products, accounts, approvedMembers, corrections, settlements, contributions, activePolicyVersion, policyDecisions, bankLines, limits, productVersions] = await Promise.all([
+  const [products, accounts, approvedMembers, corrections, settlements, contributions, activePolicyVersion, policyDecisions, bankLines, limits, productVersions, fdCertificates, loanSchemes, pendingGov] = await Promise.all([
     prisma.nidhiDepositProductVersion.findMany({
       where: {
         ...scope,
@@ -133,7 +135,21 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       where: scope, orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }], take: 50,
       include: { product: { select: { code: true, kind: true } } },
     }),
+    listStoredFdCertificates(actor.tenantId),
+    listApprovedLoanSchemes(actor.tenantId),
+    prisma.accountingApproval.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        entityType: { in: ['nidhi_deposit_product_retire', 'nidhi_loan_scheme', 'nidhi_loan_scheme_retire', 'nidhi_rd_reschedule'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: { id: true, entityType: true, entityId: true, status: true, reviewNote: true },
+    }),
   ]);
+  const retiredDepositVersionIds = new Set(
+    pendingGov.filter((g) => g.entityType === 'nidhi_deposit_product_retire' && g.status === 'approved').map((g) => g.entityId),
+  );
 
   const activeFds = accounts.filter((a) => a.kind === 'FD' && a.status === 'active').length;
   const activeRds = accounts.filter((a) => a.kind === 'RD' && a.status === 'active').length;
@@ -226,6 +242,10 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       netPayable: s.netPayable.toFixed(2),
       reviewReason: s.reviewReason,
     })),
+    retiredDepositVersionIds: [...retiredDepositVersionIds],
+    fdCertificates,
+    loanSchemes,
+    pendingGovernance: pendingGov.filter((g) => g.status === 'pending'),
   };
 }
 
@@ -247,6 +267,16 @@ export async function quoteNidhiCustomerDeposit(
     include: { product: true },
   });
   if (!version) throw new Error('NIDHI_DEPOSIT_APPROVED_PRODUCT_REQUIRED');
+  const retired = await prisma.accountingApproval.findFirst({
+    where: {
+      tenantId: actor.tenantId,
+      entityType: 'nidhi_deposit_product_retire',
+      entityId: version.id,
+      status: 'approved',
+    },
+    select: { id: true },
+  });
+  if (retired) throw new Error('NIDHI_PRODUCT_RETIRED');
   const terms = depositTerms.parse(version.terms);
   const quote = calculateDepositPreview(terms, {
     openedOn: input.openedOn,
@@ -257,6 +287,8 @@ export async function quoteNidhiCustomerDeposit(
     productCode: version.product.code,
     kind: version.product.kind,
     versionId: version.id,
+    versionCode: version.versionCode,
+    expiresAt: `${input.openedOn}T23:59:59.999Z`,
     quoteHash: depositQuoteHash(version.id, quote),
     quoteOnlyDisclaimer: true as const,
     quote,

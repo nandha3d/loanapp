@@ -4,8 +4,90 @@ import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransacti
 import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import { requireCurrentPolicyVersion } from '../membership/members';
 import type { NidhiPolicyActor } from '../policyStore';
-import { calculateDepositPreview, depositCalendarDay, depositQuoteHash } from './calculation';
+import {
+  calculateDepositPreview,
+  depositCalendarDay,
+  depositQuoteHash,
+} from './calculation';
 import { DepositDecimal, depositKind, depositMonths, depositRate, depositTerms, validateDepositTerms } from './terms';
+
+const DEPOSIT_PRODUCT_RETIRE_ENTITY = 'nidhi_deposit_product_retire';
+
+export async function isDepositProductVersionRetiredInTx(
+  tx: Tx,
+  tenantId: string,
+  versionId: string,
+): Promise<boolean> {
+  const retired = await tx.accountingApproval.findFirst({
+    where: {
+      tenantId,
+      entityType: DEPOSIT_PRODUCT_RETIRE_ENTITY,
+      entityId: versionId,
+      status: 'approved',
+    },
+    select: { id: true },
+  });
+  return Boolean(retired);
+}
+
+const retireDepositProductSchema = z.object({
+  versionId: nidhiReference,
+  effectiveFrom: z.iso.date(),
+  reason: z.string().trim().min(3).max(255),
+  evidenceHash: nidhiEvidenceHash,
+}).strict();
+
+export function proposeDepositProductRetirement(
+  actor: Actor,
+  input: z.input<typeof retireDepositProductSchema>,
+) {
+  const parsed = retireDepositProductSchema.parse(input);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    await tx.nidhiDepositProductVersion.findFirstOrThrow({
+      where: { id: parsed.versionId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+      select: { id: true },
+    });
+    const approval = await tx.accountingApproval.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        entityType: DEPOSIT_PRODUCT_RETIRE_ENTITY,
+        entityId: parsed.versionId,
+        amount: 0,
+        approverRole: 'nidhi_policy_checker',
+        status: 'pending',
+        requestedById: actor.userId,
+        reviewNote: JSON.stringify(parsed),
+      },
+    });
+    return { approvalId: approval.id, versionId: parsed.versionId, status: approval.status };
+  });
+}
+
+export function approveDepositProductRetirement(actor: Actor, approvalId: string) {
+  const id = nidhiReference.parse(approvalId);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const req = await tx.accountingApproval.findFirst({
+      where: {
+        id,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        entityType: DEPOSIT_PRODUCT_RETIRE_ENTITY,
+        approverRole: 'nidhi_policy_checker',
+      },
+    });
+    if (!req || req.requestedById === actor.userId) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    if (req.status !== 'pending') throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
+    await tx.accountingApproval.update({
+      where: { id: req.id },
+      data: { status: 'approved', approvedById: actor.userId, reviewedAt: new Date() },
+    });
+    return { approvalId: req.id, versionId: req.entityId, status: 'retired' as const };
+  });
+}
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -141,11 +223,22 @@ export async function quoteNidhiDepositInTx(
   });
   if (versions.length !== 1) throw new Error('NIDHI_DEPOSIT_APPROVED_PRODUCT_REQUIRED');
   const [version] = versions;
+  if (await isDepositProductVersionRetiredInTx(tx, tenantId, version.id)) {
+    throw new Error('NIDHI_PRODUCT_RETIRED');
+  }
   const terms = depositTerms.parse(version.terms);
   const kind = depositKind.parse(version.product.kind);
   validateDepositTerms(kind, terms, limits);
   const quote = calculateDepositPreview(terms, input);
-  return { kind, terms, versionId: version.id, quote, quoteHash: depositQuoteHash(version.id, quote) };
+  return {
+    kind,
+    terms,
+    versionId: version.id,
+    versionCode: version.versionCode,
+    expiresAt: `${input.openedOn}T23:59:59.999Z`,
+    quote,
+    quoteHash: depositQuoteHash(version.id, quote),
+  };
 }
 
 export function quoteNidhiDeposit(actor: Actor, productCode: string, input: Parameters<typeof calculateDepositPreview>[1]) {

@@ -16,15 +16,40 @@ import {
   executeNidhiAccrualCorrection,
   quoteNidhiAccrualCorrection,
 } from '@/lib/nidhi/deposits/accrualCorrections';
+import {
+  issueOrReprintFdCertificate,
+  placeFdLien,
+  rejectNidhiSettlement,
+  releaseFdLien,
+  substituteFdLienCollateral,
+} from '@/lib/nidhi/deposits/fdLifecycle';
+import {
+  fdLienOperationSchema,
+  loanSchemeInputSchema,
+  rdRescheduleSchema,
+  rejectSettlementSchema,
+} from '@/lib/nidhi/deposits/productLifecycleRules';
 import { listNidhiMaturities, nidhiMaturityFilters } from '@/lib/nidhi/deposits/maturities';
 import {
-  approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsInputSchema, depositProductVersionInputSchema,
+  approveNidhiDepositLimits, approveNidhiDepositProduct,
+  approveDepositProductRetirement,
+  depositLimitsInputSchema, depositProductVersionInputSchema,
   proposeNidhiDepositLimits, proposeNidhiDepositProduct,
+  proposeDepositProductRetirement,
 } from '@/lib/nidhi/deposits/products';
 import {
+  approveRdReschedule,
+  getRdScheduleStatus,
   postNidhiRecurringReceipt,
+  proposeRdReschedule,
   quoteNidhiRecurringReceipt,
 } from '@/lib/nidhi/deposits/recurring';
+import {
+  approveLoanSchemeRetirement,
+  approveNidhiLoanScheme,
+  proposeLoanSchemeRetirement,
+  proposeNidhiLoanScheme,
+} from '@/lib/nidhi/loanSchemes';
 import {
   executeNidhiDepositRenewal,
   executeNidhiSettlement,
@@ -176,12 +201,87 @@ const commandSchema = z.discriminatedUnion('command', [
     query: z.string().trim().max(100).optional(),
     cursor: nidhiMaturityFilters.shape.cursor.optional(),
   }).strict(),
+  z.object({
+    command: z.literal('proposeDepositProductRetirement'),
+    versionId: nidhiReference,
+    effectiveFrom: z.iso.date(),
+    reason: z.string().trim().min(3).max(255),
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
+  z.object({
+    command: z.literal('approveDepositProductRetirement'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('proposeLoanScheme'),
+    scheme: loanSchemeInputSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('approveLoanScheme'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('proposeLoanSchemeRetirement'),
+    schemeId: nidhiReference,
+    reason: z.string().trim().min(3).max(255),
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
+  z.object({
+    command: z.literal('approveLoanSchemeRetirement'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('issueOrReprintFdCertificate'),
+    accountId: nidhiReference,
+    mode: z.enum(['ISSUE', 'REPRINT', 'AMEND']).default('ISSUE'),
+    amendmentReason: z.string().trim().min(3).max(255).optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('placeFdLien'),
+    ...fdLienOperationSchema.shape,
+  }).strict(),
+  z.object({
+    command: z.literal('releaseFdLien'),
+    accountId: nidhiReference,
+    referenceId: nidhiReference,
+    reason: z.string().trim().min(3).max(255),
+    substitutionRef: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('substituteFdLien'),
+    fromAccountId: nidhiReference,
+    toAccountId: nidhiReference,
+    referenceId: nidhiReference,
+    reason: z.string().trim().min(3).max(255),
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
+  z.object({
+    command: z.literal('rejectSettlement'),
+    ...rejectSettlementSchema.shape,
+  }).strict(),
+  z.object({
+    command: z.literal('getRdScheduleStatus'),
+    accountId: nidhiReference,
+    businessDate: z.iso.date(),
+    graceDays: z.number().int().min(0).max(60).optional(),
+    lateFeeRatePct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/).optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('proposeRdReschedule'),
+    ...rdRescheduleSchema.shape,
+  }).strict(),
+  z.object({
+    command: z.literal('approveRdReschedule'),
+    approvalId: nidhiReference,
+  }).strict(),
 ]);
 
-const READ_COMMANDS = new Set(['quoteDeposit', 'listMaturities']);
+const READ_COMMANDS = new Set(['quoteDeposit', 'listMaturities', 'getRdScheduleStatus']);
 const MAKER_COMMANDS = new Set([
   'applyDeposit', 'quoteRdReceipt', 'quoteAccrualCorrection', 'quoteSettlement',
   'proposeDepositLimits', 'proposeDepositProduct', 'draftProductFromVersion',
+  'proposeDepositProductRetirement', 'proposeLoanScheme', 'proposeLoanSchemeRetirement',
+  'proposeRdReschedule',
 ]);
 
 function withNoStore(res: Response) {
@@ -361,6 +461,64 @@ export async function POST(request: Request) {
       void _cmd;
       const res = await settleNidhiUnclaimedMaturity(actor, matrix, rest);
       return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
+    }
+    if (input.command === 'proposeDepositProductRetirement') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await proposeDepositProductRetirement(actor, rest)));
+    }
+    if (input.command === 'approveDepositProductRetirement') {
+      return withNoStore(ok(await approveDepositProductRetirement(actor, input.approvalId)));
+    }
+    if (input.command === 'proposeLoanScheme') {
+      return withNoStore(ok(await proposeNidhiLoanScheme(actor, input.scheme)));
+    }
+    if (input.command === 'approveLoanScheme') {
+      return withNoStore(ok(await approveNidhiLoanScheme(actor, input.approvalId)));
+    }
+    if (input.command === 'proposeLoanSchemeRetirement') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await proposeLoanSchemeRetirement(actor, rest)));
+    }
+    if (input.command === 'approveLoanSchemeRetirement') {
+      return withNoStore(ok(await approveLoanSchemeRetirement(actor, input.approvalId)));
+    }
+    if (input.command === 'issueOrReprintFdCertificate') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await issueOrReprintFdCertificate(actor, rest)));
+    }
+    if (input.command === 'placeFdLien') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await placeFdLien(actor, rest)));
+    }
+    if (input.command === 'releaseFdLien') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await releaseFdLien(actor, rest)));
+    }
+    if (input.command === 'substituteFdLien') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await substituteFdLienCollateral(actor, rest)));
+    }
+    if (input.command === 'rejectSettlement') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await rejectNidhiSettlement(actor, rest)));
+    }
+    if (input.command === 'getRdScheduleStatus') {
+      return withNoStore(ok(await getRdScheduleStatus(actor, input.accountId, input.businessDate, input.graceDays, input.lateFeeRatePct)));
+    }
+    if (input.command === 'proposeRdReschedule') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await proposeRdReschedule(actor, rest)));
+    }
+    if (input.command === 'approveRdReschedule') {
+      return withNoStore(ok(await approveRdReschedule(actor, input.approvalId)));
     }
     const { command: _cmd, ...renewRest } = input;
     void _cmd;

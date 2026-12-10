@@ -10,6 +10,10 @@ import { nidhiMoney, nidhiReference } from '../approvalIntent';
 import { requireNidhiDepositShareEligibility } from '../membership/members';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { assertNidhiDepositCapacity, contractedDepositQuote, recheckNidhiDepositApplication, scopedDepositAccount } from './accounts';
+import {
+  evaluateRdInstallmentStatus,
+  rdRescheduleSchema,
+} from './productLifecycleRules';
 import { DepositDecimal } from './terms';
 
 type Tx = Prisma.TransactionClient;
@@ -168,5 +172,123 @@ export function readNidhiRecurringSchedule(actor: Actor, id: string) {
     return (await remainingSchedule(tx, actor, id)).map(({ remaining, ...row }) => ({
       ...row, dueDate: row.dueDate.toISOString().slice(0, 10), remaining: remaining.toFixed(2),
     }));
+  });
+}
+
+export function getRdScheduleStatus(actor: Actor, accountId: string, businessDateIso: string, graceDays = 0, lateFeeRatePct = '0') {
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
+    const account = await scopedDepositAccount(tx, actor, accountId);
+    if (account.kind !== 'RD') throw new Error('NIDHI_RD_RECEIPT_STATE');
+    const [rows, approvedReschedules] = await Promise.all([
+      remainingSchedule(tx, actor, accountId),
+      tx.accountingApproval.findMany({
+        where: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          branchId: actor.branchId,
+          entityType: 'nidhi_rd_reschedule',
+          entityId: accountId,
+          status: 'approved',
+        },
+        select: { reviewNote: true },
+      }),
+    ]);
+    const totalShiftDays = approvedReschedules.reduce((sum, item) => {
+      try {
+        const parsed = rdRescheduleSchema.safeParse(JSON.parse(item.reviewNote ?? '{}'));
+        return sum + (parsed.success ? parsed.data.shiftDays : 0);
+      } catch {
+        return sum;
+      }
+    }, 0);
+    return rows.map((row) => {
+      const effectiveDate = row.remaining.gt(0) && totalShiftDays > 0
+        ? new Date(row.dueDate.getTime() + totalShiftDays * 86_400_000)
+        : row.dueDate;
+      const dueDate = effectiveDate.toISOString().slice(0, 10);
+      const paidAmount = new DepositDecimal(row.amount).minus(row.remaining).toFixed(2);
+      const evaluated = evaluateRdInstallmentStatus({
+        dueDateIso: dueDate,
+        amount: row.amount,
+        paidAmount,
+        businessDateIso,
+        graceDays,
+        lateFeeRatePct,
+      });
+      return {
+        id: row.id,
+        sequence: row.sequence,
+        dueDate,
+        scheduledAmount: row.amount,
+        paidAmount,
+        remainingAmount: row.remaining.toFixed(2),
+        ...evaluated,
+      };
+    });
+  });
+}
+
+export function proposeRdReschedule(actor: Actor, input: z.input<typeof rdRescheduleSchema>) {
+  const parsed = rdRescheduleSchema.parse(input);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const account = await scopedDepositAccount(tx, actor, parsed.accountId);
+    if (account.kind !== 'RD' || !['funding_pending', 'active'].includes(account.status)) {
+      throw new Error('NIDHI_RD_RECEIPT_STATE');
+    }
+    const approval = await tx.accountingApproval.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        entityType: 'nidhi_rd_reschedule',
+        entityId: account.id,
+        amount: 0,
+        approverRole: 'nidhi_policy_checker',
+        status: 'pending',
+        requestedById: actor.userId,
+        reviewNote: JSON.stringify(parsed),
+      },
+    });
+    return { approvalId: approval.id, status: approval.status, ...parsed };
+  });
+}
+
+export function approveRdReschedule(actor: Actor, approvalId: string) {
+  const id = nidhiReference.parse(approvalId);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const req = await tx.accountingApproval.findFirst({
+      where: {
+        id,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        entityType: 'nidhi_rd_reschedule',
+        approverRole: 'nidhi_policy_checker',
+      },
+    });
+    if (!req || req.requestedById === actor.userId) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    if (req.status !== 'pending') throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
+    const parsed = rdRescheduleSchema.parse(JSON.parse(req.reviewNote ?? '{}'));
+
+    const schedule = await remainingSchedule(tx, actor, parsed.accountId);
+    const shiftedCount = schedule.filter((row) => row.remaining.gt(0)).length;
+    await tx.accountingApproval.update({
+      where: { id: req.id },
+      data: { status: 'approved', approvedById: actor.userId, reviewedAt: new Date() },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_rd_rescheduled',
+        entityType: 'nidhi_deposit_account',
+        entityId: parsed.accountId,
+        newValue: JSON.stringify({ ...parsed, shiftedCount }),
+      },
+    });
+    return { approvalId: req.id, accountId: parsed.accountId, shiftedCount };
   });
 }

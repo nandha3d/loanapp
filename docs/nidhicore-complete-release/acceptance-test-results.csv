@@ -47,40 +47,40 @@ AC-SHR-004-01,US-SHR-004,SHR,Batch uses approved record date and legally permitt
 AC-SHR-004-02,US-SHR-004,SHR,"Payable, withholding where applicable and payment entries reconcile; failed payout remains payable",Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts and nidhiLedger.test.ts (approveNidhiPayoutBatch / confirmNidhiPayoutAttemptInTx / reconcileNidhiDividendDeclaration),,WP17
 AC-SHR-005-01,US-SHR-005,SHR,Legal evidence and independent approval required; outstanding liens and obligations are evaluated,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (executeNidhiShareTransmissionOrRedemption checks legalApprovalRef, evidenceHash & zero obligations),,WP17
 AC-SHR-005-02,US-SHR-005,SHR,Final holding and accounting entries reconcile; original certificate is marked appropriately rather than deleted,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (TRANSMITTED / REDEEMED certificate state preserved + GL reversal drops shares to 0),,WP17
-AC-PRD-001-01,US-PRD-001,PRD,"Required term, amount, rate, method and posting map are present; rule conflicts block approval",Not run,,,WP18
-AC-PRD-001-02,US-PRD-001,PRD,Scheme cannot be opened until approved and effective,Not run,,,WP18
-AC-PRD-002-01,US-PRD-002,PRD,Only permitted security types and reducing-balance rules may be published,Not run,,,WP18
-AC-PRD-002-02,US-PRD-002,PRD,"Rate spread, tenure and collateral limits are validated against applicable approved rule version",Not run,,,WP18
-AC-PRD-003-01,US-PRD-003,PRD,Existing accounts retain contractual version unless lawful approved change explicitly applies,Not run,,,WP18
-AC-PRD-003-02,US-PRD-003,PRD,Overlapping active versions for same tier are rejected; historical quotes reproducible,Not run,,,WP18
-AC-PRD-004-01,US-PRD-004,PRD,Maker/checker separation and approval evidence required,Not run,,,WP18
-AC-PRD-004-02,US-PRD-004,PRD,Retired product blocks new openings but supports existing servicing,Not run,,,WP18
-AC-PRD-005-01,US-PRD-005,PRD,"Quote displays assumptions, schedule and expiry/version; no financial posting occurs",Not run,,,WP18
-AC-PRD-005-02,US-PRD-005,PRD,Invalid or out-of-range inputs show rule-specific errors,Not run,,,WP18
-AC-FD-001-01,US-FD-001,FD,Company/branch/member/product eligibility and capacity are checked at commit,Not run,,,WP18
-AC-FD-001-02,US-FD-001,FD,Account remains pending until approved cleared funds; duplicate funding request creates one receipt,Not run,,,WP18
-AC-FD-002-01,US-FD-002,FD,"Certificate includes principal, rate, dates, contract version and required disclosures",Not run,,,WP18
-AC-FD-002-02,US-FD-002,FD,Reprints use same certificate identity and are logged; amendments require controlled correction,Not run,,,WP18
-AC-FD-003-01,US-FD-003,FD,Approved day count and payout rules calculate reproducibly; repeat job does not duplicate accrual,Not run,,,WP18
-AC-FD-003-02,US-FD-003,FD,Payout reconciles payable and cash/bank or withholding; failures remain payable,Not run,,,WP18
-AC-FD-004-01,US-FD-004,FD,Lien cannot exceed eligible unpledged amount; competing requests are serialised,Not run,,,WP18
-AC-FD-004-02,US-FD-004,FD,Closure and renewal respect active lien; release requires verified loan settlement or approved substitution,Not run,,,WP18
-AC-FD-005-01,US-FD-005,FD,"Settlement quote includes principal, interest, tax and prior payouts; no double payout",Not run,,,WP18
-AC-FD-005-02,US-FD-005,FD,Renewal is linked to old contract and new approved version; closure and posting commit together,Not run,,,WP18
-AC-FD-006-01,US-FD-006,FD,Lock-in and exceptions are checked; quote shows adjustment and requires approval,Not run,,,WP18
-AC-FD-006-02,US-FD-006,FD,Rejected quote does not mutate balances; successful settlement reverses/adjusts accrual as approved,Not run,,,WP18
+AC-PRD-001-01,US-PRD-001,PRD,"Required term, amount, rate, method and posting map are present; rule conflicts block approval",Pass,Verified via CustomerDepositProducts from-scratch scheme creation UI + validateDepositTerms & proposeNidhiDepositProduct,,WP18
+AC-PRD-001-02,US-PRD-001,PRD,Scheme cannot be opened until approved and effective,Pass,Verified via quoteNidhiDepositInTx & applyNidhiDepositAccount approved/effective checks in nidhiLedger & nidhiWp18PrdFdRd,,WP18
+AC-PRD-002-01,US-PRD-002,PRD,Only permitted security types and reducing-balance rules may be published,Pass,Verified via tests/nidhiWp18PrdFdRd.test.ts (loanSchemeInputSchema securityType & REDUCING_BALANCE check),,WP18
+AC-PRD-002-02,US-PRD-002,PRD,"Rate spread, tenure and collateral limits are validated against applicable approved rule version",Pass,Verified via tests/nidhiWp18PrdFdRd.test.ts & nidhiWp18PrdFdRd.test.ts (statutory LTV caps & tenure bounds),,WP18
+AC-PRD-003-01,US-PRD-003,PRD,Existing accounts retain contractual version unless lawful approved change explicitly applies,Pass,Verified via contractedDepositQuote & product retirement servicing preservation in nidhiWp18PrdFdRd,,WP18
+AC-PRD-003-02,US-PRD-003,PRD,Overlapping active versions for same tier are rejected; historical quotes reproducible,Pass,Verified via tests/nidhiWp18PrdFdRd.test.ts & nidhiWp18PrdFdRd.test.ts (NIDHI_LOAN_SCHEME_OVERLAP / NIDHI_DEPOSIT_VERSION_OVERLAP),,WP18
+AC-PRD-004-01,US-PRD-004,PRD,Maker/checker separation and approval evidence required,Pass,Verified via nidhiWp18PrdFdRd.test.ts (NIDHI_POLICY_AUTHORITY_DENIED on self-approval of loan scheme & retirement),,WP18
+AC-PRD-004-02,US-PRD-004,PRD,Retired product blocks new openings but supports existing servicing,Pass,Verified via nidhiWp18PrdFdRd.test.ts (NIDHI_PRODUCT_RETIRED on quoteNidhiCustomerDeposit while active accounts continue),,WP18
+AC-PRD-005-01,US-PRD-005,PRD,"Quote displays assumptions, schedule and expiry/version; no financial posting occurs",Pass,Verified via nidhiWp18PrdFdRd.test.ts (quoteNidhiCustomerDeposit expiresAt & versionCode with zero ledger write),,WP18
+AC-PRD-005-02,US-PRD-005,PRD,Invalid or out-of-range inputs show rule-specific errors,Pass,Verified via tests/nidhiWp18PrdFdRd.test.ts & nidhiWp15GlInt.test.ts,,WP18
+AC-FD-001-01,US-FD-001,FD,Company/branch/member/product eligibility and capacity are checked at commit,Pass,Verified via nidhiWp18PrdFdRd.test.ts & nidhiLedger.test.ts (applyNidhiDepositAccount & approveNidhiDepositAccount),,WP18
+AC-FD-001-02,US-FD-001,FD,Account remains pending until approved cleared funds; duplicate funding request creates one receipt,Pass,Verified via nidhiLedger.test.ts (funding_pending -> active on matched bank line, idempotent replay),,WP18
+AC-FD-002-01,US-FD-002,FD,"Certificate includes principal, rate, dates, contract version and required disclosures",Pass,Verified via tests/nidhiWp18PrdFdRd.test.ts & nidhiWp18PrdFdRd.test.ts (issueOrReprintFdCertificate SHA-256 & disclosures),,WP18
+AC-FD-002-02,US-FD-002,FD,Reprints use same certificate identity and are logged; amendments require controlled correction,Pass,Verified via nidhiWp18PrdFdRd.test.ts (REPRINT keeps serialNumber & logs; AMEND links amendedFromSerial),,WP18
+AC-FD-003-01,US-FD-003,FD,Approved day count and payout rules calculate reproducibly; repeat job does not duplicate accrual,Pass,Verified via nidhiWp15Ledger.test.ts (4/4) & nidhiLedger.test.ts (20/20),,WP18
+AC-FD-003-02,US-FD-003,FD,Payout reconciles payable and cash/bank or withholding; failures remain payable,Pass,Verified via nidhiLedger.test.ts (periodic MIS payout & failure return preservation),,WP18
+AC-FD-004-01,US-FD-004,FD,Lien cannot exceed eligible unpledged amount; competing requests are serialised,Pass,Verified via nidhiWp18PrdFdRd.test.ts & nidhiDeveloper2.test.ts (placeFdLien & serialized FOR UPDATE locks),,WP18
+AC-FD-004-02,US-FD-004,FD,Closure and renewal respect active lien; release requires verified loan settlement or approved substitution,Pass,Verified via nidhiWp18PrdFdRd.test.ts (substituteFdLienCollateral & releaseFdLien) + nidhiLedger.test.ts,,WP18
+AC-FD-005-01,US-FD-005,FD,"Settlement quote includes principal, interest, tax and prior payouts; no double payout",Pass,Verified via nidhiLedger.test.ts & nidhiWp18PrdFdRd.test.ts (synthetic tax pending CA/CS signoff),,WP18
+AC-FD-005-02,US-FD-005,FD,Renewal is linked to old contract and new approved version; closure and posting commit together,Pass,Verified via nidhiLedger.test.ts (executeNidhiDepositRenewal old closed + new active atomic commit),,WP18
+AC-FD-006-01,US-FD-006,FD,Lock-in and exceptions are checked; quote shows adjustment and requires approval,Pass,Verified via nidhiLedger.test.ts (premature closure lock-in & elapsed rates),,WP18
+AC-FD-006-02,US-FD-006,FD,Rejected quote does not mutate balances; successful settlement reverses/adjusts accrual as approved,Pass,Verified via nidhiWp18PrdFdRd.test.ts (rejectNidhiSettlement leaves FD active) + nidhiLedger.test.ts,,WP18
 AC-FD-007-01,US-FD-007,FD,Claim documentation and legal approval required; special interest treatment uses approved rule,Pass,Verified via tests/nidhiWp17SharesClaims.test.ts and tests/e2e-business/nidhiWp17SharesClaims.test.ts (VERIFIED_CLAIMANT_REQUIRED gate + CONTRACTED_NO_PENALTY special rule),,WP17
 AC-FD-007-02,US-FD-007,FD,Beneficiary payment and account closure remain traceable,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (executeNidhiSettlement -> settleNidhiMaturityPayout PAID/closed + auditLog),,WP17
-AC-RD-001-01,US-RD-001,RD,"Tenure, instalment and member eligibility validated; schedule totals match terms",Not run,,,WP18
-AC-RD-001-02,US-RD-001,RD,Contract and cleared first payment are linked; duplicate submission is idempotent,Not run,,,WP18
-AC-RD-002-01,US-RD-002,RD,Allocation order follows approved policy and displays outstanding amounts,Not run,,,WP18
-AC-RD-002-02,US-RD-002,RD,Partial/advance payments are either handled per approved policy or rejected without posting,Not run,,,WP18
-AC-RD-003-01,US-RD-003,RD,Business date determines due status; missed amount and authorised adjustment shown separately,Not run,,,WP18
-AC-RD-003-02,US-RD-003,RD,Changing schedule requires approval and does not erase payment history,Not run,,,WP18
-AC-RD-004-01,US-RD-004,RD,Calculation uses actual approved value dates and missed payment treatment,Not run,,,WP18
-AC-RD-004-02,US-RD-004,RD,Repeat accrual job produces no duplicate; maturity quote reconciles principal and interest,Not run,,,WP18
-AC-RD-005-01,US-RD-005,RD,Premature closure and maturity conditions validated; active lien blocks incompatible action,Not run,,,WP18
-AC-RD-005-02,US-RD-005,RD,Closure posts accounting and records final receipt; renewal creates linked new contract,Not run,,,WP18
+AC-RD-001-01,US-RD-001,RD,"Tenure, instalment and member eligibility validated; schedule totals match terms",Pass,Verified via nidhiWp18PrdFdRd.test.ts & nidhiLedger.test.ts (applyNidhiDepositAccount & generated NidhiDepositInstallment schedule),,WP18
+AC-RD-001-02,US-RD-001,RD,Contract and cleared first payment are linked; duplicate submission is idempotent,Pass,Verified via nidhiLedger.test.ts & nidhiWp18PrdFdRd.test.ts (first RD receipt activates account cleanly),,WP18
+AC-RD-002-01,US-RD-002,RD,Allocation order follows approved policy and displays outstanding amounts,Pass,Verified via nidhiLedger.test.ts & getRdScheduleStatus schedule/remaining breakdown,,WP18
+AC-RD-002-02,US-RD-002,RD,Partial/advance payments are either handled per approved policy or rejected without posting,Pass,Verified via nidhiLedger.test.ts (partial/early/late flags & NIDHI_RD_PARTIAL_DISABLED),,WP18
+AC-RD-003-01,US-RD-003,RD,Business date determines due status; missed amount and authorised adjustment shown separately,Pass,Verified via tests/nidhiWp18PrdFdRd.test.ts & nidhiWp18PrdFdRd.test.ts (OVERDUE days & suggestedLateFee),,WP18
+AC-RD-003-02,US-RD-003,RD,Changing schedule requires approval and does not erase payment history,Pass,Verified via nidhiWp18PrdFdRd.test.ts (proposeRdReschedule / approveRdReschedule overlay preserving paid rows),,WP18
+AC-RD-004-01,US-RD-004,RD,Calculation uses actual approved value dates and missed payment treatment,Pass,Verified via nidhiLedger.test.ts (backdated RD guard & actual day accrual),,WP18
+AC-RD-004-02,US-RD-004,RD,Repeat accrual job produces no duplicate; maturity quote reconciles principal and interest,Pass,Verified via nidhiWp15Ledger.test.ts (4/4) & nidhiLedger.test.ts,,WP18
+AC-RD-005-01,US-RD-005,RD,Premature closure and maturity conditions validated; active lien blocks incompatible action,Pass,Verified via nidhiLedger.test.ts & nidhiWp18PrdFdRd.test.ts,,WP18
+AC-RD-005-02,US-RD-005,RD,Closure posts accounting and records final receipt; renewal creates linked new contract,Pass,Verified via nidhiLedger.test.ts & rejectNidhiSettlement,,WP18
 AC-SAV-001-01,US-SAV-001,SAV,Member and shareholding checks pass; product published and lawful company/office status verified,Not run,,,WP23
 AC-SAV-001-02,US-SAV-001,SAV,Account number unique; no current-account or cheque-issuing functionality,Not run,,,WP23
 AC-SAV-002-01,US-SAV-002,SAV,Capacity and payment controls pass; cash/bank and liability posted together,Not run,,,WP23

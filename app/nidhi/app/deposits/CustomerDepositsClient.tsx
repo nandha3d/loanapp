@@ -17,10 +17,14 @@ import type { NidhiMaturityRow } from '@/lib/nidhi/deposits/maturities';
 import { NIDHI_CUSTOMER_DEPOSITS_API_PATH } from '@/lib/nidhi/edition';
 import CustomerDepositProducts from './CustomerDepositProducts';
 import CustomerAccrualCorrections from './CustomerAccrualCorrections';
+import CustomerDepositLifecyclePanel from './CustomerDepositLifecyclePanel';
 
 const subscribeToHydration = () => () => {};
 
-type DepositsData = Pick<Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>, 'limits' | 'productVersions'> & {
+type DepositsData = Pick<
+  Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>,
+  'limits' | 'productVersions' | 'retiredDepositVersionIds' | 'loanSchemes' | 'pendingGovernance' | 'fdCertificates'
+> & {
   summary: {
     activeFds: number;
     activeRds: number;
@@ -156,7 +160,7 @@ export default function CustomerDepositsClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<'accounts' | 'maturity' | 'products' | 'accruals' | 'policy'>('accounts');
+  const [activeTab, setActiveTab] = useState<'accounts' | 'maturity' | 'lifecycle' | 'products' | 'accruals' | 'policy'>('accounts');
   const [openDepositDrawer, setOpenDepositDrawer] = useState(false);
   const [kindFilter, setKindFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -343,6 +347,7 @@ export default function CustomerDepositsClient({
         tabs={[
           { id: 'accounts', label: copy.deposits, count: data.accounts.length, icon: 'savings' },
           { id: 'maturity', label: copy.customerMaturityPayoutDate, count: data.settlements.length, icon: 'event_available' },
+          { id: 'lifecycle', label: copy.customerFdCertificatesTitle, count: data.fdCertificates.length, icon: 'workspace_premium' },
           { id: 'products', label: copy.customerApprovedProducts, count: data.products.length, icon: 'inventory_2' },
           { id: 'accruals', label: copy.accrualCorrections, count: data.corrections.length, icon: 'tune' },
           { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
@@ -892,6 +897,18 @@ export default function CustomerDepositsClient({
         </section>
       )}
 
+      {activeTab === 'lifecycle' && (
+        <CustomerDepositLifecyclePanel
+          copy={copy}
+          busy={busy}
+          ready={ready}
+          businessDate={businessDate}
+          reviewerRole={reviewerRole}
+          data={data}
+          sendDepositCommand={sendDepositCommand}
+        />
+      )}
+
       {activeTab === 'accruals' && (
       <section className="card workspace-panel" aria-labelledby="customer-deposit-contributions-title">
           <div className="card-header">
@@ -1210,6 +1227,18 @@ export default function CustomerDepositsClient({
           </table>
         </div>
       </section>
+      )}
+
+      {activeTab === 'lifecycle' && (
+        <CustomerDepositLifecyclePanel
+          copy={copy}
+          busy={busy}
+          ready={ready}
+          businessDate={businessDate}
+          reviewerRole={reviewerRole}
+          data={data}
+          sendDepositCommand={sendDepositCommand}
+        />
       )}
 
       {activeTab === 'accruals' && (
