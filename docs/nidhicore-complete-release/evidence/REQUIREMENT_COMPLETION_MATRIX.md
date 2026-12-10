@@ -1,0 +1,58 @@
+# NidhiCore Finance — Requirement Completion Matrix
+
+**Baseline SHA:** `d63679d7783c584ee67fd0490bbf566d096d817c` (`cfc571ee` docs)  
+**Scope:** D2 (`CORE` + `D0/CORE` + `OPTIONAL` `SAV` & `PORT`)  
+**Total User Stories:** `129` | **Total Acceptance Criteria:** `258`  
+**CA/CS Status:** Synthetic calculation and statutory vectors used where external CA/CS sign-off is pending (`pending CA/CS signature`).
+
+## Links to Detailed Registers
+- [Working 129-story traceability CSV](../completion-traceability.csv)
+- [258 acceptance test result register CSV](../acceptance-test-results.csv)
+- [Original requirements backlog (unchanged)](../original-requirements-backlog.csv)
+- [Original acceptance tests (unchanged)](../original-acceptance-tests.csv)
+- [WP00 Baseline Audit & Defect Register](WP00_BASELINE_AUDIT.md)
+
+## Module Completion Summary (Recomputed from CSV)
+
+| Module | Name | Scope | Stories | Implemented-unverified-AC | Partial | Missing | Target WP(s) | Status |
+|---|---|---|---|---|---|---|---|---|
+| ORG | Organisation & branches | CORE | 6 | 0 | 5 | 1 | WP16 | Audited |
+| SEC | Identity, roles & approvals | D0/CORE | 6 | 0 | 6 | 0 | WP14, WP16 | Audited |
+| MEM | Membership, KYC & nominees | CORE | 7 | 0 | 6 | 1 | WP16, WP17 | Audited |
+| SHR | Shares & dividends | CORE | 5 | 0 | 4 | 1 | WP17 | Audited |
+| PRD | Financial product configuration | CORE | 5 | 0 | 5 | 0 | WP18 | Audited |
+| FD | Fixed deposits | CORE | 7 | 1 | 5 | 1 | WP17, WP18 | Audited |
+| RD | Recurring deposits | CORE | 5 | 2 | 3 | 0 | WP18 | Audited |
+| SAV | Member savings deposits | OPTIONAL (D2) | 5 | 0 | 0 | 5 | WP23 | Audited |
+| LON | Secured loan origination & servicing | CORE | 7 | 1 | 5 | 1 | WP19 | Audited |
+| COL | Collateral valuation, pledge & custody | CORE | 7 | 0 | 3 | 4 | WP19 | Audited |
+| PAY | Collections, receipts & payments | CORE | 6 | 0 | 6 | 0 | WP20 | Audited |
+| TEL | Cashier, vault & day closing | CORE | 5 | 0 | 4 | 1 | WP20 | Audited |
+| GL | General ledger & financial accounting | CORE | 7 | 2 | 4 | 1 | WP15 | Audited |
+| INT | Interest, schedules & tax | CORE | 6 | 0 | 4 | 2 | WP15 | Audited |
+| REG | Regulatory controls & statutory compliance | CORE | 7 | 0 | 6 | 1 | WP22 | Audited |
+| REC | Arrears, classification & recovery | CORE | 5 | 0 | 4 | 1 | WP21 | Audited |
+| BNK | Banking & reconciliation | CORE | 5 | 0 | 3 | 2 | WP20 | Audited |
+| DOC | Documents, templates & notifications | CORE | 5 | 0 | 4 | 1 | WP22 | Audited |
+| RPT | Reports, dashboards & exports | CORE | 5 | 0 | 5 | 0 | WP21 | Audited |
+| PORT | Member portal & branch employee experience | OPTIONAL/CORE (D2) | 6 | 0 | 1 | 5 | WP23 | Audited |
+| AUD | Audit, security & privacy | D0/CORE | 5 | 0 | 4 | 1 | WP14, WP22 | Audited |
+| PLT | Platform, integrations & reliability | D0/CORE | 7 | 0 | 7 | 0 | WP14, WP22 | Audited |
+| **TOTAL** | **All 22 Modules** | **D2** | **129** | **6** | **94** | **29** | **WP14–WP24** | **WP00 Audited** |
+
+## Work Package Progress
+
+| WP | Focus | Stories | Acceptance Criteria | Status | Evidence |
+|---|---|---|---|---|---|
+| WP00 | Baseline gates & 129-story audit | 129 audited | 258 registered | Complete | [WP00_BASELINE_AUDIT.md](WP00_BASELINE_AUDIT.md) |
+| WP14 | Hosted demo foundation | 9 | 18 | Pending | — |
+| WP15 | Financial rules & ledger (GL, INT) | 13 | 26 | Pending | — |
+| WP16 | Company, people & approvals (ORG, SEC, MEM) | 14 | 28 | Pending | — |
+| WP17 | Shares & exceptional claims (SHR, MEM, FD) | 7 | 14 | Pending | — |
+| WP18 | Deposits & schemes (PRD, FD, RD) | 16 | 32 | Pending | — |
+| WP19 | Secured lending & collateral (LON, COL) | 14 | 28 | Pending | — |
+| WP20 | Cash & banking (PAY, TEL, BNK) | 16 | 32 | Pending | — |
+| WP21 | Arrears & reports (REC, RPT) | 10 | 20 | Pending | — |
+| WP22 | Compliance, documents & audit (REG, DOC, AUD, PLT) | 19 | 38 | Pending | — |
+| WP23 | Optional SAV + web PORT | 11 | 22 | Pending | — |
+| WP24 | Full regression, Hostinger VPS deploy & GO/NO-GO | All 129 | All 258 | Pending | — |
