@@ -3050,6 +3050,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     for (const [index, demoMode] of ['read_only', 'interactive'].entries()) {
       const hostedPort = port + index + 2;
       const hostedOrigin = `https://127.0.0.1:${hostedPort}`;
+      const healthToken = randomUUID();
       const hostedDistDir = mkdtempSync('.next-nidhi-customer-e2e-');
       let tls: string[];
       try {
@@ -3066,22 +3067,28 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
           NIDHI_CUSTOMER_WORKSPACE: 'hosted_demo', NIDHI_DEMO_MODE: demoMode, NIDHI_HOSTED_ORIGIN: hostedOrigin,
           NIDHI_ORIGIN: hostedOrigin, AUTH_URL: hostedOrigin, NEXTAUTH_URL: hostedOrigin,
           NIDHI_HOSTED_DB_HOST_ALLOWLIST: '127.0.0.1,localhost,::1',
+          NIDHI_HEALTH_TOKEN: healthToken,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       const stopHosted = manageBrowserServer(server, hostedDistDir);
-      for (const stream of [server.stdout, server.stderr]) stream?.resume();
+      let hostedLogs = '';
+      for (const stream of [server.stdout, server.stderr]) {
+        stream?.on('data', (chunk) => { hostedLogs = (hostedLogs + chunk.toString()).slice(-2500); });
+      }
       const hosted = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
       try {
         const healthUrl = hostedOrigin + '/api/health';
+        const healthOptions = { headers: { 'x-nidhi-health-token': healthToken }, timeout: 10_000 };
         const deadline = Date.now() + 120_000;
         let ready = false;
         while (!ready && Date.now() < deadline) {
-          ready = await hosted.request.get(healthUrl, { timeout: 10_000 }).then(response => response.ok()).catch(() => false);
+          ready = await hosted.request.get(healthUrl, healthOptions).then(response => response.ok()).catch(() => false);
           if (!ready) await new Promise((resolve) => setTimeout(resolve, 700));
         }
-        assert.ok(ready, `Hosted ${demoMode} server startup timed out`);
-        const health = await hosted.request.get(healthUrl);
+        assert.ok(ready, `Hosted ${demoMode} server startup timed out\n${hostedLogs}`);
+        assert.equal((await hosted.request.get(healthUrl)).status(), 404);
+        const health = await hosted.request.get(healthUrl, healthOptions);
         assert.equal((await health.json()).productionExecutionDisabled, true);
         const memberPage = await hosted.newPage();
         const api = hostedOrigin + NIDHI_MEMBER_PORTAL_API_PATH;
