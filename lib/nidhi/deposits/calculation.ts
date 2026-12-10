@@ -58,6 +58,34 @@ export function actualDepositInterest(
   return accrued.times(annualRate).div(36500).toDecimalPlaces(2, rounding === 'HALF_UP' ? DepositDecimal.ROUND_HALF_UP : DepositDecimal.ROUND_HALF_EVEN);
 }
 
+export function compoundQuarterlyDepositInterest(
+  openedOn: string,
+  through: string,
+  principal: string,
+  annualRate: string,
+  rounding: NidhiDepositTerms['rounding'],
+  preserveEnd: boolean,
+) {
+  const mode = rounding === 'HALF_UP' ? DepositDecimal.ROUND_HALF_UP : DepositDecimal.ROUND_HALF_EVEN;
+  const start = depositCalendarDay(openedOn);
+  const cutoff = depositCalendarDay(through);
+  if (cutoff.getTime() <= start.getTime()) return new DepositDecimal(0);
+
+  let base = new DepositDecimal(nidhiMoney.parse(principal));
+  const initialPrincipal = base;
+  let segStart = start;
+  for (let q = 3; ; q += 3) {
+    const qEnd = plusMonths(start, q, preserveEnd);
+    const segEnd = qEnd.getTime() < cutoff.getTime() ? qEnd : cutoff;
+    const days = Math.max(0, (segEnd.getTime() - segStart.getTime()) / dayMilliseconds);
+    const interest = base.times(days).times(annualRate).div(36500).toDecimalPlaces(2, mode);
+    base = base.plus(interest);
+    if (segEnd.getTime() >= cutoff.getTime()) break;
+    segStart = segEnd;
+  }
+  return base.minus(initialPrincipal);
+}
+
 export function calculateDepositPreview(
   terms: NidhiDepositTerms, input: { openedOn: string; tenureMonths: number; amount: string },
 ) {
@@ -80,8 +108,17 @@ export function calculateDepositPreview(
     const end = plusMonths(opened, offset, terms.monthEnd === 'PRESERVE_END');
     const gross = terms.calculation === 'SIMPLE_ACTUAL_365'
       ? actualDepositInterest(contributions, toDate(end), band.annualRate, terms.rounding)
-      : amount.times(band.annualRate).times(offset).div(1200).toDecimalPlaces(2,
-        terms.rounding === 'HALF_UP' ? DepositDecimal.ROUND_HALF_UP : DepositDecimal.ROUND_HALF_EVEN);
+      : terms.calculation === 'COMPOUND_QUARTERLY_ACTUAL_365'
+        ? compoundQuarterlyDepositInterest(
+          input.openedOn,
+          toDate(end),
+          amount.toFixed(2),
+          band.annualRate,
+          terms.rounding,
+          terms.monthEnd === 'PRESERVE_END',
+        )
+        : amount.times(band.annualRate).times(offset).div(1200).toDecimalPlaces(2,
+          terms.rounding === 'HALF_UP' ? DepositDecimal.ROUND_HALF_UP : DepositDecimal.ROUND_HALF_EVEN);
     payouts.push({ date: toDate(offset === tenure ? payoutDate : end), grossInterest: gross.minus(prior).toFixed(2) });
     prior = gross;
     if (offset === tenure) break;

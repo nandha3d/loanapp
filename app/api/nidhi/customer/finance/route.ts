@@ -2,6 +2,26 @@ import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
 import { approveNidhiPeriodChange, requestNidhiPeriodChange } from '@/lib/accounting/nidhiLedgerControls';
+import {
+  approveNidhiFyCarryForward,
+  approveNidhiManualVoucher,
+  createCoaAccountSchema,
+  createNidhiCoaAccount,
+  deactivateNidhiCoaAccount,
+  proposeNidhiManualVoucher,
+  proposeVoucherSchema,
+  rejectNidhiManualVoucher,
+  requestNidhiFyCarryForward,
+  runAutoSubledgerReconciliation,
+} from '@/lib/accounting/nidhiManualVoucher';
+import { formatStatementCsv } from '@/lib/accounting/nidhiStatements';
+import { runNidhiDepositAccrualBatch } from '@/lib/nidhi/deposits/accrualBatch';
+import {
+  buildDepositCalculationTrace,
+  buildLoanCalculationTrace,
+  evaluateWithholdingTrace,
+} from '@/lib/nidhi/deposits/calculationTrace';
+import { depositTerms } from '@/lib/nidhi/deposits/terms';
 import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiReference } from '@/lib/nidhi/approvalIntent';
@@ -126,13 +146,89 @@ const commandSchema = z.discriminatedUnion('command', [
     settlementLineId: nidhiReference,
     decisionId: nidhiReference,
   }).strict(),
+  z.object({
+    command: z.literal('createCoaAccount'),
+    account: createCoaAccountSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('deactivateCoaAccount'),
+    accountId: nidhiReference,
+    reason: z.string().trim().min(2).max(240),
+  }).strict(),
+  z.object({
+    command: z.literal('proposeManualVoucher'),
+    voucher: proposeVoucherSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('approveManualVoucher'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('rejectManualVoucher'),
+    approvalId: nidhiReference,
+    reason: z.string().trim().min(2).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('runSubledgerReconciliation'),
+    businessDate: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('requestFyCarryForward'),
+    fiscalYear: z.string().regex(/^FY\d{4}-\d{2}$/),
+    reason: z.string().trim().min(2).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('approveFyCarryForward'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('runDepositAccrualBatch'),
+    through: z.iso.date(),
+    dryRun: z.boolean().optional(),
+    accountDecisions: z.record(nidhiReference, nidhiReference).optional(),
+  }).strict(),
+  z.discriminatedUnion('traceKind', [
+    z.object({
+      command: z.literal('previewCalculationTrace'),
+      traceKind: z.literal('DEPOSIT'),
+      terms: depositTerms,
+      openedOn: z.iso.date(),
+      tenureMonths: z.number().int().min(1).max(120),
+      amount: z.string().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/),
+      subjectRef: z.string().trim().max(64).optional(),
+    }).strict(),
+    z.object({
+      command: z.literal('previewCalculationTrace'),
+      traceKind: z.literal('LOAN_REDUCING_BALANCE'),
+      principal: z.string().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/),
+      annualRatePct: z.number().min(0).max(50),
+      tenureMonths: z.number().int().min(1).max(120),
+      startDate: z.iso.date(),
+      subjectRef: z.string().trim().max(64).optional(),
+    }).strict(),
+    z.object({
+      command: z.literal('previewCalculationTrace'),
+      traceKind: z.literal('WITHHOLDING_TDS'),
+      grossAmount: z.string().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/),
+      priorGross: z.string().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/).optional(),
+      priorTax: z.string().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/).optional(),
+      thresholdAmount: z.string().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/),
+      ratePct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
+      missingPanRatePct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
+      hasValidPan: z.boolean(),
+      declaration15G15HVerified: z.boolean().optional(),
+      rounding: z.enum(['HALF_UP', 'HALF_EVEN']).optional(),
+      subjectRef: z.string().trim().max(64).optional(),
+    }).strict(),
+  ]),
 ]);
 
 const MAKER_COMMANDS = new Set([
   'proposeWithholdingPolicy', 'createPayoutBatch', 'createPayoutRetryBatch', 'quoteBankSplit',
   'previewSyntheticStatement', 'stageSyntheticStatement', 'requestPeriodChange',
+  'createCoaAccount', 'proposeManualVoucher', 'requestFyCarryForward',
 ]);
-const READ_COMMANDS = new Set(['previewPeriodicPayouts']);
+const READ_COMMANDS = new Set(['previewPeriodicPayouts', 'previewCalculationTrace']);
 
 function withNoStore(res: Response) {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -192,6 +288,25 @@ export async function GET(request: Request) {
   if (format === 'csv') {
     if (!(await getNidhiCustomerReportAuthority(result.staff)).branch) {
       return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    }
+    const stmt = query.get('statement');
+    if (stmt === 'tb' || stmt === 'pl' || stmt === 'bs' || stmt === 'cashbook') {
+      const data = await getNidhiCustomerFinanceData(result.staff, asOf);
+      const useConsolidated = query.get('consolidated') === '1';
+      if (useConsolidated && !data.consolidatedStatements) {
+        return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      }
+      const targetStatements = useConsolidated && data.consolidatedStatements ? data.consolidatedStatements : data.statements;
+      const profile = getNidhiCustomerProfile();
+      const mode = profile?.workspace === 'hosted_demo' ? `hosted_demo:${profile.demoMode}` : (profile?.workspace ?? 'sandbox');
+      const { csv, filename } = formatStatementCsv(stmt, targetStatements, { demoWatermark: true, mode, asOf });
+      return withNoStore(new Response(csv, {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
     }
     const { csv, filename } = await generateNidhiCustomerReportCsv(result.staff, 'GL_TRIAL_BALANCE_AND_REC', asOf);
     return withNoStore(new Response(csv, {
@@ -342,6 +457,62 @@ export async function POST(request: Request) {
       const { command: _cmd, ...rest } = input;
       void _cmd;
       return withNoStore(ok(await settleNidhiBankSplit(actor, matrix, rest)));
+    }
+    if (input.command === 'createCoaAccount') {
+      const account = await createNidhiCoaAccount(actor, input.account);
+      return withNoStore(ok({ id: account.id, code: account.code, name: account.name }));
+    }
+    if (input.command === 'deactivateCoaAccount') {
+      const account = await deactivateNidhiCoaAccount(actor, input.accountId, input.reason);
+      return withNoStore(ok({ id: account.id, isActive: account.isActive }));
+    }
+    if (input.command === 'proposeManualVoucher') {
+      return withNoStore(ok(await proposeNidhiManualVoucher(actor, input.voucher)));
+    }
+    if (input.command === 'approveManualVoucher') {
+      const approved = await approveNidhiManualVoucher(actor, input.approvalId);
+      return withNoStore(ok({ approvalId: approved.approval.id, entryId: approved.entry.id, status: approved.entry.status, replayed: approved.replayed }));
+    }
+    if (input.command === 'rejectManualVoucher') {
+      const rejected = await rejectNidhiManualVoucher(actor, input.approvalId, input.reason);
+      return withNoStore(ok({ approvalId: rejected.id, status: rejected.status }));
+    }
+    if (input.command === 'runSubledgerReconciliation') {
+      return withNoStore(ok(await runAutoSubledgerReconciliation(actor, input.businessDate)));
+    }
+    if (input.command === 'requestFyCarryForward') {
+      const req = await requestNidhiFyCarryForward(actor, input.fiscalYear, input.reason);
+      return withNoStore(ok({ approvalId: req.id, fiscalYear: req.entityId, status: req.status }));
+    }
+    if (input.command === 'approveFyCarryForward') {
+      return withNoStore(ok(await approveNidhiFyCarryForward(actor, input.approvalId)));
+    }
+    if (input.command === 'runDepositAccrualBatch') {
+      return withNoStore(ok(await runNidhiDepositAccrualBatch(actor, matrix, {
+        through: input.through,
+        dryRun: input.dryRun,
+        accountDecisions: input.accountDecisions,
+      })));
+    }
+    if (input.command === 'previewCalculationTrace') {
+      if (input.traceKind === 'DEPOSIT') {
+        return withNoStore(ok(buildDepositCalculationTrace(input.terms, {
+          openedOn: input.openedOn,
+          tenureMonths: input.tenureMonths,
+          amount: input.amount,
+          subjectRef: input.subjectRef,
+        })));
+      }
+      if (input.traceKind === 'LOAN_REDUCING_BALANCE') {
+        return withNoStore(ok(buildLoanCalculationTrace({
+          principal: input.principal,
+          annualRatePct: input.annualRatePct,
+          tenureMonths: input.tenureMonths,
+          startDate: input.startDate,
+          subjectRef: input.subjectRef,
+        })));
+      }
+      return withNoStore(ok(evaluateWithholdingTrace(input)));
     }
     const { command: _cmd, ...returnRest } = input;
     void _cmd;

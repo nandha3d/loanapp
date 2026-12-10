@@ -2,6 +2,8 @@ import 'server-only';
 
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { buildNidhiFinancialStatements } from '@/lib/accounting/nidhiStatements';
+import { listNidhiCoaWithUsage } from '@/lib/accounting/nidhiManualVoucher';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { getNidhiCustomerReportAuthority } from '@/lib/nidhi/customerGovernance';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
@@ -34,6 +36,11 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
     bankLines,
     statementAccounts,
     periodRequests,
+    coaInfo,
+    tenantJournalSums,
+    manualVoucherApprovals,
+    ledgerDays,
+    fyApprovals,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { tenantId: actor.tenantId, isActive: true, deletedAt: null },
@@ -149,6 +156,53 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
       take: 50,
       select: { id: true, entityId: true, entityType: true, reviewNote: true, createdAt: true },
     }) : [],
+    listNidhiCoaWithUsage(actor),
+    authority.company ? prisma.journalLine.groupBy({
+      by: ['accountId'],
+      where: {
+        entry: {
+          ...tenantScope,
+          status: 'posted',
+          ...(asOfEnd ? { entryDate: { lte: asOfEnd } } : {}),
+        },
+      },
+      _sum: { debit: true, credit: true },
+    }) : Promise.resolve(null),
+    prisma.accountingApproval.findMany({
+      where: {
+        ...branchScope,
+        entityType: 'nidhi_manual_voucher',
+        approverRole: 'nidhi_policy_checker',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: {
+        id: true,
+        entityId: true,
+        amount: true,
+        status: true,
+        reviewNote: true,
+        requestedById: true,
+        approvedById: true,
+        createdAt: true,
+      },
+    }),
+    prisma.nidhiLedgerDay.findMany({
+      where: branchScope,
+      orderBy: { businessDate: 'desc' },
+      take: 14,
+      select: { businessDate: true, held: true, report: true, checkedAt: true },
+    }),
+    prisma.accountingApproval.findMany({
+      where: {
+        ...branchScope,
+        entityType: 'nidhi_fy_carry_forward',
+        approverRole: 'nidhi_policy_checker',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 12,
+      select: { id: true, entityId: true, status: true, reviewNote: true, createdAt: true },
+    }),
   ]);
 
   const sumMap = new Map(
@@ -263,6 +317,54 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
     policyDecisions,
     bankLines,
     statementAccounts,
+    statements: buildNidhiFinancialStatements(
+      accounts,
+      journalSums.map((row) => ({
+        accountId: row.accountId,
+        debit: (row._sum.debit ?? 0).toString(),
+        credit: (row._sum.credit ?? 0).toString(),
+      })),
+    ),
+    consolidatedStatements: tenantJournalSums
+      ? buildNidhiFinancialStatements(
+        accounts,
+        tenantJournalSums.map((row) => ({
+          accountId: row.accountId,
+          debit: (row._sum.debit ?? 0).toString(),
+          credit: (row._sum.credit ?? 0).toString(),
+        })),
+        { consolidated: true },
+      )
+      : null,
+    coaAccounts: coaInfo.accounts,
+    postingMatrix: coaInfo.postingMatrix,
+    manualVouchers: manualVoucherApprovals.map((v) => ({
+      approvalId: v.id,
+      entryId: v.entityId,
+      amount: v.amount.toFixed(2),
+      status: v.status,
+      note: v.reviewNote,
+      requestedById: v.requestedById,
+      isOwnProposal: v.requestedById === actor.userId,
+      createdAt: v.createdAt.toISOString().slice(0, 10),
+    })),
+    reconciliationDays: ledgerDays.map((day) => {
+      const report = (day.report && typeof day.report === 'object' ? day.report : {}) as Record<string, unknown>;
+      return {
+        businessDate: day.businessDate.toISOString().slice(0, 10),
+        held: day.held,
+        mismatchCount: Array.isArray(report.mismatchedEventIds) ? report.mismatchedEventIds.length : 0,
+        orphanCount: Array.isArray(report.orphanJournalIds) ? report.orphanJournalIds.length : 0,
+        checkedAt: day.checkedAt.toISOString().slice(0, 10),
+      };
+    }),
+    fyCarryForwards: fyApprovals.map((f) => ({
+      approvalId: f.id,
+      fiscalYear: f.entityId,
+      status: f.status,
+      note: f.reviewNote,
+      createdAt: f.createdAt.toISOString().slice(0, 10),
+    })),
   };
 }
 

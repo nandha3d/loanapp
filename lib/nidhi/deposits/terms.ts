@@ -24,7 +24,7 @@ export const depositTerms = z.object({
   minimumAmount: amount,
   maximumAmount: amount,
   rateBands: z.array(band).min(1).max(64),
-  calculation: z.enum(['SIMPLE_ACTUAL_365', 'SIMPLE_EQUAL_MONTHS']),
+  calculation: z.enum(['SIMPLE_ACTUAL_365', 'SIMPLE_EQUAL_MONTHS', 'COMPOUND_QUARTERLY_ACTUAL_365']),
   rounding: z.enum(['HALF_UP', 'HALF_EVEN']),
   contributionFrequency: z.enum(['LUMP_SUM', 'MONTHLY', 'DAILY']),
   firstContribution: z.enum(['OPENING', 'NEXT_DUE']),

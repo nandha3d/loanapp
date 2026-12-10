@@ -14,7 +14,11 @@ import type { en } from '@/i18n/en';
 import type { listNidhiSyntheticStatements } from '@/lib/nidhi/banking/syntheticStatements';
 import { NIDHI_CUSTOMER_ACCOUNTING_PATH, NIDHI_CUSTOMER_FINANCE_API_PATH } from '@/lib/nidhi/edition';
 import CustomerBankStatements from './CustomerBankStatements';
+import CustomerCalcTracePanel from './CustomerCalcTracePanel';
 import CustomerLedgerControls from './CustomerLedgerControls';
+import CustomerManualVoucherPanel from './CustomerManualVoucherPanel';
+import CustomerStatementsPanel from './CustomerStatementsPanel';
+import type { NidhiFinancialStatements } from '@/lib/accounting/nidhiStatements';
 
 const subscribeToHydration = () => () => {};
 
@@ -123,6 +127,42 @@ type FinanceData = {
     amount: string;
     bankLabel: string;
   }[];
+  statements: NidhiFinancialStatements;
+  consolidatedStatements: NidhiFinancialStatements | null;
+  coaAccounts: {
+    id: string;
+    code: string;
+    name: string;
+    classType: string;
+    subType: string | null;
+    isSystem: boolean;
+    isActive: boolean;
+    postedLineCount: number;
+    isRestrictedControl: boolean;
+  }[];
+  manualVouchers: {
+    approvalId: string;
+    entryId: string;
+    amount: string;
+    status: string;
+    note: string | null;
+    isOwnProposal: boolean;
+    createdAt: string;
+  }[];
+  reconciliationDays: {
+    businessDate: string;
+    held: boolean;
+    mismatchCount: number;
+    orphanCount: number;
+    checkedAt: string;
+  }[];
+  fyCarryForwards: {
+    approvalId: string;
+    fiscalYear: string;
+    status: string;
+    note: string | null;
+    createdAt: string;
+  }[];
 };
 
 type FinanceDecisionKind =
@@ -150,7 +190,9 @@ export default function CustomerAccountingClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<'trialBalance' | 'ledger' | 'bank' | 'payouts' | 'tally'>('trialBalance');
+  const [activeTab, setActiveTab] = useState<
+    'trialBalance' | 'statements' | 'vouchers' | 'calcTrace' | 'ledger' | 'bank' | 'payouts' | 'tally'
+  >('trialBalance');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [payoutPreview, setPayoutPreview] = useState<PayoutPreview | null>(null);
@@ -293,6 +335,9 @@ export default function CustomerAccountingClient({
         onChange={setActiveTab}
         tabs={[
           { id: 'trialBalance', label: copy.customerTrialBalanceTitle, count: data.trialBalance.length, icon: 'balance' },
+          { id: 'statements', label: copy.customerStatementsTab, icon: 'assessment' },
+          { id: 'vouchers', label: copy.customerVouchersTab, count: data.manualVouchers.length, icon: 'receipt_long' },
+          { id: 'calcTrace', label: copy.customerCalcTraceTab, icon: 'calculate' },
           { id: 'ledger', label: copy.customerCoaTitle, count: data.summary.coaCount, icon: 'menu_book' },
           { id: 'bank', label: copy.customerBankSplitTitle, icon: 'account_balance' },
           { id: 'payouts', label: copy.payouts, count: data.payoutBatches.length, icon: 'payments' },
@@ -461,6 +506,40 @@ export default function CustomerAccountingClient({
             />
           </div>
         </section>
+      )}
+
+      {activeTab === 'statements' && (
+        <CustomerStatementsPanel
+          copy={copy}
+          activeBranchId={activeBranchId}
+          asOf={data.asOf ?? businessDate}
+          canExport={data.canExportTrialBalance}
+          statements={data.statements}
+          consolidatedStatements={data.consolidatedStatements}
+        />
+      )}
+
+      {activeTab === 'vouchers' && (
+        <CustomerManualVoucherPanel
+          copy={copy}
+          businessDate={businessDate}
+          reviewerRole={reviewerRole}
+          busy={busy || !ready}
+          coaAccounts={data.coaAccounts}
+          manualVouchers={data.manualVouchers}
+          reconciliationDays={data.reconciliationDays}
+          fyCarryForwards={data.fyCarryForwards}
+          send={sendFinanceCommand}
+        />
+      )}
+
+      {activeTab === 'calcTrace' && (
+        <CustomerCalcTracePanel
+          copy={copy}
+          businessDate={businessDate}
+          busy={busy || !ready}
+          send={sendFinanceCommand}
+        />
       )}
 
       {activeTab === 'ledger' && reviewerRole && (

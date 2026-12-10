@@ -319,12 +319,51 @@ export default function CustomerLendingClient({
           )}
 
           {quoteOutput && (
-            <dl className="workspace-kv-list workspace-subtable">
-              <div><dt>{copy.statusLabel}</dt><dd>{String(quoteOutput.eligible ?? quoteOutput.status ?? '-')}</dd></div>
-              <div><dt>{copy.requestedPrincipal}</dt><dd>{String(quoteOutput.requestedPrincipal ?? '-')}</dd></div>
-              <div><dt>{copy.maxLtvPct}</dt><dd>{String(quoteOutput.maxLtvPct ?? '-')}%</dd></div>
-              <div><dt>{copy.annualRatePct}</dt><dd>{String(quoteOutput.annualRatePct ?? '-')}%</dd></div>
-            </dl>
+            <div className="workspace-subtable">
+              <dl className="workspace-kv-list">
+                <div><dt>{copy.memberNumber}</dt><dd>{String(quoteOutput.memberNumber ?? '-')}</dd></div>
+                <div><dt>{copy.quoteMaxEligible}</dt><dd>{String(quoteOutput.maxEligibleAmount ?? '-')}</dd></div>
+                <div><dt>{copy.quoteLtvPct}</dt><dd>{String(quoteOutput.ltvPct ?? '-')}%</dd></div>
+                <div><dt>{copy.quoteMaxAllowedRate}</dt><dd>{String(quoteOutput.maxAllowedRatePct ?? '-')}%</dd></div>
+                <div><dt>{copy.quoteTotalPayable}</dt><dd>{String(quoteOutput.totalPayable ?? '-')}</dd></div>
+                <div><dt>{copy.approvalHash}</dt><dd><code>{String(quoteOutput.quoteHash ?? '-').slice(0, 16)}...</code></dd></div>
+              </dl>
+              {Array.isArray(quoteOutput.schedule) && quoteOutput.schedule.length > 0 && (
+                <div className="table-container workspace-subtable">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>{copy.opsValueDate}</th>
+                        <th>{copy.quoteOpeningPrincipal}</th>
+                        <th>{copy.quotePrincipalDue}</th>
+                        <th>{copy.quoteInterestDue}</th>
+                        <th>{copy.quoteTotalDue}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(quoteOutput.schedule as Array<{
+                        instalmentNo: number;
+                        dueDate: string;
+                        openingPrincipal: string;
+                        principalComponent: string;
+                        interestComponent: string;
+                        totalDue: string;
+                      }>).map((row) => (
+                        <tr key={row.instalmentNo}>
+                          <td>{row.instalmentNo}</td>
+                          <td>{row.dueDate}</td>
+                          <td>{row.openingPrincipal}</td>
+                          <td>{row.principalComponent}</td>
+                          <td>{row.interestComponent}</td>
+                          <td>{row.totalDue}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           )}
         </section>
       </Drawer>

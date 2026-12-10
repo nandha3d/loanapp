@@ -8,6 +8,7 @@ export const NIDHI_SAFE_READ_POST_ACTIONS = new Set([
   'previewDayClose',
   'previewPeriodicPayouts',
   'previewSyntheticStatement',
+  'previewCalculationTrace',
   'listMaturities',
 ]);
 

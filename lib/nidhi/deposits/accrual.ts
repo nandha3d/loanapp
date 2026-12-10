@@ -3,7 +3,7 @@ import { lockSandboxLedger, postNidhiSandboxEventInTx, runNidhiLedgerTransaction
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import type { NidhiPolicyActor } from '../policyStore';
 import { contractedDepositQuote, scopedDepositAccount } from './accounts';
-import { actualDepositInterest } from './calculation';
+import { actualDepositInterest, compoundQuarterlyDepositInterest } from './calculation';
 import { DepositDecimal } from './terms';
 
 type Tx = Prisma.TransactionClient;
@@ -109,9 +109,18 @@ async function accrualForDate(tx: Tx, actor: Actor, id: string, through: string)
   const cumulative = terms.calculation === 'SIMPLE_EQUAL_MONTHS'
     ? quote.payouts.filter((row) => row.date <= payoutThrough)
       .reduce((sum, row) => sum.plus(row.grossInterest), new DepositDecimal(0))
-    : actualDepositInterest(contributions.map((row) => ({
-      amount: row.amount.toFixed(2), valueDate: row.valueDate.toISOString().slice(0, 10),
-    })), through, quote.annualRate, terms.rounding);
+    : terms.calculation === 'COMPOUND_QUARTERLY_ACTUAL_365'
+      ? compoundQuarterlyDepositInterest(
+        account.openedOn.toISOString().slice(0, 10),
+        through,
+        contributions.reduce((sum, row) => sum.plus(row.amount), new DepositDecimal(0)).toFixed(2),
+        quote.annualRate,
+        terms.rounding,
+        terms.monthEnd === 'PRESERVE_END',
+      )
+      : actualDepositInterest(contributions.map((row) => ({
+        amount: row.amount.toFixed(2), valueDate: row.valueDate.toISOString().slice(0, 10),
+      })), through, quote.annualRate, terms.rounding);
   const delta = cumulative.minus(postedTotal);
   if (delta.lt(0)) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   return { prior, date, draft: delta.eq(0) ? null : depositAccrualDraft(id, through, delta.toFixed(2)) };
@@ -120,6 +129,13 @@ async function accrualForDate(tx: Tx, actor: Actor, id: string, through: string)
 export function quoteNidhiDepositAccrual(actor: Actor, id: string, through: string) {
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
+    return (await accrualForDate(tx, actor, id, through)).draft;
+  });
+}
+
+export function previewNidhiDepositAccrualForBatch(actor: Actor, id: string, through: string) {
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
     return (await accrualForDate(tx, actor, id, through)).draft;
   });
 }

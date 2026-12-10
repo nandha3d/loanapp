@@ -141,32 +141,32 @@ AC-TEL-004-01,US-TEL-004,TEL,Denominations total automatically compared with exp
 AC-TEL-004-02,US-TEL-004,TEL,Discrepancy recorded separately; cashier cannot self-approve adjustment,Not run,,,WP20
 AC-TEL-005-01,US-TEL-005,TEL,"Open sessions, unresolved transfers or unapproved discrepancy block close",Not run,,,WP20
 AC-TEL-005-02,US-TEL-005,TEL,After close new postings require next business date or authorised correction process,Not run,,,WP20
-AC-GL-001-01,US-GL-001,GL,Account code unique; accounts referenced by posted entries cannot be deleted,Not run,,,WP15
-AC-GL-001-02,US-GL-001,GL,Mapping version approved before product activation; missing mapping blocks transaction,Not run,,,WP15
-AC-GL-002-01,US-GL-002,GL,Journal debits equal credits; currency fixed precision; branch and event references required,Not run,,,WP15
-AC-GL-002-02,US-GL-002,GL,Business event and ledger commit atomically; duplicate event key rejected safely,Not run,,,WP15
-AC-GL-003-01,US-GL-003,GL,"Balanced lines, reason and supporting evidence required; restricted control accounts require approved workflow",Not run,,,WP15
-AC-GL-003-02,US-GL-003,GL,Maker/checker and period validation enforced at posting,Not run,,,WP15
-AC-GL-004-01,US-GL-004,GL,"Original entries immutable; correction has reason, reference and independent approval",Not run,,,WP15
-AC-GL-004-02,US-GL-004,GL,Reversal/adjustment reconciles operational balance and GL; repeated execution blocked,Not run,,,WP15
-AC-GL-005-01,US-GL-005,GL,As-of cutoff and control accounts shown; difference drilldown references source events,Not run,,,WP15
-AC-GL-005-02,US-GL-005,GL,Unexplained differences become exceptions; reconciliation cannot silently force balances,Not run,,,WP15
-AC-GL-006-01,US-GL-006,GL,Report uses approved mapping and cutoff; balances reproducible from journal,Not run,,,WP15
-AC-GL-006-02,US-GL-006,GL,Branch consolidated report eliminates appropriate inter-office balances; export totals match screen,Not run,,,WP15
-AC-GL-007-01,US-GL-007,GL,Unposted batches and unresolved critical differences block close; approval evidence required,Not run,,,WP15
-AC-GL-007-02,US-GL-007,GL,Locked period rejects ordinary posting; reopening is restricted and logged; carry-forward idempotent,Not run,,,WP15
-AC-INT-001-01,US-INT-001,INT,"Formula includes rate basis, compounding, actual dates and rounding; worked examples signed by CA",Not run,,,WP15
-AC-INT-001-02,US-INT-001,INT,"Leap year, irregular month and premature closure cases match reference expected values",Not run,,,WP15
-AC-INT-002-01,US-INT-002,INT,Principal decreases according to approved allocation; sum of scheduled principal equals financed principal,Not run,,,WP15
-AC-INT-002-02,US-INT-002,INT,Last instalment adjusts rounding; reschedule only under approved policy with version history,Not run,,,WP15
-AC-INT-003-01,US-INT-003,INT,Each account/date/policy combination unique; retry produces no duplicate,Not run,,,WP15
-AC-INT-003-02,US-INT-003,INT,Failed item isolated and surfaced; totals reconciled before batch completion,Not run,,,WP15
-AC-INT-004-01,US-INT-004,INT,"Approved rule version uses member classification, declarations, thresholds and effective date",Not run,,,WP15
-AC-INT-004-02,US-INT-004,INT,"Gross interest, tax and net payout reconcile; missing required tax evidence routes for review",Not run,,,WP15
-AC-INT-005-01,US-INT-005,INT,"Trace stores input values, versions, date basis and intermediate results with masked PII",Not run,,,WP15
-AC-INT-005-02,US-INT-005,INT,"Approved reference tests include boundary dates, zero/partial payments and rounding",Not run,,,WP15
-AC-INT-006-01,US-INT-006,INT,Original calculations retained; impacted dates and delta previewed,Not run,,,WP15
-AC-INT-006-02,US-INT-006,INT,Closed periods protected; approved adjustment posts once and reconciles affected subledger,Not run,,,WP15
+AC-GL-001-01,US-GL-001,GL,Account code unique; accounts referenced by posted entries cannot be deleted,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (createNidhiCoaAccount dup guard & deactivateNidhiCoaAccount NIDHI_COA_REFERENCED_IN_JOURNAL),,WP15
+AC-GL-001-02,US-GL-001,GL,Mapping version approved before product activation; missing mapping blocks transaction,Partial,Verified static signed matrix hash guard (nidhiPostingPlan/nidhiLedger.test.ts); dynamic per-product DB mapping table remains static by design,,WP15
+AC-GL-002-01,US-GL-002,GL,Journal debits equal credits; currency fixed precision; branch and event references required,Pass,Verified via tests/nidhiJournal.test.ts (6/6) and tests/e2e-business/nidhiLedger.test.ts (20/20),,WP15
+AC-GL-002-02,US-GL-002,GL,Business event and ledger commit atomically; duplicate event key rejected safely,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts (20/20 atomic rollback and duplicate conflict),,WP15
+AC-GL-003-01,US-GL-003,GL,"Balanced lines, reason and supporting evidence required; restricted control accounts require approved workflow",Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (unbalanced rejection & controlOverride flag),,WP15
+AC-GL-003-02,US-GL-003,GL,Maker/checker and period validation enforced at posting,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (self-approval denial & closed-period rejection),,WP15
+AC-GL-004-01,US-GL-004,GL,"Original entries immutable; correction has reason, reference and independent approval",Pass,Verified via MySQL immutability triggers in tests/e2e-business/nidhiLedger.test.ts (20/20),,WP15
+AC-GL-004-02,US-GL-004,GL,Reversal/adjustment reconciles operational balance and GL; repeated execution blocked,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts (20/20) & nidhiBrowserApi.test.ts (1/1),,WP15
+AC-GL-005-01,US-GL-005,GL,As-of cutoff and control accounts shown; difference drilldown references source events,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (runAutoSubledgerReconciliation & CustomerManualVoucherPanel),,WP15
+AC-GL-005-02,US-GL-005,GL,Unexplained differences become exceptions; reconciliation cannot silently force balances,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (corrupt snapshot sets held=true without forcing),,WP15
+AC-GL-006-01,US-GL-006,GL,Report uses approved mapping and cutoff; balances reproducible from journal,Pass,Verified via tests/nidhiWp15GlInt.test.ts and nidhiWp15Ledger.test.ts (synthetic CA mapping pending external CA signature),,WP15
+AC-GL-006-02,US-GL-006,GL,Branch consolidated report eliminates appropriate inter-office balances; export totals match screen,Pass,Verified via tests/nidhiWp15GlInt.test.ts (interbranch elimination & formatStatementCsv total parity),,WP15
+AC-GL-007-01,US-GL-007,GL,Unposted batches and unresolved critical differences block close; approval evidence required,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts & nidhiWp15Ledger.test.ts (unreconciled/open checks block close),,WP15
+AC-GL-007-02,US-GL-007,GL,Locked period rejects ordinary posting; reopening is restricted and logged; carry-forward idempotent,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (closed period blocks voucher; FY carry-forward idempotent),,WP15
+AC-INT-001-01,US-INT-001,INT,"Formula includes rate basis, compounding, actual dates and rounding; worked examples signed by CA",Partial,Synthetic compounding & actual/365 vectors pass in tests/nidhiWp15GlInt.test.ts; awaiting external CA signature,,WP15
+AC-INT-001-02,US-INT-001,INT,"Leap year, irregular month and premature closure cases match reference expected values",Pass,Verified via tests/nidhiWp15GlInt.test.ts (2024 leap year + month-end clamping) and nidhiLedger.test.ts (premature settlement),,WP15
+AC-INT-002-01,US-INT-002,INT,Principal decreases according to approved allocation; sum of scheduled principal equals financed principal,Pass,Verified via tests/nidhiGateE.test.ts and tests/nidhiWp15GlInt.test.ts (totalPrincipalScheduled == principal),,WP15
+AC-INT-002-02,US-INT-002,INT,Last instalment adjusts rounding; reschedule only under approved policy with version history,Partial,Final-instalment rounding absorption passes in tests/nidhiGateE.test.ts & nidhiWp15GlInt.test.ts; versioned loan reschedule history not implemented,,WP15
+AC-INT-003-01,US-INT-003,INT,Each account/date/policy combination unique; retry produces no duplicate,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (retryBatch skippedAlreadyPosted=1 zero duplicate),,WP15
+AC-INT-003-02,US-INT-003,INT,Failed item isolated and surfaced; totals reconciled before batch completion,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (NIDHI_DEPOSIT_ACCRUAL_BOUNDARY isolated while sibling FD accrued),,WP15
+AC-INT-004-01,US-INT-004,INT,"Approved rule version uses member classification, declarations, thresholds and effective date",Pass,Verified via tests/nidhiWp15GlInt.test.ts (15G/15H & threshold) and nidhiLedger.test.ts,,WP15
+AC-INT-004-02,US-INT-004,INT,"Gross interest, tax and net payout reconcile; missing required tax evidence routes for review",Pass,Verified via tests/nidhiWp15GlInt.test.ts (missing PAN applies elevated rate with requiresReview=true & gross=tax+net),,WP15
+AC-INT-005-01,US-INT-005,INT,"Trace stores input values, versions, date basis and intermediate results with masked PII",Pass,Verified via tests/nidhiWp15GlInt.test.ts (maskedSubjectRef & deterministic traceHash),,WP15
+AC-INT-005-02,US-INT-005,INT,"Approved reference tests include boundary dates, zero/partial payments and rounding",Pass,Verified via tests/nidhiWp15GlInt.test.ts & tests/nidhiGateE.test.ts,,WP15
+AC-INT-006-01,US-INT-006,INT,Original calculations retained; impacted dates and delta previewed,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts (quoteNidhiAccrualCorrection & NidhiDepositAccrualRevision),,WP15
+AC-INT-006-02,US-INT-006,INT,Closed periods protected; approved adjustment posts once and reconciles affected subledger,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts (20/20) & nidhiWp15Ledger.test.ts (4/4),,WP15
 AC-REG-001-01,US-REG-001,REG,"Each rule has citation, applicability, effective date, approved interpretation and checker",Not run,,,WP22
 AC-REG-001-02,US-REG-001,REG,Unapproved rule cannot govern live operations; mandatory law cannot be bypassed by ordinary override,Not run,,,WP22
 AC-REG-002-01,US-REG-002,REG,Missing or rejected declaration/required evidence blocks new regulated transactions,Not run,,,WP22

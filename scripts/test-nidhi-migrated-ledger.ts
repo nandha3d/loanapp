@@ -25,12 +25,14 @@ function syntheticDatabaseUrl(value: string | undefined | null) {
 
 async function main() {
   const suite = process.argv[2] ?? 'test:e2e-nidhi-ledger';
-  if (!['test:e2e-nidhi-ledger', 'test:e2e-nidhi-dev2', 'test:e2e-nidhi-browser', 'test:e2e-nidhi-provisioning'].includes(suite)) {
+  if (!['test:e2e-nidhi-ledger', 'test:e2e-nidhi-dev2', 'test:e2e-nidhi-browser', 'test:e2e-nidhi-provisioning', 'test:e2e-nidhi-wp15'].includes(suite)) {
     throw new Error('Use a registered Nidhi integration suite.');
   }
   if (migrations[0] !== firstMigration) throw new Error('The Nidhi governance migration is required.');
   const databaseUrl = suite === 'test:e2e-nidhi-provisioning'
     ? process.env.NIDHI_PROVISIONING_TEST_DATABASE_URL
+    : suite === 'test:e2e-nidhi-wp15'
+    ? process.env.NIDHI_WP15_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
     : suite === 'test:e2e-nidhi-browser'
     ? process.env.NIDHI_BROWSER_TEST_DATABASE_URL ?? process.env.NIDHI_DEV2_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
     : suite === 'test:e2e-nidhi-dev2'
@@ -50,7 +52,9 @@ async function main() {
     stdio: 'inherit', env: { ...process.env, DATABASE_URL: database.href },
   });
   // Generate before loading the client, which keeps its engine DLL open on Windows.
-  runPrisma(url, 'generate', '--schema', schema);
+  if (process.env.NIDHI_SKIP_PRISMA_GENERATE !== '1') {
+    runPrisma(url, 'generate', '--schema', schema);
+  }
   const { PrismaClient } = await import('@prisma/client');
   for (const database of databases) {
     const prisma = new PrismaClient({ datasourceUrl: database.href });
