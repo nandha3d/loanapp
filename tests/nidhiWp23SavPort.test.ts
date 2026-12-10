@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { issueMemberPortalToken, verifyMemberPortalToken } from '../lib/nidhi/memberPortal';
+import { issueMemberPortalToken, verifyMemberPortalToken } from '../lib/nidhi/memberPortalAuth';
 
 test('WP23 pure rules: PORT token signing, tamper detection, and expiry', async (t) => {
   await t.test('US-PORT-001: HMAC member portal token validates intact token and rejects tampered/expired tokens', () => {
+    process.env.AUTH_SECRET = randomBytes(32).toString('hex');
+    const revision = randomUUID();
     const token = issueMemberPortalToken(
       {
         tenantId: 'tenant_1',
         memberProfileId: 'mem_1',
-        memberNumber: 'MEM-001',
-        sessionId: 'sess_1',
+        credentialRevision: revision,
+        sessionId: randomUUID(),
       },
       300,
     );
@@ -24,8 +27,8 @@ test('WP23 pure rules: PORT token signing, tamper detection, and expiry', async 
       {
         tenantId: 'tenant_1',
         memberProfileId: 'mem_1',
-        memberNumber: 'MEM-001',
-        sessionId: 'sess_2',
+        credentialRevision: revision,
+        sessionId: randomUUID(),
       },
       -10,
     );

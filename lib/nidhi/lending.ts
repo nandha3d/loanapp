@@ -1497,8 +1497,8 @@ export async function generateLoanClosureCertificate(actor: NidhiPolicyActor, lo
   }
 
   const [customer, securedLoan] = await Promise.all([
-    prisma.customer.findUnique({
-      where: { id: loan.customerId },
+    prisma.customer.findFirst({
+      where: { id: loan.customerId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
       select: { name: true, customerCode: true },
     }),
     prisma.nidhiSecuredLoan.findFirst({

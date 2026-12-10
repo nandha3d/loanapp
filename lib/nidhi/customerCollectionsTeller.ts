@@ -74,7 +74,7 @@ export async function getNidhiCustomerCollectionsData(actor: CollectionsScopeAct
       })
     : [];
   const customerMap = new Map(customers.map((c) => [c.id, c.name]));
-  const ops = await listTellerCustodyOps(actor.tenantId);
+  const ops = await listTellerCustodyOps(actor);
 
   return {
     offlineExceptions: ops.offlineExceptions,
@@ -165,7 +165,7 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
   const activeSession = sessions.find(
     (s) => s.businessDate.getTime() === today.getTime() && s.status === 'OPEN',
   ) ?? sessions[0] ?? null;
-  const tellerOps = await listTellerCustodyOps(actor.tenantId);
+  const tellerOps = await listTellerCustodyOps(actor);
 
   return {
     cashTransfers: tellerOps.cashTransfers,

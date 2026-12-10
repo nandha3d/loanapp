@@ -1,28 +1,25 @@
-import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
-import prisma from '@/lib/db';
-import { nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
-import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { isNidhiCustomerWorkspaceEnabled } from '@/lib/features';
+import { getClientIp } from '@/lib/rateLimit';
+import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   getMemberPortalOverview,
-  initiateMemberSandboxPayment,
-  isMemberPortalSessionRevoked,
-  issueMemberPortalToken,
-  revokeMemberPortalSession,
   submitMemberGrievance,
   submitMemberServiceRequest,
-  verifyMemberPortalToken,
 } from '@/lib/nidhi/memberPortal';
-
-export const MEMBER_COOKIE_NAME = 'nidhi_member_session';
+import {
+  authenticateMemberPortal, checkMemberLoginLimit, memberAccessCode, MEMBER_COOKIE_NAME,
+  resolveMemberPortalSession, revokeMemberPortalSession,
+} from '@/lib/nidhi/memberPortalAuth';
+import { initiateMemberSandboxPayment, memberPaymentInput } from '@/lib/nidhi/memberPortalPayments';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('login'),
     memberNumber: z.string().trim().min(2).max(64),
-    phone: z.string().trim().min(6).max(20),
+    accessCode: memberAccessCode,
   }).strict(),
   z.object({ command: z.literal('logout') }).strict(),
   z.object({
@@ -33,9 +30,7 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('initiatePayment'),
-    paymentRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/),
-    targetRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/),
-    amount: nidhiMoney,
+    ...memberPaymentInput.shape,
   }).strict(),
   z.object({
     command: z.literal('submitGrievance'),
@@ -51,21 +46,22 @@ function withNoStore(res: Response) {
   return res;
 }
 
-async function resolveAuthenticatedMember(tenantId: string) {
-  const jar = await cookies();
-  const raw = jar.get(MEMBER_COOKIE_NAME)?.value;
-  if (!raw) return null;
-  const session = verifyMemberPortalToken(raw);
-  if (!session || session.tenantId !== tenantId) return null;
-  if (await isMemberPortalSessionRevoked(tenantId, session.sessionId)) return null;
-  return session;
+async function getProfile() {
+  const profile = getNidhiCustomerProfile();
+  return profile && await isNidhiCustomerWorkspaceEnabled(profile.tenantId) ? profile : null;
+}
+
+async function setSessionCookie(origin: string, value: string, maxAge: number) {
+  (await cookies()).set(MEMBER_COOKIE_NAME, value, {
+    httpOnly: true, sameSite: 'lax', path: '/', maxAge, secure: new URL(origin).protocol === 'https:',
+  });
 }
 
 export async function GET(request: Request) {
-  const profile = getNidhiCustomerProfile();
+  const profile = await getProfile();
   if (!profile) return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
 
-  const session = await resolveAuthenticatedMember(profile.tenantId);
+  const session = await resolveMemberPortalSession(profile.tenantId, (await cookies()).get(MEMBER_COOKIE_NAME)?.value);
   if (!session) return withNoStore(fail('NIDHI_MEMBER_UNAUTHENTICATED', 401));
 
   const requestedId = new URL(request.url).searchParams.get('memberId') ?? undefined;
@@ -73,12 +69,12 @@ export async function GET(request: Request) {
     return withNoStore(ok(await getMemberPortalOverview(profile.tenantId, session.memberProfileId, requestedId)));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_MEMBER_PORTAL_FAILED';
-    return withNoStore(fail(code, code === 'NIDHI_MEMBER_SCOPE_DENIED' ? 403 : 400));
+    return withNoStore(fail(code, ['NIDHI_MEMBER_SCOPE_DENIED', 'NIDHI_MEMBER_NOT_FOUND'].includes(code) ? 404 : 400));
   }
 }
 
 export async function POST(request: Request) {
-  const profile = getNidhiCustomerProfile();
+  const profile = await getProfile();
   if (!profile) return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (
     request.headers.get('origin') !== profile.origin ||
@@ -87,47 +83,43 @@ export async function POST(request: Request) {
     return withNoStore(fail('NIDHI_POLICY_ORIGIN_DENIED', 403));
   }
 
-  const parsed = commandSchema.safeParse(await request.json().catch(() => null));
+  const body: unknown = await request.json().catch(() => null);
+  if (body && typeof body === 'object' && 'command' in body && body.command === 'login') {
+    const memberNumber = 'memberNumber' in body ? z.string().trim().min(2).max(64).safeParse(body.memberNumber).data : undefined;
+    const limit = await checkMemberLoginLimit(profile.tenantId, getClientIp(request), memberNumber);
+    if (!limit.allowed) {
+      const response = withNoStore(fail('NIDHI_MEMBER_RATE_LIMITED', 429));
+      response.headers.set('Retry-After', String(Math.max(1, Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000))));
+      return response;
+    }
+  }
+  const parsed = commandSchema.safeParse(body);
   if (!parsed.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
   const input = parsed.data;
 
   if (input.command === 'login') {
-    const member = await prisma.nidhiMemberProfile.findFirst({
-      where: {
-        tenantId: profile.tenantId,
-        appType: NIDHI_APP_TYPE,
-        memberNumber: input.memberNumber,
-        membershipStatus: 'approved',
-        customer: { phone: input.phone, status: 'active', deletedAt: null },
-      },
-      select: { id: true, memberNumber: true },
-    });
-    if (!member) return withNoStore(fail('NIDHI_MEMBER_AUTH_FAILED', 401));
-
-    const token = issueMemberPortalToken({
-      tenantId: profile.tenantId,
-      memberProfileId: member.id,
-      memberNumber: member.memberNumber,
-      sessionId: randomUUID(),
-    });
-    const res = withNoStore(ok({ authenticated: true, memberNumber: member.memberNumber }));
-    res.headers.append(
-      'Set-Cookie',
-      `${MEMBER_COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600`,
-    );
-    return res;
+    try {
+      const member = await authenticateMemberPortal(profile.tenantId, input.memberNumber, input.accessCode);
+      if (!member) return withNoStore(fail('NIDHI_MEMBER_AUTH_FAILED', 401));
+      await setSessionCookie(profile.origin, member.token, member.maxAge);
+      return withNoStore(ok({ authenticated: true, memberNumber: member.memberNumber }));
+    } catch {
+      return withNoStore(fail('NIDHI_MEMBER_AUTH_UNAVAILABLE', 503));
+    }
   }
 
-  const session = await resolveAuthenticatedMember(profile.tenantId);
+  const session = await resolveMemberPortalSession(profile.tenantId, (await cookies()).get(MEMBER_COOKIE_NAME)?.value);
   if (!session) return withNoStore(fail('NIDHI_MEMBER_UNAUTHENTICATED', 401));
 
   if (input.command === 'logout') {
     await revokeMemberPortalSession(profile.tenantId, session.sessionId);
-    const res = withNoStore(ok({ loggedOut: true }));
-    res.headers.append('Set-Cookie', `${MEMBER_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
-    return res;
+    await setSessionCookie(profile.origin, '', 0);
+    return withNoStore(ok({ loggedOut: true }));
   }
 
+  if (profile.workspace === 'hosted_demo' && profile.demoMode === 'read_only') {
+    return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+  }
   try {
     if (input.command === 'submitServiceRequest') {
       const { command: _cmd, ...rest } = input;
@@ -135,19 +127,15 @@ export async function POST(request: Request) {
     }
     if (input.command === 'initiatePayment') {
       const { command: _cmd, ...rest } = input;
-      return withNoStore(
-        ok(
-          await initiateMemberSandboxPayment(profile.tenantId, session.memberProfileId, {
-            ...rest,
-            channelApproved: true,
-          }),
-        ),
-      );
+      return withNoStore(ok(await initiateMemberSandboxPayment(profile.tenantId, session.memberProfileId, rest)));
     }
     const { command: _cmd, ...rest } = input;
     return withNoStore(ok(await submitMemberGrievance(profile.tenantId, session.memberProfileId, rest)));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_MEMBER_PORTAL_FAILED';
-    return withNoStore(fail(code, 400));
+    const status = code === 'NIDHI_MEMBER_PAYMENT_TARGET_NOT_FOUND' ? 404
+      : code === 'NIDHI_MEMBER_PAYMENT_REPLAY_CONFLICT' ? 409
+      : code === 'NIDHI_MEMBER_PAYMENT_CHANNEL_DISABLED' ? 403 : 400;
+    return withNoStore(fail(code.startsWith('NIDHI_') ? code : 'NIDHI_MEMBER_PORTAL_FAILED', status));
   }
 }

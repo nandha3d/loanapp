@@ -72,6 +72,7 @@ const nextConfig: NextConfig = {
     '*.zolofunds.test',
   ],
   typescript: {
+    tsconfigPath: process.env.NEXT_TEST_TSCONFIG,
     // Type errors fail the build cleanly in tsc/CI (`npx tsc --noEmit`). When
     // deploying onto a memory-constrained 4GB VPS after CI already passed `tsc`,
     // `SKIP_NEXT_TYPECHECK=1` prevents duplicate TypeScript heap OOM (exit 137).

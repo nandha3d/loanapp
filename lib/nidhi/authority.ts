@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import {
   getNidhiEdition,
+  getNidhiHostedProfile,
   isNidhiSandboxRuntimeAllowed,
   isNidhiStaffScope,
   NIDHI_APP_TYPE,
@@ -110,7 +111,7 @@ export async function isNidhiDemoAccessExpiredInTx(
     where: { tenantId_key: { tenantId, key: `${NIDHI_DEMO_ACCESS_EXPIRY_PREFIX}${userId}` } },
     select: { value: true },
   });
-  if (!setting?.value) return false;
+  if (!setting?.value) return Boolean(getNidhiHostedProfile());
   const parsed = new Date(setting.value);
   return Number.isNaN(parsed.getTime()) || parsed <= now;
 }

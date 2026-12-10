@@ -182,16 +182,42 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
     assert.ok(bundle.usersReviewed >= 2);
     assert.equal(bundle.manifestHash.length, 64);
 
-    const job1 = await runBusinessDateScheduledJob(makerActor, {
+    const job1 = await runBusinessDateScheduledJob(checkerActor, {
       jobName: 'DAILY_ACCRUAL',
       businessDate: todayIso,
     });
-    const job2 = await runBusinessDateScheduledJob(makerActor, {
+    const job2 = await runBusinessDateScheduledJob(checkerActor, {
       jobName: 'DAILY_ACCRUAL',
       businessDate: todayIso,
     });
     assert.equal(job1.replayed, false);
     assert.equal(job2.replayed, true);
+    assert.equal(job1.status, 'COMPLETED');
+    assert.ok('counts' in job1);
+    assert.equal(job1.counts.checked, 0);
+    assert.equal(job1.evidenceHash.length, 64);
+    const maturity = await runBusinessDateScheduledJob(makerActor, { jobName: 'MATURITY_SCAN', businessDate: todayIso });
+    assert.equal(maturity.status, 'COMPLETED');
+
+    const customer = await prisma.customer.create({
+      data: { ...scope, name: 'Scheduled classification fixture', phone: '9999901220', address: 'Chennai', customerCode: 'WP25-REC-1' },
+    });
+    const priorDue = new Date(today.getTime() - 95 * 86_400_000);
+    const loan = await prisma.loan.create({
+      data: {
+        ...scope, customerId: customer.id, loanCode: 'WP25-JOB-1', startDate: priorDue,
+        principal: '100.00', deduction: '0.00', disbursed: '100.00', frequency: 'monthly',
+        tenure: 1, perInstalment: '100.00', penaltyRate: '0.00', totalInstalments: 1,
+        instalments: { create: { instalmentNo: 1, dueDate: priorDue, dueAmount: '100.00', receivedAmount: '5.00' } },
+      },
+    });
+    const classified = await runBusinessDateScheduledJob(checkerActor, { jobName: 'NPA_CLASSIFY', businessDate: todayIso });
+    assert.equal(classified.status, 'COMPLETED');
+    assert.ok('counts' in classified);
+    assert.equal(classified.counts.checked, 2);
+    const classifiedLoan = await prisma.loan.findFirstOrThrow({ where: { ...scope, id: loan.id } });
+    assert.equal(classifiedLoan.npaDaysOverdue, 95);
+    assert.equal(classifiedLoan.npaStatus, 'SUB_STANDARD');
 
     const drill = await recordBackupRestoreDrill(checkerActor, {
       drillRef: 'DRILL-2026-12',
@@ -200,6 +226,7 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
       ledgerChecksum: 'e'.repeat(64),
     });
     assert.equal(drill.rpoMinutes, 5);
+    assert.equal(drill.status, 'REPORTED_UNVERIFIED');
 
     const dryRun = await runOpeningBalanceDryRunImport(makerActor, [
       { accountCode: '1010', debit: '50000.00', credit: '0.00' },

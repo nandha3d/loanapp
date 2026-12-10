@@ -302,6 +302,12 @@ export function isNidhiWebAuthRoute(path: string, method: string): boolean {
 }
 
 export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
+  if (path === NIDHI_MEMBER_PORTAL_PATH || path === NIDHI_MEMBER_PORTAL_LOGIN_PATH) {
+    return (method === 'GET' || method === 'HEAD') && Boolean(getNidhiCustomerProfile());
+  }
+  if (path === NIDHI_MEMBER_PORTAL_API_PATH) {
+    return (method === 'GET' || method === 'HEAD' || method === 'POST') && Boolean(getNidhiCustomerProfile());
+  }
   if ([
     NIDHI_CUSTOMER_CONTEXT_PATH,
     NIDHI_CUSTOMER_APP_PATH,

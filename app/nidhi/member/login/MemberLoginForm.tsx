@@ -23,11 +23,13 @@ export default function MemberLoginForm({ copy }: { copy: typeof en.nidhi }) {
         body: JSON.stringify({
           command: 'login',
           memberNumber: String(fd.get('memberNumber') ?? '').trim(),
-          phone: String(fd.get('phone') ?? '').trim(),
+          accessCode: String(fd.get('accessCode') ?? '').trim(),
         }),
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.readError);
+      if (!res.ok) {
+        throw new Error(res.status === 429 ? copy.memberLoginRateLimited
+          : res.status === 401 ? copy.memberLoginFailed : copy.readError);
+      }
       router.push(NIDHI_MEMBER_PORTAL_PATH);
       router.refresh();
     } catch (err) {
@@ -42,11 +44,11 @@ export default function MemberLoginForm({ copy }: { copy: typeof en.nidhi }) {
       {error && <InlineNotice tone="danger" message={error} />}
       <label className="workspace-field workspace-field--full">
         <span>{copy.memberNumberLabel}</span>
-        <input name="memberNumber" className="form-control" required placeholder="MEM-001" />
+        <input name="memberNumber" className="form-control" autoComplete="username" required />
       </label>
       <label className="workspace-field workspace-field--full">
-        <span>{copy.memberPhoneLabel}</span>
-        <input name="phone" className="form-control" required placeholder="9876543210" />
+        <span>{copy.memberAccessCodeLabel}</span>
+        <input type="password" name="accessCode" className="form-control" autoComplete="current-password" required />
       </label>
       <button type="submit" className="btn btn-primary" disabled={busy}>
         {copy.memberLoginAction}

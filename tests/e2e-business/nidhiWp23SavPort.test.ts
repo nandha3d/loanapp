@@ -18,12 +18,14 @@ import {
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
 import {
   getMemberPortalOverview,
-  initiateMemberSandboxPayment,
-  isMemberPortalSessionRevoked,
-  revokeMemberPortalSession,
   submitMemberGrievance,
   submitMemberServiceRequest,
 } from '../../lib/nidhi/memberPortal';
+import {
+  authenticateMemberPortal, checkMemberLoginLimit, enrollMemberPortalCredential,
+  resolveMemberPortalSession, revokeMemberPortalCredential, revokeMemberPortalSession,
+} from '../../lib/nidhi/memberPortalAuth';
+import { initiateMemberSandboxPayment, MEMBER_SANDBOX_PAYMENT_FLAG } from '../../lib/nidhi/memberPortalPayments';
 
 test('WP23 SAV & PORT migrated MySQL suite: savings lifecycle, interest cap, freeze/close, member portal scoping & requests', async (t) => {
   const edition = getNidhiEdition();
@@ -172,13 +174,45 @@ test('WP23 SAV & PORT migrated MySQL suite: savings lifecycle, interest cap, fre
       kind: 'STATEMENT_COPY',
       details: 'Email Q4 savings statement',
     });
-    const pay = await initiateMemberSandboxPayment(tenantId, member.id, {
+    const intent = {
       paymentRef: 'PAY-2301',
       targetRef: 'SAV-2301',
       amount: '500.00',
-      channelApproved: true,
+    };
+    await assert.rejects(() => initiateMemberSandboxPayment(tenantId, member.id, intent), /NIDHI_MEMBER_PAYMENT_CHANNEL_DISABLED/);
+    await prisma.appSetting.create({
+      data: { tenantId, key: MEMBER_SANDBOX_PAYMENT_FLAG, value: '1', group: 'features' },
     });
-    assert.equal(pay.status, 'CONFIRMED_SANDBOX');
+    // Optional savings records do not yet have a canonical digital collection posting path.
+    await assert.rejects(() => initiateMemberSandboxPayment(tenantId, member.id, intent), /NIDHI_MEMBER_PAYMENT_TARGET_NOT_FOUND/);
+    const otherCustomer = await prisma.customer.create({
+      data: { ...scope, customerCode: 'CUST-WP23-2', name: 'Other synthetic member', phone: '9999900123', address: 'Chennai' },
+    });
+    const otherMember = await prisma.nidhiMemberProfile.create({
+      data: {
+        ...scope, customerId: otherCustomer.id, memberNumber: 'MEM-WP23-02',
+        membershipStatus: 'approved', dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+        evidenceHash: 'd'.repeat(64), makerId: maker.id, checkerId: checker.id, joinedAt: today,
+      },
+    });
+    const loanData = {
+      ...scope, interestRate: '12.00', deduction: '0.00', disbursed: '1000.00', principal: '1000.00',
+      frequency: 'monthly', startDate: today, perInstalment: '1100.00', totalPayable: '1100.00',
+      penaltyRate: '0.00', totalInstalments: 1, tenure: 1, status: 'active',
+    };
+    const [ownedLoan, otherLoan] = await Promise.all([
+      prisma.loan.create({ data: { ...loanData, customerId: customer.id, loanCode: 'LOAN-WP23-01' } }),
+      prisma.loan.create({ data: { ...loanData, customerId: otherCustomer.id, loanCode: 'LOAN-WP23-02' } }),
+    ]);
+    const payment = { ...intent, targetRef: ownedLoan.id };
+    const pending = await initiateMemberSandboxPayment(tenantId, member.id, payment);
+    assert.equal(pending.status, 'PENDING_SANDBOX_COLLECTION');
+    await assert.rejects(() => initiateMemberSandboxPayment(tenantId, otherMember.id, payment), /NIDHI_MEMBER_PAYMENT_TARGET_NOT_FOUND/);
+    await assert.rejects(
+      () => initiateMemberSandboxPayment(tenantId, otherMember.id, { ...payment, targetRef: otherLoan.id }),
+      /NIDHI_MEMBER_PAYMENT_REPLAY_CONFLICT/,
+    );
+    assert.deepEqual((await getMemberPortalOverview(tenantId, otherMember.id)).payments, []);
 
     await submitMemberGrievance(tenantId, member.id, {
       caseId: 'GRV-2301',
@@ -191,9 +225,27 @@ test('WP23 SAV & PORT migrated MySQL suite: savings lifecycle, interest cap, fre
     assert.equal(overview.savingsAccounts.length, 1);
     assert.equal(overview.serviceRequests.length, 1);
     assert.equal(overview.payments.length, 1);
+    assert.equal(overview.payments[0].receiptRef, null);
     assert.equal(overview.grievances.length, 1);
 
-    await revokeMemberPortalSession(tenantId, 'sess_wp23_1');
-    assert.equal(await isMemberPortalSessionRevoked(tenantId, 'sess_wp23_1'), true);
+    assert.equal(await authenticateMemberPortal(tenantId, member.memberNumber, customer.phone), null);
+    const expiresAt = new Date(Date.now() + 60_000);
+    const enrolled = await enrollMemberPortalCredential(tenantId, member.memberNumber, expiresAt);
+    assert.equal(await authenticateMemberPortal(tenantId, member.memberNumber, customer.phone), null);
+    const login = await authenticateMemberPortal(tenantId, member.memberNumber, enrolled.accessCode);
+    assert.ok(login && login.maxAge <= 60);
+    const session = await resolveMemberPortalSession(tenantId, login.token);
+    assert.ok(session);
+    assert.equal(await resolveMemberPortalSession('wrong-tenant', login.token), null);
+    await revokeMemberPortalSession(tenantId, session.sessionId);
+    assert.equal(await resolveMemberPortalSession(tenantId, login.token), null);
+    const secondLogin = await authenticateMemberPortal(tenantId, member.memberNumber, enrolled.accessCode);
+    assert.ok(secondLogin);
+    await revokeMemberPortalCredential(tenantId, member.memberNumber);
+    assert.equal(await resolveMemberPortalSession(tenantId, secondLogin.token), null);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      assert.equal((await checkMemberLoginLimit(tenantId, `wp23-${attempt}`, member.memberNumber)).allowed, true);
+    }
+    assert.equal((await checkMemberLoginLimit(tenantId, 'other-ip', member.memberNumber.toLowerCase())).allowed, false);
   });
 });

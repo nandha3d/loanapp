@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { completeNidhiPasswordReset, requestNidhiPasswordReset } from '@/lib/nidhi/authRecovery';
-import { getNidhiEdition } from '@/lib/nidhi/edition';
+import { getNidhiEdition, getNidhiHostedProfile } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -18,7 +18,8 @@ const commandSchema = z.discriminatedUnion('command', [
 
 export async function POST(request: Request) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production') {
+  const hosted = getNidhiHostedProfile();
+  if (!edition || (process.env.NODE_ENV === 'production' && !hosted)) {
     return fail('NIDHI_ROUTE_DISABLED', 404);
   }
   if (
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
 
   try {
     if (parsed.data.command === 'requestReset') {
+      if (hosted) return ok({ sent: true });
       const result = await requestNidhiPasswordReset(request, parsed.data.identifier);
       return ok(result);
     }

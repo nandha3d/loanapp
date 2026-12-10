@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
+import { formatBusinessDate } from '@/lib/businessTime';
 import prisma from '@/lib/db';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from './approvalIntent';
 import type { NidhiPolicyActor } from './policyStore';
@@ -83,6 +84,7 @@ const classifyLoanSchema = z.object({
 export async function recordLoanClassificationRun(
   actor: Actor,
   input: z.input<typeof classifyLoanSchema>,
+  options?: { deriveCurrent: true },
 ): Promise<ClassificationHistoryRecord> {
   const parsed = classifyLoanSchema.parse(input);
   if (parsed.overrideClass && (!parsed.overrideReason || !parsed.evidenceHash)) {
@@ -98,11 +100,34 @@ export async function recordLoanClassificationRun(
         appType: actor.appType,
         branchId: actor.branchId,
       },
-      select: { id: true, loanCode: true },
+      select: { id: true, loanCode: true, lastNpaReviewDate: true, status: true, deletedAt: true },
     });
     if (!loan) throw new Error('NIDHI_LOAN_NOT_FOUND');
 
-    const computed = computeNidhiAssetClassification(parsed.daysPastDue);
+    const key = `nidhi_rec_class:${loan.id}:${parsed.asOfDate}`;
+    let daysPastDue = parsed.daysPastDue;
+    if (options?.deriveCurrent) {
+      const date = new Date(`${parsed.asOfDate}T00:00:00.000Z`);
+      if (parsed.asOfDate !== formatBusinessDate(new Date()) || parsed.overrideClass ||
+        loan.deletedAt || !['active', 'npa'].includes(loan.status) ||
+        (loan.lastNpaReviewDate && formatBusinessDate(loan.lastNpaReviewDate) > parsed.asOfDate)) {
+        throw new Error('NIDHI_SCHEDULED_CLASSIFICATION_DATE_OR_LOAN_INVALID');
+      }
+      const prior = await tx.appSetting.findUnique({
+        where: { tenantId_key: { tenantId: actor.tenantId, key }, group: REC_CLASS_GROUP },
+      });
+      if (prior) return JSON.parse(prior.value) as ClassificationHistoryRecord;
+      const oldest = await tx.instalment.findFirst({
+        where: {
+          loanId: loan.id, loan: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+          dueDate: { lt: date }, receivedAmount: { lt: tx.instalment.fields.dueAmount },
+        },
+        orderBy: { dueDate: 'asc' },
+        select: { dueDate: true },
+      });
+      daysPastDue = oldest ? (date.getTime() - oldest.dueDate.getTime()) / 86_400_000 : 0;
+    }
+    const computed = computeNidhiAssetClassification(daysPastDue);
     const overrideRequested = Boolean(parsed.overrideClass && parsed.overrideClass !== computed.assetClass);
     const effectiveClass = overrideRequested ? computed.assetClass : computed.assetClass;
 
@@ -110,7 +135,7 @@ export async function recordLoanClassificationRun(
       loanId: loan.id,
       loanCode: loan.loanCode,
       asOfDate: parsed.asOfDate,
-      daysPastDue: parsed.daysPastDue,
+      daysPastDue,
       agingBucket: computed.agingBucket,
       computedClass: computed.assetClass,
       effectiveClass,
@@ -121,7 +146,6 @@ export async function recordLoanClassificationRun(
       classifiedById: actor.userId,
     };
 
-    const key = `nidhi_rec_class:${loan.id}:${parsed.asOfDate}`;
     await tx.appSetting.upsert({
       where: { tenantId_key: { tenantId: actor.tenantId, key } },
       create: {
@@ -160,7 +184,7 @@ export async function recordLoanClassificationRun(
       where: { id: loan.id },
       data: {
         npaStatus: effectiveClass,
-        npaDaysOverdue: parsed.daysPastDue,
+        npaDaysOverdue: daysPastDue,
         lastNpaReviewDate: new Date(`${parsed.asOfDate}T00:00:00.000Z`),
       },
     });

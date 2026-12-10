@@ -3,7 +3,8 @@ import { z } from 'zod';
 import prisma from '../lib/db';
 import { issueNidhiRecoveryTokenInTx } from '../lib/nidhi/authRecovery';
 import { setNidhiDemoAccessExpiryInTx, setNidhiDemoViewerInTx } from '../lib/nidhi/authority';
-import { getNidhiCustomerProfile, getNidhiHostedProfile, NIDHI_APP_TYPE, NIDHI_RESET_PASSWORD_PATH } from '../lib/nidhi/edition';
+import { getNidhiCustomerProfile, getNidhiHostedProfile, NIDHI_APP_TYPE, NIDHI_MEMBER_PORTAL_LOGIN_PATH, NIDHI_RESET_PASSWORD_PATH } from '../lib/nidhi/edition';
+import { enrollMemberPortalCredential, revokeMemberPortalCredential } from '../lib/nidhi/memberPortalAuth';
 
 function loadEnvIfPresent(useLocal: boolean) {
   const candidates = useLocal ? ['.env', '.env.local'] : ['.env'];
@@ -37,8 +38,21 @@ async function main() {
   const profile = useLocal ? getNidhiCustomerProfile() : getNidhiHostedProfile();
   if (!profile) throw new Error('NIDHI_HOSTED_OR_LOCAL_PROFILE_REQUIRED');
 
-  const username = z.string().trim().regex(/^[a-z0-9_.-]{3,40}$/i).parse(argVal('--username='));
   const days = z.coerce.number().int().min(1).max(7).parse(argVal('--days=') ?? '7');
+  const accessExpiry = new Date(Date.now() + days * 24 * 60 * 60_000);
+  const memberNumber = argVal('--member-number=');
+  if (memberNumber !== null) {
+    z.string().min(2).max(64).parse(memberNumber);
+    if (process.argv.includes('--revoke')) {
+      await revokeMemberPortalCredential(profile.tenantId, memberNumber);
+      console.log(JSON.stringify({ memberNumber, revoked: true }));
+      return;
+    }
+    const issued = await enrollMemberPortalCredential(profile.tenantId, memberNumber, accessExpiry);
+    console.log(JSON.stringify({ ...issued, loginUrl: new URL(NIDHI_MEMBER_PORTAL_LOGIN_PATH, profile.origin).href }));
+    return;
+  }
+  const username = z.string().trim().regex(/^[a-z0-9_.-]{3,40}$/i).parse(argVal('--username='));
   const markViewer = argVal('--viewer=') === '1';
 
   const user = await prisma.user.findFirst({
@@ -54,7 +68,6 @@ async function main() {
   });
   if (!user) throw new Error('NIDHI_DEMO_USER_NOT_FOUND');
 
-  const accessExpiry = new Date(Date.now() + days * 24 * 60 * 60_000);
   const issued = await prisma.$transaction(async (tx) => {
     await setNidhiDemoAccessExpiryInTx(tx, profile.tenantId, user.id, accessExpiry);
     if (markViewer) {

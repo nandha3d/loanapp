@@ -37,6 +37,7 @@ import {
   runOpeningBalanceDryRunImport,
   setCompanyOperatingStatus,
 } from '@/lib/nidhi/regulatoryGovernanceOps';
+import { scheduledJobInput } from '@/lib/nidhi/scheduledJobs';
 import {
   companyOperatingStatusSchema,
   complianceExceptionSchema,
@@ -162,11 +163,7 @@ const commandSchema = z.discriminatedUnion('command', [
     version: z.number().int().positive(),
   }).strict(),
   grievanceTicketSchema.extend({ command: z.literal('createGrievanceCase') }).strict(),
-  z.object({
-    command: z.literal('runScheduledJob'),
-    jobName: z.enum(['DAILY_ACCRUAL', 'MATURITY_SCAN', 'NPA_CLASSIFY']),
-    businessDate: z.iso.date(),
-  }).strict(),
+  scheduledJobInput.extend({ command: z.literal('runScheduledJob') }).strict(),
   z.object({
     command: z.literal('recordBackupRestoreDrill'),
     drillRef: z.string().trim().min(2).max(128),
@@ -380,7 +377,8 @@ export async function POST(request: Request) {
     }
     if (input.command === 'runScheduledJob') {
       if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
-      return withNoStore(ok(await runBusinessDateScheduledJob(result.staff, input)));
+      const { command: _command, ...job } = input;
+      return withNoStore(ok(await runBusinessDateScheduledJob(result.staff, job)));
     }
     if (input.command === 'recordBackupRestoreDrill') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));

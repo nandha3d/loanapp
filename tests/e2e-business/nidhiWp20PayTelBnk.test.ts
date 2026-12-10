@@ -248,8 +248,20 @@ test('WP20 PAY, TEL & BNK migrated MySQL suite: bank accounts, recon close, cash
     assert.equal(rep1.reprintCount, 1);
     assert.equal(rep2.reprintCount, 2);
 
-    const ops = await listTellerCustodyOps(tenantId);
+    const ops = await listTellerCustodyOps(scope);
     assert.equal(ops.cashTransfers.length, 1);
-    assert.equal(ops.offlineExceptions.length, 1);
+    assert.deepEqual(ops.offlineExceptions, [resolved]);
+    assert.equal(resolved.createdById, maker.id);
+    assert.equal(resolved.resolvedById, checker.id);
+    assert.equal(resolved.amount, '1200.00');
+    assert.equal(resolved.resolutionNote, 'Matched in T+1 statement cycle');
+    assert.equal((await listTellerCustodyOps({ ...scope, branchId: 'another-branch' })).offlineExceptions.length, 0);
+    assert.equal((await listTellerCustodyOps({ ...scope, branchId: 'another-branch' })).cashTransfers.length, 0);
+    await assert.rejects(
+      () => resolveOfflineCollectionException(checkerActor, {
+        exceptionId: exc.exceptionId, status: 'REJECTED', resolutionNote: 'Invalid second decision',
+      }),
+      /NIDHI_OFFLINE_EXCEPTION_ALREADY_DECIDED/,
+    );
   });
 });

@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
-import { getDictionarySync } from '@/lib/i18n';
+import { getDictionary } from '@/lib/i18n';
+import { isNidhiCustomerWorkspaceEnabled } from '@/lib/features';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import MemberLoginForm from './MemberLoginForm';
 
@@ -7,9 +8,9 @@ export const dynamic = 'force-dynamic';
 
 export default async function NidhiMemberLoginPage() {
   const profile = getNidhiCustomerProfile();
-  if (!profile) redirect('/nidhi/login');
+  if (!profile || !await isNidhiCustomerWorkspaceEnabled(profile.tenantId)) redirect('/nidhi/login');
 
-  const dict = getDictionarySync('en');
+  const dict = await getDictionary(profile.tenantId);
 
   return (
     <main className="nidhi-customer-shell" data-demo="true">

@@ -26,7 +26,7 @@ const DOC_TEMPLATES_GROUP = 'nidhi_document_templates';
 const DOC_EVIDENCE_GROUP = 'nidhi_evidence_artifacts';
 const DOC_GRIEVANCE_GROUP = 'nidhi_grievance_tickets';
 const AUD_INCIDENTS_GROUP = 'nidhi_security_incidents';
-const PLT_JOBS_GROUP = 'nidhi_scheduled_jobs';
+export { runBusinessDateScheduledJob } from "./scheduledJobs";
 const PLT_DRILLS_GROUP = 'nidhi_backup_drills';
 
 export async function setCompanyOperatingStatus(
@@ -347,33 +347,6 @@ export async function openSecurityIncident(
   });
 }
 
-export async function runBusinessDateScheduledJob(
-  actor: Actor,
-  input: { jobName: 'DAILY_ACCRUAL' | 'MATURITY_SCAN' | 'NPA_CLASSIFY'; businessDate: string },
-) {
-  const dateStr = z.iso.date().parse(input.businessDate);
-  return runNidhiLedgerTransaction(async (tx) => {
-    const key = `nidhi_job:${input.jobName}:${dateStr}`;
-    const existing = await tx.appSetting.findUnique({
-      where: { tenantId_key: { tenantId: actor.tenantId, key } },
-    });
-    if (existing) {
-      return { ...(JSON.parse(existing.value) as Record<string, unknown>), replayed: true };
-    }
-    const run = {
-      jobName: input.jobName,
-      businessDate: dateStr,
-      status: 'COMPLETED' as const,
-      executedById: actor.userId,
-      executedAt: new Date().toISOString(),
-    };
-    await tx.appSetting.create({
-      data: { tenantId: actor.tenantId, key, value: JSON.stringify(run), group: PLT_JOBS_GROUP },
-    });
-    return { ...run, replayed: false };
-  });
-}
-
 export async function recordBackupRestoreDrill(
   actor: Actor,
   input: { drillRef: string; rpoMinutes: number; rtoMinutes: number; ledgerChecksum: string },
@@ -387,8 +360,9 @@ export async function recordBackupRestoreDrill(
       rpoMinutes: input.rpoMinutes,
       rtoMinutes: input.rtoMinutes,
       ledgerChecksum: cleanHash,
-      verifiedById: actor.userId,
-      verifiedAt: new Date().toISOString(),
+      status: 'REPORTED_UNVERIFIED' as const,
+      reportedById: actor.userId,
+      reportedAt: new Date().toISOString(),
     };
     await tx.appSetting.upsert({
       where: { tenantId_key: { tenantId: actor.tenantId, key } },

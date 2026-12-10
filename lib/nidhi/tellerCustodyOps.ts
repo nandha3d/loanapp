@@ -12,6 +12,8 @@ const EXCEPTION_GROUP = 'nidhi_offline_exceptions';
 const REPRINT_GROUP = 'nidhi_receipt_reprints';
 
 export interface VaultDrawerTransferRecord {
+  appType: string;
+  branchId: string;
   transferRef: string;
   direction: 'VAULT_TO_DRAWER' | 'DRAWER_TO_VAULT';
   fromHolderId: string;
@@ -27,6 +29,8 @@ export interface VaultDrawerTransferRecord {
 }
 
 export interface OfflineExceptionRecord {
+  appType: string;
+  branchId: string;
   exceptionId: string;
   channelRef: string;
   amount: string;
@@ -55,6 +59,8 @@ export async function proposeVaultDrawerTransfer(
 
     const record: VaultDrawerTransferRecord = {
       ...parsed,
+      appType: actor.appType,
+      branchId: actor.branchId,
       status: 'PENDING_ACCEPTANCE',
       createdAt: new Date().toISOString(),
     };
@@ -97,6 +103,9 @@ export async function actOnVaultDrawerTransfer(
     });
     if (!row) throw new Error('NIDHI_CASH_TRANSFER_NOT_FOUND');
     const record = JSON.parse(row.value) as VaultDrawerTransferRecord;
+    if (record.appType !== actor.appType || record.branchId !== actor.branchId) {
+      throw new Error('NIDHI_CASH_TRANSFER_NOT_FOUND');
+    }
 
     if (input.decision === 'ACCEPT' || input.decision === 'REJECT') {
       if (record.status !== 'PENDING_ACCEPTANCE') {
@@ -250,9 +259,18 @@ export async function recordOfflineCollectionException(
       where: { tenantId_key: { tenantId: actor.tenantId, key } },
     });
     if (existing) throw new Error('NIDHI_OFFLINE_EXCEPTION_DUPLICATE');
+    if (parsed.memberProfileId) {
+      const member = await tx.nidhiMemberProfile.findFirst({
+        where: { id: parsed.memberProfileId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+        select: { id: true },
+      });
+      if (!member) throw new Error('NIDHI_MEMBER_NOT_FOUND');
+    }
 
     const record: OfflineExceptionRecord = {
       ...parsed,
+      appType: actor.appType,
+      branchId: actor.branchId,
       status: 'OPEN',
       createdById: actor.userId,
       createdAt: new Date().toISOString(),
@@ -283,8 +301,15 @@ export async function resolveOfflineCollectionException(
     });
     if (!row) throw new Error('NIDHI_OFFLINE_EXCEPTION_NOT_FOUND');
     const record = JSON.parse(row.value) as OfflineExceptionRecord;
+    if (record.appType !== actor.appType || record.branchId !== actor.branchId) {
+      throw new Error('NIDHI_OFFLINE_EXCEPTION_NOT_FOUND');
+    }
     if (record.createdById === actor.userId) {
       throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    }
+    if (record.status !== 'OPEN') {
+      if (record.status === input.status && record.resolutionNote === cleanNote) return record;
+      throw new Error('NIDHI_OFFLINE_EXCEPTION_ALREADY_DECIDED');
     }
 
     const updated: OfflineExceptionRecord = {
@@ -302,7 +327,7 @@ export async function resolveOfflineCollectionException(
   });
 }
 
-export async function listTellerCustodyOps(tenantId: string) {
+export async function listTellerCustodyOps({ tenantId, appType, branchId }: Pick<Actor, 'tenantId' | 'appType' | 'branchId'>) {
   const [transfers, exceptions] = await Promise.all([
     prisma.appSetting.findMany({
       where: { tenantId, group: TRANSFER_GROUP },
@@ -314,7 +339,9 @@ export async function listTellerCustodyOps(tenantId: string) {
     }),
   ]);
   return {
-    cashTransfers: transfers.map((t) => JSON.parse(t.value) as VaultDrawerTransferRecord),
-    offlineExceptions: exceptions.map((e) => JSON.parse(e.value) as OfflineExceptionRecord),
+    cashTransfers: transfers.map((t) => JSON.parse(t.value) as VaultDrawerTransferRecord)
+      .filter((record) => record.appType === appType && record.branchId === branchId),
+    offlineExceptions: exceptions.map((e) => JSON.parse(e.value) as OfflineExceptionRecord)
+      .filter((record) => record.appType === appType && record.branchId === branchId),
   };
 }

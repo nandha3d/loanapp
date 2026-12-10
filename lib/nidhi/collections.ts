@@ -13,6 +13,7 @@ import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidh
 import { buildDedupKey, NIDHI_JOURNAL_SOURCE } from '@/lib/accounting/postingKeys';
 import { postNidhiRecurringReceiptInTx } from '@/lib/nidhi/deposits/recurring';
 import { requireNidhiMember } from '@/lib/nidhi/membership/members';
+import { assertMemberPaymentCollectionInTx, MEMBER_PAYMENT_COLLECTION_PREFIX } from '@/lib/nidhi/memberPortalPayments';
 import { recordNidhiTellerMovementInTx, requireOpenTellerSessionInTx } from '@/lib/nidhi/teller';
 
 export type NidhiPaymentMode = 'cash' | 'verified_upi' | 'cheque' | 'bank_transfer';
@@ -683,6 +684,9 @@ export async function postNidhiUnifiedBranchCashCollectionInTx(
     children: NidhiUnifiedBranchCashChildInput[];
   },
 ) {
+  if (input.requestId.toLowerCase().startsWith(MEMBER_PAYMENT_COLLECTION_PREFIX)) {
+    throw new Error('NIDHI_MEMBER_PAYMENT_REPLAY_CONFLICT');
+  }
   if (!Array.isArray(input.children) || input.children.length === 0) {
     throw new Error('NIDHI_COLLECTION_ALLOCATIONS_REQUIRED');
   }
@@ -907,6 +911,7 @@ export async function confirmNidhiDigitalCollectionInTx(
     children: NidhiUnifiedBranchCashChildInput[];
   },
 ) {
+  await assertMemberPaymentCollectionInTx(tx, actor, input);
   if (!Array.isArray(input.children) || input.children.length === 0) {
     throw new Error('NIDHI_COLLECTION_ALLOCATIONS_REQUIRED');
   }

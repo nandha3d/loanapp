@@ -10,6 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  docker:
+    name: Build hosted sandbox images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: |
+          docker build --tag nidhicore-sandbox:ci .
+          docker build --target ops --tag nidhicore-ops:ci .
   verify:
     uses: ./.github/workflows/build-apk.yml
     with:

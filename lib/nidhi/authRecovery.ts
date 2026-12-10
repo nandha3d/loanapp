@@ -175,6 +175,7 @@ export async function completeNidhiPasswordReset(
   input: { identifier: string; code: string; newPassword: string },
 ) {
   const edition = getNidhiEdition();
+  const hosted = getNidhiHostedProfile();
   if (!edition || !isNidhiSandboxRuntimeAllowed()) {
     throw new Error('NIDHI_ROUTE_DISABLED');
   }
@@ -235,6 +236,7 @@ export async function completeNidhiPasswordReset(
       if (!parsed || !parsed.tokenHash || !parsed.expiresAt || new Date(parsed.expiresAt) <= now) {
         throw new Error('NIDHI_RECOVERY_CODE_EXPIRED');
       }
+      if (hosted && parsed.kind !== 'invite') throw new Error('NIDHI_RECOVERY_CODE_INVALID');
       if (!constantTimeHexEqual(submittedHash, parsed.tokenHash)) {
         throw new Error('NIDHI_RECOVERY_CODE_INVALID');
       }

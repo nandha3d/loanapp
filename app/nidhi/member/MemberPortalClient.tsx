@@ -21,18 +21,28 @@ type PortalOverview = {
   savingsAccounts: { accountNumber: string; availableBalance: string; status: string }[];
   serviceRequests: { requestId: string; kind: string; status: string; createdAt: string }[];
   grievances: { caseId: string; category: string; description: string; status: string }[];
+  payments: {
+    paymentRef: string; targetRef: string; amount: string; receiptRef: string | null;
+    status: 'PENDING_SANDBOX_COLLECTION' | 'SETTLED_SANDBOX' | 'REVERSED';
+  }[];
 };
 
 export default function MemberPortalClient({
   copy,
   data,
+  readOnly,
+  paymentsAllowed,
 }: {
   copy: typeof en.nidhi;
   data: PortalOverview;
+  readOnly: boolean;
+  paymentsAllowed: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string } | null>(null);
+  const [paymentRef, setPaymentRef] = useState<string | null>(null);
+  const payableLoans = data.loans.filter(({ status }) => ['active', 'overdue'].includes(status));
 
   const metrics: MetricItem[] = [
     { id: 'deposits', label: copy.deposits, value: String(data.deposits.length), icon: 'savings' },
@@ -51,13 +61,31 @@ export default function MemberPortalClient({
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.readError);
+      if (!res.ok) throw new Error(payload.command === 'initiatePayment' ? copy.readError : json?.error || copy.readError);
       setNotice({ error: false, message: successMsg });
       router.refresh();
+      return true;
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
+      return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handlePayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const reference = paymentRef ?? crypto.randomUUID();
+    setPaymentRef(reference);
+    const queued = await postMember({
+      command: 'initiatePayment', paymentRef: reference,
+      targetRef: String(fields.get('targetRef') ?? ''), amount: String(fields.get('amount') ?? ''),
+    }, copy.memberPaymentPending);
+    if (queued) {
+      setPaymentRef(null);
+      form.reset();
     }
   }
 
@@ -156,7 +184,7 @@ export default function MemberPortalClient({
           </div>
         </section>
 
-        <section className="card workspace-panel">
+        {!readOnly && <section className="card workspace-panel">
           <div className="card-header">
             <h2>{copy.memberServiceRequestAction} &amp; {copy.memberGrievanceAction}</h2>
           </div>
@@ -205,8 +233,40 @@ export default function MemberPortalClient({
               {copy.memberGrievanceAction}
             </button>
           </form>
-        </section>
+        </section>}
       </div>
+      {(data.payments.length > 0 || (paymentsAllowed && payableLoans.length > 0)) && (
+        <section className="card workspace-panel">
+          <div className="card-header"><h2>{copy.memberSandboxPayments}</h2></div>
+          {paymentsAllowed && payableLoans.length > 0 && (
+            <form className="workspace-form-grid" onSubmit={handlePayment}>
+              <label className="workspace-field">
+                <span>{copy.customerTargetAccountLabel}</span>
+                <select name="targetRef" className="form-control" required>
+                  {payableLoans.map((loan) => <option key={loan.id} value={loan.loanCode}>{loan.loanCode}</option>)}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerCollectionAmountLabel}</span>
+                <input name="amount" className="form-control" inputMode="decimal" required />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{copy.memberPaymentAction}</button>
+            </form>
+          )}
+          {data.payments.length > 0 && (
+            <ul className="workspace-stack">
+              {data.payments.map((payment) => (
+                <li key={payment.paymentRef}>
+                  {payment.targetRef} · {payment.amount} · {payment.receiptRef ?? payment.paymentRef} · {
+                    payment.status === 'SETTLED_SANDBOX' ? copy.memberPaymentSettled
+                      : payment.status === 'REVERSED' ? copy.memberPaymentReversed : copy.memberPaymentPending
+                  }
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }

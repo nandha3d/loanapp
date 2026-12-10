@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { hash } from 'bcryptjs';
 import { generateSync } from 'otplib';
@@ -40,7 +42,12 @@ import {
   NIDHI_CUSTOMER_TELLER_API_PATH,
   NIDHI_CUSTOMER_TELLER_PATH,
   NIDHI_CUSTOMER_WORKSPACE_FLAG,
+  NIDHI_MEMBER_PORTAL_API_PATH,
+  NIDHI_MEMBER_PORTAL_LOGIN_PATH,
+  NIDHI_MEMBER_PORTAL_PATH,
 } from '../../lib/nidhi/edition';
+import { MEMBER_COOKIE_NAME, enrollMemberPortalCredential } from '../../lib/nidhi/memberPortalAuth';
+import { initiateMemberSandboxPayment, MEMBER_SANDBOX_PAYMENT_FLAG } from '../../lib/nidhi/memberPortalPayments';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
@@ -70,6 +77,50 @@ async function waitForServer(url: string, timeoutMs = 90_000) {
     await new Promise((r) => setTimeout(r, 750));
   }
   throw new Error(`Timed out waiting for ${url}`);
+}
+
+function manageBrowserServer(proc: ChildProcess, distDir: string) {
+  const closed = new Promise<void>((resolve) => proc.once('close', () => resolve()));
+  let stop: Promise<void> | undefined;
+  return () => (stop ??= (async () => {
+    if (proc.pid && proc.exitCode === null && proc.signalCode === null) {
+      if (process.platform === 'win32') {
+        try {
+          await promisify(execFile)('taskkill.exe', ['/pid', String(proc.pid), '/t', '/f'], { timeout: 10_000 });
+        } catch (error) {
+          if (proc.exitCode === null && proc.signalCode === null) throw error;
+        }
+      } else {
+        proc.kill('SIGTERM');
+      }
+    }
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([closed, new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Next.js server did not close within 20 seconds')), 20_000);
+      })]);
+    } finally {
+      clearTimeout(timeout);
+    }
+    await rm(distDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  })());
+}
+
+function browserBuildEnvironment(distDir: string) {
+  const config = join(distDir, 'tsconfig.json');
+  writeFileSync(config, JSON.stringify({ extends: '../tsconfig.json' }));
+  return { NEXT_DIST_DIR: distDir, NEXT_TEST_TSCONFIG: config };
+}
+
+function localCertificate(distDir: string) {
+  const key = join(distDir, 'localhost.key');
+  const cert = join(distDir, 'localhost.pem');
+  const gitOpenSsl = join(process.env.ProgramFiles ?? '', 'Git', 'usr', 'bin', 'openssl.exe');
+  execFileSync(process.platform === 'win32' && existsSync(gitOpenSsl) ? gitOpenSsl : 'openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-nodes', '-days', '1',
+    '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', key, '-out', cert,
+  ], { stdio: 'ignore', timeout: 15_000 });
+  return ['--experimental-https', '--experimental-https-key', key, '--experimental-https-cert', cert];
 }
 
 test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api/nidhi/*)', async (t) => {
@@ -462,6 +513,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       frequency: 'monthly',
       startDate: date,
       perInstalment: '5100.00',
+      totalPayable: '10200.00',
       penaltyRate: '0.00',
       totalInstalments: 2,
       tenure: 2,
@@ -672,12 +724,12 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
   // Start Next.js dev server for authenticated browser + API verification
   const nextBin = require.resolve('next/dist/bin/next');
-  const distDir = '.next-nidhi-e2e';
+  const distDir = mkdtempSync('.next-nidhi-e2e-');
   const serverProc = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'], {
     env: {
       ...process.env,
       NODE_ENV: 'development',
-      NEXT_DIST_DIR: distDir,
+      ...browserBuildEnvironment(distDir),
       NIDHI_CUSTOMER_WORKSPACE: '',
       DEPLOYMENT_EDITION: 'NIDHI_CORE',
       NIDHI_ENVIRONMENT: 'sandbox',
@@ -693,6 +745,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const stopEngineeringServer = manageBrowserServer(serverProc, distDir);
   let serverLogs = '';
   serverProc.stdout?.on('data', (chunk) => {
     serverLogs += chunk.toString();
@@ -702,10 +755,11 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
   });
 
   t.after(async () => {
-    serverProc.kill();
-    await new Promise((r) => setTimeout(r, 500));
-    rmSync(distDir, { recursive: true, force: true });
-    await prisma.$disconnect();
+    try {
+      await stopEngineeringServer();
+    } finally {
+      await prisma.$disconnect();
+    }
   });
 
   try {
@@ -1268,15 +1322,35 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
       },
     });
+    await prisma.appSetting.create({
+      data: { tenantId, key: MEMBER_SANDBOX_PAYMENT_FLAG, value: '1', group: 'features' },
+    });
+    const paymentInput = { paymentRef: upiRef, targetRef: activeLoan.loanCode, amount: '1000.00' };
+    const attempts = await Promise.all([
+      initiateMemberSandboxPayment(tenantId, member.id, paymentInput),
+      initiateMemberSandboxPayment(tenantId, member.id, { ...paymentInput, amount: '1000' }),
+    ]);
+    assert.equal(attempts.filter(({ replayed }) => !replayed).length, 1);
+    assert.equal(attempts[0].status, 'PENDING_SANDBOX_COLLECTION');
+    assert.equal(attempts[0].receiptRef, null);
+    assert.equal(attempts[0].requestId, attempts[1].requestId);
+    await assert.rejects(
+      () => initiateMemberSandboxPayment(tenantId, member.id, { ...paymentInput, amount: '999.00' }),
+      /NIDHI_MEMBER_PAYMENT_REPLAY_CONFLICT/,
+    );
+    await assert.rejects(
+      () => initiateMemberSandboxPayment(tenantId, 'unknown-member', paymentInput),
+      /NIDHI_MEMBER_PAYMENT_TARGET_NOT_FOUND/,
+    );
     const digitalRes = await checkerPage.evaluate(
-      async ({ branchId, memberProfileId, loanId, requestKey, collectionDate, upiReference, settlementLineId, decisionId }) => {
+      async ({ branchId, memberProfileId, loanId, requestId, requestKey, collectionDate, upiReference, settlementLineId, decisionId }) => {
         const r = await fetch('/api/nidhi/collections', {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
           body: JSON.stringify({
             command: 'confirmDigitalCollection',
             memberProfileId,
-            requestId: `e2e-upi-hdr-${Date.now()}`,
+            requestId,
             collectionDate,
             paymentMode: 'verified_upi',
             upiReference,
@@ -1298,6 +1372,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         branchId: branch.id,
         memberProfileId: member.id,
         loanId: activeLoan.id,
+        requestId: attempts[0].requestId,
         requestKey: upiReqKey,
         collectionDate: day,
         upiReference: upiRef,
@@ -1307,6 +1382,14 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     );
     assert.equal(digitalRes.status, 200, JSON.stringify(digitalRes.body));
     assert.equal(digitalRes.body.data.paymentMode, 'verified_upi');
+    const confirmed = await initiateMemberSandboxPayment(tenantId, member.id, paymentInput);
+    assert.equal(confirmed.status, 'SETTLED_SANDBOX');
+    assert.equal(confirmed.receiptRef, digitalRes.body.data.receiptRef);
+    const matched = await prisma.bankStatementLine.findFirstOrThrow({
+      where: { id: upiBankLine.id, statement: { bankAccount: { tenantId, appType, branchId: branch.id } } },
+    });
+    assert.ok(matched.matchedJournalLineId);
+    assert.equal(matched.status, 'matched');
 
     // Verify Checker gets HTTP 200 on all 9 Nidhi routes and sees Checker lending controls
     for (const cPath of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy', '/nidhi/staff', '/nidhi/activation']) {
@@ -1592,17 +1675,17 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
     assert.deepEqual(pageErrors, []);
     await context.close();
-    serverProc.kill();
+    await stopEngineeringServer();
 
     // The customer runtime uses the same synthetic fixture but a separate origin.
     const customerPort = port + 1;
     const customerOrigin = `http://127.0.0.1:${customerPort}`;
-    const customerDistDir = '.next-nidhi-customer-e2e';
+    const customerDistDir = mkdtempSync('.next-nidhi-customer-e2e-');
     const customerServer = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(customerPort), '-H', '127.0.0.1'], {
       env: {
         ...process.env,
         NODE_ENV: 'development',
-        NEXT_DIST_DIR: customerDistDir,
+        ...browserBuildEnvironment(customerDistDir),
         NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
         NIDHI_ISOLATED_TEST_MODE: '1',
         NIDHI_SANDBOX_RETURN_RECOVERY_CODE: '1',
@@ -1613,15 +1696,12 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    const stopCustomerServer = manageBrowserServer(customerServer, customerDistDir);
     let customerLogs = '';
     for (const stream of [customerServer.stdout, customerServer.stderr]) {
       stream?.on('data', (chunk) => { customerLogs = (customerLogs + chunk.toString()).slice(-3000); });
     }
-    t.after(async () => {
-      customerServer.kill();
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      rmSync(customerDistDir, { recursive: true, force: true });
-    });
+    t.after(stopCustomerServer);
     try {
       await waitForServer(customerOrigin + '/nidhi/login', 120_000);
     } catch (error) {
@@ -2964,6 +3044,93 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(profileResponse.status(), 200);
     assert.equal((await profileResponse.json()).data.authenticatorEnabled, true);
     await withAuthenticator.customerContext.close();
+    await stopCustomerServer();
+
+    const enrolled = await enrollMemberPortalCredential(tenantId, member.memberNumber, new Date(Date.now() + 30 * 60_000));
+    for (const [index, demoMode] of ['read_only', 'interactive'].entries()) {
+      const hostedPort = port + index + 2;
+      const hostedOrigin = `https://127.0.0.1:${hostedPort}`;
+      const hostedDistDir = mkdtempSync('.next-nidhi-customer-e2e-');
+      let tls: string[];
+      try {
+        tls = localCertificate(hostedDistDir);
+      } catch (error) {
+        await rm(hostedDistDir, { recursive: true, force: true });
+        throw error;
+      }
+      const server = spawn(process.execPath, [
+        nextBin, 'dev', '--webpack', '-p', String(hostedPort), '-H', '127.0.0.1', ...tls,
+      ], {
+        env: {
+          ...process.env, ...browserBuildEnvironment(hostedDistDir), NODE_ENV: 'development',
+          NIDHI_CUSTOMER_WORKSPACE: 'hosted_demo', NIDHI_DEMO_MODE: demoMode, NIDHI_HOSTED_ORIGIN: hostedOrigin,
+          NIDHI_ORIGIN: hostedOrigin, AUTH_URL: hostedOrigin, NEXTAUTH_URL: hostedOrigin,
+          NIDHI_HOSTED_DB_HOST_ALLOWLIST: '127.0.0.1,localhost,::1',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const stopHosted = manageBrowserServer(server, hostedDistDir);
+      for (const stream of [server.stdout, server.stderr]) stream?.resume();
+      const hosted = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+      try {
+        const healthUrl = hostedOrigin + '/api/health';
+        const deadline = Date.now() + 120_000;
+        let ready = false;
+        while (!ready && Date.now() < deadline) {
+          ready = await hosted.request.get(healthUrl, { timeout: 10_000 }).then(response => response.ok()).catch(() => false);
+          if (!ready) await new Promise((resolve) => setTimeout(resolve, 700));
+        }
+        assert.ok(ready, `Hosted ${demoMode} server startup timed out`);
+        const health = await hosted.request.get(healthUrl);
+        assert.equal((await health.json()).productionExecutionDisabled, true);
+        const memberPage = await hosted.newPage();
+        const api = hostedOrigin + NIDHI_MEMBER_PORTAL_API_PATH;
+        const headers = { origin: hostedOrigin };
+        const legacyLogin = await hosted.request.post(api, {
+          headers, data: { command: 'login', memberNumber: member.memberNumber, phone: customer.phone },
+        });
+        assert.equal(legacyLogin.status(), 400);
+        assert.equal((await hosted.request.get(api)).status(), 401);
+        assert.equal((await gotoStable(memberPage, hostedOrigin + NIDHI_MEMBER_PORTAL_LOGIN_PATH))?.status(), 200);
+        const portalCopy = (await import('../../lib/i18n')).getDictionarySync('en').nidhi;
+        await memberPage.getByLabel(portalCopy.memberNumberLabel).fill(member.memberNumber);
+        await memberPage.getByLabel(portalCopy.memberAccessCodeLabel).fill(enrolled.accessCode);
+        await Promise.all([
+          memberPage.waitForURL(hostedOrigin + NIDHI_MEMBER_PORTAL_PATH),
+          memberPage.getByRole('button', { name: portalCopy.memberLoginAction }).click(),
+        ]);
+        const [cookie] = (await hosted.cookies()).filter(({ name }) => name === MEMBER_COOKIE_NAME);
+        assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === 'Lax');
+        assert.equal((await hosted.request.get(api + '?memberId=wrong-member')).status(), 404);
+        await memberPage.getByText(portalCopy.memberPaymentSettled, { exact: false }).waitFor();
+        const paymentButton = memberPage.getByRole('button', { name: portalCopy.memberPaymentAction });
+        if (demoMode === 'interactive') {
+          const paymentForm = memberPage.locator('form').filter({ has: paymentButton });
+          await paymentForm.getByLabel(portalCopy.customerTargetAccountLabel).selectOption(activeLoan.loanCode);
+          await paymentForm.getByLabel(portalCopy.customerCollectionAmountLabel).fill('10.00');
+          await paymentButton.click();
+          await memberPage.getByText(portalCopy.memberPaymentPending, { exact: true }).waitFor();
+        } else {
+          assert.equal(await paymentButton.count(), 0);
+          for (const data of [
+            { command: 'submitServiceRequest', requestId: 'wp25-hosted-request', kind: 'STATEMENT_COPY', details: 'Synthetic statement request' },
+            { command: 'submitGrievance', caseId: 'wp25-hosted-grievance', category: 'SERVICE', description: 'Synthetic grievance request' },
+            { command: 'initiatePayment', paymentRef: 'wp25-hosted-payment', targetRef: activeLoan.loanCode, amount: '10.00' },
+          ]) {
+            const denied = await hosted.request.post(api, { headers, data });
+            assert.equal(denied.status(), 403);
+            assert.equal((await denied.json()).error, 'NIDHI_DEMO_READ_ONLY');
+          }
+        }
+        if (evidenceDir) await memberPage.screenshot({ path: join(evidenceDir, `hosted-member-${demoMode}-390.png`), animations: 'disabled' });
+        const loggedOut = await hosted.request.post(api, { headers, data: { command: 'logout' } });
+        assert.equal(loggedOut.status(), 200);
+        assert.equal((await hosted.request.get(api, { headers: { cookie: `${MEMBER_COOKIE_NAME}=${cookie.value}` } })).status(), 401);
+      } finally {
+        await hosted.close();
+        await stopHosted();
+      }
+    }
   } finally {
     await browser.close();
   }
