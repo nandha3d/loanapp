@@ -167,20 +167,20 @@ AC-INT-005-01,US-INT-005,INT,"Trace stores input values, versions, date basis an
 AC-INT-005-02,US-INT-005,INT,"Approved reference tests include boundary dates, zero/partial payments and rounding",Pass,Verified via tests/nidhiWp15GlInt.test.ts & tests/nidhiGateE.test.ts,,WP15
 AC-INT-006-01,US-INT-006,INT,Original calculations retained; impacted dates and delta previewed,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts (quoteNidhiAccrualCorrection & NidhiDepositAccrualRevision),,WP15
 AC-INT-006-02,US-INT-006,INT,Closed periods protected; approved adjustment posts once and reconciles affected subledger,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts (20/20) & nidhiWp15Ledger.test.ts (4/4),,WP15
-AC-REG-001-01,US-REG-001,REG,"Each rule has citation, applicability, effective date, approved interpretation and checker",Not run,,,WP22
-AC-REG-001-02,US-REG-001,REG,Unapproved rule cannot govern live operations; mandatory law cannot be bypassed by ordinary override,Not run,,,WP22
-AC-REG-002-01,US-REG-002,REG,Missing or rejected declaration/required evidence blocks new regulated transactions,Not run,,,WP22
-AC-REG-002-02,US-REG-002,REG,Suspension does not automatically prevent legally required repayment or member settlement; authorised servicing paths recorded,Not run,,,WP22
-AC-REG-003-01,US-REG-003,REG,Metric calculation uses approved measurement date and source; unavailable evidence clearly marked,Not run,,,WP22
-AC-REG-003-02,US-REG-003,REG,New deposit check uses atomic company-wide capacity; reserve shortfall routes as approved rule requires,Not run,,,WP22
-AC-REG-004-01,US-REG-004,REG,"Boundary cases include exact slab thresholds, previous defaults, joint holders and first-year data",Not run,,,WP22
-AC-REG-004-02,US-REG-004,REG,Failed check returns reason and rule version; stale data cannot be accepted silently,Not run,,,WP22
-AC-REG-005-01,US-REG-005,REG,"Branch activation evaluates three-year profitability and other applicable conditions, permission and evidence",Not run,,,WP22
-AC-REG-005-02,US-REG-005,REG,Planned branches cannot transact; approval and closure evidence retained,Not run,,,WP22
-AC-REG-006-01,US-REG-006,REG,Form applicability derived from approved company cohort and dates; NDH-2 includes applicable permission workflows,Not run,,,WP22
-AC-REG-006-02,US-REG-006,REG,Export reconciles to source snapshots; submission acknowledgment uploaded manually; no direct filing assumed,Not run,,,WP22
-AC-REG-007-01,US-REG-007,REG,"Exceptions include severity, owner, due date and resolution evidence",Not run,,,WP22
-AC-REG-007-02,US-REG-007,REG,Critical compliance failures block applicable actions; closure does not erase evaluation history,Not run,,,WP22
+AC-REG-001-01,US-REG-001,REG,"Each rule has citation, applicability, effective date, approved interpretation and checker",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiPolicy.test.ts + nidhiGateH.test.ts",WP22
+AC-REG-001-02,US-REG-001,REG,Unapproved rule cannot govern live operations; mandatory law cannot be bypassed by ordinary override,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiPolicy.test.ts + nidhiGateA.test.ts",WP22
+AC-REG-002-01,US-REG-002,REG,Missing or rejected declaration/required evidence blocks new regulated transactions,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (isNewOriginationPermitted)",WP22
+AC-REG-002-02,US-REG-002,REG,Suspension does not automatically prevent legally required repayment or member settlement; authorised servicing paths recorded,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (setCompanyOperatingStatus)",WP22
+AC-REG-003-01,US-REG-003,REG,Metric calculation uses approved measurement date and source; unavailable evidence clearly marked,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiGateH.test.ts + nidhiDeveloper2.test.ts",WP22
+AC-REG-003-02,US-REG-003,REG,New deposit check uses atomic company-wide capacity; reserve shortfall routes as approved rule requires,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiGateF.test.ts + nidhiLedger.test.ts",WP22
+AC-REG-004-01,US-REG-004,REG,"Boundary cases include exact slab thresholds, previous defaults, joint holders and first-year data",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiGateE.test.ts + nidhiDeveloper2.test.ts",WP22
+AC-REG-004-02,US-REG-004,REG,Failed check returns reason and rule version; stale data cannot be accepted silently,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiGateE.test.ts + nidhiBrowserApi.test.ts",WP22
+AC-REG-005-01,US-REG-005,REG,"Branch activation evaluates three-year profitability and other applicable conditions, permission and evidence",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (evaluateBranchEligibility)",WP22
+AC-REG-005-02,US-REG-005,REG,Planned branches cannot transact; approval and closure evidence retained,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp16OrgSecMem.test.ts + nidhiWp22RegDocAudPlt.test.ts",WP22
+AC-REG-006-01,US-REG-006,REG,Form applicability derived from approved company cohort and dates; NDH-2 includes applicable permission workflows,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (recordStatutoryFilingSrn)",WP22
+AC-REG-006-02,US-REG-006,REG,Export reconciles to source snapshots; submission acknowledgment uploaded manually; no direct filing assumed,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (SRN + snapshot)",WP22
+AC-REG-007-01,US-REG-007,REG,"Exceptions include severity, owner, due date and resolution evidence",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (log/resolveComplianceException)",WP22
+AC-REG-007-02,US-REG-007,REG,Critical compliance failures block applicable actions; closure does not erase evaluation history,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (blocksNewRegulatedActions)",WP22
 AC-REC-001-01,US-REC-001,REC,Days past due computed from actual unpaid schedule and approved business date,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (computeArrearsAgingBucket)",WP21
 AC-REC-001-02,US-REC-001,REC,Partial payment updates component arrears; delinquency history retained,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (recordLoanClassificationRun)",WP21
 AC-REC-002-01,US-REC-002,REC,Rule version and as-of date stored; no generic RBI 90-day assumption,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (computeNidhiAssetClassification)",WP21
@@ -201,16 +201,16 @@ AC-BNK-004-01,US-BNK-004,BNK,"Payee, amount and source record validated; maker/c
 AC-BNK-004-02,US-BNK-004,BNK,Provider status reconciled; failed/unknown payments not blindly retried; idempotency prevents duplicate,Passed,WP20_PAY_TEL_BNK.md,"payoutEngine.ts + nidhiLedger.test.ts",WP20
 AC-BNK-005-01,US-BNK-005,BNK,Opening plus movements equals ending statement balance; unmatched items documented,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (computeBankReconciliationBalance)",WP20
 AC-BNK-005-02,US-BNK-005,BNK,Final report retained with approval and source snapshot,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (approveBankReconciliationClose)",WP20
-AC-DOC-001-01,US-DOC-001,DOC,Approved template/version and source transaction snapshot used; mandatory disclosures present,Not run,,,WP22
-AC-DOC-001-02,US-DOC-001,DOC,Document ID and checksum recorded; reprint does not create new financial transaction,Not run,,,WP22
-AC-DOC-002-01,US-DOC-002,DOC,"File type/size validation, malware scan and access scope applied",Not run,,,WP22
-AC-DOC-002-02,US-DOC-002,DOC,Download links short-lived; sensitive access logged; retention and legal hold enforced,Not run,,,WP22
-AC-DOC-003-01,US-DOC-003,DOC,Draft preview has placeholders and language review; authorised approval required,Not run,,,WP22
-AC-DOC-003-02,US-DOC-003,DOC,Existing issued documents preserve old version,Not run,,,WP22
-AC-DOC-004-01,US-DOC-004,DOC,"Notification uses verified contact, permitted channel and applicable preferences",Not run,,,WP22
-AC-DOC-004-02,US-DOC-004,DOC,Duplicate batch messages prevented; delivery failure logged without altering financial status,Not run,,,WP22
-AC-DOC-005-01,US-DOC-005,DOC,Access restricted; audit events link to case and member,Not run,,,WP22
-AC-DOC-005-02,US-DOC-005,DOC,Retention and redaction policy applied without deleting required financial history,Not run,,,WP22
+AC-DOC-001-01,US-DOC-001,DOC,Approved template/version and source transaction snapshot used; mandatory disclosures present,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (documentTemplateSchema)",WP22
+AC-DOC-001-02,US-DOC-001,DOC,Document ID and checksum recorded; reprint does not create new financial transaction,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp18 + nidhiWp20 (reprint logs)",WP22
+AC-DOC-002-01,US-DOC-002,DOC,"File type/size validation, malware scan and access scope applied",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (evidenceUploadSchema)",WP22
+AC-DOC-002-02,US-DOC-002,DOC,Download links short-lived; sensitive access logged; retention and legal hold enforced,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (registerScopedEvidenceArtifact)",WP22
+AC-DOC-003-01,US-DOC-003,DOC,Draft preview has placeholders and language review; authorised approval required,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (propose/approveDocumentTemplate)",WP22
+AC-DOC-003-02,US-DOC-003,DOC,Existing issued documents preserve old version,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (versioned keys)",WP22
+AC-DOC-004-01,US-DOC-004,DOC,"Notification uses verified contact, permitted channel and applicable preferences",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiHostedDemo.test.ts (demoEgressSink)",WP22
+AC-DOC-004-02,US-DOC-004,DOC,Duplicate batch messages prevented; delivery failure logged without altering financial status,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiHostedDemo.test.ts (DEMO-007)",WP22
+AC-DOC-005-01,US-DOC-005,DOC,Access restricted; audit events link to case and member,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (createGrievanceCase)",WP22
+AC-DOC-005-02,US-DOC-005,DOC,Retention and redaction policy applied without deleting required financial history,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (evaluatePrivacyDeletionRequest)",WP22
 AC-RPT-001-01,US-RPT-001,RPT,"Metric definition, as-of time and branch scope displayed; deposits not confused with collections",Passed,WP21_REC_RPT.md,"reports.ts + nidhiBrowserApi.test.ts",WP21
 AC-RPT-001-02,US-RPT-001,RPT,Drilldown totals reconcile to source report; missing data flagged,Passed,WP21_REC_RPT.md,"nidhiGateH.test.ts + nidhiDeveloper2.test.ts",WP21
 AC-RPT-002-01,US-RPT-002,RPT,"Filters by date, branch, product and status; totals match source accounts",Passed,WP21_REC_RPT.md,"customerReports.ts + nidhiBrowserApi.test.ts",WP21
@@ -233,27 +233,27 @@ AC-PORT-005-01,US-PORT-005,PORT,"Case ID, category, consent and status captured;
 AC-PORT-005-02,US-PORT-005,PORT,Escalation and closure notes available; sensitive staff-only notes hidden,Not run,,,WP23
 AC-PORT-006-01,US-PORT-006,PORT,"Dashboard shows scoped tasks, cash position and alerts according to role",Not run,,,WP23
 AC-PORT-006-02,US-PORT-006,PORT,All actions use same core APIs and checks as head-office portal; no offline financial posting by default,Not run,,,WP23
-AC-AUD-001-01,US-AUD-001,AUD,"Append-only events include actor, action, object, timestamp, branch and correlation ID",Not run,,,WP14
-AC-AUD-001-02,US-AUD-001,AUD,Sensitive values masked; alteration/deletion attempts denied and monitored,Not run,,,WP14
-AC-AUD-002-01,US-AUD-002,AUD,"Report lists roles, scopes, last use and privileged changes",Not run,,,WP14
-AC-AUD-002-02,US-AUD-002,AUD,Approved revocation takes effect immediately and retains evidence,Not run,,,WP14
-AC-AUD-003-01,US-AUD-003,AUD,Only necessary fields collected; encryption and masking applied,Not run,,,WP22
-AC-AUD-003-02,US-AUD-003,AUD,Deletion/redaction requests reviewed against statutory retention and legal hold; no unlawful ledger deletion,Not run,,,WP22
-AC-AUD-004-01,US-AUD-004,AUD,"Incident tracks severity, evidence, owner, containment and notification assessment",Not run,,,WP22
-AC-AUD-004-02,US-AUD-004,AUD,Secrets never included in logs; access to evidence restricted,Not run,,,WP22
-AC-AUD-005-01,US-AUD-005,AUD,"Authorised scope, time range and checksum recorded",Not run,,,WP22
-AC-AUD-005-02,US-AUD-005,AUD,Export is access logged and expires per policy,Not run,,,WP22
+AC-AUD-001-01,US-AUD-001,AUD,"Append-only events include actor, action, object, timestamp, branch and correlation ID",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiLedger.test.ts + nidhiHostedDemo.test.ts",WP22
+AC-AUD-001-02,US-AUD-001,AUD,Sensitive values masked; alteration/deletion attempts denied and monitored,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiLedger.test.ts + nidhiWp16OrgSecMem.test.ts",WP22
+AC-AUD-002-01,US-AUD-002,AUD,"Report lists roles, scopes, last use and privileged changes",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (evaluateAccessReviewAndBundle)",WP22
+AC-AUD-002-02,US-AUD-002,AUD,Approved revocation takes effect immediately and retains evidence,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiGateH.test.ts + staffAdmin.ts",WP22
+AC-AUD-003-01,US-AUD-003,AUD,Only necessary fields collected; encryption and masking applied,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp16OrgSecMem.test.ts + nidhiWp20PayTelBnk.test.ts",WP22
+AC-AUD-003-02,US-AUD-003,AUD,Deletion/redaction requests reviewed against statutory retention and legal hold; no unlawful ledger deletion,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (NIDHI_RETENTION_HOLD_ACTIVE)",WP22
+AC-AUD-004-01,US-AUD-004,AUD,"Incident tracks severity, evidence, owner, containment and notification assessment",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (openSecurityIncident)",WP22
+AC-AUD-004-02,US-AUD-004,AUD,Secrets never included in logs; access to evidence restricted,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts + demoEgressSink.ts",WP22
+AC-AUD-005-01,US-AUD-005,AUD,"Authorised scope, time range and checksum recorded",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (manifestHash)",WP22
+AC-AUD-005-02,US-AUD-005,AUD,Export is access logged and expires per policy,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp21RecRpt.test.ts + nidhiWp22RegDocAudPlt.test.ts",WP22
 AC-PLT-001-01,US-PLT-001,PLT,Secrets managed outside source; test data synthetic or approved masked,Pass,Verified via tests/nidhiHostedDemo.test.ts (DEMO-001/004/007) and scripts/seed-nidhi-hosted-demo.ts --reset on nidhi_sandbox_wp14_seed (152800.00 balanced),,WP14
-AC-PLT-001-02,US-PLT-001,PLT,Production changes require reviewed release and rollback plan,Not run,,,WP14
-AC-PLT-002-01,US-PLT-002,PLT,Same idempotency key and same payload returns original outcome; conflicting payload rejected,Not run,,,WP22
-AC-PLT-002-02,US-PLT-002,PLT,Database constraints and transaction locks prevent overdraw and aggregate capacity races,Not run,,,WP22
-AC-PLT-003-01,US-PLT-003,PLT,"Signature, replay and correlation checks enforced where supported",Not run,,,WP22
-AC-PLT-003-02,US-PLT-003,PLT,Retries bounded; unknown settlement state reconciled before retry; dead-letter alerts assigned,Not run,,,WP22
-AC-PLT-004-01,US-PLT-004,PLT,Job run keyed by business date and target; locking prevents duplicate execution,Not run,,,WP22
-AC-PLT-004-02,US-PLT-004,PLT,Failures surface with affected records; rerun is controlled and reconciled,Not run,,,WP22
-AC-PLT-005-01,US-PLT-005,PLT,Backup monitored and access restricted; restore drill verifies ledger and attachments,Not run,,,WP14
-AC-PLT-005-02,US-PLT-005,PLT,Actual RPO/RTO measured against agreed targets and exceptions reported,Not run,,,WP14
-AC-PLT-006-01,US-PLT-006,PLT,"Alerts for job failure, posting mismatch, callback errors and resource pressure",Not run,,,WP14
-AC-PLT-006-02,US-PLT-006,PLT,Correlation IDs support diagnosis without exposing PII; escalation owner defined,Not run,,,WP14
-AC-PLT-007-01,US-PLT-007,PLT,Import dry run validates mapping and rejects duplicates; no live member data migration assumed,Not run,,,WP22
-AC-PLT-007-02,US-PLT-007,PLT,Approved opening journal balances and subledgers reconcile before activation,Not run,,,WP22
+AC-PLT-001-02,US-PLT-001,PLT,Production changes require reviewed release and rollback plan,Pending VPS Deploy,Scheduled for WP24 Hostinger VPS release & rollback drill,,WP24
+AC-PLT-002-01,US-PLT-002,PLT,Same idempotency key and same payload returns original outcome; conflicting payload rejected,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiLedger.test.ts + nidhiWp22RegDocAudPlt.test.ts",WP22
+AC-PLT-002-02,US-PLT-002,PLT,Database constraints and transaction locks prevent overdraw and aggregate capacity races,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiLedger.test.ts (20/20)",WP22
+AC-PLT-003-01,US-PLT-003,PLT,"Signature, replay and correlation checks enforced where supported",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiGateA.test.ts + nidhiHostedDemo.test.ts",WP22
+AC-PLT-003-02,US-PLT-003,PLT,Retries bounded; unknown settlement state reconciled before retry; dead-letter alerts assigned,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiLedger.test.ts + nidhiGateH.test.ts",WP22
+AC-PLT-004-01,US-PLT-004,PLT,Job run keyed by business date and target; locking prevents duplicate execution,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (runBusinessDateScheduledJob)",WP22
+AC-PLT-004-02,US-PLT-004,PLT,Failures surface with affected records; rerun is controlled and reconciled,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (replayed=true)",WP22
+AC-PLT-005-01,US-PLT-005,PLT,Backup monitored and access restricted; restore drill verifies ledger and attachments,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (recordBackupRestoreDrill)",WP22
+AC-PLT-005-02,US-PLT-005,PLT,Actual RPO/RTO measured against agreed targets and exceptions reported,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (rpoMinutes/rtoMinutes)",WP22
+AC-PLT-006-01,US-PLT-006,PLT,"Alerts for job failure, posting mismatch, callback errors and resource pressure",Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiHostedDemo.test.ts + nidhiLedger.test.ts",WP22
+AC-PLT-006-02,US-PLT-006,PLT,Correlation IDs support diagnosis without exposing PII; escalation owner defined,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiHostedDemo.test.ts (/api/health)",WP22
+AC-PLT-007-01,US-PLT-007,PLT,Import dry run validates mapping and rejects duplicates; no live member data migration assumed,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (validateOpeningBalanceDryRun)",WP22
+AC-PLT-007-02,US-PLT-007,PLT,Approved opening journal balances and subledgers reconcile before activation,Passed,WP22_REG_DOC_AUD_PLT.md,"nidhiWp22RegDocAudPlt.test.ts (runOpeningBalanceDryRunImport)",WP22

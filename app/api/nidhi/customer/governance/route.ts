@@ -24,6 +24,27 @@ import {
   runIdempotentProvisioningBatch,
 } from '@/lib/nidhi/recoveryLifecycle';
 import { otsSettlementSchema, recoveryFollowUpSchema, trackedExportSchema } from '@/lib/nidhi/recoveryProvisioningRules';
+import {
+  approveDocumentTemplate,
+  createGrievanceCase,
+  evaluateAccessReviewAndBundle,
+  logComplianceException,
+  proposeDocumentTemplate,
+  recordBackupRestoreDrill,
+  recordStatutoryFilingSrn,
+  resolveComplianceException,
+  runBusinessDateScheduledJob,
+  runOpeningBalanceDryRunImport,
+  setCompanyOperatingStatus,
+} from '@/lib/nidhi/regulatoryGovernanceOps';
+import {
+  companyOperatingStatusSchema,
+  complianceExceptionSchema,
+  documentTemplateSchema,
+  grievanceTicketSchema,
+  openingBalanceRowSchema,
+  statutoryFilingSchema,
+} from '@/lib/nidhi/regulatoryDocRules';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -125,6 +146,39 @@ const commandSchema = z.discriminatedUnion('command', [
   otsSettlementSchema.extend({ command: z.literal('proposeOtsSettlement') }).strict(),
   z.object({ command: z.literal('approveOtsSettlement'), approvalId: nidhiReference }).strict(),
   trackedExportSchema.extend({ command: z.literal('createTrackedExport') }).strict(),
+  companyOperatingStatusSchema.extend({ command: z.literal('setCompanyOperatingStatus') }).strict(),
+  statutoryFilingSchema.extend({ command: z.literal('recordStatutoryFilingSrn') }).strict(),
+  complianceExceptionSchema.extend({ command: z.literal('logComplianceException') }).strict(),
+  z.object({
+    command: z.literal('resolveComplianceException'),
+    exceptionCode: z.string().trim().min(2).max(128),
+    evidenceHash: nidhiEvidenceHash,
+    resolutionNote: z.string().trim().min(5).max(500),
+  }).strict(),
+  documentTemplateSchema.extend({ command: z.literal('proposeDocumentTemplate') }).strict(),
+  z.object({
+    command: z.literal('approveDocumentTemplate'),
+    templateCode: z.string().trim().min(2).max(64),
+    version: z.number().int().positive(),
+  }).strict(),
+  grievanceTicketSchema.extend({ command: z.literal('createGrievanceCase') }).strict(),
+  z.object({
+    command: z.literal('runScheduledJob'),
+    jobName: z.enum(['DAILY_ACCRUAL', 'MATURITY_SCAN', 'NPA_CLASSIFY']),
+    businessDate: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('recordBackupRestoreDrill'),
+    drillRef: z.string().trim().min(2).max(128),
+    rpoMinutes: z.number().int().nonnegative(),
+    rtoMinutes: z.number().int().nonnegative(),
+    ledgerChecksum: nidhiEvidenceHash,
+  }).strict(),
+  z.object({
+    command: z.literal('runOpeningBalanceDryRun'),
+    rows: z.array(openingBalanceRowSchema).min(1),
+  }).strict(),
+  z.object({ command: z.literal('generateAuditBundle') }).strict(),
 ]);
 
 function withNoStore(res: Response) {
@@ -289,6 +343,56 @@ export async function POST(request: Request) {
       if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
       const { command: _cmd, ...rest } = input;
       return withNoStore(ok(await createTrackedReportExport(result.staff, rest)));
+    }
+    if (input.command === 'setCompanyOperatingStatus') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await setCompanyOperatingStatus(result.staff, rest)));
+    }
+    if (input.command === 'recordStatutoryFilingSrn') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await recordStatutoryFilingSrn(result.staff, rest)));
+    }
+    if (input.command === 'logComplianceException') {
+      if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await logComplianceException(result.staff, rest)));
+    }
+    if (input.command === 'resolveComplianceException') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await resolveComplianceException(result.staff, rest)));
+    }
+    if (input.command === 'proposeDocumentTemplate') {
+      if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await proposeDocumentTemplate(result.staff, rest)));
+    }
+    if (input.command === 'approveDocumentTemplate') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      return withNoStore(ok(await approveDocumentTemplate(result.staff, input)));
+    }
+    if (input.command === 'createGrievanceCase') {
+      if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await createGrievanceCase(result.staff, rest)));
+    }
+    if (input.command === 'runScheduledJob') {
+      if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      return withNoStore(ok(await runBusinessDateScheduledJob(result.staff, input)));
+    }
+    if (input.command === 'recordBackupRestoreDrill') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      return withNoStore(ok(await recordBackupRestoreDrill(result.staff, input)));
+    }
+    if (input.command === 'runOpeningBalanceDryRun') {
+      if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      return withNoStore(ok(await runOpeningBalanceDryRunImport(result.staff, input.rows)));
+    }
+    if (input.command === 'generateAuditBundle') {
+      if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      return withNoStore(ok(await evaluateAccessReviewAndBundle(result.staff)));
     }
     if (!(await getNidhiCustomerReportAuthority(result.staff)).company) {
       return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
