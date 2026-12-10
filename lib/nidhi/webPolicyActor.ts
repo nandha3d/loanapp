@@ -2,8 +2,9 @@ import 'server-only';
 import { NextRequest } from 'next/server';
 import { auth } from '@/lib/auth';
 import { issueMobileToken, requireMobileContext } from '@/lib/api/v1-auth';
-import { resolveNidhiAuthorityRole } from './authority';
+import { isNidhiDemoAccessExpiredInTx, resolveNidhiAuthorityRole } from './authority';
 import { getNidhiEdition, isNidhiStaffScope } from './edition';
+import prisma from '@/lib/db';
 import { type NidhiPolicyActor } from './policyStore';
 
 export async function getNidhiWebStaffContext(branchId?: string) {
@@ -11,6 +12,7 @@ export async function getNidhiWebStaffContext(branchId?: string) {
   if (!edition) return null;
   const user = (await auth())?.user;
   if (!user?.id || !isNidhiStaffScope(edition, user)) return null;
+  if (await isNidhiDemoAccessExpiredInTx(prisma, edition.tenantId, user.id)) return null;
 
   const token = await issueMobileToken({
     userId: user.id, tenantId: user.tenantId, branchId: user.branchId,

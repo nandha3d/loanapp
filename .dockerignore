@@ -1,0 +1,9 @@
+.git
+.next
+node_modules
+test-report
+mobile
+docs
+.env
+.env.*
+*.log

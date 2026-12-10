@@ -15,8 +15,8 @@ AC-SEC-001-01,US-SEC-001,SEC,Invitation expires and requires verified enrolment;
 AC-SEC-001-02,US-SEC-001,SEC,Role assignment is approved and recorded; no implicit access to other offices,Not run,,,WP14
 AC-SEC-002-01,US-SEC-002,SEC,Invalid credentials return generic error and throttling applies,Not run,,,WP14
 AC-SEC-002-02,US-SEC-002,SEC,Privileged access requires MFA; session expiry and revocation are enforced server-side,Not run,,,WP14
-AC-SEC-003-01,US-SEC-003,SEC,Cross-branch and cross-company requests return denial even with a guessed record ID,Not run,,,WP14
-AC-SEC-003-02,US-SEC-003,SEC,Report exports enforce the same filters as screens,Not run,,,WP14
+AC-SEC-003-01,US-SEC-003,SEC,Cross-branch and cross-company requests return denial even with a guessed record ID,Partial,WP14 nidhi_demo_viewer RBAC & origin checks pass in tests/nidhiHostedDemo.test.ts; comprehensive guessed-ID negative E2E carried to WP16,,WP14
+AC-SEC-003-02,US-SEC-003,SEC,Report exports enforce the same filters as screens,Partial,WP14 demo CSV watermark + formula escaping pass in tests/nidhiHostedDemo.test.ts; CSV screen filter parity carried to WP21,,WP14
 AC-SEC-004-01,US-SEC-004,SEC,"Rules are versioned by action, amount and scope; missing rule fails closed",Not run,,,WP16
 AC-SEC-004-02,US-SEC-004,SEC,Maker cannot approve own restricted request even with multiple roles,Not run,,,WP16
 AC-SEC-005-01,US-SEC-005,SEC,"Approval shows amount, maker, policy and supporting records; reason is mandatory for rejection",Not run,,,WP16
@@ -243,7 +243,7 @@ AC-AUD-004-01,US-AUD-004,AUD,"Incident tracks severity, evidence, owner, contain
 AC-AUD-004-02,US-AUD-004,AUD,Secrets never included in logs; access to evidence restricted,Not run,,,WP22
 AC-AUD-005-01,US-AUD-005,AUD,"Authorised scope, time range and checksum recorded",Not run,,,WP22
 AC-AUD-005-02,US-AUD-005,AUD,Export is access logged and expires per policy,Not run,,,WP22
-AC-PLT-001-01,US-PLT-001,PLT,Secrets managed outside source; test data synthetic or approved masked,Not run,,,WP14
+AC-PLT-001-01,US-PLT-001,PLT,Secrets managed outside source; test data synthetic or approved masked,Pass,Verified via tests/nidhiHostedDemo.test.ts (DEMO-001/004/007) and scripts/seed-nidhi-hosted-demo.ts --reset on nidhi_sandbox_wp14_seed (152800.00 balanced),,WP14
 AC-PLT-001-02,US-PLT-001,PLT,Production changes require reviewed release and rollback plan,Not run,,,WP14
 AC-PLT-002-01,US-PLT-002,PLT,Same idempotency key and same payload returns original outcome; conflicting payload rejected,Not run,,,WP22
 AC-PLT-002-02,US-PLT-002,PLT,Database constraints and transaction locks prevent overdraw and aggregate capacity races,Not run,,,WP22

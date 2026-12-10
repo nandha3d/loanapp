@@ -193,6 +193,9 @@ export const en = {
     customerDownloadTallyFile: "Download Tally XML",
     customerExportFileReady: "The sandbox export is ready to download.",
     customerDemo: 'Local demo · synthetic data',
+    hostedDemoBanner: 'Client Demo • Synthetic data • No real transactions',
+    demoWatermark: 'DEMO / NOT FOR FINANCIAL USE',
+    demoReadOnlyNotice: 'Read-only client preview — mutations are disabled.',
     customerOpenMenu: 'Open navigation',
     customerCloseMenu: 'Close navigation',
     customerCollapseMenu: 'Collapse sidebar',
@@ -978,6 +981,7 @@ export const en = {
     admin: 'Administrator',
     agent: 'Field Agent',
     borrower: 'Borrower',
+    nidhi_demo_viewer: 'Demo Viewer',
   },
   loans: {
     agentFloat: 'Agent Cash Float',

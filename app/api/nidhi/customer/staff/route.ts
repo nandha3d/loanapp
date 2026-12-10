@@ -3,7 +3,7 @@ import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { grantNidhiFinancialAuthority, revokeNidhiFinancialAuthority } from '@/lib/nidhi/authority';
 import prisma from '@/lib/db';
-import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { deliverNidhiLocalInvitation, getNidhiInvitationMailbox } from '@/lib/nidhi/localInvitation';
 import {
@@ -71,7 +71,7 @@ export async function GET(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
-  if (result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
+  if (!result.workspace.capabilities.adminStaff || result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
 
   const [workspace, auditLogs] = await Promise.all([
     listNidhiStaffWorkspace(result.staff),
@@ -93,10 +93,15 @@ export async function POST(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
-  if (result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
+  if (!result.workspace.capabilities.adminStaff || result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_STAFF_COMMAND_INVALID', 400));
+  try {
+    await assertNidhiCustomerMutationAllowed(result, parsed.data.command);
+  } catch {
+    return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+  }
 
   try {
     const input = parsed.data;

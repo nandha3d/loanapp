@@ -193,6 +193,9 @@ export const ml = {
     customerDownloadTallyFile: "Tally XML ഡൗൺലോഡ് ചെയ്യുക",
     customerExportFileReady: "സാൻഡ്ബോക്സ് എക്സ്പോർട്ട് ഡൗൺലോഡിന് തയ്യാറാണ്.",
     customerDemo: 'പ്രാദേശിക ഡെമോ · കൃത്രിമ ഡാറ്റ',
+    hostedDemoBanner: 'ക്ലയന്റ് ഡെമോ • കൃത്രിമ ഡാറ്റ • യഥാർത്ഥ ഇടപാടുകളില്ല',
+    demoWatermark: 'ഡെമോ / സാമ്പത്തിക ഉപയോഗത്തിനുള്ളതല്ല',
+    demoReadOnlyNotice: 'വായനയ്ക്ക് മാത്രമുള്ള പ്രിവ്യൂ — മാറ്റങ്ങൾ പ്രവർത്തനരഹിതമാണ്.',
     customerOpenMenu: 'നാവിഗേഷൻ തുറക്കുക',
     customerCloseMenu: 'നാവിഗേഷൻ അടയ്ക്കുക',
     customerCollapseMenu: 'പാർശ്വപ്പട്ടിക ചുരുക്കുക',
@@ -978,6 +981,7 @@ export const ml = {
     admin: 'അഡ്മിനിസ്ട്രേറ്റർ',
     agent: 'ഫീൽഡ് ഏജന്റ്',
     borrower: 'വായ്പക്കാരൻ',
+    nidhi_demo_viewer: 'ഡെമോ കാഴ്ചക്കാരൻ',
   },
   loans: {
     agentFloat: 'ഏജന്റ് ക്യാഷ് ഫ്ലോട്ട്',

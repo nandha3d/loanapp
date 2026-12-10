@@ -1,5 +1,6 @@
 import prisma from '../db';
 import { getSetting } from '../tenant';
+import { recordNidhiDemoEgressSuppressed, shouldSuppressLiveEgress } from '../nidhi/demoEgressSink';
 import { sendSms } from './channels/sms';
 import { sendWhatsApp } from './channels/whatsapp';
 import { sendEmail } from './channels/email';
@@ -130,6 +131,17 @@ export async function notify(params: NotifyParams): Promise<void> {
   const { tenantId, event, phone, email, lang = 'en', data, waVars, meta } = params;
 
   try {
+    if (shouldSuppressLiveEgress()) {
+      await recordNidhiDemoEgressSuppressed({
+        tenantId,
+        channel: 'notify_unified',
+        event,
+        entityType: meta?.entityType ?? null,
+        entityId: meta?.entityId ?? null,
+        branchId: meta?.branchId ?? null,
+      });
+      return;
+    }
     // 1. Check subscription gate
     const sub = await prisma.tenantSubscription.findUnique({
       where: { tenantId }

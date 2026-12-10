@@ -193,6 +193,9 @@ export const ta = {
     customerDownloadTallyFile: "Tally XML ஐப் பதிவிறக்கவும்",
     customerExportFileReady: "சோதனை ஏற்றுமதிக் கோப்பு பதிவிறக்கத் தயாராக உள்ளது.",
     customerDemo: 'உள்ளூர் மாதிரி · செயற்கைத் தரவு',
+    hostedDemoBanner: 'வாடிக்கையாளர் மாதிரி • செயற்கைத் தரவு • உண்மைப் பரிவர்த்தனைகள் இல்லை',
+    demoWatermark: 'மாதிரி / நிதிப் பயன்பாட்டிற்கு அல்ல',
+    demoReadOnlyNotice: 'படிக்க-மட்டும் முன்னோட்டம் — மாற்றங்கள் முடக்கப்பட்டுள்ளன.',
     customerOpenMenu: 'வழிசெலுத்தலைத் திற',
     customerCloseMenu: 'வழிசெலுத்தலை மூடு',
     customerCollapseMenu: 'பக்கப்பட்டியைச் சுருக்கு',
@@ -978,6 +981,7 @@ export const ta = {
     admin: 'நிர்வாகி',
     agent: 'கள முகவர்',
     borrower: 'கடனாளார்',
+    nidhi_demo_viewer: 'மாதிரிப் பார்வையாளர்',
   },
   loans: {
     agentFloat: 'முகவர் பண இருப்பு',

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { createSandboxBranch } from '@/lib/nidhi/activation';
 import { getNidhiCompanyAdminWorkspace, updateNidhiCompanyProfile } from '@/lib/nidhi/customerAdmin';
-import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
-  if (result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
+  if (!result.workspace.capabilities.adminCompany || result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
 
   const data = await getNidhiCompanyAdminWorkspace(result.staff);
   return withNoStore(ok(data));
@@ -51,10 +51,15 @@ export async function POST(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
-  if (result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
+  if (!result.workspace.capabilities.adminCompany || result.staff.role !== 'superadmin') return withNoStore(fail('NIDHI_STAFF_ADMIN_FORBIDDEN', 403));
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_COMPANY_COMMAND_INVALID', 400));
+  try {
+    await assertNidhiCustomerMutationAllowed(result, parsed.data.command);
+  } catch {
+    return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+  }
 
   try {
     if (parsed.data.command === 'updateCompanyProfile') {

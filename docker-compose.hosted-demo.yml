@@ -1,0 +1,116 @@
+# NidhiCore Finance — Isolated Hosted Demo Stack (Sandbox Only)
+# Public ingress is restricted to Caddy (80/443). MySQL and the Next.js app
+# are isolated on an internal Docker network with zero host port exposure.
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${NIDHI_DB_NAME:-nidhi_sandbox_hosted}
+      MYSQL_USER: ${NIDHI_DB_USER:-nidhi_demo}
+      MYSQL_PASSWORD: ${NIDHI_DB_PASSWORD:?NIDHI_DB_PASSWORD is required}
+      MYSQL_ROOT_PASSWORD: ${NIDHI_DB_ROOT_PASSWORD:?NIDHI_DB_ROOT_PASSWORD is required}
+    volumes:
+      - nidhi_demo_db:/var/lib/mysql
+    networks:
+      - nidhi_internal
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DEPLOYMENT_EDITION: NIDHI_CORE
+      NIDHI_ENVIRONMENT: sandbox
+      NIDHI_CUSTOMER_WORKSPACE: hosted_demo
+      NIDHI_DEMO_MODE: ${NIDHI_DEMO_MODE:-interactive}
+      NIDHI_TENANT_ID: ${NIDHI_TENANT_ID:?NIDHI_TENANT_ID is required}
+      NIDHI_HOSTED_ORIGIN: ${NIDHI_HOSTED_ORIGIN:?NIDHI_HOSTED_ORIGIN is required}
+      NIDHI_ORIGIN: ${NIDHI_HOSTED_ORIGIN:?NIDHI_HOSTED_ORIGIN is required}
+      NIDHI_HOSTED_DB_HOST_ALLOWLIST: db
+      DATABASE_URL: mysql://${NIDHI_DB_USER:-nidhi_demo}:${NIDHI_DB_PASSWORD:?NIDHI_DB_PASSWORD is required}@db:3306/${NIDHI_DB_NAME:-nidhi_sandbox_hosted}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      NEXTAUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      AUTH_URL: ${NIDHI_HOSTED_ORIGIN:?NIDHI_HOSTED_ORIGIN is required}
+      NEXTAUTH_URL: ${NIDHI_HOSTED_ORIGIN:?NIDHI_HOSTED_ORIGIN is required}
+      AUTH_TRUST_HOST: "true"
+      MOBILE_JWT_SECRET: ${MOBILE_JWT_SECRET:?MOBILE_JWT_SECRET is required}
+      NIDHI_HEALTH_TOKEN: ${NIDHI_HEALTH_TOKEN:?NIDHI_HEALTH_TOKEN is required}
+      NIDHI_POLICY_MAKER_ID: ${NIDHI_POLICY_MAKER_ID:-}
+      NIDHI_POLICY_CHECKER_ID: ${NIDHI_POLICY_CHECKER_ID:-}
+      NIDHI_SANDBOX_LEDGER_MATRIX_SHA256: ${NIDHI_SANDBOX_LEDGER_MATRIX_SHA256:-}
+    networks:
+      - nidhi_internal
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NIDHI_HOSTED_DOMAIN: ${NIDHI_HOSTED_DOMAIN:?NIDHI_HOSTED_DOMAIN is required}
+    volumes:
+      - ./deploy/Caddyfile.hosted-demo:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - nidhi_internal
+
+  ops:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ops
+    profiles: ["ops"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DEPLOYMENT_EDITION: NIDHI_CORE
+      NIDHI_ENVIRONMENT: sandbox
+      NIDHI_CUSTOMER_WORKSPACE: hosted_demo
+      NIDHI_DEMO_MODE: ${NIDHI_DEMO_MODE:-interactive}
+      NIDHI_TENANT_ID: ${NIDHI_TENANT_ID:?NIDHI_TENANT_ID is required}
+      NIDHI_HOSTED_ORIGIN: ${NIDHI_HOSTED_ORIGIN:?NIDHI_HOSTED_ORIGIN is required}
+      NIDHI_ORIGIN: ${NIDHI_HOSTED_ORIGIN:?NIDHI_HOSTED_ORIGIN is required}
+      NIDHI_HOSTED_DB_HOST_ALLOWLIST: db
+      DATABASE_URL: mysql://${NIDHI_DB_USER:-nidhi_demo}:${NIDHI_DB_PASSWORD:?NIDHI_DB_PASSWORD is required}@db:3306/${NIDHI_DB_NAME:-nidhi_sandbox_hosted}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      NEXTAUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      MOBILE_JWT_SECRET: ${MOBILE_JWT_SECRET:?MOBILE_JWT_SECRET is required}
+      NIDHI_POLICY_MAKER_ID: ${NIDHI_POLICY_MAKER_ID:-}
+      NIDHI_POLICY_CHECKER_ID: ${NIDHI_POLICY_CHECKER_ID:-}
+      NIDHI_SANDBOX_LEDGER_MATRIX_SHA256: ${NIDHI_SANDBOX_LEDGER_MATRIX_SHA256:-}
+    networks:
+      - nidhi_internal
+
+networks:
+  nidhi_internal:
+    driver: bridge
+
+volumes:
+  nidhi_demo_db:
+  caddy_data:
+  caddy_config:

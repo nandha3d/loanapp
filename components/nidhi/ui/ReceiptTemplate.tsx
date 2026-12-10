@@ -35,6 +35,9 @@ export function ReceiptTemplate({
 }) {
   return (
     <article className="nidhi-receipt" aria-label={`${documentType} ${reference}`}>
+      <div className="nidhi-receipt__watermark" role="note">
+        {copy.demoWatermark}
+      </div>
       <header className="nidhi-receipt__header">
         <div>
           <p className="workspace-cell-secondary">{companyName} &middot; {branchName}</p>

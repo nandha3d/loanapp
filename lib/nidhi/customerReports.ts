@@ -3,7 +3,7 @@ import 'server-only';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { formatBusinessDate, startOfBusinessTomorrow } from '@/lib/businessTime';
-import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { getNidhiCustomerProfile, getNidhiEdition, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
 import {
   buildAuthoritativeEntityComplianceSnapshot,
@@ -13,6 +13,9 @@ import {
   readEffectiveNidhiLoanPrincipal,
 } from '@/lib/nidhi/reports';
 import { getNidhiCustomerReportAuthority, isCurrentNidhiRegister, type GovernanceScopeActor } from './customerGovernance';
+import { formatCsvRows, withNidhiDemoCsvWatermark } from './demoGuards';
+
+export { formatCsvRows, withNidhiDemoCsvWatermark };
 
 function maskTail(value: string | null | undefined, visible = 4): string {
   const raw = (value ?? '').trim();
@@ -21,21 +24,30 @@ function maskTail(value: string | null | undefined, visible = 4): string {
   return `${'*'.repeat(Math.max(4, raw.length - visible))}${raw.slice(-visible)}`;
 }
 
-export function formatCsvRows(headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>): string {
-  const escapeCell = (cell: string | number | boolean | null | undefined) => {
-    const value = String(cell ?? '');
-    const significant = value.replace(/^[\s\p{Cc}\p{Cf}]+/u, '');
-    const unsafe = /^[=+@-]/.test(significant) || /^[\t\r\n]/.test(value);
-    const safe = unsafe && !/^-?\d+(?:\.\d+)?$/.test(value) ? `'${value}` : value;
-    return `"${safe.replaceAll('"', '""')}"`;
+function finalizeNidhiReportResult(
+  result: { filename: string; csv: string },
+  asOf: string,
+): { filename: string; csv: string } {
+  const edition = getNidhiEdition();
+  if (!edition) return result;
+  const profile = getNidhiCustomerProfile();
+  const mode = profile?.workspace === 'hosted_demo' ? `hosted_demo:${profile.demoMode}` : (profile?.workspace ?? 'sandbox');
+  return {
+    filename: result.filename,
+    csv: withNidhiDemoCsvWatermark(result.csv, { mode, asOf }),
   };
-  return [
-    headers.map(escapeCell).join(','),
-    ...rows.map((row) => row.map(escapeCell).join(',')),
-  ].join('\r\n');
 }
 
 export async function generateNidhiCustomerReportCsv(
+  actor: GovernanceScopeActor,
+  reportCode: string,
+  asOf: string,
+): Promise<{ filename: string; csv: string }> {
+  const generated = await buildNidhiCustomerReportCsvBody(actor, reportCode, asOf);
+  return finalizeNidhiReportResult(generated, asOf);
+}
+
+async function buildNidhiCustomerReportCsvBody(
   actor: GovernanceScopeActor,
   reportCode: string,
   asOf: string,

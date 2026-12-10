@@ -10,7 +10,7 @@ import {
   reverseNidhiCollectionReceiptInTx,
 } from '@/lib/nidhi/collections';
 import { getNidhiCustomerCollectionsData } from '@/lib/nidhi/customerCollectionsTeller';
-import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 
 const collectionChildSchema = z
@@ -104,6 +104,11 @@ export async function POST(request: Request) {
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_COLLECTION_COMMAND_INVALID', 400));
+  try {
+    await assertNidhiCustomerMutationAllowed(result, parsed.data.command);
+  } catch {
+    return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+  }
 
   const role = result.workspace.financialAuthority.reviewer;
   if (!role) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));

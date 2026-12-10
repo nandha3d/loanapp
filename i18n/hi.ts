@@ -193,6 +193,9 @@ export const hi = {
     customerDownloadTallyFile: "Tally XML डाउनलोड करें",
     customerExportFileReady: "सैंडबॉक्स निर्यात डाउनलोड के लिए तैयार है।",
     customerDemo: 'स्थानीय डेमो · कृत्रिम डेटा',
+    hostedDemoBanner: 'क्लाइंट डेमो • कृत्रिम डेटा • कोई वास्तविक लेनदेन नहीं',
+    demoWatermark: 'डेमो / वित्तीय उपयोग के लिए नहीं',
+    demoReadOnlyNotice: 'केवल-पठनीय पूर्वावलोकन — बदलाव अक्षम हैं।',
     customerOpenMenu: 'नेविगेशन खोलें',
     customerCloseMenu: 'नेविगेशन बंद करें',
     customerCollapseMenu: 'साइडबार समेटें',
@@ -978,6 +981,7 @@ export const hi = {
     admin: 'प्रशासक',
     agent: 'फील्ड एजेंट',
     borrower: 'ऋणकर्ता',
+    nidhi_demo_viewer: 'डेमो दर्शक',
   },
   loans: {
     agentFloat: 'एजेंट नकद फ्लोट',

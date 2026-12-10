@@ -57,6 +57,18 @@ type NidhiEdition = Readonly<{
   origin: string;
 }>;
 
+export type NidhiHostedProfile = Readonly<NidhiEdition & {
+  workspace: 'hosted_demo';
+  demoMode: 'read_only' | 'interactive';
+  productionExecutionDisabled: true;
+}>;
+
+export type NidhiCustomerProfile =
+  | Readonly<NidhiEdition & { workspace: 'local_demo' }>
+  | NidhiHostedProfile;
+
+export const NIDHI_HEALTH_PATH = '/api/health';
+
 function isLoopback(host: string): boolean {
   return ['localhost', '127.0.0.1', '[::1]'].includes(host);
 }
@@ -65,8 +77,86 @@ function configurationError(): never {
   throw new Error('NIDHI_EDITION_CONFIG_INVALID');
 }
 
+function parseHostedDbAllowlist(raw: string | undefined): Set<string> {
+  if (!raw) return new Set();
+  const entries = raw.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  if (entries.some((item) => item === '*' || item.includes('*') || /\s/.test(item))) {
+    return new Set();
+  }
+  return new Set(entries);
+}
+
+/** Server-owned hosted demo sandbox profile. Fails closed on any missing or mismatched config. */
+export function getNidhiHostedProfile(env: NodeJS.ProcessEnv = process.env): NidhiHostedProfile | null {
+  if (env.NIDHI_CUSTOMER_WORKSPACE !== 'hosted_demo') return null;
+
+  const {
+    DEPLOYMENT_EDITION,
+    NIDHI_ENVIRONMENT,
+    NIDHI_TENANT_ID,
+    NIDHI_HOSTED_ORIGIN,
+    NIDHI_ORIGIN,
+    NIDHI_HOSTED_DB_HOST_ALLOWLIST,
+    NIDHI_DEMO_MODE,
+    DATABASE_URL,
+    NODE_ENV,
+  } = env;
+
+  if (
+    DEPLOYMENT_EDITION !== 'NIDHI_CORE' ||
+    NIDHI_ENVIRONMENT !== 'sandbox' ||
+    !NIDHI_TENANT_ID ||
+    NIDHI_TENANT_ID.trim() !== NIDHI_TENANT_ID ||
+    !NIDHI_HOSTED_ORIGIN ||
+    !NIDHI_ORIGIN ||
+    NIDHI_ORIGIN !== NIDHI_HOSTED_ORIGIN ||
+    !DATABASE_URL ||
+    (NIDHI_DEMO_MODE !== 'read_only' && NIDHI_DEMO_MODE !== 'interactive') ||
+    (NODE_ENV !== undefined && !['production', 'development', 'test'].includes(NODE_ENV))
+  ) {
+    configurationError();
+  }
+
+  let origin: URL;
+  let database: URL;
+  try {
+    origin = new URL(NIDHI_HOSTED_ORIGIN);
+    database = new URL(DATABASE_URL);
+  } catch {
+    configurationError();
+  }
+
+  const allowlist = parseHostedDbAllowlist(NIDHI_HOSTED_DB_HOST_ALLOWLIST);
+  const dbHost = database.hostname.toLowerCase();
+  if (
+    origin.protocol !== 'https:' ||
+    origin.origin !== NIDHI_HOSTED_ORIGIN ||
+    origin.username ||
+    origin.password ||
+    database.protocol !== 'mysql:' ||
+    !/^\/nidhi_sandbox_[a-z0-9_]+$/.test(database.pathname) ||
+    !allowlist.has(dbHost)
+  ) {
+    configurationError();
+  }
+
+  return {
+    id: 'NIDHI_CORE',
+    environment: 'sandbox',
+    tenantId: NIDHI_TENANT_ID,
+    origin: origin.origin,
+    workspace: 'hosted_demo',
+    demoMode: NIDHI_DEMO_MODE,
+    productionExecutionDisabled: true,
+  };
+}
+
 /** Server-owned deployment configuration. An absent edition preserves the existing deployment. */
 export function getNidhiEdition(env: NodeJS.ProcessEnv = process.env): NidhiEdition | null {
+  if (env.NIDHI_CUSTOMER_WORKSPACE === 'hosted_demo') {
+    const hosted = getNidhiHostedProfile(env);
+    return hosted ? { id: hosted.id, environment: hosted.environment, tenantId: hosted.tenantId, origin: hosted.origin } : null;
+  }
   const { DEPLOYMENT_EDITION, NIDHI_ENVIRONMENT, NIDHI_TENANT_ID, NIDHI_ORIGIN, DATABASE_URL } = env;
   if (DEPLOYMENT_EDITION === undefined || DEPLOYMENT_EDITION === 'ZOLOFUND') {
     if (NIDHI_ENVIRONMENT !== undefined || NIDHI_TENANT_ID !== undefined || NIDHI_ORIGIN !== undefined) {
@@ -95,12 +185,29 @@ export function getNidhiEdition(env: NodeJS.ProcessEnv = process.env): NidhiEdit
   return { id: 'NIDHI_CORE', environment: 'sandbox', tenantId: NIDHI_TENANT_ID, origin: origin.origin };
 }
 
-/** Local customer previews inherit the existing sandbox deployment boundary. */
-export function getNidhiCustomerProfile(env: NodeJS.ProcessEnv = process.env) {
+/** Local or hosted customer previews inherit the sandbox deployment boundary. */
+export function getNidhiCustomerProfile(env: NodeJS.ProcessEnv = process.env): NidhiCustomerProfile | null {
+  if (env.NIDHI_CUSTOMER_WORKSPACE === 'hosted_demo') {
+    return getNidhiHostedProfile(env);
+  }
   if (env.NIDHI_CUSTOMER_WORKSPACE !== 'local_demo' ||
       (env.NODE_ENV !== 'development' && env.NODE_ENV !== 'test')) return null;
   const edition = getNidhiEdition(env);
   return edition ? { ...edition, workspace: 'local_demo' as const } : null;
+}
+
+export function isNidhiSandboxRuntimeAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  const edition = getNidhiEdition(env);
+  if (!edition) return false;
+  if (env.NODE_ENV !== 'production') return true;
+  return Boolean(getNidhiHostedProfile(env));
+}
+
+export function isNidhiSandboxLedgerWriteAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!isNidhiSandboxRuntimeAllowed(env)) return false;
+  const hosted = getNidhiHostedProfile(env);
+  if (hosted) return hosted.demoMode === 'interactive';
+  return true;
 }
 
 export function getNidhiWorkspaceLandingPath() {

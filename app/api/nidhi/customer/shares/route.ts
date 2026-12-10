@@ -4,7 +4,7 @@ import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerSharesData } from '@/lib/nidhi/customerMembers';
-import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { createNidhiDividendPayoutBatch } from '@/lib/nidhi/membership/dividendPayouts';
 import { approveNidhiShareTerms, proposeNidhiShareTerms } from '@/lib/nidhi/membership/members';
@@ -163,6 +163,11 @@ export async function POST(request: Request) {
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_SHARE_COMMAND_INVALID', 400));
+  try {
+    await assertNidhiCustomerMutationAllowed(result, parsed.data.command);
+  } catch {
+    return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+  }
 
   const input = parsed.data;
   const reviewer = result.workspace.financialAuthority.reviewer;

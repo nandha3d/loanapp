@@ -17,7 +17,7 @@ import {
 import { getNidhiCustomerFinanceData, readNidhiCustomerAccountJournal } from '@/lib/nidhi/customerFinance';
 import { getNidhiCustomerReportAuthority, getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
-import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   approveNidhiPayoutBatch,
@@ -222,6 +222,11 @@ export async function POST(request: Request) {
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_FINANCE_COMMAND_INVALID', 400));
+  try {
+    await assertNidhiCustomerMutationAllowed(result, parsed.data.command);
+  } catch {
+    return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+  }
 
   const input = parsed.data;
   const reviewer = result.workspace.financialAuthority.reviewer;

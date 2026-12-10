@@ -192,8 +192,11 @@ export default function CustomerWorkspaceFrame({
         <div className="nidhi-env-strip" role="status">
           <span className="nidhi-env-pill">
             <span className="material-icons-outlined" aria-hidden="true">science</span>
-            <span>{label.customerDemo}</span>
+            <span>{ctx.profile.workspace === 'hosted_demo' ? label.hostedDemoBanner : label.customerDemo}</span>
           </span>
+          {workspace.isReadOnlyViewer && (
+            <span className="nidhi-env-pill">{label.demoReadOnlyNotice}</span>
+          )}
           <span className="nidhi-env-company">
             {workspace.companyName} &middot; {workspace.activeBranch.name} &middot; {roleLabel}
           </span>

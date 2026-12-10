@@ -3,7 +3,11 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { startOfBusinessDate, startOfBusinessDayUtc } from '@/lib/businessTime';
-import { getNidhiEdition, isNidhiStaffScope } from '@/lib/nidhi/edition';
+import {
+  getNidhiEdition,
+  isNidhiSandboxLedgerWriteAllowed,
+  isNidhiStaffScope,
+} from '@/lib/nidhi/edition';
 import { assessNidhiPolicy, type NidhiCommand } from '@/lib/nidhi/policy';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 import { bumpAccountBalance } from './balances';
@@ -47,7 +51,7 @@ function scope(actor: Actor) {
 
 export async function lockSandboxLedger(tx: Tx, actor: Actor, permission: 'make' | 'evaluate' | 'check' = 'check') {
   const edition = getNidhiEdition();
-  if (process.env.NODE_ENV === 'production' || !edition || !isNidhiStaffScope(edition, actor) || !actor.branchId) {
+  if (!isNidhiSandboxLedgerWriteAllowed() || !edition || !isNidhiStaffScope(edition, actor) || !actor.branchId) {
     throw new Error('NIDHI_LEDGER_DISABLED');
   }
   const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tenants
@@ -352,7 +356,7 @@ export async function reverseNidhiSandboxEventInTx(
 
 /** Retries the complete caller-owned transaction. Keep external effects in the outbox. */
 export async function runNidhiLedgerTransaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
-  if (process.env.NODE_ENV === 'production' || !getNidhiEdition()) throw new Error('NIDHI_LEDGER_DISABLED');
+  if (!isNidhiSandboxLedgerWriteAllowed()) throw new Error('NIDHI_LEDGER_DISABLED');
   for (let attempt = 1; ; attempt++) {
     try {
       return await prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });

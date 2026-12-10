@@ -3,7 +3,15 @@ import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '@/lib/db';
 import { escapeHtml } from '@/lib/escapeHtml';
-import { getNidhiCustomerProfile, getNidhiEdition, NIDHI_APP_TYPE, NIDHI_PRODUCT_NAME } from '@/lib/nidhi/edition';
+import {
+  getNidhiCustomerProfile,
+  getNidhiEdition,
+  getNidhiHostedProfile,
+  isNidhiSandboxRuntimeAllowed,
+  NIDHI_APP_TYPE,
+  NIDHI_PRODUCT_NAME,
+} from '@/lib/nidhi/edition';
+import { recordNidhiDemoEgressSuppressed } from '@/lib/nidhi/demoEgressSink';
 import { sendEmail } from '@/lib/notify/channels/email';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
@@ -49,8 +57,9 @@ export async function issueNidhiRecoveryTokenInTx(
     ttlMinutes?: number;
   },
 ) {
+  const safeTtlMinutes = Math.min(Math.max(1, Math.trunc(input.ttlMinutes ?? 30)), 7 * 24 * 60);
   const code = randomBytes(6).toString('hex').toUpperCase();
-  const expiresAt = new Date(Date.now() + (input.ttlMinutes ?? 30) * 60_000);
+  const expiresAt = new Date(Date.now() + safeTtlMinutes * 60_000);
   const record: StoredRecoveryRecord = {
     tokenHash: hashRecoveryCode(input.userId, code),
     kind: input.kind,
@@ -85,7 +94,7 @@ export async function issueNidhiRecoveryTokenInTx(
 
 export async function requestNidhiPasswordReset(req: Request, identifierRaw: string) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed()) {
     throw new Error('NIDHI_ROUTE_DISABLED');
   }
   const identifier = identifierRaw.trim();
@@ -131,14 +140,24 @@ export async function requestNidhiPasswordReset(req: Request, identifierRaw: str
   );
 
   if (user.email) {
-    await sendEmail(
-      edition.tenantId,
-      user.email,
-      `${NIDHI_PRODUCT_NAME} recovery code`,
-      `<p>Hello ${escapeHtml(user.name)},</p><p>Your single-use recovery code for ${escapeHtml(user.username)} is <strong>${issued.code}</strong>.</p><p>This code expires in 15 minutes.</p>`,
-      { event: 'nidhi_password_reset', entityType: 'user', entityId: user.id, appType: NIDHI_APP_TYPE },
-      { system: true, privateMessage: true },
-    ).catch(() => null);
+    if (getNidhiHostedProfile()) {
+      await recordNidhiDemoEgressSuppressed({
+        tenantId: edition.tenantId,
+        channel: 'email_recovery',
+        event: 'nidhi_password_reset',
+        entityType: 'user',
+        entityId: user.id,
+      });
+    } else {
+      await sendEmail(
+        edition.tenantId,
+        user.email,
+        `${NIDHI_PRODUCT_NAME} recovery code`,
+        `<p>Hello ${escapeHtml(user.name)},</p><p>Your single-use recovery code for ${escapeHtml(user.username)} is <strong>${issued.code}</strong>.</p><p>This code expires in 15 minutes.</p>`,
+        { event: 'nidhi_password_reset', entityType: 'user', entityId: user.id, appType: NIDHI_APP_TYPE },
+        { system: true, privateMessage: true },
+      ).catch(() => null);
+    }
   }
 
   if (
@@ -156,7 +175,7 @@ export async function completeNidhiPasswordReset(
   input: { identifier: string; code: string; newPassword: string },
 ) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed()) {
     throw new Error('NIDHI_ROUTE_DISABLED');
   }
   const identifier = input.identifier.trim();

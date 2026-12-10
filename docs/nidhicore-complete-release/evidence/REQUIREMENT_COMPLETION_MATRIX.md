@@ -45,7 +45,7 @@
 | WP | Focus | Stories | Acceptance Criteria | Status | Evidence |
 |---|---|---|---|---|---|
 | WP00 | Baseline gates & 129-story audit | 129 audited | 258 registered | Complete | [WP00_BASELINE_AUDIT.md](WP00_BASELINE_AUDIT.md) |
-| WP14 | Hosted demo foundation | 9 | 18 | Pending | — |
+| WP14 | Hosted demo foundation | 9 | 18 | Foundation complete (live deploy in WP24) | [WP14_HOSTED_DEMO_FOUNDATION.md](WP14_HOSTED_DEMO_FOUNDATION.md) |
 | WP15 | Financial rules & ledger (GL, INT) | 13 | 26 | Pending | — |
 | WP16 | Company, people & approvals (ORG, SEC, MEM) | 14 | 28 | Pending | — |
 | WP17 | Shares & exceptional claims (SHR, MEM, FD) | 7 | 14 | Pending | — |

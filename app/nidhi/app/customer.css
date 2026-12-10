@@ -765,6 +765,19 @@
   border-bottom: 2px solid var(--primary);
 }
 
+.nidhi-receipt__watermark {
+  text-align: center;
+  padding: var(--space-xs) var(--space-md);
+  border: 1px dashed var(--primary-border);
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 @media (max-width: 768px) {
   .nidhi-topbar-meta { display: none; }
   .nidhi-filter-bar__control { max-width: none; flex: 1 1 10rem; }

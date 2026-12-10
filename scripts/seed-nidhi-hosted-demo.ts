@@ -1,0 +1,888 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { Prisma } from '@prisma/client';
+import { hash } from 'bcryptjs';
+import prisma from '../lib/db';
+import { formatBusinessDate } from '../lib/businessTime';
+import { nidhiPostingIntentRef } from '../lib/accounting/nidhiLedger';
+import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../lib/nidhi/activation';
+import {
+  readAuthorityGrantsInTx,
+  setNidhiDemoViewerInTx,
+  type NidhiAuthorityGrant,
+} from '../lib/nidhi/authority';
+import { applyNidhiDepositAccount, approveNidhiDepositAccount, depositAccountAdmissionIntent, fixedDepositFundingDraft, fundNidhiFixedDeposit } from '../lib/nidhi/deposits/accounts';
+import { approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsIntent, depositProductIntent, proposeNidhiDepositLimits, proposeNidhiDepositProduct, quoteNidhiDeposit } from '../lib/nidhi/deposits/products';
+import { postNidhiRecurringReceiptInTx, recurringDraft } from '../lib/nidhi/deposits/recurring';
+import {
+  getNidhiCustomerProfile,
+  getNidhiHostedProfile,
+  NIDHI_APP_TYPE,
+  NIDHI_CUSTOMER_WORKSPACE_FLAG,
+} from '../lib/nidhi/edition';
+import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanFundingDraft, buildNidhiLoanSanctionIntent, fundNidhiSecuredLoanInTx, sanctionNidhiSecuredLoanInTx } from '../lib/nidhi/lending';
+import { approveNidhiMembership, approveNidhiShareTerms, memberAdmissionIntent, proposeNidhiShareTerms, shareTermsIntent, submitNidhiMembership } from '../lib/nidhi/membership/members';
+import { nomineeRevisionIntent, proposeNidhiNominees, verifyNidhiNominees } from '../lib/nidhi/membership/nominees';
+import { issueOrReprintNidhiShareCertificate } from '../lib/nidhi/membership/shareLifecycle';
+import { allotNidhiShares, postNidhiShareSubscription, requestNidhiShares, shareAllotmentDraft, shareSubscriptionDraft } from '../lib/nidhi/membership/shares';
+import { recordSandboxPolicyDecision, type NidhiPolicyActor } from '../lib/nidhi/policyStore';
+import { openNidhiTellerSessionInTx } from '../lib/nidhi/teller';
+
+function loadEnvIfPresent(useLocal: boolean) {
+  const candidates = useLocal ? ['.env', '.env.local'] : ['.env'];
+  for (const file of candidates) {
+    if (!existsSync(file)) continue;
+    const raw = readFileSync(file, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const key = trimmed.slice(0, eq).trim();
+      if (process.env[key] !== undefined) continue;
+      let val = trimmed.slice(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      process.env[key] = val;
+    }
+  }
+}
+
+function getArgValue(prefix: string): string | null {
+  const hit = process.argv.find((arg) => arg.startsWith(prefix));
+  return hit ? hit.slice(prefix.length).trim() : null;
+}
+
+function assertSandboxDatabaseUrl(rawUrl: string | undefined) {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl ?? '');
+  } catch {
+    throw new Error('NIDHI_DEMO_DB_INVALID');
+  }
+  if (parsed.protocol !== 'mysql:' || !/^\/nidhi_sandbox_[a-z0-9_]+$/.test(parsed.pathname)) {
+    throw new Error('NIDHI_DEMO_SANDBOX_SCHEMA_REQUIRED');
+  }
+  return parsed.pathname.slice(1);
+}
+
+async function resetSandboxSchema(tenantId: string, confirmTenant: string | null) {
+  if (!confirmTenant || confirmTenant !== tenantId) {
+    throw new Error('NIDHI_DEMO_RESET_CONFIRMATION_REQUIRED');
+  }
+  const otherTenants = await prisma.tenant.count({
+    where: { id: { not: tenantId } },
+  });
+  if (otherTenants > 0) {
+    throw new Error('NIDHI_DEMO_RESET_MULTI_TENANT_ABORTED');
+  }
+
+  const tables = await prisma.$queryRaw<Array<{ tableName: string }>>`
+    SELECT TABLE_NAME AS tableName
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+  `;
+
+  await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+  try {
+    for (const { tableName } of tables) {
+      if (tableName === '_prisma_migrations') continue;
+      if (!/^[A-Za-z0-9_]+$/.test(tableName)) continue;
+      await prisma.$executeRawUnsafe(`TRUNCATE TABLE \`${tableName}\``);
+    }
+  } finally {
+    await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
+  }
+}
+
+async function main() {
+  const useLocal = process.argv.includes('--local');
+  const shouldReset = process.argv.includes('--reset');
+  const confirmTenant = getArgValue('--confirm-tenant=');
+  const printInitialPasswords = process.argv.includes('--print-initial-passwords');
+  loadEnvIfPresent(useLocal);
+
+  const profile = useLocal ? getNidhiCustomerProfile() : getNidhiHostedProfile();
+  if (!profile) {
+    throw new Error('NIDHI_HOSTED_OR_LOCAL_PROFILE_REQUIRED');
+  }
+  const schemaName = assertSandboxDatabaseUrl(process.env.DATABASE_URL);
+  const tenantId = profile.tenantId;
+
+  if (shouldReset) {
+    await resetSandboxSchema(tenantId, confirmTenant);
+  }
+
+  const defaultPassword = process.env.NIDHI_DEMO_DEFAULT_PASSWORD?.trim();
+  const generatedCreds: Record<string, string> = {};
+
+  const bootstrap = await prisma.$transaction(async (tx) => {
+    const otherActive = await tx.tenant.count({
+      where: { id: { not: tenantId }, status: 'active', deletedAt: null },
+    });
+    if (otherActive > 0) throw new Error('NIDHI_SINGLE_ACTIVE_TENANT_VIOLATION');
+
+    await tx.tenant.upsert({
+      where: { id: tenantId },
+      update: { status: 'active', deletedAt: null, name: 'Navodaya Synthetic Nidhi Limited' },
+      create: { id: tenantId, slug: tenantId, name: 'Navodaya Synthetic Nidhi Limited', status: 'active' },
+    });
+
+    await tx.tenantSubscription.upsert({
+      where: { tenantId },
+      update: {
+        status: 'active',
+        plan: 'pro',
+        premiumAccountingEnabled: true,
+        enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+      },
+      create: {
+        tenantId,
+        status: 'active',
+        plan: 'pro',
+        premiumAccountingEnabled: true,
+        enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+      },
+    });
+
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG } },
+      update: { value: '1', group: 'features' },
+      create: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG, value: '1', group: 'features' },
+    });
+
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId, key: 'nidhi_company_profile' } },
+      update: {
+        value: JSON.stringify({
+          legalName: 'Navodaya Synthetic Nidhi Limited',
+          registrationNumber: 'U65999TN2026PLN000001',
+          address: '42 Synthetic Anna Salai, Chennai 600002 (Demo Only)',
+          supportEmail: 'ops@navodaya-nidhi.synthetic.test',
+          supportPhone: '9000000000',
+          timezone: 'Asia/Kolkata',
+          fiscalYearStartMonth: 4,
+        }),
+        group: 'nidhi_company',
+      },
+      create: {
+        tenantId,
+        key: 'nidhi_company_profile',
+        value: JSON.stringify({
+          legalName: 'Navodaya Synthetic Nidhi Limited',
+          registrationNumber: 'U65999TN2026PLN000001',
+          address: '42 Synthetic Anna Salai, Chennai 600002 (Demo Only)',
+          supportEmail: 'ops@navodaya-nidhi.synthetic.test',
+          supportPhone: '9000000000',
+          timezone: 'Asia/Kolkata',
+          fiscalYearStartMonth: 4,
+        }),
+        group: 'nidhi_company',
+      },
+    });
+
+    const ensureUser = async (spec: {
+      username: string;
+      name: string;
+      phone: string;
+      email: string;
+      role: 'superadmin' | 'admin' | 'agent';
+      isPrimaryAdmin?: boolean;
+      branchId?: string | null;
+    }) => {
+      let existing = await tx.user.findUnique({ where: { tenantId_username: { tenantId, username: spec.username } } });
+      if (!existing) {
+        const plain = defaultPassword || `Demo#${randomBytes(6).toString('hex')}`;
+        generatedCreds[spec.username] = plain;
+        existing = await tx.user.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: spec.branchId ?? null,
+            role: spec.role,
+            isPrimaryAdmin: Boolean(spec.isPrimaryAdmin),
+            name: spec.name,
+            username: spec.username,
+            phone: spec.phone,
+            email: spec.email,
+            passwordHash: await hash(plain, 12),
+            status: 'active',
+          },
+        });
+      }
+      return existing;
+    };
+
+    const demoAdmin = await ensureUser({
+      username: 'demo_admin',
+      name: 'Demo Managing Director',
+      phone: '9000000800',
+      email: 'demo-admin@synthetic.test',
+      role: 'superadmin',
+      isPrimaryAdmin: true,
+    });
+
+    const hoBranch = await tx.branch.upsert({
+      where: { tenantId_code: { tenantId, code: 'HO' } },
+      update: { status: 'active', deletedAt: null, enabledModules: JSON.stringify([NIDHI_APP_TYPE]), superadminId: demoAdmin.id },
+      create: {
+        tenantId,
+        name: 'Chennai Head Office (Demo)',
+        code: 'HO',
+        status: 'active',
+        enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+        superadminId: demoAdmin.id,
+      },
+    });
+    const southBranch = await tx.branch.upsert({
+      where: { tenantId_code: { tenantId, code: 'BR2' } },
+      update: { status: 'active', deletedAt: null, enabledModules: JSON.stringify([NIDHI_APP_TYPE]), superadminId: demoAdmin.id },
+      create: {
+        tenantId,
+        name: 'Madurai South Branch (Demo)',
+        code: 'BR2',
+        status: 'active',
+        enabledModules: JSON.stringify([NIDHI_APP_TYPE]),
+        superadminId: demoAdmin.id,
+      },
+    });
+
+    if (demoAdmin.branchId !== hoBranch.id) {
+      await tx.user.update({ where: { id: demoAdmin.id }, data: { branchId: hoBranch.id } });
+    }
+
+    const demoMaker = await ensureUser({
+      username: 'demo_maker',
+      name: 'Demo Operations Maker',
+      phone: '9000000801',
+      email: 'demo-maker@synthetic.test',
+      role: 'admin',
+      branchId: hoBranch.id,
+    });
+    const demoChecker = await ensureUser({
+      username: 'demo_checker',
+      name: 'Demo Compliance Checker',
+      phone: '9000000802',
+      email: 'demo-checker@synthetic.test',
+      role: 'superadmin',
+      branchId: hoBranch.id,
+    });
+    const demoTeller = await ensureUser({
+      username: 'demo_teller',
+      name: 'Demo Branch Teller',
+      phone: '9000000803',
+      email: 'demo-teller@synthetic.test',
+      role: 'agent',
+      branchId: hoBranch.id,
+    });
+    const demoViewer = await ensureUser({
+      username: 'demo_viewer',
+      name: 'Demo Client Viewer',
+      phone: '9000000804',
+      email: 'demo-viewer@synthetic.test',
+      role: 'agent',
+      branchId: hoBranch.id,
+    });
+
+    for (const u of [demoAdmin, demoMaker, demoChecker, demoTeller, demoViewer]) {
+      const branchesForUser = u.id === demoTeller.id ? [hoBranch] : [hoBranch, southBranch];
+      for (const b of branchesForUser) {
+        await tx.userBranchModule.upsert({
+          where: { userId_branchId: { userId: u.id, branchId: b.id } },
+          update: { enabledModules: JSON.stringify([NIDHI_APP_TYPE]) },
+          create: { userId: u.id, branchId: b.id, enabledModules: JSON.stringify([NIDHI_APP_TYPE]) },
+        });
+      }
+    }
+
+    await setNidhiDemoViewerInTx(tx, tenantId, demoViewer.id, {
+      enabled: true,
+      expiresAt: null,
+      actorId: demoAdmin.id,
+    });
+
+    const grants = await readAuthorityGrantsInTx(tx, tenantId);
+    const ensureGrant = (userId: string, role: 'maker' | 'checker' | 'teller', branchId: string, reason: string) => {
+      const active = grants.some(
+        (g) => g.userId === userId && g.role === role && !g.revokedAt && (!g.expiresAt || new Date(g.expiresAt) > new Date()),
+      );
+      if (!active) {
+        grants.push({
+          id: `auth-${randomUUID()}`,
+          userId,
+          role,
+          branchId,
+          grantedById: demoAdmin.id,
+          grantedAt: new Date().toISOString(),
+          expiresAt: null,
+          revokedAt: null,
+          revokedById: null,
+          reason,
+          isDelegation: false,
+        });
+      }
+    };
+    ensureGrant(demoMaker.id, 'maker', '*', 'Hosted demo maker appointment');
+    ensureGrant(demoChecker.id, 'checker', '*', 'Hosted demo checker appointment');
+    ensureGrant(demoTeller.id, 'teller', hoBranch.id, 'Hosted demo teller appointment');
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId, key: 'nidhi_authority_grants' } },
+      update: { value: JSON.stringify(grants), group: 'nidhi_authority' },
+      create: { tenantId, key: 'nidhi_authority_grants', value: JSON.stringify(grants), group: 'nidhi_authority' },
+    });
+
+    const accounting = await ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, NIDHI_APP_TYPE);
+    const now = new Date();
+    let policyVersion = await tx.nidhiPolicyVersion.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, versionCode: 'DEMO-POL-V1' },
+    });
+    if (!policyVersion) {
+      policyVersion = await tx.nidhiPolicyVersion.create({
+        data: {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          versionCode: 'DEMO-POL-V1',
+          legalEntityRef: 'navodaya-synthetic-nidhi',
+          legalRegime: 'NIDHI_RULES_2014',
+          sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
+            ruleId: `N${String(idx + 1).padStart(2, '0')}`,
+            url: 'https://example.invalid/nidhi-rules-2014',
+            section: `Synthetic rule evidence N${String(idx + 1).padStart(2, '0')}`,
+          })),
+          evidenceHash: 'a'.repeat(64),
+          appliesFrom: new Date(Date.UTC(now.getUTCFullYear(), 0, 1)),
+          appliesUntil: new Date(Date.UTC(now.getUTCFullYear() + 2, 11, 31)),
+          makerId: demoMaker.id,
+          makerBranchId: hoBranch.id,
+          approval: {
+            create: {
+              checkerId: demoChecker.id,
+              checkerBranchId: hoBranch.id,
+              signedEvidenceHash: 'a'.repeat(64),
+              approvedAt: new Date(now.getTime() - 3_600_000),
+            },
+          },
+        },
+      });
+    }
+
+    for (const spec of [
+      { collateralClass: 'GOLD', maxLtvPct: '75.00', maxTenureMonths: 12, maxRateSpreadPct: '2.00', memberExposureCap: '500000.00', maxValuationAgeDays: 30, requireFirstNamedJointHolder: true },
+      { collateralClass: 'PROPERTY', maxLtvPct: '50.00', maxTenureMonths: 60, maxRateSpreadPct: '2.00', memberExposureCap: '1000000.00', maxValuationAgeDays: 90, requireFirstNamedJointHolder: true },
+      { collateralClass: 'FD_LIEN', maxLtvPct: '75.00', maxTenureMonths: 36, maxRateSpreadPct: '2.00', memberExposureCap: '1000000.00', maxValuationAgeDays: 90, requireFirstNamedJointHolder: true },
+    ] as const) {
+      const exists = await tx.nidhiLendingPolicyTerms.findUnique({
+        where: {
+          tenantId_appType_policyVersionId_collateralClass: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            policyVersionId: policyVersion.id,
+            collateralClass: spec.collateralClass,
+          },
+        },
+      });
+      if (!exists) {
+        await tx.nidhiLendingPolicyTerms.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            policyVersionId: policyVersion.id,
+            ...spec,
+            evidenceHash: 'b'.repeat(64),
+            makerId: demoMaker.id,
+            checkerId: demoChecker.id,
+            approvedAt: new Date(now.getTime() - 3_600_000),
+          },
+        });
+      }
+    }
+
+    const bankCoa = await tx.account.findUnique({ where: { tenantId_code: { tenantId, code: '1201' } }, select: { id: true } });
+    if (!bankCoa) throw new Error('NIDHI_DEMO_BANK_COA_MISSING');
+    const bankAccount = await tx.bankAccount.upsert({
+      where: { tenantId_appType_accountNo: { tenantId, appType: NIDHI_APP_TYPE, accountNo: '999900001201' } },
+      update: { isActive: true, ledgerAccountId: bankCoa.id },
+      create: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: hoBranch.id,
+        name: 'Navodaya Demo Settlement Bank',
+        bankName: 'Synthetic Reserve Bank',
+        accountNo: '999900001201',
+        ifsc: 'SYNT0001201',
+        ledgerAccountId: bankCoa.id,
+        openingBalance: '2500000.00',
+        openingAsOf: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+        isActive: true,
+      },
+    });
+    const statement =
+      (await tx.bankStatement.findFirst({ where: { bankAccountId: bankAccount.id, fileName: 'hosted-demo-statement.csv' } })) ??
+      (await tx.bankStatement.create({
+        data: {
+          bankAccountId: bankAccount.id,
+          fileName: 'hosted-demo-statement.csv',
+          fileFormat: 'csv',
+          statementFrom: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+          statementTo: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)),
+          openingBalance: '2500000.00',
+          closingBalance: '2500000.00',
+          importedById: demoChecker.id,
+        },
+      }));
+
+    return {
+      hoBranch,
+      southBranch,
+      demoMaker,
+      demoChecker,
+      demoTeller,
+      demoViewer,
+      policyVersion,
+      accounting,
+      statement,
+    };
+  });
+
+  const makerActor: NidhiPolicyActor = {
+    tenantId,
+    appType: NIDHI_APP_TYPE,
+    branchId: bootstrap.hoBranch.id,
+    userId: bootstrap.demoMaker.id,
+    role: bootstrap.demoMaker.role,
+  };
+  const checkerActor: NidhiPolicyActor = {
+    tenantId,
+    appType: NIDHI_APP_TYPE,
+    branchId: bootstrap.hoBranch.id,
+    userId: bootstrap.demoChecker.id,
+    role: bootstrap.demoChecker.role,
+  };
+  const { matrix } = buildSandboxLedgerMatrixSummary();
+  const today = formatBusinessDate(new Date());
+  const validUntil = new Date(Date.now() + 7 * 86_400_000);
+
+  const rules = Object.fromEntries(Array.from({ length: 13 }, (_, index) => [
+    `N${String(index + 1).padStart(2, '0')}`, 'PASS' as const,
+  ]));
+  const ensureDecision = async (
+    command: Parameters<typeof recordSandboxPolicyDecision>[1]['command'],
+    subjectRef: string,
+    decisionRef: string,
+  ) => {
+    const existing = await prisma.nidhiPolicyDecision.findFirst({
+      where: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: bootstrap.hoBranch.id,
+        command,
+        subjectRef,
+        decisionRef,
+      },
+    });
+    if (existing) return existing;
+    return recordSandboxPolicyDecision(makerActor, {
+      decisionRef,
+      command,
+      subjectRef,
+      facts: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: bootstrap.hoBranch.id,
+        subjectId: subjectRef,
+        ref: `facts-${decisionRef.slice(0, 24)}`,
+        command,
+        policyVersionId: bootstrap.policyVersion.id,
+        observedAt: new Date(Date.now() - 60_000),
+        validUntil,
+        existingObligation: true,
+        rules,
+      },
+    });
+  };
+
+  const ensureLine = async (reference: string, debit: string, credit: string, description: string) => {
+    const existing = await prisma.bankStatementLine.findFirst({
+      where: { statementId: bootstrap.statement.id, reference },
+    });
+    if (existing) return existing;
+    return prisma.bankStatementLine.create({
+      data: {
+        statementId: bootstrap.statement.id,
+        postingDate: new Date(`${today}T00:00:00.000Z`),
+        reference,
+        description,
+        debit,
+        credit,
+      },
+    });
+  };
+
+  // Seed Members, Shares, Deposit Limits & Products, FD, RD, Loan, Teller Session idempotently
+  const cust1 = await prisma.customer.upsert({
+    where: { tenantId_customerCode: { tenantId, customerCode: 'DEMO-CIF-001' } },
+    update: { status: 'active', deletedAt: null, kycStatus: 'verified' },
+    create: {
+      tenantId,
+      appType: NIDHI_APP_TYPE,
+      branchId: bootstrap.hoBranch.id,
+      customerCode: 'DEMO-CIF-001',
+      name: 'Ananya Krishnan (Synthetic)',
+      phone: '9000001001',
+      kycStatus: 'verified',
+      kycVerifiedAt: new Date(Date.now() - 3_600_000),
+      kycVerifiedById: checkerActor.userId,
+      status: 'active',
+    },
+  });
+  const cust2 = await prisma.customer.upsert({
+    where: { tenantId_customerCode: { tenantId, customerCode: 'DEMO-CIF-002' } },
+    update: { status: 'active', deletedAt: null, kycStatus: 'verified' },
+    create: {
+      tenantId,
+      appType: NIDHI_APP_TYPE,
+      branchId: bootstrap.hoBranch.id,
+      customerCode: 'DEMO-CIF-002',
+      name: 'Karthik Subramanian (Synthetic)',
+      phone: '9000001002',
+      kycStatus: 'verified',
+      kycVerifiedAt: new Date(Date.now() - 3_600_000),
+      kycVerifiedById: checkerActor.userId,
+      status: 'active',
+    },
+  });
+
+  let shareTerms = await prisma.nidhiShareTerms.findUnique({
+    where: {
+      tenantId_appType_branchId_policyVersionId: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: bootstrap.hoBranch.id,
+        policyVersionId: bootstrap.policyVersion.id,
+      },
+    },
+  });
+  if (!shareTerms) {
+    shareTerms = await proposeNidhiShareTerms(makerActor, {
+      policyVersionId: bootstrap.policyVersion.id,
+      nominalValue: '10.00',
+      minimumFdShares: 10,
+      minimumRdShares: 10,
+      minimumAge: 18,
+      evidenceHash: 'c'.repeat(64),
+    });
+  }
+  if (!shareTerms.approvedAt) {
+    const dec = await ensureDecision('approveShareTerms', shareTerms.id, shareTermsIntent(makerActor, shareTerms));
+    shareTerms = await approveNidhiShareTerms(checkerActor, shareTerms.id, dec.id);
+  }
+
+  const ensureMemberWithShares = async (customerId: string, memberNumber: string, shareKey: string, certSerial: string) => {
+    let profileRow = await prisma.nidhiMemberProfile.findUnique({ where: { customerId } });
+    if (!profileRow) {
+      profileRow = await submitNidhiMembership(makerActor, {
+        customerId,
+        memberNumber,
+        applicantType: 'individual',
+        dateOfBirth: '1990-05-15',
+        evidenceHash: 'd'.repeat(64),
+      });
+    }
+    if (profileRow.membershipStatus !== 'approved') {
+      const dec = await ensureDecision('admitMember', profileRow.id, memberAdmissionIntent(makerActor, profileRow, shareTerms!));
+      profileRow = await approveNidhiMembership(checkerActor, profileRow.id, dec.id);
+    }
+    const existingNominee = await prisma.nidhiMemberNominee.findFirst({ where: { memberProfileId: profileRow.id } });
+    if (!existingNominee) {
+      const nominees = await proposeNidhiNominees(makerActor, profileRow.id, {
+        revision: 'demo-nom-v1',
+        effectiveFrom: today,
+        evidenceHash: 'e'.repeat(64),
+        nominees: [{ nomineeRef: `nom-${memberNumber}`, relationship: 'spouse', sharePct: '100.00', minor: false }],
+      });
+      const dec = await ensureDecision('verifyNominees', profileRow.id, nomineeRevisionIntent(makerActor, profileRow.id, nominees));
+      await verifyNidhiNominees(checkerActor, profileRow.id, 'demo-nom-v1', dec.id);
+    }
+    const app = await requestNidhiShares(makerActor, { memberId: profileRow.id, shareCount: 20, idempotencyKey: shareKey });
+    if (!app.subscriptionEventId) {
+      const draft = shareSubscriptionDraft(app, today);
+      const dec = await ensureDecision('allotShares', draft.subjectRef, nidhiPostingIntentRef(makerActor, matrix, draft));
+      const line = await ensureLine(draft.sourceRef, '0.00', app.totalAmount.toFixed(2), `Share subscription ${memberNumber}`);
+      await postNidhiShareSubscription(checkerActor, matrix, app.id, today, dec.id, line.id);
+    }
+    const existingAllotment = await prisma.nidhiShareAllotment.findUnique({ where: { applicationId: app.id } });
+    let allotment = existingAllotment;
+    if (!allotment) {
+      const resolution = 'f'.repeat(64);
+      const draft = shareAllotmentDraft(app, today, resolution);
+      const dec = await ensureDecision('allotShares', draft.subjectRef, nidhiPostingIntentRef(makerActor, matrix, draft));
+      allotment = await allotNidhiShares(checkerActor, matrix, app.id, today, resolution, dec.id);
+    }
+    await issueOrReprintNidhiShareCertificate(checkerActor, {
+      allotmentId: allotment.id,
+      serialNumber: certSerial,
+      templateVersion: 'CERT-DEMO-V1',
+    });
+    return profileRow;
+  };
+
+  const member1 = await ensureMemberWithShares(cust1.id, 'demo-mem-001', 'demo-share-001', 'cert-demo-001');
+  await ensureMemberWithShares(cust2.id, 'demo-mem-002', 'demo-share-002', 'cert-demo-002');
+
+  let depLimits = await prisma.nidhiDepositLimits.findFirst({
+    where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, policyVersionId: bootstrap.policyVersion.id },
+  });
+  if (!depLimits) {
+    depLimits = await proposeNidhiDepositLimits(makerActor, {
+      policyVersionId: bootstrap.policyVersion.id,
+      minimumFdMonths: 6,
+      minimumRdMonths: 12,
+      maximumMonths: 60,
+      maximumRate: '12.50',
+      maximumDepositLiability: '10000000.00',
+      evidenceHash: 'a'.repeat(64),
+    });
+  }
+  if (!depLimits.approvedAt) {
+    const dec = await ensureDecision('approveDepositLimits', depLimits.id, depositLimitsIntent(makerActor, depLimits));
+    depLimits = await approveNidhiDepositLimits(checkerActor, depLimits.id, dec.id);
+  }
+
+  const ensureProduct = async (code: string, kind: 'FD' | 'RD') => {
+    const existingVer = await prisma.nidhiDepositProductVersion.findFirst({
+      where: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: bootstrap.hoBranch.id,
+        product: { code, kind },
+        approvedAt: { not: null },
+      },
+    });
+    if (existingVer) return existingVer;
+    const baseTerms = {
+      currency: 'INR' as const,
+      minimumMonths: kind === 'FD' ? 6 : 12,
+      maximumMonths: 60,
+      minimumAmount: '1000.00',
+      maximumAmount: '1000000.00',
+      rateBands: [{ minMonths: kind === 'FD' ? 6 : 12, maxMonths: 60, minAmount: '1000.00', maxAmount: '1000000.00', annualRate: kind === 'FD' ? '9.00' : '8.50' }],
+      calculation: 'SIMPLE_ACTUAL_365' as const,
+      rounding: 'HALF_UP' as const,
+      contributionFrequency: kind === 'FD' ? ('LUMP_SUM' as const) : ('MONTHLY' as const),
+      firstContribution: 'OPENING' as const,
+      payoutFrequency: 'MATURITY' as const,
+      monthEnd: 'CLAMP' as const,
+      calendar: { version: 'cal-demo-v1', nonWorkingWeekdays: [0], holidays: [], maturityShift: 'NONE' as const, contributionHolidays: 'INCLUDE' as const },
+      partialContributions: kind === 'RD',
+      earlyContributions: kind === 'RD',
+      lateContributions: kind === 'RD',
+      closurePolicyRef: 'demo-closure-v1',
+      taxPolicyRef: 'demo-tax-v1',
+      disclosureVersionRef: 'demo-disc-v1',
+    };
+    const proposed = await proposeNidhiDepositProduct(makerActor, {
+      code,
+      kind,
+      versionCode: `${code}-v1`,
+      effectiveFrom: today,
+      effectiveTo: '2099-12-31',
+      evidenceHash: 'b'.repeat(64),
+      terms: baseTerms,
+    });
+    const dec = await ensureDecision('publishDepositProduct', proposed.id, depositProductIntent(makerActor, proposed, code, kind));
+    return approveNidhiDepositProduct(checkerActor, proposed.id, dec.id);
+  };
+
+  await ensureProduct('demo-fd', 'FD');
+  await ensureProduct('demo-rd', 'RD');
+
+  // Seed FD Account (100,000) & fund it
+  let fdAccount = await prisma.nidhiDepositAccount.findUnique({
+    where: { tenantId_appType_branchId_requestKey: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, requestKey: 'demo-fd-acc-001' } },
+  });
+  if (!fdAccount) {
+    const q = await quoteNidhiDeposit(makerActor, 'demo-fd', { openedOn: today, tenureMonths: 12, amount: '100000.00' });
+    fdAccount = await applyNidhiDepositAccount(makerActor, {
+      requestKey: 'demo-fd-acc-001',
+      memberId: member1.id,
+      productCode: 'demo-fd',
+      openedOn: today,
+      amount: '100000.00',
+      tenureMonths: 12,
+      quoteHash: q.quoteHash,
+      evidenceHash: 'c'.repeat(64),
+    });
+  }
+  if (fdAccount.status === 'approval_pending') {
+    const dec = await ensureDecision('openDeposit', fdAccount.id, depositAccountAdmissionIntent(makerActor, fdAccount));
+    fdAccount = await approveNidhiDepositAccount(checkerActor, fdAccount.id, dec.id);
+  }
+  if (fdAccount.status === 'funding_pending') {
+    const draft = fixedDepositFundingDraft(fdAccount);
+    const dec = await ensureDecision('openDeposit', fdAccount.id, nidhiPostingIntentRef(makerActor, matrix, draft));
+    const line = await ensureLine(draft.sourceRef, '0.00', fdAccount.contractedAmount.toFixed(2), 'Synthetic FD funding');
+    await fundNidhiFixedDeposit(checkerActor, matrix, fdAccount.id, dec.id, line.id);
+    fdAccount = await prisma.nidhiDepositAccount.findUniqueOrThrow({ where: { id: fdAccount.id } });
+  }
+
+  // Seed RD Account (2,000/month) & post first instalment
+  let rdAccount = await prisma.nidhiDepositAccount.findUnique({
+    where: { tenantId_appType_branchId_requestKey: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, requestKey: 'demo-rd-acc-001' } },
+  });
+  if (!rdAccount) {
+    const q = await quoteNidhiDeposit(makerActor, 'demo-rd', { openedOn: today, tenureMonths: 12, amount: '2000.00' });
+    rdAccount = await applyNidhiDepositAccount(makerActor, {
+      requestKey: 'demo-rd-acc-001',
+      memberId: member1.id,
+      productCode: 'demo-rd',
+      openedOn: today,
+      amount: '2000.00',
+      tenureMonths: 12,
+      quoteHash: q.quoteHash,
+      evidenceHash: 'd'.repeat(64),
+    });
+  }
+  if (rdAccount.status === 'approval_pending') {
+    const dec = await ensureDecision('openDeposit', rdAccount.id, depositAccountAdmissionIntent(makerActor, rdAccount));
+    rdAccount = await approveNidhiDepositAccount(checkerActor, rdAccount.id, dec.id);
+  }
+  if (rdAccount.status === 'funding_pending') {
+    const firstInstallment = await prisma.nidhiDepositInstallment.findFirstOrThrow({
+      where: { accountId: rdAccount.id },
+      orderBy: { sequence: 'asc' },
+    });
+    const receipt = { accountId: rdAccount.id, requestKey: 'demo-rd-inst-001', valueDate: today, amount: '2000.00', mode: 'BRANCH_CASH' as const };
+    const draft = recurringDraft(receipt, [{ installmentId: firstInstallment.id, amount: '2000.00' }]);
+    const dec = await ensureDecision('acceptDeposit', rdAccount.id, nidhiPostingIntentRef(makerActor, matrix, draft));
+    await prisma.$transaction((tx) => postNidhiRecurringReceiptInTx(tx, checkerActor, matrix, receipt, dec.id), {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    });
+  }
+
+  // Seed Secured Loan (50,000 FD-lien) & fund it
+  const existingLoan = await prisma.loan.findUnique({
+    where: { tenantId_loanCode: { tenantId, loanCode: 'DEMO-LN-001' } },
+  });
+  if (!existingLoan) {
+    const fdTerms = await prisma.nidhiLendingPolicyTerms.findFirstOrThrow({
+      where: { tenantId, appType: NIDHI_APP_TYPE, policyVersionId: bootstrap.policyVersion.id, collateralClass: 'FD_LIEN', approvedAt: { not: null } },
+    });
+    const loanStartDate = new Date(`${today}T00:00:00.000Z`);
+    const sanctionIntent = buildNidhiLoanSanctionIntent(makerActor, {
+      loanCode: 'DEMO-LN-001',
+      customerId: cust1.id,
+      collateralClass: 'FD_LIEN',
+      collateralId: fdAccount.id,
+      requestedPrincipal: '50000.00',
+      tenureMonths: 6,
+      annualRatePct: 11.0,
+      startDate: loanStartDate,
+      lendingTermsId: fdTerms.id,
+      policyVersionId: bootstrap.policyVersion.id,
+    });
+    const sanctionDec = await ensureDecision('sanctionSecuredLoan', 'DEMO-LN-001', sanctionIntent);
+    const createdLoan = await prisma.$transaction((tx) =>
+      sanctionNidhiSecuredLoanInTx(tx, checkerActor, {
+        loanCode: 'DEMO-LN-001',
+        customerId: cust1.id,
+        collateralClass: 'FD_LIEN',
+        collateralId: fdAccount!.id,
+        requestedPrincipal: '50000.00',
+        tenureMonths: 6,
+        annualRatePct: 11.0,
+        startDate: loanStartDate,
+        lendingTermsId: fdTerms.id,
+        policyVersionId: bootstrap.policyVersion.id,
+        decisionId: sanctionDec.id,
+      }),
+    );
+    const fundingSourceRef = `demo-loan-fund-${createdLoan.id}`;
+    const fundingDraft = buildNidhiLoanFundingDraft(makerActor, matrix, {
+      sourceRef: fundingSourceRef,
+      sequence: 1,
+      businessDate: today,
+      loanId: createdLoan.id,
+      principal: '50000.00',
+    });
+    const disbLine = await ensureLine(fundingDraft.draft.sourceRef, '50000.00', '0.00', 'Synthetic FD-lien loan disbursement');
+    const fundingApproval = buildNidhiLoanFundingApprovalIntent(makerActor, {
+      loanId: createdLoan.id,
+      loanCode: createdLoan.loanCode,
+      principal: '50000.00',
+      collateralClass: 'FD_LIEN',
+      collateralId: fdAccount.id,
+      sanctionDecisionId: sanctionDec.id,
+      settlementLineId: disbLine.id,
+      businessDate: today,
+    });
+    const fundingApprovalDec = await ensureDecision('fundSecuredLoan', createdLoan.id, fundingApproval);
+    const fundingLedgerDec = await ensureDecision('fundSecuredLoan', createdLoan.id, fundingDraft.intentReference);
+    await prisma.$transaction((tx) =>
+      fundNidhiSecuredLoanInTx(tx, checkerActor, matrix, {
+        loanId: createdLoan.id,
+        sourceRef: fundingSourceRef,
+        sequence: 1,
+        businessDate: today,
+        fundingDecisionId: fundingApprovalDec.id,
+        ledgerDecisionId: fundingLedgerDec.id,
+        settlementLineId: disbLine.id,
+      }),
+    );
+  }
+
+  // Open Teller Session for today if not open
+  const existingTellerSession = await prisma.nidhiTellerSession.findUnique({
+    where: {
+      tenantId_appType_branchId_businessDate: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: bootstrap.hoBranch.id,
+        businessDate: new Date(`${today}T00:00:00.000Z`),
+      },
+    },
+  });
+  if (!existingTellerSession) {
+    await prisma.$transaction((tx) =>
+      openNidhiTellerSessionInTx(tx, checkerActor, {
+        businessDate: today,
+        tellerUserId: bootstrap.demoTeller.id,
+        openingBalance: '25000.00',
+      }),
+    );
+  }
+
+  // Reconcile GL debits === credits invariant
+  const [glTotals] = await prisma.$queryRaw<Array<{ dr: Prisma.Decimal | null; cr: Prisma.Decimal | null; lineCount: bigint }>>`
+    SELECT COALESCE(SUM(jl.debit), 0) AS dr, COALESCE(SUM(jl.credit), 0) AS cr, COUNT(*) AS lineCount
+    FROM journal_lines jl
+    INNER JOIN journal_entries je ON je.id = jl.entry_id
+    WHERE je.tenant_id = ${tenantId}
+  `;
+  const dr = new Prisma.Decimal(glTotals?.dr ?? 0);
+  const cr = new Prisma.Decimal(glTotals?.cr ?? 0);
+  if (!dr.eq(cr) || !dr.gt(0)) {
+    throw new Error(`NIDHI_DEMO_LEDGER_UNBALANCED:${dr.toFixed(2)}:${cr.toFixed(2)}`);
+  }
+
+  console.log(JSON.stringify({
+    seeded: true,
+    reset: shouldReset,
+    schema: schemaName,
+    tenantId,
+    branches: [bootstrap.hoBranch.code, bootstrap.southBranch.code],
+    ledgerBalanced: dr.eq(cr),
+    totalDebit: dr.toFixed(2),
+    totalCredit: cr.toFixed(2),
+    journalLineCount: Number(glTotals?.lineCount ?? 0),
+    productionExecutionDisabled: true,
+    ...(printInitialPasswords && Object.keys(generatedCreds).length > 0 ? { initialPasswords: generatedCreds } : {}),
+  }, null, 2));
+}
+
+main()
+  .catch((err) => {
+    console.error(err instanceof Error ? err.message : 'NIDHI_HOSTED_DEMO_SEED_FAILED');
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

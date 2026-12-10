@@ -5,7 +5,13 @@ import {
   readAuthorityGrantsInTx,
   resolveNidhiStaffAuthoritiesInTx,
 } from '@/lib/nidhi/authority';
-import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_RESET_PASSWORD_PATH } from '@/lib/nidhi/edition';
+import {
+  getNidhiEdition,
+  isNidhiSandboxRuntimeAllowed,
+  isNidhiStaffScope,
+  NIDHI_APP_TYPE,
+  NIDHI_RESET_PASSWORD_PATH,
+} from '@/lib/nidhi/edition';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 
 const SESSION_REVOKED_KEY_PREFIX = 'nidhi_session_revoked_at:';
@@ -22,7 +28,7 @@ type SuperadminActor = {
 
 function assertSuperadminActor(actor: SuperadminActor) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
   return edition;

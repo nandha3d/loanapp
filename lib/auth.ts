@@ -226,6 +226,19 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             console.warn(`[AUTH_WARN] Inactive account (${user.status}) for user: ${username}`);
             return null;
           }
+          if (edition) {
+            const expirySetting = await prisma.appSetting.findUnique({
+              where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_demo_access_expiry:${user.id}` } },
+              select: { value: true },
+            });
+            if (expirySetting?.value) {
+              const exp = new Date(expirySetting.value);
+              if (Number.isNaN(exp.getTime()) || exp <= new Date()) {
+                console.warn(`[AUTH_WARN] Demo access expired for user: ${username}`);
+                return null;
+              }
+            }
+          }
 
           // ── 2FA Verification ─────────────────────────────────────────────────
           if (user.totpSecret) {
@@ -578,10 +591,22 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
         }
         try {
           const prisma = (await import('./db')).default;
-          const revokedSetting = await prisma.appSetting.findUnique({
-            where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_session_revoked_at:${token.userId}` } },
-            select: { value: true },
-          });
+          const [revokedSetting, expirySetting] = await Promise.all([
+            prisma.appSetting.findUnique({
+              where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_session_revoked_at:${token.userId}` } },
+              select: { value: true },
+            }),
+            prisma.appSetting.findUnique({
+              where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_demo_access_expiry:${token.userId}` } },
+              select: { value: true },
+            }),
+          ]);
+          if (expirySetting?.value) {
+            const exp = new Date(expirySetting.value);
+            if (Number.isNaN(exp.getTime()) || exp <= new Date()) {
+              return null;
+            }
+          }
           const revokedAtMs = revokedSetting ? Number(revokedSetting.value) : 0;
           const issuedAtMs = typeof token.issuedAtMs === 'number'
             ? token.issuedAtMs
@@ -760,7 +785,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
           return null;
         }
         const prisma = (await import('./db')).default;
-        const [user, revokedSetting] = await Promise.all([
+        const [user, revokedSetting, expirySetting] = await Promise.all([
           prisma.user.findFirst({
             where: { id: token.userId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE,
               status: 'active', deletedAt: null, tenant: { status: 'active', deletedAt: null } },
@@ -770,7 +795,17 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_session_revoked_at:${token.userId}` } },
             select: { value: true },
           }),
+          prisma.appSetting.findUnique({
+            where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_demo_access_expiry:${token.userId}` } },
+            select: { value: true },
+          }),
         ]);
+        if (expirySetting?.value) {
+          const exp = new Date(expirySetting.value);
+          if (Number.isNaN(exp.getTime()) || exp <= new Date()) {
+            return null;
+          }
+        }
         const revokedAtMs = revokedSetting ? Number(revokedSetting.value) : 0;
         const issuedAtMs = typeof token.issuedAtMs === 'number'
           ? token.issuedAtMs

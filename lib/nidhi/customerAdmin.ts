@@ -5,7 +5,12 @@ import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { getNidhiActivationReadiness } from '@/lib/nidhi/activation';
 import { readAuthorityGrantsInTx, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
-import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import {
+  getNidhiEdition,
+  isNidhiSandboxRuntimeAllowed,
+  isNidhiStaffScope,
+  NIDHI_APP_TYPE,
+} from '@/lib/nidhi/edition';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 
 const COMPANY_PROFILE_KEY = 'nidhi_company_profile';
@@ -63,7 +68,7 @@ function parseCompanyProfile(raw: string | null | undefined, fallbackName: strin
 
 export async function getNidhiCompanyAdminWorkspace(actor: StaffActor) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
 
@@ -108,7 +113,7 @@ export async function updateNidhiCompanyProfile(
   },
 ) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
 
@@ -166,7 +171,7 @@ export async function updateNidhiCompanyProfile(
 
 export async function getNidhiOwnProfile(actor: StaffActor) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor)) {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor)) {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
 
@@ -218,7 +223,7 @@ export async function changeOwnNidhiPassword(
   input: { currentPassword: string; newPassword: string },
 ) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor)) {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor)) {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
   if (!input.currentPassword || input.newPassword.length < 8) {
@@ -278,7 +283,7 @@ export async function changeOwnNidhiPassword(
 
 export async function revokeOwnOtherSessions(actor: StaffActor) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor)) {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor)) {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
   const now = new Date();

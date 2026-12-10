@@ -6,6 +6,7 @@ import prisma from '@/lib/db';
 import { grantNidhiFinancialAuthority, resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
 import {
   getNidhiEdition,
+  isNidhiSandboxRuntimeAllowed,
   isNidhiStaffScope,
   NIDHI_APP_TYPE,
   NIDHI_PRODUCT_NAME,
@@ -506,7 +507,7 @@ export async function createSandboxBranch(
   input: { name: string; code: string },
 ) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_ACTIVATION_FORBIDDEN');
   }
   const cleanName = input.name.trim();

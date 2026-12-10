@@ -193,6 +193,9 @@ export const kn = {
     customerDownloadTallyFile: "Tally XML ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ",
     customerExportFileReady: "ಸ್ಯಾಂಡ್‌ಬಾಕ್ಸ್ ರಫ್ತು ಡೌನ್‌ಲೋಡ್‌ಗೆ ಸಿದ್ಧವಾಗಿದೆ.",
     customerDemo: 'ಸ್ಥಳೀಯ ಮಾದರಿ · ಕೃತಕ ದತ್ತಾಂಶ',
+    hostedDemoBanner: 'ಕ್ಲೈಂಟ್ ಡೆಮೊ • ಕೃತಕ ದತ್ತಾಂಶ • ನಿಜವಾದ ವಹಿವಾಟುಗಳಿಲ್ಲ',
+    demoWatermark: 'ಡೆಮೊ / ಹಣಕಾಸು ಬಳಕೆಗೆ ಅಲ್ಲ',
+    demoReadOnlyNotice: 'ಓದಲು ಮಾತ್ರ ಪೂರ್ವವೀಕ್ಷಣೆ — ಬದಲಾವಣೆಗಳನ್ನು ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ.',
     customerOpenMenu: 'ಸಂಚರಣೆಯನ್ನು ತೆರೆಯಿರಿ',
     customerCloseMenu: 'ಸಂಚರಣೆಯನ್ನು ಮುಚ್ಚಿರಿ',
     customerCollapseMenu: 'ಪಕ್ಕಪಟ್ಟಿಯನ್ನು ಕುಗ್ಗಿಸಿ',
@@ -978,6 +981,7 @@ export const kn = {
     admin: 'ನಿರ್ವಾಹಕ',
     agent: 'ಫೀಲ್ಡ್ ಏಜೆಂಟ್',
     borrower: 'ಸಾಲಗಾರ',
+    nidhi_demo_viewer: 'ಡೆಮೊ ವೀಕ್ಷಕ',
   },
   loans: {
     agentFloat: 'ಏಜೆಂಟ್ ನಗದು ಫ್ಲೋಟ್',

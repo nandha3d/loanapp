@@ -5,8 +5,8 @@ import { parseModulePath } from '@/types/modules';
 import { corsHeadersFor } from '@/lib/cors';
 import { fail } from '@/lib/api/v1-envelope';
 import {
-  getNidhiCustomerProfile, getNidhiEdition, isNidhiCustomerHttpRoute, isNidhiSandboxRoute,
-  isNidhiWebAuthRoute, isNidhiWorkspaceRoute, NIDHI_DEVELOPER_LOGIN_PATH,
+  getNidhiCustomerProfile, getNidhiEdition, getNidhiHostedProfile, isNidhiCustomerHttpRoute, isNidhiSandboxRoute,
+  isNidhiWebAuthRoute, isNidhiWorkspaceRoute, NIDHI_DEVELOPER_LOGIN_PATH, NIDHI_HEALTH_PATH,
 } from '@/lib/nidhi/edition';
 import {
   canStaffVisitPage,
@@ -309,6 +309,20 @@ export async function proxy(request: NextRequest) {
   const tenantSlug = extractTenantSlugFromHost(host);
   const edition = getNidhiEdition();
   if (edition) {
+    const hosted = getNidhiHostedProfile();
+    if (hosted && pathname === NIDHI_HEALTH_PATH && (request.method === 'GET' || request.method === 'HEAD')) {
+      const reqHost = normalizeHost(request.headers.get('host') ?? request.nextUrl.host) ?? '';
+      const healthToken = process.env.NIDHI_HEALTH_TOKEN;
+      const providedToken = request.headers.get('x-nidhi-health-token') ?? '';
+      const isPrivateLoopback = isInternalHost(reqHost) && !request.headers.get('x-forwarded-for');
+      const tokenMatches = Boolean(healthToken && providedToken && healthToken === providedToken);
+      if (isPrivateLoopback || tokenMatches) {
+        const response = nextWithTenantHeaders(request, null);
+        response.headers.set('Cache-Control', 'private, no-store');
+        return response;
+      }
+      return new NextResponse(null, { status: 404 });
+    }
     const origin = new URL(edition.origin);
     const incomingHost = request.headers.get('host') ?? request.nextUrl.host;
     if (incomingHost !== origin.host || host !== origin.host) {

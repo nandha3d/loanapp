@@ -20,7 +20,7 @@ export default async function NidhiCustomerStaffPage({
   const { dict, language, workspace, result } = ctx;
   const label = dict.nidhi;
 
-  if (result.staff.role !== 'superadmin') {
+  if (!workspace.capabilities.adminStaff || result.staff.role !== 'superadmin') {
     return (
       <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavStaff} activePath={NIDHI_CUSTOMER_STAFF_PATH}>
         <section className="card workspace-denied-card" role="alert">

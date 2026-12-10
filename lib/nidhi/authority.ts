@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
-import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import {
+  getNidhiEdition,
+  isNidhiSandboxRuntimeAllowed,
+  isNidhiStaffScope,
+  NIDHI_APP_TYPE,
+} from '@/lib/nidhi/edition';
 
 export type NidhiFinancialAuthorityRole = 'maker' | 'checker' | 'teller';
 
@@ -20,7 +25,113 @@ export type NidhiAuthorityGrant = {
 };
 
 const AUTHORITY_GRANTS_KEY = 'nidhi_authority_grants';
+const DEMO_VIEWER_USERS_KEY = 'nidhi_demo_viewer_users';
+export const NIDHI_DEMO_ACCESS_EXPIRY_PREFIX = 'nidhi_demo_access_expiry:';
 type DbClient = Prisma.TransactionClient | typeof prisma;
+
+export type NidhiDemoViewerEntry = {
+  userId: string;
+  expiresAt: string | null;
+  grantedAt: string;
+  grantedBy: string;
+};
+
+function parseDemoViewerEntries(raw: string | null | undefined): NidhiDemoViewerEntry[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as NidhiDemoViewerEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function isNidhiDemoViewerInTx(
+  db: DbClient,
+  tenantId: string,
+  userId: string,
+  now = new Date(),
+): Promise<boolean> {
+  if (!userId) return false;
+  const row = await db.appSetting.findUnique({
+    where: { tenantId_key: { tenantId, key: DEMO_VIEWER_USERS_KEY } },
+    select: { value: true },
+  });
+  const entries = parseDemoViewerEntries(row?.value);
+  return entries.some(
+    (entry) =>
+      entry.userId === userId && (!entry.expiresAt || new Date(entry.expiresAt) > now),
+  );
+}
+
+export async function setNidhiDemoViewerInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  userId: string,
+  input: { enabled: boolean; expiresAt?: string | null; actorId: string },
+) {
+  const row = await tx.appSetting.findUnique({
+    where: { tenantId_key: { tenantId, key: DEMO_VIEWER_USERS_KEY } },
+    select: { value: true },
+  });
+  const existing = parseDemoViewerEntries(row?.value).filter((entry) => entry.userId !== userId);
+  const next = input.enabled
+    ? [
+        ...existing,
+        {
+          userId,
+          expiresAt: input.expiresAt ?? null,
+          grantedAt: new Date().toISOString(),
+          grantedBy: input.actorId,
+        },
+      ]
+    : existing;
+
+  await tx.appSetting.upsert({
+    where: { tenantId_key: { tenantId, key: DEMO_VIEWER_USERS_KEY } },
+    update: { value: JSON.stringify(next), group: 'nidhi_authority' },
+    create: {
+      tenantId,
+      key: DEMO_VIEWER_USERS_KEY,
+      value: JSON.stringify(next),
+      group: 'nidhi_authority',
+    },
+  });
+}
+
+export async function isNidhiDemoAccessExpiredInTx(
+  db: DbClient,
+  tenantId: string,
+  userId: string,
+  now = new Date(),
+): Promise<boolean> {
+  if (!userId) return false;
+  const setting = await db.appSetting.findUnique({
+    where: { tenantId_key: { tenantId, key: `${NIDHI_DEMO_ACCESS_EXPIRY_PREFIX}${userId}` } },
+    select: { value: true },
+  });
+  if (!setting?.value) return false;
+  const parsed = new Date(setting.value);
+  return Number.isNaN(parsed.getTime()) || parsed <= now;
+}
+
+export async function setNidhiDemoAccessExpiryInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  userId: string,
+  expiresAt: Date | null,
+) {
+  const key = `${NIDHI_DEMO_ACCESS_EXPIRY_PREFIX}${userId}`;
+  if (!expiresAt) {
+    await tx.appSetting.deleteMany({ where: { tenantId, key } });
+    return;
+  }
+  await tx.appSetting.upsert({
+    where: { tenantId_key: { tenantId, key } },
+    update: { value: expiresAt.toISOString(), group: 'nidhi_auth' },
+    create: { tenantId, key, value: expiresAt.toISOString(), group: 'nidhi_auth' },
+  });
+}
 
 export function envReviewerRole(userId: string | undefined): 'maker' | 'checker' | null {
   const maker = process.env.NIDHI_POLICY_MAKER_ID;
@@ -74,6 +185,9 @@ export async function resolveNidhiStaffAuthoritiesInTx(
   if (!input.userId) {
     return { reviewerRole: null, isTeller: false, activeGrants: [] };
   }
+  if (await isNidhiDemoViewerInTx(db, input.tenantId, input.userId, now)) {
+    return { reviewerRole: null, isTeller: false, activeGrants: [] };
+  }
   const grants = await readAuthorityGrantsInTx(db, input.tenantId);
   const activeGrants = grants.filter(
     (g) => g.userId === input.userId && isAuthorityGrantActive(g, input.branchId, now),
@@ -115,7 +229,7 @@ export async function listNidhiAuthorityGrants(actor: {
   userId: string;
 }) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
   return readAuthorityGrantsInTx(prisma, edition.tenantId);
@@ -133,7 +247,7 @@ export async function grantNidhiFinancialAuthority(
   },
 ) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
   if (input.targetUserId === actor.userId) {
@@ -243,7 +357,7 @@ export async function revokeNidhiFinancialAuthority(
   input: { grantId: string; reason: string },
 ) {
   const edition = getNidhiEdition();
-  if (!edition || process.env.NODE_ENV === 'production' || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
   const cleanReason = input.reason.trim() || 'revoked_by_superadmin';

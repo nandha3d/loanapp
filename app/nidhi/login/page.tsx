@@ -17,7 +17,7 @@ export default async function NidhiLoginPage() {
       <section className="login-card" aria-labelledby="nidhi-login-title">
         <header className="nidhi-login-header">
           <h1 id="nidhi-login-title">{NIDHI_PRODUCT_NAME}</h1>
-          <p>{getNidhiCustomerProfile() ? dict.nidhi.customerDemo : dict.nidhi.readOnlySandbox}</p>
+          <p>{getNidhiCustomerProfile()?.workspace === 'hosted_demo' ? dict.nidhi.hostedDemoBanner : getNidhiCustomerProfile() ? dict.nidhi.customerDemo : dict.nidhi.readOnlySandbox}</p>
         </header>
         <LoginForm copy={dict.nidhi} workspacePath={workspacePath} />
       </section>

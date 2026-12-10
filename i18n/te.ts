@@ -193,6 +193,9 @@ export const te = {
     customerDownloadTallyFile: "Tally XML డౌన్‌లోడ్ చేయండి",
     customerExportFileReady: "శాండ్‌బాక్స్ ఎగుమతి డౌన్‌లోడ్‌కు సిద్ధంగా ఉంది.",
     customerDemo: 'స్థానిక నమూనా · కృత్రిమ డేటా',
+    hostedDemoBanner: 'క్లయింట్ డెమో • కృత్రిమ డేటా • నిజమైన లావాదేవీలు లేవు',
+    demoWatermark: 'డెమో / ఆర్థిక వినియోగానికి కాదు',
+    demoReadOnlyNotice: 'చదవడానికి మాత్రమే ప్రివ్యూ — మార్పులు నిలిపివేయబడ్డాయి.',
     customerOpenMenu: 'నావిగేషన్ తెరవండి',
     customerCloseMenu: 'నావిగేషన్ మూసివేయండి',
     customerCollapseMenu: 'పక్క పట్టీని కుదించండి',
@@ -978,6 +981,7 @@ export const te = {
     admin: 'నిర్వాహకుడు',
     agent: 'ఫీల్డ్ ఏజెంట్',
     borrower: 'రుణగ్రహీత',
+    nidhi_demo_viewer: 'డెమో వీక్షకుడు',
   },
   loans: {
     agentFloat: 'ఏజెంట్ నగదు ఫ్లోట్',

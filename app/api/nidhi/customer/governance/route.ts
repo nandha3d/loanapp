@@ -11,7 +11,7 @@ import {
 } from '@/lib/nidhi/customerGovernance';
 import { recordCustomerPolicyDecision, submitCustomerPolicyEvidence, verifyCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
-import { getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
@@ -156,6 +156,11 @@ export async function POST(request: Request) {
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_GOVERNANCE_COMMAND_INVALID', 400));
+  try {
+    await assertNidhiCustomerMutationAllowed(result, parsed.data.command);
+  } catch {
+    return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+  }
 
   const reviewer = result.workspace.financialAuthority.reviewer;
   try {
