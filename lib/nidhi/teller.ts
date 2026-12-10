@@ -13,6 +13,7 @@ import { nidhiApprovalIntentRef } from '@/lib/nidhi/approvalIntent';
 import { postNidhiLoanRepaymentInTx } from '@/lib/nidhi/collections';
 import { requireNidhiMember } from '@/lib/nidhi/membership/members';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
+import { assertNoUnresolvedCashTransfersInTx } from '@/lib/nidhi/tellerCustodyOps';
 import { planNidhiPosting, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 
 export type NidhiBusinessDayStatus = 'OPEN' | 'CLOSING' | 'EXCEPTION_REVIEW' | 'CLOSED';
@@ -540,6 +541,7 @@ export async function executeNidhiBusinessDayCloseInTx(
     return { status: 'CLOSED' as const, dayClosingLog: existingClose, replayed: true };
   }
 
+  await assertNoUnresolvedCashTransfersInTx(tx, tenantId, input.businessDate);
   const { session, cashAccount } = await requireOpenTellerSessionInTx(tx, actor, input.businessDate);
   if (session.openedById === userId || session.tellerUserId === userId) {
     throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
@@ -723,6 +725,7 @@ export async function approveNidhiCashVarianceAndCloseInTx(
     where: { tenantId, appType, branchId, status: 'pending' },
   });
   if (pendingHandovers > 0) throw new Error('NIDHI_AGENT_HANDOVER_PENDING');
+  await assertNoUnresolvedCashTransfersInTx(tx, tenantId, input.businessDate);
 
   const movements = await tx.nidhiTellerMovement.findMany({
     where: { tenantId, appType, branchId, tellerSessionId: session.id },

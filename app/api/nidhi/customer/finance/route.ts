@@ -32,6 +32,18 @@ import {
 } from '@/lib/nidhi/banking/bankReconciliation';
 import { quoteNidhiBankSplit, returnNidhiBankSplit, settleNidhiBankSplit } from '@/lib/nidhi/banking/bankSplitSettlement';
 import {
+  approveBankAccountRegistration,
+  approveBankReconciliationClose,
+  manualMatchBankStatementLine,
+  proposeBankAccountRegistration,
+  proposeBankReconciliationClose,
+} from '@/lib/nidhi/banking/bankGovernance';
+import {
+  bankAccountRegisterSchema,
+  bankReconCloseSchema,
+  manualBankMatchSchema,
+} from '@/lib/nidhi/paymentsTellerBankRules';
+import {
   confirmNidhiSyntheticStatement, previewNidhiSyntheticStatement, stageNidhiSyntheticStatement, syntheticBankStatementInput,
 } from '@/lib/nidhi/banking/syntheticStatements';
 import { getNidhiCustomerFinanceData, readNidhiCustomerAccountJournal } from '@/lib/nidhi/customerFinance';
@@ -221,12 +233,18 @@ const commandSchema = z.discriminatedUnion('command', [
       subjectRef: z.string().trim().max(64).optional(),
     }).strict(),
   ]),
+  bankAccountRegisterSchema.extend({ command: z.literal('proposeBankAccount') }).strict(),
+  z.object({ command: z.literal('approveBankAccount'), accountId: nidhiReference }).strict(),
+  manualBankMatchSchema.extend({ command: z.literal('manualMatchBankLine') }).strict(),
+  bankReconCloseSchema.extend({ command: z.literal('proposeReconClose') }).strict(),
+  z.object({ command: z.literal('approveReconClose'), reconId: z.string().trim().min(3).max(160) }).strict(),
 ]);
 
 const MAKER_COMMANDS = new Set([
   'proposeWithholdingPolicy', 'createPayoutBatch', 'createPayoutRetryBatch', 'quoteBankSplit',
   'previewSyntheticStatement', 'stageSyntheticStatement', 'requestPeriodChange',
   'createCoaAccount', 'proposeManualVoucher', 'requestFyCarryForward',
+  'proposeBankAccount', 'proposeReconClose',
 ]);
 const READ_COMMANDS = new Set(['previewPeriodicPayouts', 'previewCalculationTrace']);
 
@@ -513,6 +531,24 @@ export async function POST(request: Request) {
         })));
       }
       return withNoStore(ok(evaluateWithholdingTrace(input)));
+    }
+    if (input.command === 'proposeBankAccount') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await proposeBankAccountRegistration(actor, rest)));
+    }
+    if (input.command === 'approveBankAccount') {
+      return withNoStore(ok(await approveBankAccountRegistration(actor, input.accountId)));
+    }
+    if (input.command === 'manualMatchBankLine') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await manualMatchBankStatementLine(actor, rest)));
+    }
+    if (input.command === 'proposeReconClose') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await proposeBankReconciliationClose(actor, rest)));
+    }
+    if (input.command === 'approveReconClose') {
+      return withNoStore(ok(await approveBankReconciliationClose(actor, input.reconId)));
     }
     const { command: _cmd, ...returnRest } = input;
     void _cmd;

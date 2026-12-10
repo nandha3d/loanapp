@@ -9,6 +9,7 @@ import { getNidhiCustomerReportAuthority } from '@/lib/nidhi/customerGovernance'
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { listNidhiSyntheticStatements } from '@/lib/nidhi/banking/syntheticStatements';
 import { nidhiBankSplitReturnSourceRef } from '@/lib/nidhi/banking/bankSplitSettlement';
+import { listBankGovernanceData } from '@/lib/nidhi/banking/bankGovernance';
 
 export type FinanceScopeActor = {
   tenantId: string;
@@ -231,7 +232,9 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
     };
   });
 
+  const bankGovernance = await listBankGovernanceData(actor.tenantId);
   return {
+    bankGovernance,
     asOf: asOf ?? null,
     summary: {
       coaCount: accounts.length,

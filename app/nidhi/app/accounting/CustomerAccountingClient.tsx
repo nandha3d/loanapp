@@ -2,7 +2,9 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import CustomerBankGovernancePanel from '@/components/nidhi/CustomerBankGovernancePanel';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import type { BankReconCloseRecord, RegisteredBankAccount } from '@/lib/nidhi/banking/bankGovernance';
 import {
   InlineNotice,
   MetricStrip,
@@ -163,6 +165,10 @@ type FinanceData = {
     note: string | null;
     createdAt: string;
   }[];
+  bankGovernance: {
+    bankAccounts: RegisteredBankAccount[];
+    reconciliations: BankReconCloseRecord[];
+  };
 };
 
 type FinanceDecisionKind =
@@ -1043,6 +1049,20 @@ export default function CustomerAccountingClient({
             </div>
           )}
         </section>
+      )}
+      {activeTab === 'tally' && (
+        <CustomerBankGovernancePanel
+          copy={copy}
+          reviewerRole={reviewerRole}
+          ready={ready}
+          businessDate={businessDate}
+          bankAccounts={data.bankGovernance.bankAccounts}
+          reconciliations={data.bankGovernance.reconciliations}
+          runFinanceCommand={async (payload, successMsg) => {
+            await sendFinanceCommand(payload);
+            void successMsg;
+          }}
+        />
       )}
     </div>
   );

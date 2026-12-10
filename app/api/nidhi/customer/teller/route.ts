@@ -16,6 +16,8 @@ import {
   reopenNidhiBusinessDayInTx,
   settleNidhiChequeInstrumentInTx,
 } from '@/lib/nidhi/teller';
+import { actOnVaultDrawerTransfer, proposeVaultDrawerTransfer } from '@/lib/nidhi/tellerCustodyOps';
+import { cashTransferSchema } from '@/lib/nidhi/paymentsTellerBankRules';
 
 const countSchema = z.object({
   denomination: z.number().int().positive(),
@@ -77,6 +79,13 @@ const commandSchema = z.discriminatedUnion('command', [
     outcome: z.enum(['CLEARED', 'RETURNED']),
     settlementLineId: nidhiReference.optional(),
     returnReason: z.string().trim().min(2).max(255).optional(),
+  }).strict(),
+  cashTransferSchema.extend({ command: z.literal('proposeCashTransfer') }).strict(),
+  z.object({
+    command: z.literal('actCashTransfer'),
+    transferRef: z.string().trim().min(2).max(128),
+    decision: z.enum(['ACCEPT', 'REJECT', 'ACKNOWLEDGE_RETURN']),
+    reason: z.string().trim().max(255).optional(),
   }).strict(),
 ]);
 
@@ -147,6 +156,14 @@ export async function POST(request: Request) {
         { isolationLevel: 'RepeatableRead' },
       );
       return withNoStore(ok(closed));
+    }
+    if (input.command === 'proposeCashTransfer') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await proposeVaultDrawerTransfer(actor, rest)));
+    }
+    if (input.command === 'actCashTransfer') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await actOnVaultDrawerTransfer(actor, rest)));
     }
     if (input.command === 'reopenBusinessDay') {
       const reopened = await prisma.$transaction(

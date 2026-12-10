@@ -3,6 +3,7 @@ import 'server-only';
 import prisma from '@/lib/db';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { listTellerCustodyOps } from '@/lib/nidhi/tellerCustodyOps';
 
 export type CollectionsScopeActor = {
   tenantId: string;
@@ -73,8 +74,10 @@ export async function getNidhiCustomerCollectionsData(actor: CollectionsScopeAct
       })
     : [];
   const customerMap = new Map(customers.map((c) => [c.id, c.name]));
+  const ops = await listTellerCustodyOps(actor.tenantId);
 
   return {
+    offlineExceptions: ops.offlineExceptions,
     summary: {
       totalReceipts: receipts.length,
       postedReceipts: receipts.filter((r) => r.status === 'POSTED').length,
@@ -162,8 +165,10 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
   const activeSession = sessions.find(
     (s) => s.businessDate.getTime() === today.getTime() && s.status === 'OPEN',
   ) ?? sessions[0] ?? null;
+  const tellerOps = await listTellerCustodyOps(actor.tenantId);
 
   return {
+    cashTransfers: tellerOps.cashTransfers,
     summary: {
       activeSessionStatus: activeSession?.status ?? 'NONE',
       openingBalance: activeSession ? activeSession.openingBalance.toFixed(2) : '0.00',

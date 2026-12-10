@@ -12,6 +12,11 @@ import {
 import { getNidhiCustomerCollectionsData } from '@/lib/nidhi/customerCollectionsTeller';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import {
+  logReceiptReprint,
+  recordOfflineCollectionException,
+  resolveOfflineCollectionException,
+} from '@/lib/nidhi/tellerCustodyOps';
 
 const collectionChildSchema = z
   .object({
@@ -70,6 +75,25 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('getReceipt'),
     receiptId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('reprintReceipt'),
+    receiptId: nidhiReference,
+    reason: z.string().trim().min(3).max(255),
+  }).strict(),
+  z.object({
+    command: z.literal('recordOfflineException'),
+    exceptionId: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/),
+    channelRef: z.string().trim().min(2).max(120),
+    amount: nidhiMoney,
+    memberProfileId: nidhiReference.optional(),
+    reason: z.string().trim().min(3).max(255),
+  }).strict(),
+  z.object({
+    command: z.literal('resolveOfflineException'),
+    exceptionId: z.string().trim().min(2).max(128),
+    status: z.enum(['RESOLVED', 'REJECTED']),
+    resolutionNote: z.string().trim().min(3).max(255),
   }).strict(),
 ]);
 
@@ -197,6 +221,17 @@ export async function POST(request: Request) {
         { isolationLevel: 'RepeatableRead' },
       );
       return withNoStore(ok(posted));
+    }
+    if (input.command === 'reprintReceipt') {
+      return withNoStore(ok(await logReceiptReprint(actor, input.receiptId, input.reason)));
+    }
+    if (input.command === 'recordOfflineException') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await recordOfflineCollectionException(actor, rest)));
+    }
+    if (input.command === 'resolveOfflineException') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await resolveOfflineCollectionException(actor, rest)));
     }
     const reversed = await prisma.$transaction(
       (tx) =>

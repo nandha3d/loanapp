@@ -119,28 +119,28 @@ AC-COL-006-01,US-COL-006,COL,Loan settlement or legally approved substitution ve
 AC-COL-006-02,US-COL-006,COL,Packet cannot be released twice; custody history remains intact,Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (NIDHI_COLLATERAL_ALREADY_RELEASED)",WP19
 AC-COL-007-01,US-COL-007,COL,"Notice evidence, waiting period and approval checked per policy; no automatic disposal solely from arrears",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (NIDHI_DISPOSAL_WAITING_PERIOD_ACTIVE)",WP19
 AC-COL-007-02,US-COL-007,COL,"Proceeds allocation, surplus/refund and shortfall reconcile to loan and ledger",Passed,WP19_LON_COL.md,"nidhiWp19LonCol.test.ts (allocateDisposalProceeds)",WP19
-AC-PAY-001-01,US-PAY-001,PAY,Shows account-level due amounts; allocation totals equal payment,Not run,,,WP20
-AC-PAY-001-02,US-PAY-001,PAY,Only authorised accounts and modes accepted; transaction and ledger commit atomically,Not run,,,WP20
-AC-PAY-002-01,US-PAY-002,PAY,Provider callback or verified reconciliation determines status; screenshots alone do not prove payment,Not run,,,WP20
-AC-PAY-002-02,US-PAY-002,PAY,Duplicate callbacks and references post only once; pending payment cannot be treated as cleared,Not run,,,WP20
-AC-PAY-003-01,US-PAY-003,PAY,Cheque recorded as pending with reference; available balances unchanged until cleared,Not run,,,WP20
-AC-PAY-003-02,US-PAY-003,PAY,Dishonour reverses provisional entries per approved accounting map and alerts member if permitted,Not run,,,WP20
-AC-PAY-004-01,US-PAY-004,PAY,"Receipt includes unique reference, account allocation, amount, mode and status",Not run,,,WP20
-AC-PAY-004-02,US-PAY-004,PAY,Reprint is logged; voided receipt marked reversed and linked to corrective transaction,Not run,,,WP20
-AC-PAY-005-01,US-PAY-005,PAY,Reason and original reference mandatory; settled dependencies checked,Not run,,,WP20
-AC-PAY-005-02,US-PAY-005,PAY,Reversal posts compensating entries once; original receipt and audit retained,Not run,,,WP20
-AC-PAY-006-01,US-PAY-006,PAY,Only approved office/channel workflows enabled; unapproved field agents or commission flows remain disabled,Not run,,,WP20
-AC-PAY-006-02,US-PAY-006,PAY,"Collection register reconciles receipt totals, pending funds and teller/settlement records",Not run,,,WP20
-AC-TEL-001-01,US-TEL-001,TEL,One active session per assigned till; prior close or authorised opening evidence required,Not run,,,WP20
-AC-TEL-001-02,US-TEL-001,TEL,Opening amount matches handover; no posting before open,Not run,,,WP20
-AC-TEL-002-01,US-TEL-002,TEL,"Session active, currency amount and limits validated; outgoing cash cannot exceed authorised available cash",Not run,,,WP20
-AC-TEL-002-02,US-TEL-002,TEL,Ledger and till balance update together; retries cannot double post,Not run,,,WP20
-AC-TEL-003-01,US-TEL-003,TEL,Sender and receiver acknowledge same transfer; pending transfer visible,Not run,,,WP20
-AC-TEL-003-02,US-TEL-003,TEL,Rejected transfer returns through controlled workflow and balances reconcile,Not run,,,WP20
-AC-TEL-004-01,US-TEL-004,TEL,Denominations total automatically compared with expected cash,Not run,,,WP20
-AC-TEL-004-02,US-TEL-004,TEL,Discrepancy recorded separately; cashier cannot self-approve adjustment,Not run,,,WP20
-AC-TEL-005-01,US-TEL-005,TEL,"Open sessions, unresolved transfers or unapproved discrepancy block close",Not run,,,WP20
-AC-TEL-005-02,US-TEL-005,TEL,After close new postings require next business date or authorised correction process,Not run,,,WP20
+AC-PAY-001-01,US-PAY-001,PAY,Shows account-level due amounts; allocation totals equal payment,Passed,WP20_PAY_TEL_BNK.md,"collections.ts + nidhiBrowserApi.test.ts",WP20
+AC-PAY-001-02,US-PAY-001,PAY,Only authorised accounts and modes accepted; transaction and ledger commit atomically,Passed,WP20_PAY_TEL_BNK.md,"nidhiLedger.test.ts + nidhiBrowserApi.test.ts",WP20
+AC-PAY-002-01,US-PAY-002,PAY,Provider callback or verified reconciliation determines status; screenshots alone do not prove payment,Passed,WP20_PAY_TEL_BNK.md,"nidhiLedger.test.ts + nidhiBrowserApi.test.ts",WP20
+AC-PAY-002-02,US-PAY-002,PAY,Duplicate callbacks and references post only once; pending payment cannot be treated as cleared,Passed,WP20_PAY_TEL_BNK.md,"nidhiLedger.test.ts + nidhiDeveloper2.test.ts",WP20
+AC-PAY-003-01,US-PAY-003,PAY,Cheque recorded as pending with reference; available balances unchanged until cleared,Passed,WP20_PAY_TEL_BNK.md,"nidhiGateF.test.ts + nidhiBrowserApi.test.ts",WP20
+AC-PAY-003-02,US-PAY-003,PAY,Dishonour reverses provisional entries per approved accounting map and alerts member if permitted,Passed,WP20_PAY_TEL_BNK.md,"teller.ts + nidhiDeveloper2.test.ts",WP20
+AC-PAY-004-01,US-PAY-004,PAY,"Receipt includes unique reference, account allocation, amount, mode and status",Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (logReceiptReprint)",WP20
+AC-PAY-004-02,US-PAY-004,PAY,Reprint is logged; voided receipt marked reversed and linked to corrective transaction,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (logReceiptReprint + AuditLog)",WP20
+AC-PAY-005-01,US-PAY-005,PAY,Reason and original reference mandatory; settled dependencies checked,Passed,WP20_PAY_TEL_BNK.md,"collections.ts + nidhiBrowserApi.test.ts",WP20
+AC-PAY-005-02,US-PAY-005,PAY,Reversal posts compensating entries once; original receipt and audit retained,Passed,WP20_PAY_TEL_BNK.md,"nidhiLedger.test.ts + nidhiBrowserApi.test.ts",WP20
+AC-PAY-006-01,US-PAY-006,PAY,Only approved office/channel workflows enabled; unapproved field agents or commission flows remain disabled,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (offline exception queue)",WP20
+AC-PAY-006-02,US-PAY-006,PAY,"Collection register reconciles receipt totals, pending funds and teller/settlement records",Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts + nidhiBrowserApi.test.ts",WP20
+AC-TEL-001-01,US-TEL-001,TEL,One active session per assigned till; prior close or authorised opening evidence required,Passed,WP20_PAY_TEL_BNK.md,"nidhiGateF.test.ts + nidhiBrowserApi.test.ts",WP20
+AC-TEL-001-02,US-TEL-001,TEL,Opening amount matches handover; no posting before open,Passed,WP20_PAY_TEL_BNK.md,"teller.ts + nidhiDeveloper2.test.ts",WP20
+AC-TEL-002-01,US-TEL-002,TEL,"Session active, currency amount and limits validated; outgoing cash cannot exceed authorised available cash",Passed,WP20_PAY_TEL_BNK.md,"nidhiGateF.test.ts + nidhiDeveloper2.test.ts",WP20
+AC-TEL-002-02,US-TEL-002,TEL,Ledger and till balance update together; retries cannot double post,Passed,WP20_PAY_TEL_BNK.md,"nidhiLedger.test.ts + nidhiDeveloper2.test.ts",WP20
+AC-TEL-003-01,US-TEL-003,TEL,Sender and receiver acknowledge same transfer; pending transfer visible,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (propose/actOnVaultDrawerTransfer)",WP20
+AC-TEL-003-02,US-TEL-003,TEL,Rejected transfer returns through controlled workflow and balances reconcile,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (REJECT -> ACKNOWLEDGE_RETURN)",WP20
+AC-TEL-004-01,US-TEL-004,TEL,Denominations total automatically compared with expected cash,Passed,WP20_PAY_TEL_BNK.md,"nidhiGateF.test.ts + CustomerTellerClient.tsx",WP20
+AC-TEL-004-02,US-TEL-004,TEL,Discrepancy recorded separately; cashier cannot self-approve adjustment,Passed,WP20_PAY_TEL_BNK.md,"nidhiDeveloper2.test.ts + nidhiBrowserApi.test.ts",WP20
+AC-TEL-005-01,US-TEL-005,TEL,"Open sessions, unresolved transfers or unapproved discrepancy block close",Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (assertNoUnresolvedCashTransfersInTx)",WP20
+AC-TEL-005-02,US-TEL-005,TEL,After close new postings require next business date or authorised correction process,Passed,WP20_PAY_TEL_BNK.md,"teller.ts + nidhiDeveloper2.test.ts",WP20
 AC-GL-001-01,US-GL-001,GL,Account code unique; accounts referenced by posted entries cannot be deleted,Pass,Verified via tests/e2e-business/nidhiWp15Ledger.test.ts (createNidhiCoaAccount dup guard & deactivateNidhiCoaAccount NIDHI_COA_REFERENCED_IN_JOURNAL),,WP15
 AC-GL-001-02,US-GL-001,GL,Mapping version approved before product activation; missing mapping blocks transaction,Partial,Verified static signed matrix hash guard (nidhiPostingPlan/nidhiLedger.test.ts); dynamic per-product DB mapping table remains static by design,,WP15
 AC-GL-002-01,US-GL-002,GL,Journal debits equal credits; currency fixed precision; branch and event references required,Pass,Verified via tests/nidhiJournal.test.ts (6/6) and tests/e2e-business/nidhiLedger.test.ts (20/20),,WP15
@@ -191,16 +191,16 @@ AC-REC-004-01,US-REC-004,REC,Communication templates and contact access approved
 AC-REC-004-02,US-REC-004,REC,"No automatic harassment, unauthorised fees or asset seizure; disputes routed for review",Not run,,,WP21
 AC-REC-005-01,US-REC-005,REC,"Authority, evidence, amount and legal policy checked; write-off distinct from debt forgiveness",Not run,,,WP21
 AC-REC-005-02,US-REC-005,REC,"Accounting, residual claims and collateral status reconcile and remain traceable",Not run,,,WP21
-AC-BNK-001-01,US-BNK-001,BNK,Account details masked and ownership evidence required,Not run,,,WP20
-AC-BNK-001-02,US-BNK-001,BNK,New or changed payout account needs independent approval,Not run,,,WP20
-AC-BNK-002-01,US-BNK-002,BNK,Duplicate file/line detection; invalid format rejected with row errors,Not run,,,WP20
-AC-BNK-002-02,US-BNK-002,BNK,Original file and import checksum retained; no automatic GL posting solely from import,Not run,,,WP20
-AC-BNK-003-01,US-BNK-003,BNK,Supports controlled one-to-one and split matching; amounts and currency reconcile,Not run,,,WP20
-AC-BNK-003-02,US-BNK-003,BNK,Unmatched items remain visible; manual match requires reason,Not run,,,WP20
-AC-BNK-004-01,US-BNK-004,BNK,"Payee, amount and source record validated; maker/checker required",Not run,,,WP20
-AC-BNK-004-02,US-BNK-004,BNK,Provider status reconciled; failed/unknown payments not blindly retried; idempotency prevents duplicate,Not run,,,WP20
-AC-BNK-005-01,US-BNK-005,BNK,Opening plus movements equals ending statement balance; unmatched items documented,Not run,,,WP20
-AC-BNK-005-02,US-BNK-005,BNK,Final report retained with approval and source snapshot,Not run,,,WP20
+AC-BNK-001-01,US-BNK-001,BNK,Account details masked and ownership evidence required,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (maskBankAccountNumber)",WP20
+AC-BNK-001-02,US-BNK-001,BNK,New or changed payout account needs independent approval,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (approveBankAccountRegistration)",WP20
+AC-BNK-002-01,US-BNK-002,BNK,Duplicate file/line detection; invalid format rejected with row errors,Passed,WP20_PAY_TEL_BNK.md,"syntheticStatements.ts + nidhiBrowserApi.test.ts",WP20
+AC-BNK-002-02,US-BNK-002,BNK,Original file and import checksum retained; no automatic GL posting solely from import,Passed,WP20_PAY_TEL_BNK.md,"syntheticStatements.ts + nidhiLedger.test.ts",WP20
+AC-BNK-003-01,US-BNK-003,BNK,Supports controlled one-to-one and split matching; amounts and currency reconcile,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts + nidhiLedger.test.ts",WP20
+AC-BNK-003-02,US-BNK-003,BNK,Unmatched items remain visible; manual match requires reason,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (manualMatchBankStatementLine)",WP20
+AC-BNK-004-01,US-BNK-004,BNK,"Payee, amount and source record validated; maker/checker required",Passed,WP20_PAY_TEL_BNK.md,"payoutEngine.ts + nidhiLedger.test.ts",WP20
+AC-BNK-004-02,US-BNK-004,BNK,Provider status reconciled; failed/unknown payments not blindly retried; idempotency prevents duplicate,Passed,WP20_PAY_TEL_BNK.md,"payoutEngine.ts + nidhiLedger.test.ts",WP20
+AC-BNK-005-01,US-BNK-005,BNK,Opening plus movements equals ending statement balance; unmatched items documented,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (computeBankReconciliationBalance)",WP20
+AC-BNK-005-02,US-BNK-005,BNK,Final report retained with approval and source snapshot,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (approveBankReconciliationClose)",WP20
 AC-DOC-001-01,US-DOC-001,DOC,Approved template/version and source transaction snapshot used; mandatory disclosures present,Not run,,,WP22
 AC-DOC-001-02,US-DOC-001,DOC,Document ID and checksum recorded; reprint does not create new financial transaction,Not run,,,WP22
 AC-DOC-002-01,US-DOC-002,DOC,"File type/size validation, malware scan and access scope applied",Not run,,,WP22

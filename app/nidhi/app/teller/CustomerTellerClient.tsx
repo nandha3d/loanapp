@@ -2,7 +2,9 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import CustomerCashTransferPanel from '@/components/nidhi/CustomerCashTransferPanel';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import type { VaultDrawerTransferRecord } from '@/lib/nidhi/tellerCustodyOps';
 import {
   InlineNotice,
   MetricStrip,
@@ -77,6 +79,7 @@ type TellerData = {
     amount: string;
     bankLabel: string;
   }[];
+  cashTransfers: VaultDrawerTransferRecord[];
 };
 
 export default function CustomerTellerClient({
@@ -645,7 +648,20 @@ export default function CustomerTellerClient({
       )}
 
       {activeTab === 'movements' && (
-        <section className="card workspace-panel" aria-labelledby="customer-cash-movements-title">
+        <div className="workspace-stack">
+          <CustomerCashTransferPanel
+            copy={copy}
+            reviewerRole={reviewerRole}
+            ready={ready}
+            businessDate={businessDate}
+            transfers={data.cashTransfers}
+            staffUsers={[]}
+            runTellerCommand={async (payload, successMsg) => {
+              await postTeller(payload);
+              void successMsg;
+            }}
+          />
+          <section className="card workspace-panel" aria-labelledby="customer-cash-movements-title">
           <div className="card-header">
             <h2 id="customer-cash-movements-title">{copy.customerCashMovementsTitle}</h2>
           </div>
@@ -671,7 +687,8 @@ export default function CustomerTellerClient({
               </tbody>
             </table>
           </div>
-        </section>
+          </section>
+        </div>
       )}
     </div>
   );

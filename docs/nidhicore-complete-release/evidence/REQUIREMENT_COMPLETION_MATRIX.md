@@ -26,13 +26,13 @@
 | SAV | Member savings deposits | OPTIONAL (D2) | 5 | 0 | 0 | 5 | WP23 | Audited |
 | LON | Secured loan origination & servicing | CORE | 7 | 7 | 0 | 0 | WP19 | WP19 Complete (`WP19_LON_COL.md`) |
 | COL | Collateral valuation, pledge & custody | CORE | 7 | 7 | 0 | 0 | WP19 | WP19 Complete (`WP19_LON_COL.md`) |
-| PAY | Collections, receipts & payments | CORE | 6 | 0 | 6 | 0 | WP20 | Audited |
-| TEL | Cashier, vault & day closing | CORE | 5 | 0 | 4 | 1 | WP20 | Audited |
+| PAY | Collections, receipts & payments | CORE | 6 | 6 | 0 | 0 | WP20 | WP20 Complete (`WP20_PAY_TEL_BNK.md`) |
+| TEL | Cashier, vault & day closing | CORE | 5 | 5 | 0 | 0 | WP20 | WP20 Complete (`WP20_PAY_TEL_BNK.md`) |
 | GL | General ledger & financial accounting | CORE | 7 | 2 | 4 | 1 | WP15 | Audited |
 | INT | Interest, schedules & tax | CORE | 6 | 0 | 4 | 2 | WP15 | Audited |
 | REG | Regulatory controls & statutory compliance | CORE | 7 | 0 | 6 | 1 | WP22 | Audited |
 | REC | Arrears, classification & recovery | CORE | 5 | 0 | 4 | 1 | WP21 | Audited |
-| BNK | Banking & reconciliation | CORE | 5 | 0 | 3 | 2 | WP20 | Audited |
+| BNK | Banking & reconciliation | CORE | 5 | 5 | 0 | 0 | WP20 | WP20 Complete (`WP20_PAY_TEL_BNK.md`) |
 | DOC | Documents, templates & notifications | CORE | 5 | 0 | 4 | 1 | WP22 | Audited |
 | RPT | Reports, dashboards & exports | CORE | 5 | 0 | 5 | 0 | WP21 | Audited |
 | PORT | Member portal & branch employee experience | OPTIONAL/CORE (D2) | 6 | 0 | 1 | 5 | WP23 | Audited |
