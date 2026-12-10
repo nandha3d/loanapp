@@ -95,6 +95,7 @@ type MemberDetail = {
     sharePct: string;
     effectiveFrom: string;
     verified: boolean;
+    hasProof: boolean;
   }[];
   allotments: {
     id: string;
@@ -185,20 +186,28 @@ export default function CustomerMembersClient({
     [policyDecisions],
   );
 
-  async function sendMemberCommand(payload: Record<string, unknown>, onSuccess?: (data: unknown) => void) {
+  async function sendMemberCommand(payload: Record<string, unknown>, onSuccess?: (data: unknown) => void, proof?: File) {
     setBusy(true);
     setNotice(undefined);
     try {
+      const headers: Record<string, string> = { 'x-branch-id': activeBranchId };
+      let body: FormData | string;
+      if (proof) {
+        const { command: _command, ...proposal } = payload;
+        body = new FormData();
+        body.set('proposal', JSON.stringify(proposal));
+        body.set('proof', proof);
+      } else {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify(payload);
+      }
       const res = await fetch(NIDHI_CUSTOMER_MEMBERS_API_PATH, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-branch-id': activeBranchId,
-        },
-        body: JSON.stringify(payload),
+        headers,
+        body,
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.readError);
+      if (!res.ok) throw new Error(proof ? copy.customerNomineeProofUploadFailed : json?.error || copy.readError);
       onSuccess?.(json?.data);
       if (payload.command !== 'getMemberDetail') {
         setNotice({ error: false, message: copy.dividendSaved });
@@ -234,6 +243,11 @@ export default function CustomerMembersClient({
     event.preventDefault();
     const form = event.currentTarget;
     const fd = new FormData(form);
+    const proof = fd.get('nomineeProof');
+    if (!(proof instanceof File) || !proof.size) {
+      setNotice({ error: true, message: copy.customerNomineeProofUploadFailed });
+      return;
+    }
     const minor = fd.get('minor') === 'true';
     const guardianRef = String(fd.get('guardianRef') ?? '').trim();
     await sendMemberCommand(
@@ -242,7 +256,6 @@ export default function CustomerMembersClient({
         memberProfileId: String(fd.get('memberProfileId') ?? ''),
         revision: String(fd.get('revision') ?? '').trim(),
         effectiveFrom: String(fd.get('effectiveFrom') ?? businessDate),
-        evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
         nominees: [
           {
             nomineeRef: String(fd.get('nomineeRef') ?? '').trim(),
@@ -254,7 +267,30 @@ export default function CustomerMembersClient({
         ],
       },
       () => form.reset(),
+      proof,
     );
+  }
+
+  async function downloadNomineeProof(memberId: string, revision: string) {
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const params = new URLSearchParams({ memberId, proofRevision: revision });
+      const response = await fetch(`${NIDHI_CUSTOMER_MEMBERS_API_PATH}?${params}`, {
+        headers: { 'x-branch-id': activeBranchId },
+      });
+      if (!response.ok) throw new Error(copy.readError);
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'nominee-proof';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch {
+      setNotice({ error: true, message: copy.readError });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submitVerifyNominees(event: FormEvent<HTMLFormElement>) {
@@ -472,7 +508,7 @@ export default function CustomerMembersClient({
             <h2 id="customer-nominees-title">{copy.customerNomineesTitle}</h2>
           </div>
           {reviewerRole === 'maker' && (
-            <form className="workspace-form-grid" onSubmit={(e) => void submitNomineeProposal(e)}>
+            <form method="post" encType="multipart/form-data" className="workspace-form-grid" onSubmit={(e) => void submitNomineeProposal(e)}>
               <label className="workspace-field">
                 <span>{copy.memberNumber}</span>
                 <select name="memberProfileId" className="form-control" required defaultValue="">
@@ -514,8 +550,8 @@ export default function CustomerMembersClient({
                 <input name="guardianRef" className="form-control" />
               </label>
               <label className="workspace-field workspace-field--full">
-                <span>{copy.approvalHash}</span>
-                <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
+                <span>{copy.customerNomineeProofLabel}</span>
+                <input name="nomineeProof" type="file" className="form-control" accept="application/pdf,image/png,image/jpeg" required />
               </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
@@ -820,6 +856,7 @@ export default function CustomerMembersClient({
                         <th>{copy.customerNomineeRefLabel}</th>
                         <th>{copy.customerRelationshipLabel}</th>
                         <th>{copy.statusLabel}</th>
+                        {reviewerRole && <th>{copy.customerNomineeProofLabel}</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -829,6 +866,14 @@ export default function CustomerMembersClient({
                           <td>{n.nomineeRef}</td>
                           <td>{n.relationship} ({n.sharePct}%)</td>
                           <td><StatusBadge status={n.verified ? 'APPROVED' : 'PENDING'} label={n.verified ? copy.policyApproved : copy.policyPending} /></td>
+                          {reviewerRole && <td>
+                            {n.hasProof ? (
+                              <button type="button" className="btn btn-secondary" disabled={busy}
+                                onClick={() => void downloadNomineeProof(selectedDetail.id, n.revision)}>
+                                {copy.customerDownloadNomineeProof}
+                              </button>
+                            ) : copy.customerNone}
+                          </td>}
                         </tr>
                       ))}
                     </tbody>

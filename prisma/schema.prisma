@@ -205,6 +205,8 @@ model User {
   chitForemanAssignments   ChitGroupForeman[]
   approvalRequestsMade     ApprovalRequest[]  @relation("Requester")
   approvalRequestsReviewed ApprovalRequest[]  @relation("Reviewer")
+  approvalRequestsAssigned ApprovalRequest[]  @relation("NidhiReviewAssignee")
+  accountingApprovalsAssigned AccountingApproval[] @relation("NidhiAccountingAssignee")
   auditLogs                AuditLog[]
   deviceTokens             DeviceToken[]
   branchRequestsMade       BranchRequest[]    @relation("BranchRequestsMade")
@@ -1287,6 +1289,7 @@ model ApprovalRequest {
   entityType       String    @map("entity_type")
   entityId         String    @map("entity_id")
   requestedById    String    @map("requested_by_id")
+  nidhiAssigneeId  String?   @map("nidhi_assignee_id")
   requestedChanges String    @map("requested_changes") @db.Text
   reason           String?   @db.Text
   status           String    @default("pending")
@@ -1297,9 +1300,11 @@ model ApprovalRequest {
   updatedAt        DateTime  @updatedAt @map("updated_at")
   requestedBy      User      @relation("Requester", fields: [requestedById], references: [id])
   reviewedBy       User?     @relation("Reviewer", fields: [reviewedById], references: [id])
+  nidhiAssignee    User?     @relation("NidhiReviewAssignee", fields: [nidhiAssigneeId], references: [id], onDelete: SetNull)
 
   @@index([requestedById], map: "approval_requests_requested_by_id_fkey")
   @@index([reviewedById], map: "approval_requests_reviewed_by_id_fkey")
+  @@index([nidhiAssigneeId], map: "approval_requests_nidhi_assignee_idx")
   @@map("approval_requests")
 }
 
@@ -3093,17 +3098,20 @@ model AccountingApproval {
   reviewNote    String?   @map("review_note") @db.Text
   reviewedAt    DateTime? @map("reviewed_at")
   requestedById String    @map("requested_by_id")
+  nidhiAssigneeId String?  @map("nidhi_assignee_id")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   requestedBy User   @relation("ApprovalRequester", fields: [requestedById], references: [id])
   approvedBy  User?  @relation("ApprovalApprover", fields: [approvedById], references: [id])
+  nidhiAssignee User? @relation("NidhiAccountingAssignee", fields: [nidhiAssigneeId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, status, level])
   @@index([tenantId, appType, status, level])
   @@index([tenantId, appType, branchId])
   @@index([entityType, entityId])
+  @@index([nidhiAssigneeId], map: "accounting_approvals_nidhi_assignee_idx")
   @@map("accounting_approvals")
 }
 
@@ -3708,6 +3716,7 @@ model NidhiMemberProfile {
   introducer    NidhiMemberProfile?    @relation("NidhiIntroducer", fields: [introducerMemberId], references: [id], onDelete: Restrict)
   introduced   NidhiMemberProfile[]   @relation("NidhiIntroducer")
   nominees     NidhiMemberNominee[]
+  nomineeProofs NidhiNomineeProof[]
   applications NidhiShareApplication[]
   allotments   NidhiShareAllotment[]
   shareEntries NidhiShareTransaction[]
@@ -3742,6 +3751,26 @@ model NidhiMemberNominee {
 
   @@unique([tenantId, appType, branchId, memberProfileId, revision, nomineeNumber], map: "nidhi_nominee_revision_key")
   @@map("nidhi_member_nominees")
+}
+
+model NidhiNomineeProof {
+  id               String   @id @default(cuid()) @db.VarChar(128)
+  tenantId         String   @map("tenant_id")
+  appType          String   @map("app_type") @db.VarChar(32)
+  branchId         String   @map("branch_id")
+  memberProfileId  String   @map("member_profile_id") @db.VarChar(128)
+  revision         String
+  mimeType         String   @map("mime_type") @db.VarChar(32)
+  sizeBytes        Int      @map("size_bytes")
+  checksumSha256   String   @map("checksum_sha256") @db.Char(64)
+  encryptedContent String   @map("encrypted_content") @db.LongText
+  uploadedById     String   @map("uploaded_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  memberProfile NidhiMemberProfile @relation(fields: [tenantId, appType, branchId, memberProfileId], references: [tenantId, appType, branchId, id], onDelete: Restrict, map: "nidhi_nominee_proofs_member_fkey")
+
+  @@unique([tenantId, appType, branchId, memberProfileId, revision], map: "nidhi_nominee_proofs_scope_key")
+  @@map("nidhi_nominee_proofs")
 }
 
 model NidhiShareTerms {

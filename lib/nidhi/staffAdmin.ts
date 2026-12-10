@@ -1,4 +1,6 @@
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { findScopedNidhiReviewSubject, nidhiReviewRequestKinds } from '@/lib/nidhi/approvals';
 import { issueNidhiRecoveryTokenInTx } from '@/lib/nidhi/authRecovery';
 import {
   isAuthorityGrantActive,
@@ -7,12 +9,15 @@ import {
 } from '@/lib/nidhi/authority';
 import {
   getNidhiEdition,
+  isNidhiSandboxLedgerWriteAllowed,
   isNidhiSandboxRuntimeAllowed,
   isNidhiStaffScope,
   NIDHI_APP_TYPE,
   NIDHI_RESET_PASSWORD_PATH,
 } from '@/lib/nidhi/edition';
+import { assertSandboxPolicyAuthority } from '@/lib/nidhi/policyStore';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
+import { normalizeModuleList } from '@/types/modules';
 
 const SESSION_REVOKED_KEY_PREFIX = 'nidhi_session_revoked_at:';
 
@@ -470,55 +475,115 @@ export async function reissueNidhiStaffInvite(
 }
 
 export async function reassignPendingNidhiTasks(
-  actor: SuperadminActor,
+  actor: SuperadminActor & { branchId: string },
   input: { fromUserId: string; toUserId: string; reason: string },
 ) {
   const edition = assertSuperadminActor(actor);
   const reason = input.reason.trim();
-  if (!reason || input.fromUserId === input.toUserId) {
+  if (!isNidhiSandboxLedgerWriteAllowed()) throw new Error('NIDHI_DEMO_READ_ONLY');
+  if (!actor.branchId || reason.length < 2 || reason.length > 200 || input.fromUserId === input.toUserId) {
     throw new Error('NIDHI_TASK_REASSIGN_INVALID');
   }
 
   return prisma.$transaction(async (tx) => {
-    const [fromUser, toUser] = await Promise.all([
+    const scope = { tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId } as const;
+    const { tenantId, appType, branchId } = scope;
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`;
+    const operator = await tx.user.findFirst({
+      where: {
+        id: actor.userId, tenantId, appType, role: 'superadmin', status: 'active', deletedAt: null,
+        tenant: { status: 'active', deletedAt: null },
+      },
+      select: { branchId: true },
+    });
+    const [branch, grant, fromUser, toUser] = await Promise.all([
+      tx.branch.findFirst({
+        where: { id: branchId, tenantId, status: 'active', deletedAt: null },
+        select: { superadminId: true, enabledModules: true },
+      }),
+      tx.userBranchModule.findUnique({ where: { userId_branchId: { userId: actor.userId, branchId } } }),
       tx.user.findFirst({
-        where: { id: input.fromUserId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, deletedAt: null },
-        select: { id: true, username: true },
+        where: { id: input.fromUserId, tenantId, appType, deletedAt: null },
+        select: { id: true },
       }),
       tx.user.findFirst({
-        where: { id: input.toUserId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, status: 'active', deletedAt: null },
-        select: { id: true, username: true },
+        where: { id: input.toUserId, ...scope, status: 'active', deletedAt: null },
+        select: { id: true, role: true },
       }),
     ]);
+    if (!operator || !branch || (branch.superadminId !== actor.userId && operator.branchId !== branchId) ||
+        !normalizeModuleList(branch.enabledModules).includes(appType) ||
+        (grant && !normalizeModuleList(grant.enabledModules).includes(appType))) {
+      throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
+    }
     if (!fromUser || !toUser) throw new Error('NIDHI_STAFF_NOT_FOUND');
+    await assertSandboxPolicyAuthority(tx, { ...scope, userId: toUser.id, role: toUser.role }, 'make');
+
+    const currentOwner = {
+      OR: [{ nidhiAssigneeId: fromUser.id }, { nidhiAssigneeId: null, requestedById: fromUser.id }],
+    };
+    const accountingScope = { ...scope, status: 'pending', ...currentOwner };
+    const reviewScope = {
+      tenantId, appType, status: 'pending',
+      AND: [nidhiReviewRequestKinds, currentOwner],
+    };
+    const [accountingTasks, reviewCandidates] = await Promise.all([
+      tx.accountingApproval.findMany({ where: accountingScope, select: { id: true } }),
+      tx.approvalRequest.findMany({
+        where: reviewScope, select: { id: true, entityType: true, entityId: true },
+      }),
+    ]);
+    const reviewIds: string[] = [];
+    for (const request of reviewCandidates) {
+      if (await findScopedNidhiReviewSubject(tx, scope, request)) reviewIds.push(request.id);
+    }
+    const accountingIds = accountingTasks.map((task) => task.id);
+    if (accountingIds.length === 0 && reviewIds.length === 0) {
+      return { fromUserId: fromUser.id, toUserId: toUser.id, accountingReassigned: 0, reviewRequestsReassigned: 0 };
+    }
 
     const [acctRes, reqRes] = await Promise.all([
       tx.accountingApproval.updateMany({
-        where: { tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, requestedById: fromUser.id, status: 'pending' },
-        data: { requestedById: toUser.id },
+        where: { ...accountingScope, id: { in: accountingIds } },
+        data: { nidhiAssigneeId: toUser.id },
       }),
       tx.approvalRequest.updateMany({
-        where: { tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, requestedById: fromUser.id, status: 'pending' },
-        data: { requestedById: toUser.id },
+        where: { ...reviewScope, id: { in: reviewIds } },
+        data: { nidhiAssigneeId: toUser.id },
       }),
     ]);
+    if (acctRes.count !== accountingIds.length || reqRes.count !== reviewIds.length) {
+      throw new Error('NIDHI_TASK_REASSIGN_CONFLICT');
+    }
 
     await tx.auditLog.create({
       data: {
-        tenantId: edition.tenantId,
+        tenantId,
         userId: actor.userId,
         action: 'nidhi_pending_tasks_reassigned',
         entityType: 'user',
         entityId: toUser.id,
-        oldValue: JSON.stringify({ fromUserId: fromUser.id, fromUsername: fromUser.username }),
+        oldValue: JSON.stringify({ fromUserId: fromUser.id }),
         newValue: JSON.stringify({
+          appType,
+          branchId,
           toUserId: toUser.id,
-          toUsername: toUser.username,
           accountingReassigned: acctRes.count,
           reviewRequestsReassigned: reqRes.count,
           reason,
         }),
       },
+    });
+    await tx.auditLog.createMany({
+      data: [
+        ...accountingIds.map((id) => ({ id, type: 'accounting_approval' })),
+        ...reviewIds.map((id) => ({ id, type: 'approval_request' })),
+      ].map((task) => ({
+        tenantId, userId: actor.userId, action: 'nidhi_pending_task_reassigned',
+        entityType: task.type, entityId: task.id,
+        oldValue: JSON.stringify({ fromUserId: fromUser.id }),
+        newValue: JSON.stringify({ appType, branchId, toUserId: toUser.id, reason }),
+      })),
     });
 
     return {
@@ -527,5 +592,5 @@ export async function reassignPendingNidhiTasks(
       accountingReassigned: acctRes.count,
       reviewRequestsReassigned: reqRes.count,
     };
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

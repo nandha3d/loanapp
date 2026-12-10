@@ -2028,6 +2028,35 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(wp05Grant.status(), 200);
     const wp05GrantId = String((await wp05Grant.json()).data.id);
 
+    const handoverTask = await prisma.accountingApproval.create({
+      data: {
+        tenantId, appType, branchId: branch.id, entityType: 'nidhi_manual_voucher',
+        entityId: activeLoan.id, amount: '100.00', approverRole: 'nidhi_policy_checker', requestedById: 'e2e-maker-user',
+      },
+    });
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_STAFF_PATH);
+    const staffCopy = getDictionarySync('en').nidhi;
+    await customerPage.getByRole('row').filter({ hasText: '@e2e_maker' })
+      .getByRole('button', { name: staffCopy.uiDetails }).click();
+    const handoverForm = customerPage.locator('form').filter({ has: customerPage.locator('[name="assigneeId"]') });
+    await handoverForm.locator('[name="assigneeId"]').selectOption(wp05UserId);
+    await handoverForm.locator('[name="handoverReason"]').fill('Staff handover browser check');
+    const [handoverResponse] = await Promise.all([
+      customerPage.waitForResponse((res) => res.url() === customerOrigin + NIDHI_CUSTOMER_STAFF_API_PATH &&
+        res.request().method() === 'POST'),
+      handoverForm.getByRole('button', { name: staffCopy.customerTaskHandover }).click(),
+    ]);
+    assert.equal(handoverResponse.status(), 200, await handoverResponse.text());
+    const assignedTask = await prisma.accountingApproval.findUniqueOrThrow({ where: { id: handoverTask.id } });
+    assert.equal(assignedTask.requestedById, 'e2e-maker-user');
+    assert.equal(assignedTask.nidhiAssigneeId, wp05UserId);
+    assert.equal(assignedTask.status, 'pending');
+    const handoverResult = (await handoverResponse.json()).data;
+    await customerPage.getByText(staffCopy.customerTaskHandoverSaved
+      .replace('{reviews}', String(handoverResult.reviewRequestsReassigned))
+      .replace('{accounting}', String(handoverResult.accountingReassigned))).waitFor();
+    if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'wp25-staff-handover.png'), animations: 'disabled' });
+
     const wp05RevokeGrant = await customerContext.request.post(customerOrigin + NIDHI_CUSTOMER_STAFF_API_PATH, {
       headers: { origin: customerOrigin, 'content-type': 'application/json' },
       data: { command: 'revokeFinancialAuthority', grantId: wp05GrantId, reason: 'WP05 cleanup' },
@@ -2323,15 +2352,38 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'b13-statement-imported.png'), animations: 'disabled' });
 
       const nomRevision = `rev-${wfSuffix.slice(-6)}`;
-      const proposeNomRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_MEMBERS_API_PATH, {
-        command: 'proposeNominees',
-        memberProfileId: m2Id,
-        revision: nomRevision,
-        effectiveFrom: day,
-        evidenceHash: 'b'.repeat(64),
-        nominees: [{ nomineeRef: 'e2e-nom-1', relationship: 'spouse', sharePct: '100.00', minor: false }],
+      const proofBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNJwAAAAASUVORK5CYII=', 'base64');
+      await gotoStable(makerWf.customerPage, memberPageUrl);
+      await makerWf.customerPage.locator('#tab-nominees').click();
+      const nomineeForm = makerWf.customerPage.locator('form').filter({ has: makerWf.customerPage.locator('[name="nomineeProof"]') });
+      await nomineeForm.locator('[name="memberProfileId"]').selectOption(m2Id);
+      await nomineeForm.locator('[name="revision"]').fill(nomRevision);
+      await nomineeForm.locator('[name="effectiveFrom"]').fill(day);
+      await nomineeForm.locator('[name="nomineeRef"]').fill('e2e-nom-1');
+      await nomineeForm.locator('[name="relationship"]').fill('spouse');
+      await nomineeForm.locator('[name="sharePct"]').fill('100.00');
+      await nomineeForm.locator('[name="nomineeProof"]').setInputFiles({
+        name: 'synthetic-nominee-proof.png', mimeType: 'image/png', buffer: proofBytes,
       });
-      assert.equal(proposeNomRes.status, 200, JSON.stringify(proposeNomRes.body));
+      if (evidenceDir) await makerWf.customerPage.screenshot({ path: join(evidenceDir, 'wp25-nominee-proof.png'), animations: 'disabled' });
+      const [proposeNomRes] = await Promise.all([
+        makerWf.customerPage.waitForResponse((res) => res.url() === customerOrigin + NIDHI_CUSTOMER_MEMBERS_API_PATH &&
+          res.request().method() === 'POST'),
+        nomineeForm.getByRole('button', { name: labels.customerProposeNomineesBtn }).click(),
+      ]);
+      assert.equal(proposeNomRes.status(), 200, await proposeNomRes.text());
+      const proofParams = new URLSearchParams({ memberId: m2Id, proofRevision: nomRevision });
+      const downloadedProof = await customerContext.request.get(customerOrigin + NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' + proofParams, {
+        headers: { 'x-branch-id': branch.id },
+      });
+      assert.equal(downloadedProof.status(), 200, await downloadedProof.text());
+      assert.match(downloadedProof.headers()['content-disposition'], /^attachment;/);
+      assert.match(downloadedProof.headers()['cache-control'], /no-store/);
+      assert.deepEqual(await downloadedProof.body(), proofBytes);
+      const otherBranchProof = await customerContext.request.get(customerOrigin + NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' + proofParams, {
+        headers: { 'x-branch-id': secondBranchId },
+      });
+      assert.equal(otherBranchProof.status(), 404);
       const nomDecId = await recordDecision(
         makerWf.customerContext,
         { kind: 'verifyNominees', memberProfileId: m2Id, revision: nomRevision },
@@ -3007,6 +3059,14 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       await makerWf.customerPage.locator('main h1').waitFor({ state: 'visible', timeout: 30_000 });
       await gotoStable(makerWf.customerPage, customerOrigin + NIDHI_CUSTOMER_MEMBERS_PATH + '?branch=' + encodeURIComponent(branch.id));
       await makerWf.customerPage.locator('main h1').waitFor({ state: 'visible', timeout: 30_000 });
+
+      assert.equal((await makerWf.customerContext.request.get(customerContextUrl)).status(), 200);
+      const revoked = await postCustomer(customerContext, NIDHI_CUSTOMER_STAFF_API_PATH, {
+        command: 'revokeSessions', targetUserId: 'e2e-maker-user',
+      });
+      assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+      assert.equal((await makerWf.customerContext.request.get(customerContextUrl)).status(), 403);
+      assert.equal((await makerWf.customerContext.request.get(customerOrigin + NIDHI_CUSTOMER_MEMBERS_API_PATH)).status(), 403);
     } finally {
       await makerWf.customerContext.close();
     }

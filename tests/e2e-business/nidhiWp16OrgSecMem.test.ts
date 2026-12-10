@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import './helpers/apiClient';
 import prisma from '../../lib/db';
@@ -9,6 +10,7 @@ import {
   ensureNidhiSandboxCoaAndPeriodInTx,
 } from '../../lib/nidhi/activation';
 import { evaluateNidhiApprovalFromServer } from '../../lib/nidhi/approvals';
+import { getNidhiCustomerFinanceData } from '../../lib/nidhi/customerFinance';
 import { getNidhiCustomerApprovalsData } from '../../lib/nidhi/customerGovernance';
 import {
   createNidhiCandidateCustomer,
@@ -29,7 +31,8 @@ import {
   shareTermsIntent,
   submitNidhiMembership,
 } from '../../lib/nidhi/membership/members';
-import { nomineeRevisionIntent, proposeNidhiNominees, verifyNidhiNominees } from '../../lib/nidhi/membership/nominees';
+import { readNomineeProof } from '../../lib/nidhi/membership/nomineeProof';
+import { nomineeRevisionIntent, proposeNidhiNominees, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '../../lib/nidhi/membership/nominees';
 import { allotNidhiShares, postNidhiShareSubscription, requestNidhiShares, shareAllotmentDraft, shareSubscriptionDraft } from '../../lib/nidhi/membership/shares';
 import {
   activatePlannedBranch,
@@ -51,6 +54,7 @@ import {
   recordSandboxPolicyDecision,
 } from '../../lib/nidhi/policyStore';
 import { reassignPendingNidhiTasks } from '../../lib/nidhi/staffAdmin';
+import { grantNidhiFinancialAuthority } from '../../lib/nidhi/authority';
 
 test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approvals hardening, duplicate/KYC, and Member 360', async (t) => {
   const edition = getNidhiEdition();
@@ -304,14 +308,63 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
         reason: 'Handover check',
       },
     });
-    const reassigned = await reassignPendingNidhiTasks(checkerActor, {
+    const period = await prisma.accountingPeriod.findFirstOrThrow({ where: { tenantId, appType } });
+    const accountingTask = await prisma.accountingApproval.create({
+      data: {
+        ...scope, entityType: 'nidhi_period_close', entityId: period.id, amount: '0.00',
+        approverRole: 'nidhi_policy_checker', requestedById: maker.id,
+      },
+    });
+    const otherOfficeTask = await prisma.accountingApproval.create({
+      data: {
+        ...scope, branchId: branchB.id, entityType: 'nidhi_manual_voucher', entityId: loan.id, amount: '100.00',
+        approverRole: 'nidhi_policy_checker', requestedById: maker.id,
+      },
+    });
+    const handover = {
       fromUserId: maker.id,
       toUserId: maker2.id,
       reason: 'Maker staff transfer handover',
+    };
+    await assert.rejects(reassignPendingNidhiTasks(checkerActor, handover), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await grantNidhiFinancialAuthority(checkerActor, {
+      targetUserId: maker2.id, branchId: branchA.id, authorityRole: 'maker', reason: 'Maker handover fixture',
     });
-    assert.equal(reassigned.reviewRequestsReassigned >= 1, true);
+    await assert.rejects(reassignPendingNidhiTasks(branchBChecker, handover), /NIDHI_STAFF_NOT_FOUND/);
+    await prisma.user.updateMany({ where: { id: maker.id, ...scope }, data: { status: 'inactive' } });
+    const reassigned = await reassignPendingNidhiTasks(checkerActor, handover);
+    assert.equal(reassigned.reviewRequestsReassigned, 1);
+    assert.ok(reassigned.accountingReassigned >= 1);
     const updatedPending = await prisma.approvalRequest.findUniqueOrThrow({ where: { id: pendingReq.id } });
-    assert.equal(updatedPending.requestedById, maker2.id);
+    assert.equal(updatedPending.requestedById, maker.id);
+    assert.equal(updatedPending.nidhiAssigneeId, maker2.id);
+    const updatedAccounting = await prisma.accountingApproval.findFirstOrThrow({ where: { ...scope, id: accountingTask.id } });
+    assert.equal(updatedAccounting.requestedById, maker.id);
+    assert.equal(updatedAccounting.nidhiAssigneeId, maker2.id);
+    assert.equal((await prisma.accountingApproval.findFirstOrThrow({
+      where: { tenantId, appType, branchId: branchB.id, id: otherOfficeTask.id },
+    })).nidhiAssigneeId, null);
+    const reviewed = await prisma.approvalRequest.findUniqueOrThrow({ where: { id: appReq.id } });
+    assert.equal(reviewed.requestedById, maker.id);
+    assert.equal(reviewed.reviewedById, checker.id);
+    assert.equal(reviewed.nidhiAssigneeId, null);
+    const receiverInbox = await getNidhiCustomerApprovalsData({ ...makerActor, userId: maker2.id }, 'maker');
+    const assigned = receiverInbox.requests.find((request) => request.id === pendingReq.id);
+    assert.equal(assigned?.requestedBy, maker.username);
+    assert.equal(assigned.assignedTo, maker2.username);
+    const receiverFinance = await getNidhiCustomerFinanceData({ ...makerActor, userId: maker2.id });
+    assert.ok(receiverFinance.periods.find(({ id }) => id === period.id)?.pending.some(({ id }) => id === accountingTask.id));
+    const replay = await reassignPendingNidhiTasks(checkerActor, handover);
+    assert.equal(replay.reviewRequestsReassigned + replay.accountingReassigned, 0);
+    const handoverAudit = await prisma.auditLog.findFirstOrThrow({
+      where: { tenantId, action: 'nidhi_pending_task_reassigned', entityType: 'approval_request', entityId: pendingReq.id },
+    });
+    assert.equal(handoverAudit.userId, checker.id);
+    const result = await evaluateNidhiApprovalFromServer(checkerActor, {
+      approvalRequestId: pendingReq.id, action: 'APPROVE', expectedPayloadHash: assigned.payloadHash,
+    });
+    assert.equal(result.checkerId, checker.id);
+    await prisma.user.updateMany({ where: { id: maker.id, ...scope }, data: { status: 'active' } });
   });
 
   await t.test('US-MEM-001..006: Entity block, duplicate screen, KYC review, company-wide unique member ID, and Member 360', async () => {
@@ -420,6 +473,38 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
     const nomDec = await authorizeIntent('verifyNominees', approvedMem.id, nomineeRevisionIntent(makerActor, approvedMem.id, nominees));
     await verifyNidhiNominees(checkerActor, approvedMem.id, nomineeData.revision, nomDec.id);
 
+    const proofBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNJwAAAAASUVORK5CYII=', 'base64');
+    const proofProposal = {
+      memberProfileId: approvedMem.id, revision: 'wp25-nominee-proof', effectiveFrom: todayIso,
+      nominees: [{ nomineeRef: 'wp25-nom-2', relationship: 'relative', sharePct: '100.00', minor: false }],
+    };
+    const storeProof = () => proposeNidhiNomineesWithProof(makerActor, proofProposal, proofBytes, 'image/png');
+    assert.throws(() => proposeNidhiNomineesWithProof(makerActor, proofProposal, proofBytes, 'application/pdf'),
+      /NIDHI_NOMINEE_PROOF_FORMAT_INVALID/);
+    assert.equal(await prisma.nidhiNomineeProof.count({ where: { ...scope, memberProfileId: approvedMem.id } }), 0);
+    const proofNominees = await storeProof();
+    assert.deepEqual((await storeProof()).map(({ id }) => id), proofNominees.map(({ id }) => id));
+    await assert.rejects(proposeNidhiNomineesWithProof(
+      makerActor, proofProposal, Buffer.concat([proofBytes, Buffer.from('changed')]), 'image/png',
+    ), /NIDHI_NOMINEE_REVISION_CONFLICT/);
+    const storedProof = await prisma.nidhiNomineeProof.findFirstOrThrow({
+      where: { ...scope, memberProfileId: approvedMem.id, revision: proofProposal.revision },
+    });
+    assert.equal(storedProof.checksumSha256, createHash('sha256').update(proofBytes).digest('hex'));
+    assert.equal(proofNominees[0].evidenceHash, storedProof.checksumSha256);
+    assert.equal(storedProof.uploadedById, maker.id);
+    assert.ok(!storedProof.encryptedContent.includes(proofBytes.toString('base64')));
+    await assert.rejects(readNomineeProof(branchBChecker, approvedMem.id, proofProposal.revision),
+      /NIDHI_NOMINEE_PROOF_NOT_FOUND|NIDHI_POLICY_SCOPE_DENIED|NIDHI_POLICY_AUTHORITY_REQUIRED/);
+    assert.deepEqual((await readNomineeProof(checkerActor, approvedMem.id, proofProposal.revision)).content, proofBytes);
+    const proofDecision = await authorizeIntent('verifyNominees', approvedMem.id, nomineeRevisionIntent(makerActor, approvedMem.id, proofNominees));
+    const verifiedProofNominees = await verifyNidhiNominees(checkerActor, approvedMem.id, proofProposal.revision, proofDecision.id);
+    assert.equal(verifiedProofNominees[0].checkerId, checker.id);
+    assert.equal(verifiedProofNominees[0].makerId, maker.id);
+    assert.equal(await prisma.nidhiMemberNominee.count({
+      where: { ...scope, memberProfileId: approvedMem.id, revision: nomineeData.revision, checkerId: checker.id },
+    }), 1);
+
     const bankAcc = await prisma.account.findUniqueOrThrow({ where: { tenantId_code: { tenantId, code: '1201' } } });
     const bankRecord = await prisma.bankAccount.create({
       data: { ...scope, name: 'WP16 Bank', bankName: 'Synthetic', accountNo: '0000000501', ledgerAccountId: bankAcc.id, openingAsOf: today },
@@ -504,6 +589,7 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
     assert.equal(listData.members.find((m) => m.id === approvedMem.id)?.shareCount, 10);
 
     const detail = await getNidhiCustomerMemberDetail(checkerActor, approvedMem.id);
+    assert.equal(detail.nominees.find(({ revision }) => revision === proofProposal.revision)?.hasProof, true);
     assert.equal(detail.netShareCount, 10);
     assert.equal(detail.deposits[0]?.postedPrincipal, '25000.00');
     assert.equal(detail.deposits[0]?.accruedInterest, '0.00');

@@ -58,10 +58,11 @@ export const documentTemplateSchema = z.object({
   message: 'NIDHI_MANDATORY_DISCLOSURES_REQUIRED',
 });
 
+export const NIDHI_EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
 export const evidenceUploadSchema = z.object({
   artifactRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/),
   mimeType: z.enum(['application/pdf', 'image/png', 'image/jpeg']),
-  sizeBytes: z.number().int().positive().max(10 * 1024 * 1024),
+  sizeBytes: z.number().int().positive().max(NIDHI_EVIDENCE_MAX_BYTES),
   checksumSha256: nidhiEvidenceHash,
   legalHold: z.boolean().default(false),
 }).strict();

@@ -137,15 +137,21 @@ export default function CustomerStaffClient({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
+        if (payload.command === 'reassignPendingTasks') throw new Error(copy.readError);
         throw new Error(json?.error === 'NIDHI_LOCAL_INVITATION_EMAIL_REQUIRED'
           ? copy.customerInvitationSyntheticEmail : json?.error || copy.readError);
       }
       if (json?.data?.inviteSent === false) {
         setNotice({ error: true, message: copy.customerInvitationAwaitingDelivery });
       } else {
+        const handoverMessage = payload.command === 'reassignPendingTasks'
+          ? copy.customerTaskHandoverSaved
+            .replace('{reviews}', numbers.format(json.data.reviewRequestsReassigned))
+            .replace('{accounting}', numbers.format(json.data.accountingReassigned))
+          : undefined;
         setNotice({
           error: false,
-          message: json?.data?.inviteSent ? `${copy.customerInviteDispatched}: ${json.data.username}` : copy.dividendSaved,
+          message: handoverMessage ?? (json?.data?.inviteSent ? `${copy.customerInviteDispatched}: ${json.data.username}` : copy.dividendSaved),
         });
       }
       onSuccess?.();
@@ -167,6 +173,9 @@ export default function CustomerStaffClient({
   }
 
   const eligibleAuthorityStaff = staff.filter((s) => s.status === 'active' && s.id !== currentUserId);
+  const handoverRecipients = staff.filter((s) =>
+    s.id !== selectedStaff?.id && s.branchId === activeBranchId && s.status === 'active' && s.reviewerTag === 'maker');
+  const numbers = new Intl.NumberFormat(language);
   const dateFmt = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   const activeStaffCount = staff.filter((s) => s.status === 'active').length;
   const activeGrantsCount = authorityGrants.filter((g) => g.active).length;
@@ -211,7 +220,7 @@ export default function CustomerStaffClient({
       key: 'actions',
       label: copy.customerActionsLabel,
       render: (m) => (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedStaff(m)}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedStaff(m)} disabled={!ready}>
           {copy.uiDetails}
         </button>
       ),
@@ -563,6 +572,37 @@ export default function CustomerStaffClient({
               </div>
             </form>
 
+            {handoverRecipients.length > 0 && (
+              <form
+                method="post"
+                className="workspace-panel workspace-form-grid"
+                onSubmit={(event) => handleForm(event, (form) => ({
+                  command: 'reassignPendingTasks',
+                  fromUserId: selectedStaff.id,
+                  toUserId: form.get('assigneeId'),
+                  reason: form.get('handoverReason'),
+                }), () => setSelectedStaff(null))}
+              >
+                <label className="workspace-field">
+                  <span>{copy.customerAssignedToLabel}</span>
+                  <select name="assigneeId" className="form-control" defaultValue="" required>
+                    <option value="" disabled>{copy.customerNone}</option>
+                    {handoverRecipients.map((recipient) => (
+                      <option key={recipient.id} value={recipient.id}>{recipient.name} (@{recipient.username})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.remarksLabel}</span>
+                  <input name="handoverReason" className="form-control" required minLength={2} maxLength={200} />
+                </label>
+                <div className="workspace-form-actions">
+                  <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
+                    {copy.customerTaskHandover}
+                  </button>
+                </div>
+              </form>
+            )}
             <div className="workspace-row-actions">
               <button
                 type="button"

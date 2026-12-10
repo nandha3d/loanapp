@@ -50,7 +50,9 @@ export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor,
     !reviewer ? [] : prisma.approvalRequest.findMany({
       where: {
         ...nidhiReviewRequestScope(scope),
-        ...(reviewer === 'maker' ? { requestedById: actor.userId } : {}),
+        ...(reviewer === 'maker' ? {
+          OR: [{ requestedById: actor.userId }, { nidhiAssigneeId: actor.userId, status: 'pending' }],
+        } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -63,9 +65,11 @@ export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor,
         reason: true,
         reviewNotes: true,
         requestedById: true,
+        nidhiAssigneeId: true,
         createdAt: true,
         reviewedAt: true,
         requestedBy: { select: { username: true } },
+        nidhiAssignee: { select: { username: true, tenantId: true, appType: true, branchId: true } },
         reviewedBy: { select: { username: true } },
       },
     }),
@@ -91,10 +95,14 @@ export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor,
       reason: request.reason,
       reviewNotes: request.reviewNotes,
       requestedBy: request.requestedBy.username,
+      assignedTo: request.nidhiAssignee?.tenantId === scope.tenantId &&
+        request.nidhiAssignee.appType === scope.appType && request.nidhiAssignee.branchId === scope.branchId
+        ? request.nidhiAssignee.username : null,
       reviewedBy: request.reviewedBy?.username ?? null,
       createdAt: request.createdAt.toISOString(),
       reviewedAt: request.reviewedAt?.toISOString() ?? null,
-      canReview: reviewer === 'checker' && request.status === 'pending' && request.requestedById !== actor.userId,
+      canReview: reviewer === 'checker' && request.status === 'pending' &&
+        request.requestedById !== actor.userId && request.nidhiAssigneeId !== actor.userId,
     };
   }));
 

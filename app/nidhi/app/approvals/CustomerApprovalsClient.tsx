@@ -35,6 +35,7 @@ type ApprovalsData = {
     reviewNotes: string | null;
     canReview: boolean;
     requestedBy: string;
+    assignedTo: string | null;
     reviewedBy: string | null;
     createdAt: string;
     reviewedAt: string | null;
@@ -72,7 +73,8 @@ export default function CustomerApprovalsClient({
       return (
         r.subject.toLowerCase().includes(q) ||
         r.requestType.toLowerCase().includes(q) ||
-        r.requestedBy.toLowerCase().includes(q)
+        r.requestedBy.toLowerCase().includes(q) ||
+        (r.assignedTo?.toLowerCase().includes(q) ?? false)
       );
     });
   }, [data.requests, statusFilter, query]);
@@ -194,7 +196,10 @@ export default function CustomerApprovalsClient({
                       label={statusLabels[req.status] ?? copy.customerNone}
                     />
                   </td>
-                  <td>{req.requestedBy}</td>
+                  <td>
+                    {req.requestedBy}
+                    {req.assignedTo && <div className="workspace-cell-secondary">{copy.customerAssignedToLabel} · {req.assignedTo}</div>}
+                  </td>
                   <td>{req.reviewedBy ?? copy.customerNone}</td>
                   <td>{req.reviewNotes ?? req.reason ?? copy.customerNone}</td>
                   {reviewerRole === 'checker' && (

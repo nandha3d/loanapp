@@ -4,6 +4,7 @@ import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransacti
 import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import type { NidhiPolicyActor } from '../policyStore';
 import { requireNidhiMember } from './members';
+import { prepareNomineeProof, storeNomineeProofInTx } from './nomineeProof';
 
 const revisionSchema = z.object({
   revision: nidhiReference,
@@ -18,6 +19,8 @@ const revisionSchema = z.object({
   }).strict().refine((item) => item.minor === !!item.guardianRef)).min(1).max(100),
 }).strict();
 
+export const nomineeProofProposalSchema = revisionSchema.omit({ evidenceHash: true }).extend({ memberProfileId: nidhiReference });
+
 export function nomineeRevisionIntent(actor: NidhiPolicyActor, memberProfileId: string, rows: NidhiMemberNominee[]) {
   return nidhiApprovalIntentRef(actor, 'verifyNominees', memberProfileId, rows.flatMap((row) => [
     row.revision, row.nomineeNumber, row.nomineeRef, row.relationship, row.sharePct.toFixed(2),
@@ -27,6 +30,21 @@ export function nomineeRevisionIntent(actor: NidhiPolicyActor, memberProfileId: 
 
 export function proposeNidhiNominees(
   actor: NidhiPolicyActor, memberProfileId: string, input: z.input<typeof revisionSchema>,
+) {
+  return storeNomineeRevision(actor, memberProfileId, input);
+}
+
+export function proposeNidhiNomineesWithProof(
+  actor: NidhiPolicyActor, input: z.input<typeof nomineeProofProposalSchema>, content: Buffer, mimeType: string,
+) {
+  const { memberProfileId, ...revision } = nomineeProofProposalSchema.parse(input);
+  const proof = prepareNomineeProof(content, mimeType);
+  return storeNomineeRevision(actor, memberProfileId, { ...revision, evidenceHash: proof.checksumSha256 }, proof);
+}
+
+function storeNomineeRevision(
+  actor: NidhiPolicyActor, memberProfileId: string, input: z.input<typeof revisionSchema>,
+  proof?: ReturnType<typeof prepareNomineeProof>,
 ) {
   const { tenantId, appType, branchId, userId: makerId } = actor;
   const { revision, effectiveFrom, evidenceHash, nominees } = revisionSchema.parse(input);
@@ -48,12 +66,14 @@ export function proposeNidhiNominees(
           row.guardianRef !== (nominees[index].guardianRef ?? null) || !row.sharePct.eq(shares[index]))) {
         throw new Error('NIDHI_NOMINEE_REVISION_CONFLICT');
       }
+      if (proof) await storeNomineeProofInTx(tx, where, makerId, proof);
       return prior;
     }
     await tx.nidhiMemberNominee.createMany({ data: nominees.map(({ nomineeRef, relationship, guardianRef }, index) => ({
       ...where, nomineeNumber: index + 1, nomineeRef, relationship, guardianRef, sharePct: shares[index],
       makerId, effectiveFrom: date, evidenceHash,
     })) });
+    if (proof) await storeNomineeProofInTx(tx, where, makerId, proof);
     return tx.nidhiMemberNominee.findMany({ where, orderBy: { nomineeNumber: 'asc' } });
   });
 }

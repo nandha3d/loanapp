@@ -151,7 +151,7 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
       where: {
         ...branchScope, entityType: { in: ['nidhi_period_close', 'nidhi_period_reopen'] },
         approverRole: 'nidhi_policy_checker', status: 'pending',
-        ...(!authority.company ? { requestedById: actor.userId } : {}),
+        ...(!authority.company ? { OR: [{ requestedById: actor.userId }, { nidhiAssigneeId: actor.userId }] } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 50,

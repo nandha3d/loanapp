@@ -37,6 +37,7 @@ def main():
     parser.add_argument("--source", required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--confirm-tenant", required=True)
+    parser.add_argument("--require-nominee-proof", action="store_true")
     args = parser.parse_args()
     if not all(SCHEMA.fullmatch(name) for name in (args.source, args.target)) or args.source == args.target:
         parser.error("Specify two distinct nidhi_sandbox_* schemas.")
@@ -60,7 +61,8 @@ def main():
     def fingerprint(schema):
         ledger = hashlib.sha256()
         counts = {}
-        for table in LEDGER_TABLES:
+        tables = LEDGER_TABLES + ("nidhi_nominee_proofs",) if args.require_nominee_proof else LEDGER_TABLES
+        for table in tables:
             sql = f"SELECT * FROM `{table}` ORDER BY id"
             command = ["mysql", *connection, "--batch", "--quick", "--skip-column-names", schema, "-e", sql]
             ledger.update(f"{table}\n".encode())
@@ -91,6 +93,8 @@ def main():
     source_before, counts = fingerprint(args.source)
     if not counts["nidhi_financial_events"] or not counts["journal_lines"]:
         parser.error("Source must contain posted synthetic financial activity.")
+    if args.require_nominee_proof and not counts["nidhi_nominee_proofs"]:
+        parser.error("Source must contain encrypted nominee proof.")
 
     marker = f"wp25_recovery_{uuid.uuid4().hex}"
 

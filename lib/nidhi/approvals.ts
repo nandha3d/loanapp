@@ -162,20 +162,23 @@ export function buildDirectorWorkspaceSummary(input: {
   };
 }
 
+export const nidhiReviewRequestKinds = {
+  OR: [
+    { entityType: 'loan', requestType: { in: ['loan_sanction', 'post_release_recovery_exception'] } },
+    { entityType: 'nidhi_cheque_instrument', requestType: 'cheque_return_reconciliation_exception' },
+  ],
+} satisfies Prisma.ApprovalRequestWhereInput;
+
 export function nidhiReviewRequestScope(scope: { tenantId: string; appType: string; branchId: string }) {
+  const branchStaff = {
+    tenantId: scope.tenantId, appType: scope.appType, branchId: scope.branchId, status: 'active', deletedAt: null,
+  };
   return {
     tenantId: scope.tenantId,
     appType: scope.appType,
-    requestedBy: {
-      tenantId: scope.tenantId,
-      appType: scope.appType,
-      branchId: scope.branchId,
-      status: 'active',
-      deletedAt: null,
-    },
-    OR: [
-      { entityType: 'loan', requestType: { in: ['loan_sanction', 'post_release_recovery_exception'] } },
-      { entityType: 'nidhi_cheque_instrument', requestType: 'cheque_return_reconciliation_exception' },
+    AND: [
+      nidhiReviewRequestKinds,
+      { OR: [{ requestedBy: branchStaff }, { nidhiAssignee: branchStaff }] },
     ],
   } satisfies Prisma.ApprovalRequestWhereInput;
 }
@@ -230,7 +233,9 @@ export async function evaluateNidhiApprovalFromServer(
     if (!request || !await findScopedNidhiReviewSubject(tx, scope, request)) {
       throw new Error('NIDHI_APPROVAL_REQUEST_NOT_FOUND');
     }
-    if (request.requestedById === checker.id) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    if (request.requestedById === checker.id || request.nidhiAssigneeId === checker.id) {
+      throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    }
     await assertSandboxPolicyAuthority(tx, actor, 'check');
     if (request.status !== 'pending') throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
 

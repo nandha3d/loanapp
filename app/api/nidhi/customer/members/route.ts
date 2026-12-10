@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
-import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { nidhiEvidenceHash, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import {
   createNidhiCandidateCustomer,
   getNidhiCustomerMemberDetail,
@@ -12,8 +12,10 @@ import {
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { approveNidhiMembership, submitNidhiMembership } from '@/lib/nidhi/membership/members';
-import { proposeNidhiNominees, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
+import { nomineeProofProposalSchema, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
+import { readNomineeProof } from '@/lib/nidhi/membership/nomineeProof';
 import { executeNidhiMemberExit } from '@/lib/nidhi/membership/shareLifecycle';
+import { NIDHI_EVIDENCE_MAX_BYTES } from '@/lib/nidhi/regulatoryDocRules';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -33,22 +35,6 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('approveMembership'),
     memberId: nidhiReference,
     decisionId: nidhiReference,
-  }).strict(),
-  z.object({
-    command: z.literal('proposeNominees'),
-    memberProfileId: nidhiReference,
-    revision: nidhiReference,
-    effectiveFrom: z.iso.date(),
-    evidenceHash: nidhiEvidenceHash,
-    nominees: z.array(
-      z.object({
-        nomineeRef: nidhiReference,
-        relationship: nidhiReference,
-        sharePct: nidhiMoney,
-        minor: z.boolean(),
-        guardianRef: nidhiReference.optional(),
-      }).strict(),
-    ).min(1).max(100),
   }).strict(),
   z.object({
     command: z.literal('verifyNominees'),
@@ -99,7 +85,7 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
 ]);
 
-const MAKER_COMMANDS = new Set(['submitMembership', 'proposeNominees', 'createCandidateCustomer']);
+const MAKER_COMMANDS = new Set(['submitMembership', 'createCandidateCustomer']);
 const CHECKER_COMMANDS = new Set(['approveMembership', 'verifyNominees', 'executeMemberExit', 'resolveMemberDuplicate', 'reviewMemberKyc']);
 
 function withNoStore(res: Response) {
@@ -107,21 +93,84 @@ function withNoStore(res: Response) {
   return res;
 }
 
+async function readNomineeMultipart(request: Request, contentType: string) {
+  // Keep the full multipart request within the proxy's body limit.
+  const limit = NIDHI_EVIDENCE_MAX_BYTES;
+  if (Number(request.headers.get('content-length')) > limit) throw new Error('NIDHI_NOMINEE_PROOF_SIZE_INVALID');
+  if (!request.body) throw new Error('NIDHI_NOMINEE_PROOF_REQUIRED');
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new Error('NIDHI_NOMINEE_PROOF_SIZE_INVALID');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const form = await new Response(new Uint8Array(Buffer.concat(chunks, size)), {
+    headers: { 'Content-Type': contentType },
+  }).formData();
+  const proposals = form.getAll('proposal');
+  const proofs = form.getAll('proof');
+  const [payload] = proposals;
+  const [proof] = proofs;
+  if (typeof payload !== 'string' || !(proof instanceof File) ||
+      proposals.length !== 1 || proofs.length !== 1) {
+    throw new Error('NIDHI_NOMINEE_PROOF_REQUIRED');
+  }
+  return {
+    proposal: nomineeProofProposalSchema.parse(JSON.parse(payload)),
+    content: Buffer.from(await proof.arrayBuffer()),
+    mimeType: proof.type,
+  };
+}
+
 export async function GET(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
-  const search = new URL(request.url).searchParams.get('q') ?? '';
+  const params = new URL(request.url).searchParams;
+  if (params.has('proofRevision')) {
+    const memberId = nidhiReference.safeParse(params.get('memberId'));
+    const revision = nidhiReference.safeParse(params.get('proofRevision'));
+    if (!memberId.success || !revision.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
+    if (!result.workspace.financialAuthority.reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    try {
+      const { content, mimeType, extension } = await readNomineeProof(result.staff, memberId.data, revision.data);
+      return withNoStore(new Response(new Uint8Array(content), {
+        headers: {
+          'Content-Type': mimeType,
+          'Content-Disposition': `attachment; filename="nominee-proof.${extension}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    } catch (error) {
+      if (error instanceof Error && error.message === 'NIDHI_NOMINEE_PROOF_NOT_FOUND') return withNoStore(fail(error.message, 404));
+      if (error instanceof Error && error.message === 'NIDHI_POLICY_AUTHORITY_DENIED') return withNoStore(fail(error.message, 403));
+      return withNoStore(fail('NIDHI_NOMINEE_PROOF_READ_FAILED', 500));
+    }
+  }
+  const search = params.get('q') ?? '';
   return withNoStore(ok(await getNidhiCustomerMembersData(result.staff, search)));
 }
 
 export async function POST(request: Request) {
   const profile = getNidhiCustomerProfile();
   if (!profile) return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
+  const contentType = request.headers.get('content-type') ?? '';
+  const mediaType = contentType.split(';')[0].trim();
   if (
     request.headers.get('origin') !== profile.origin ||
-    request.headers.get('content-type')?.split(';')[0] !== 'application/json'
+    (mediaType !== 'application/json' && mediaType !== 'multipart/form-data')
   ) {
     return withNoStore(fail('NIDHI_POLICY_ORIGIN_DENIED', 403));
   }
@@ -130,6 +179,37 @@ export async function POST(request: Request) {
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
+  if (mediaType === 'multipart/form-data') {
+    try {
+      await assertNidhiCustomerMutationAllowed(result, 'proposeNominees');
+    } catch {
+      return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+    }
+    if (result.workspace.financialAuthority.reviewer !== 'maker') return withNoStore(fail('NIDHI_MAKER_AUTHORITY_REQUIRED', 403));
+    let upload: Awaited<ReturnType<typeof readNomineeMultipart>>;
+    try {
+      upload = await readNomineeMultipart(request, contentType);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'NIDHI_NOMINEE_PROOF_SIZE_INVALID') {
+        return withNoStore(fail(error.message, 413));
+      }
+      return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
+    }
+    try {
+      const { proposal, content, mimeType } = upload;
+      const rows = await proposeNidhiNomineesWithProof(result.staff, proposal, content, mimeType);
+      return withNoStore(ok({ revision: rows[0]?.revision ?? proposal.revision, count: rows.length }));
+    } catch (error) {
+      const code = error instanceof Error && /^NIDHI_[A-Z0-9_]+$/.test(error.message)
+        ? error.message : 'NIDHI_NOMINEE_PROOF_UPLOAD_FAILED';
+      if (code === 'NIDHI_NOMINEE_PROOF_SIZE_INVALID') return withNoStore(fail(code, 413));
+      if (code === 'NIDHI_NOMINEE_REVISION_CONFLICT') return withNoStore(fail(code, 409));
+      if (code === 'NIDHI_POLICY_AUTHORITY_DENIED' || code === 'NIDHI_LEDGER_DISABLED') return withNoStore(fail(code, 403));
+      if (code === 'NIDHI_NOMINEE_PROOF_FORMAT_INVALID' || code === 'NIDHI_MEMBER_NOT_APPROVED' ||
+          code === 'NIDHI_NOMINEE_DISTRIBUTION') return withNoStore(fail(code, 400));
+      return withNoStore(fail('NIDHI_NOMINEE_PROOF_UPLOAD_FAILED', 500));
+    }
+  }
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
   try {
@@ -163,12 +243,6 @@ export async function POST(request: Request) {
     if (input.command === 'approveMembership') {
       const approved = await approveNidhiMembership(result.staff, input.memberId, input.decisionId);
       return withNoStore(ok({ id: approved.id, memberNumber: approved.memberNumber, membershipStatus: approved.membershipStatus }));
-    }
-    if (input.command === 'proposeNominees') {
-      const { command: _cmd, memberProfileId, ...rest } = input;
-      void _cmd;
-      const rows = await proposeNidhiNominees(result.staff, memberProfileId, rest);
-      return withNoStore(ok({ revision: rows[0]?.revision ?? rest.revision, count: rows.length }));
     }
     if (input.command === 'verifyNominees') {
       const rows = await verifyNidhiNominees(result.staff, input.memberProfileId, input.revision, input.decisionId);

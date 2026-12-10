@@ -169,6 +169,11 @@ export async function POST(request: Request) {
     return withNoStore(ok(await revokeNidhiFinancialAuthority(result.staff, input)));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_STAFF_COMMAND_FAILED';
+    if (code === 'NIDHI_STAFF_NOT_FOUND') return withNoStore(fail(code, 404));
+    if (code === 'NIDHI_STAFF_ADMIN_FORBIDDEN' || code === 'NIDHI_POLICY_AUTHORITY_DENIED' || code === 'NIDHI_DEMO_READ_ONLY') {
+      return withNoStore(fail(code, 403));
+    }
+    if (code === 'NIDHI_TASK_REASSIGN_CONFLICT') return withNoStore(fail(code, 409));
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
   }
 }

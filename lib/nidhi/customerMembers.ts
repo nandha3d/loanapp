@@ -221,10 +221,14 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
   });
   if (!member) throw new Error('NIDHI_MEMBER_NOT_FOUND');
 
-  const [nominees, allotments, shareTxSum, trIn, trOut, deposits, loans] = await Promise.all([
+  const [nominees, proofs, allotments, shareTxSum, trIn, trOut, deposits, loans] = await Promise.all([
     prisma.nidhiMemberNominee.findMany({
       where: { ...scope, memberProfileId: member.id },
       orderBy: [{ effectiveFrom: 'desc' }, { nomineeNumber: 'asc' }],
+    }),
+    prisma.nidhiNomineeProof.findMany({
+      where: { ...scope, memberProfileId: member.id },
+      select: { revision: true, checksumSha256: true },
     }),
     prisma.nidhiShareAllotment.findMany({
       where: { ...scope, memberProfileId: member.id },
@@ -253,6 +257,7 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
       select: { id: true, loanCode: true, status: true, principal: true, outstandingPrincipal: true },
     }),
   ]);
+  const proofDigests = new Map(proofs.map(({ revision, checksumSha256 }) => [revision, checksumSha256]));
 
   const depositIds = deposits.map((d) => d.id);
   const contributionSums = depositIds.length > 0
@@ -307,6 +312,7 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
       sharePct: n.sharePct.toFixed(2),
       effectiveFrom: n.effectiveFrom.toISOString().slice(0, 10),
       verified: Boolean(n.verifiedAt),
+      hasProof: proofDigests.get(n.revision) === n.evidenceHash,
     })),
     allotments: allotments.map((a) => ({
       id: a.id,
