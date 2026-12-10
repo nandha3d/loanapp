@@ -33,6 +33,7 @@ import {
   settleNidhiMaturityPayout,
   settleNidhiUnclaimedMaturity,
 } from '@/lib/nidhi/deposits/settlement';
+import { deceasedClaimSpecialRuleSchema } from '@/lib/nidhi/membership/shareClaimsRules';
 import { depositKind, depositMonths, depositRate, depositTerms } from '@/lib/nidhi/deposits/terms';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 
@@ -124,6 +125,10 @@ const commandSchema = z.discriminatedUnion('command', [
     businessDate: z.iso.date(),
     evidenceHash: nidhiEvidenceHash,
     policyVersionId: nidhiReference,
+    claimantName: z.string().trim().min(2).max(191).optional(),
+    claimantRelation: z.string().trim().min(2).max(64).optional(),
+    legalApprovalRef: nidhiReference.optional(),
+    specialInterestRule: deceasedClaimSpecialRuleSchema.optional(),
   }).strict(),
   z.object({
     command: z.literal('executeSettlement'),

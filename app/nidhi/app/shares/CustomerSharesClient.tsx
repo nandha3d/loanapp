@@ -3,6 +3,7 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import CustomerSharesGovernancePanel from './CustomerSharesGovernancePanel';
 import {
   DataTable,
   Drawer,
@@ -104,6 +105,23 @@ type SharesData = {
     blockerReason: string | null;
     createdAt: string;
   }[];
+  authorizedCapital: {
+    issuedShares: number;
+    current: {
+      id: string;
+      authorizedShares: number;
+      nominalValue: string;
+      effectiveFrom: string;
+      reason: string;
+    } | null;
+    pending: {
+      id: string;
+      authorizedShares: number;
+      nominalValue: string;
+      effectiveFrom: string;
+      reason: string;
+    }[];
+  };
 };
 
 type CertificatePreview = {
@@ -121,7 +139,7 @@ type CertificatePreview = {
   customerCode: string;
 };
 
-type SharesTab = 'applications' | 'holdings' | 'transfers' | 'dividends' | 'terms';
+type SharesTab = 'applications' | 'holdings' | 'transfers' | 'dividends' | 'governance' | 'terms';
 
 export default function CustomerSharesClient({
   copy,
@@ -426,6 +444,7 @@ export default function CustomerSharesClient({
           { id: 'holdings', label: copy.customerCertificateLabel, count: data.certificates.length, icon: 'workspace_premium' },
           { id: 'transfers', label: copy.customerShareTransferTitle, count: data.transfers.length, icon: 'swap_horiz' },
           { id: 'dividends', label: copy.dividendPayments, count: data.dividends.length, icon: 'payments' },
+          { id: 'governance', label: copy.customerSharesGovernanceTab, icon: 'verified_user' },
           { id: 'terms', label: copy.customerShareTermsTitle, icon: 'policy' },
         ]}
       />
@@ -696,6 +715,22 @@ export default function CustomerSharesClient({
             emptyTitle={copy.dividendNoEntitlements}
           />
         </div>
+      )}
+
+      {activeTab === 'governance' && (
+        <CustomerSharesGovernancePanel
+          copy={copy}
+          busy={busy}
+          ready={ready}
+          businessDate={businessDate}
+          reviewerRole={reviewerRole}
+          authorizedCapital={data.authorizedCapital}
+          applications={data.applications}
+          approvedMembers={data.approvedMembers}
+          bankLines={data.bankLines}
+          policyDecisions={data.policyDecisions}
+          sendShareCommand={sendShareCommand}
+        />
       )}
 
       {activeTab === 'terms' && (

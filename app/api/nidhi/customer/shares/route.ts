@@ -8,12 +8,22 @@ import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { createNidhiDividendPayoutBatch } from '@/lib/nidhi/membership/dividendPayouts';
 import { approveNidhiShareTerms, proposeNidhiShareTerms } from '@/lib/nidhi/membership/members';
+import { authorizedCapitalCeilingSchema } from '@/lib/nidhi/membership/shareClaimsRules';
 import {
   declareNidhiDividend,
   executeNidhiShareTransfer,
+  executeNidhiShareTransmissionOrRedemption,
   issueOrReprintNidhiShareCertificate,
+  quoteNidhiDividend,
 } from '@/lib/nidhi/membership/shareLifecycle';
-import { allotNidhiShares, postNidhiShareSubscription, requestNidhiShares } from '@/lib/nidhi/membership/shares';
+import {
+  allotNidhiShares,
+  approveAuthorizedCapitalCeiling,
+  cancelOrRefundNidhiShareApplication,
+  postNidhiShareSubscription,
+  proposeAuthorizedCapitalCeiling,
+  requestNidhiShares,
+} from '@/lib/nidhi/membership/shares';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -89,9 +99,60 @@ const commandSchema = z.discriminatedUnion('command', [
     taxAmount: nidhiMoney,
     evidenceHash: nidhiEvidenceHash,
   }).strict(),
+  z.object({
+    command: z.literal('proposeAuthorizedCapital'),
+    ...authorizedCapitalCeilingSchema.shape,
+  }).strict(),
+  z.object({
+    command: z.literal('approveAuthorizedCapital'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('cancelOrRefundShareApplication'),
+    applicationId: nidhiReference,
+    businessDate: z.iso.date(),
+    reason: z.string().trim().min(3).max(255),
+    evidenceHash: nidhiEvidenceHash,
+    decisionId: nidhiReference.optional(),
+    settlementLineId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('executeShareTransmissionOrRedemption'),
+    mode: z.enum(['TRANSMISSION', 'REDEMPTION']),
+    memberProfileId: nidhiReference,
+    toMemberId: nidhiReference.optional(),
+    shares: nidhiCount,
+    requestKey: nidhiReference,
+    businessDate: z.iso.date(),
+    evidenceHash: nidhiEvidenceHash,
+    legalApprovalRef: nidhiReference,
+    reason: z.string().trim().min(3).max(255),
+    decisionId: nidhiReference.optional(),
+    settlementLineId: nidhiReference.optional(),
+    allotmentDecisionId: nidhiReference.optional(),
+    subscriptionDecisionId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('quoteDividend'),
+    fyCode: z.string().regex(/^FY\d{4}-\d{2}$/),
+    resolutionRef: nidhiReference,
+    recordDate: z.iso.date(),
+    businessDate: z.iso.date(),
+    distributableProfit: nidhiMoney,
+    dividendRatePct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
+    statutoryCapPct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
+    faceValue: nidhiMoney,
+    evidenceHash: nidhiEvidenceHash,
+  }).strict(),
 ]);
 
-const MAKER_COMMANDS = new Set(['proposeShareTerms', 'requestShares', 'prepareDividendBatch']);
+const READ_COMMANDS = new Set(['quoteDividend']);
+const MAKER_COMMANDS = new Set([
+  'proposeShareTerms',
+  'requestShares',
+  'prepareDividendBatch',
+  'proposeAuthorizedCapital',
+]);
 
 function withNoStore(res: Response) {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -171,9 +232,15 @@ export async function POST(request: Request) {
 
   const input = parsed.data;
   const reviewer = result.workspace.financialAuthority.reviewer;
-  const expectedRole = MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker';
-  if (reviewer !== expectedRole) {
-    return withNoStore(fail(expectedRole === 'maker' ? 'NIDHI_MAKER_AUTHORITY_REQUIRED' : 'NIDHI_CHECKER_AUTHORITY_REQUIRED', 403));
+  if (!READ_COMMANDS.has(input.command)) {
+    const expectedRole =
+      MAKER_COMMANDS.has(input.command) ||
+      (input.command === 'cancelOrRefundShareApplication' && !input.decisionId && !input.settlementLineId)
+        ? 'maker'
+        : 'checker';
+    if (reviewer !== expectedRole) {
+      return withNoStore(fail(expectedRole === 'maker' ? 'NIDHI_MAKER_AUTHORITY_REQUIRED' : 'NIDHI_CHECKER_AUTHORITY_REQUIRED', 403));
+    }
   }
 
   try {
@@ -243,6 +310,29 @@ export async function POST(request: Request) {
       void _cmd;
       const decl = await declareNidhiDividend(actor, matrix, rest);
       return withNoStore(ok({ id: decl.id, status: decl.status, totalGross: decl.totalGross.toFixed(2) }));
+    }
+    if (input.command === 'quoteDividend') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await quoteNidhiDividend(actor, rest)));
+    }
+    if (input.command === 'proposeAuthorizedCapital') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await proposeAuthorizedCapitalCeiling(actor, rest)));
+    }
+    if (input.command === 'approveAuthorizedCapital') {
+      return withNoStore(ok(await approveAuthorizedCapitalCeiling(actor, input.approvalId)));
+    }
+    if (input.command === 'cancelOrRefundShareApplication') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await cancelOrRefundNidhiShareApplication(actor, matrix, rest)));
+    }
+    if (input.command === 'executeShareTransmissionOrRedemption') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await executeNidhiShareTransmissionOrRedemption(actor, matrix, rest)));
     }
     const { command: _cmd, ...rest } = input;
     void _cmd;

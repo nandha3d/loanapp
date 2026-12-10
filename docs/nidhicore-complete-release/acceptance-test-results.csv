@@ -35,18 +35,18 @@ AC-MEM-005-01,US-MEM-005,MEM,Nominee relationship and required proof are capture
 AC-MEM-005-02,US-MEM-005,MEM,Sensitive changes require authenticated request and independent approval as policy requires,Partial,Verified Maker-Checker verifyNidhiNominees in MySQL; member-initiated portal authentication belongs to WP23 PORT,,WP16
 AC-MEM-006-01,US-MEM-006,MEM,Balances match underlying ledgers as of displayed time,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (getNidhiCustomerMembersData & getNidhiCustomerMemberDetail netShareCount & postedPrincipal/accruedInterest match ledger),,WP16
 AC-MEM-006-02,US-MEM-006,MEM,Scope restrictions and masked fields apply; member profile does not permit direct balance edits,Pass,Verified via tests/e2e-business/nidhiWp16OrgSecMem.test.ts (read-only Member 360 with masked PII & audit log),,WP16
-AC-MEM-007-01,US-MEM-007,MEM,"Exit checks outstanding liabilities, liens and share obligations; unresolved items block completion",Not run,,,WP17
-AC-MEM-007-02,US-MEM-007,MEM,"Claimant evidence, approval and accounting settlement are recorded; history is preserved",Not run,,,WP17
-AC-SHR-001-01,US-SHR-001,SHR,Payment links to application and posts to approved pending capital account,Not run,,,WP17
-AC-SHR-001-02,US-SHR-001,SHR,Cancelled or rejected application follows authorised refund workflow,Not run,,,WP17
-AC-SHR-002-01,US-SHR-002,SHR,Allotment respects authorised capital and applicable minimum holdings,Not run,,,WP17
-AC-SHR-002-02,US-SHR-002,SHR,Certificate numbers are unique; holding and equity posting update atomically,Not run,,,WP17
-AC-SHR-003-01,US-SHR-003,SHR,Transfer checks outstanding deposit/loan restrictions and minimum holding; prohibited transfer is rejected,Not run,,,WP17
-AC-SHR-003-02,US-SHR-003,SHR,Both holdings and certificate histories reconcile after approval; transfer is not a cash withdrawal,Not run,,,WP17
-AC-SHR-004-01,US-SHR-004,SHR,Batch uses approved record date and legally permitted rate; duplicate batch execution is prevented,Not run,,,WP17
-AC-SHR-004-02,US-SHR-004,SHR,"Payable, withholding where applicable and payment entries reconcile; failed payout remains payable",Not run,,,WP17
-AC-SHR-005-01,US-SHR-005,SHR,Legal evidence and independent approval required; outstanding liens and obligations are evaluated,Not run,,,WP17
-AC-SHR-005-02,US-SHR-005,SHR,Final holding and accounting entries reconcile; original certificate is marked appropriately rather than deleted,Not run,,,WP17
+AC-MEM-007-01,US-MEM-007,MEM,"Exit checks outstanding liabilities, liens and share obligations; unresolved items block completion",Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts and nidhiLedger.test.ts (obligations & share checks block exit until zero),,WP17
+AC-MEM-007-02,US-MEM-007,MEM,"Claimant evidence, approval and accounting settlement are recorded; history is preserved",Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (verified DECEASED_TRANSMISSION exit requires claimantVerified + legalApprovalRef & preserves audit history),,WP17
+AC-SHR-001-01,US-SHR-001,SHR,Payment links to application and posts to approved pending capital account,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts and nidhiLedger.test.ts (postNidhiShareSubscription links bank line to share_subscription_pending),,WP17
+AC-SHR-001-02,US-SHR-001,SHR,Cancelled or rejected application follows authorised refund workflow,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (cancelOrRefundNidhiShareApplication cancels unfunded & reverses funded bank line cleanly),,WP17
+AC-SHR-002-01,US-SHR-002,SHR,Allotment respects authorised capital and applicable minimum holdings,Pass,Verified via tests/nidhiWp17SharesClaims.test.ts and tests/e2e-business/nidhiWp17SharesClaims.test.ts (NIDHI_AUTHORIZED_CAPITAL_EXCEEDED enforced),,WP17
+AC-SHR-002-02,US-SHR-002,SHR,Certificate numbers are unique; holding and equity posting update atomically,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts and nidhiLedger.test.ts (atomic allotNidhiShares & issueOrReprintNidhiShareCertificate),,WP17
+AC-SHR-003-01,US-SHR-003,SHR,Transfer checks outstanding deposit/loan restrictions and minimum holding; prohibited transfer is rejected,Pass,Verified via tests/e2e-business/nidhiLedger.test.ts and tests/e2e-business/nidhiWp17SharesClaims.test.ts (obligations & min holding guards),,WP17
+AC-SHR-003-02,US-SHR-003,SHR,Both holdings and certificate histories reconcile after approval; transfer is not a cash withdrawal,Pass,Verified via tests/nidhiWp17SharesClaims.test.ts and tests/e2e-business/nidhiWp17SharesClaims.test.ts (applyCertificateSplitInTx supersedes/creates active slices without cash entry),,WP17
+AC-SHR-004-01,US-SHR-004,SHR,Batch uses approved record date and legally permitted rate; duplicate batch execution is prevented,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts and nidhiLedger.test.ts (quoteNidhiDividend / declareNidhiDividend / createNidhiDividendPayoutBatch),,WP17
+AC-SHR-004-02,US-SHR-004,SHR,"Payable, withholding where applicable and payment entries reconcile; failed payout remains payable",Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts and nidhiLedger.test.ts (approveNidhiPayoutBatch / confirmNidhiPayoutAttemptInTx / reconcileNidhiDividendDeclaration),,WP17
+AC-SHR-005-01,US-SHR-005,SHR,Legal evidence and independent approval required; outstanding liens and obligations are evaluated,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (executeNidhiShareTransmissionOrRedemption checks legalApprovalRef, evidenceHash & zero obligations),,WP17
+AC-SHR-005-02,US-SHR-005,SHR,Final holding and accounting entries reconcile; original certificate is marked appropriately rather than deleted,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (TRANSMITTED / REDEEMED certificate state preserved + GL reversal drops shares to 0),,WP17
 AC-PRD-001-01,US-PRD-001,PRD,"Required term, amount, rate, method and posting map are present; rule conflicts block approval",Not run,,,WP18
 AC-PRD-001-02,US-PRD-001,PRD,Scheme cannot be opened until approved and effective,Not run,,,WP18
 AC-PRD-002-01,US-PRD-002,PRD,Only permitted security types and reducing-balance rules may be published,Not run,,,WP18
@@ -69,8 +69,8 @@ AC-FD-005-01,US-FD-005,FD,"Settlement quote includes principal, interest, tax an
 AC-FD-005-02,US-FD-005,FD,Renewal is linked to old contract and new approved version; closure and posting commit together,Not run,,,WP18
 AC-FD-006-01,US-FD-006,FD,Lock-in and exceptions are checked; quote shows adjustment and requires approval,Not run,,,WP18
 AC-FD-006-02,US-FD-006,FD,Rejected quote does not mutate balances; successful settlement reverses/adjusts accrual as approved,Not run,,,WP18
-AC-FD-007-01,US-FD-007,FD,Claim documentation and legal approval required; special interest treatment uses approved rule,Not run,,,WP17
-AC-FD-007-02,US-FD-007,FD,Beneficiary payment and account closure remain traceable,Not run,,,WP17
+AC-FD-007-01,US-FD-007,FD,Claim documentation and legal approval required; special interest treatment uses approved rule,Pass,Verified via tests/nidhiWp17SharesClaims.test.ts and tests/e2e-business/nidhiWp17SharesClaims.test.ts (VERIFIED_CLAIMANT_REQUIRED gate + CONTRACTED_NO_PENALTY special rule),,WP17
+AC-FD-007-02,US-FD-007,FD,Beneficiary payment and account closure remain traceable,Pass,Verified via tests/e2e-business/nidhiWp17SharesClaims.test.ts (executeNidhiSettlement -> settleNidhiMaturityPayout PAID/closed + auditLog),,WP17
 AC-RD-001-01,US-RD-001,RD,"Tenure, instalment and member eligibility validated; schedule totals match terms",Not run,,,WP18
 AC-RD-001-02,US-RD-001,RD,Contract and cleared first payment are linked; duplicate submission is idempotent,Not run,,,WP18
 AC-RD-002-01,US-RD-002,RD,Allocation order follows approved policy and displays outstanding amounts,Not run,,,WP18

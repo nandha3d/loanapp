@@ -553,6 +553,8 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     exits,
     policyDecisions,
     bankLines,
+    capitalApprovals,
+    issuedShareSum,
   ] = await Promise.all([
     prisma.nidhiMemberProfile.findMany({
       where: { ...scope, membershipStatus: 'approved', customer: { ...scope, status: 'active', deletedAt: null } },
@@ -665,9 +667,51 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
         createdAt: true,
       },
     }),
-    listCustomerPolicyDecisions(actor, ['approveShareTerms', 'allotShares', 'transferShares', 'payDividend']),
+    listCustomerPolicyDecisions(actor, ['approveShareTerms', 'allotShares', 'transferShares', 'payDividend', 'correctFinancialEvent']),
     listAvailableBankStatementLines(actor),
+    prisma.accountingApproval.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        entityType: 'nidhi_authorized_capital',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: { id: true, status: true, amount: true, reviewNote: true, createdAt: true, reviewedAt: true },
+    }),
+    prisma.nidhiShareAllotment.aggregate({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        event: { reversal: { is: null } },
+      },
+      _sum: { shareCount: true },
+    }),
   ]);
+
+  const approvedCap = capitalApprovals.find((row) => row.status === 'approved');
+  const pendingCaps = capitalApprovals
+    .filter((row) => row.status === 'pending')
+    .map((row) => {
+      let note: { effectiveFrom?: string; reason?: string; nominalValue?: string } = {};
+      try {
+        note = JSON.parse(row.reviewNote ?? '{}') as typeof note;
+      } catch {}
+      return {
+        id: row.id,
+        authorizedShares: Number(row.amount),
+        nominalValue: note.nominalValue ?? '10.00',
+        effectiveFrom: note.effectiveFrom ?? row.createdAt.toISOString().slice(0, 10),
+        reason: note.reason ?? '',
+      };
+    });
+  const activeCapNote = (() => {
+    try {
+      return approvedCap?.reviewNote ? JSON.parse(approvedCap.reviewNote) as { effectiveFrom?: string; nominalValue?: string; reason?: string } : null;
+    } catch {
+      return null;
+    }
+  })();
 
   return {
     shareTerms: shareTerms
@@ -751,5 +795,18 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
       blockerReason: e.blockerReason,
       createdAt: e.createdAt.toISOString().slice(0, 10),
     })),
+    authorizedCapital: {
+      issuedShares: issuedShareSum._sum.shareCount ?? 0,
+      current: approvedCap
+        ? {
+            id: approvedCap.id,
+            authorizedShares: Number(approvedCap.amount),
+            nominalValue: activeCapNote?.nominalValue ?? '10.00',
+            effectiveFrom: activeCapNote?.effectiveFrom ?? approvedCap.createdAt.toISOString().slice(0, 10),
+            reason: activeCapNote?.reason ?? '',
+          }
+        : null,
+      pending: pendingCaps,
+    },
   };
 }

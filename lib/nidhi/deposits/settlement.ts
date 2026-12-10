@@ -12,6 +12,10 @@ import {
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiReference } from '../approvalIntent';
 import { requireCurrentPolicyVersion, requireNidhiDepositShareEligibility, requireNidhiMember } from '../membership/members';
+import {
+  computeDeceasedClaimInterestRate,
+  deceasedClaimSpecialRuleSchema,
+} from '../membership/shareClaimsRules';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import {
   assertNidhiDepositUnencumberedInTx,
@@ -46,6 +50,10 @@ export const quoteSettlementInputSchema = z.object({
   businessDate: z.iso.date(),
   evidenceHash: nidhiEvidenceHash,
   policyVersionId: nidhiReference,
+  claimantName: z.string().trim().min(2).max(191).optional(),
+  claimantRelation: z.string().trim().min(2).max(64).optional(),
+  legalApprovalRef: nidhiReference.optional(),
+  specialInterestRule: deceasedClaimSpecialRuleSchema.optional(),
 }).strict();
 
 export type QuoteNidhiSettlementInput = z.input<typeof quoteSettlementInputSchema>;
@@ -198,8 +206,27 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       }
     }
   } else if (input.settlementType === 'DECEASED_CLAIM') {
-    status = 'REVIEW_REQUIRED';
-    reviewReason = 'VERIFIED_CLAIMANT_REQUIRED';
+    if (!input.claimantName || !input.claimantRelation || !input.legalApprovalRef) {
+      status = 'REVIEW_REQUIRED';
+      reviewReason = 'VERIFIED_CLAIMANT_REQUIRED';
+    } else {
+      const rule = input.specialInterestRule ?? 'CONTRACTED_NO_PENALTY';
+      const matchedElapsed = policy?.prematureClosure?.elapsedRates.find(
+        ({ fromMonths, toMonths }) => fromMonths <= elapsedMonths && elapsedMonths <= toMonths,
+      );
+      eligibleRate = computeDeceasedClaimInterestRate(
+        pos.quote.annualRate,
+        matchedElapsed?.annualRate ?? null,
+        rule,
+      );
+      grossEarned = actualDepositInterest(
+        pos.contributions,
+        input.requestedDate,
+        eligibleRate.toFixed(6),
+        pos.terms.rounding,
+      );
+      reviewReason = `LEGAL_APPROVED:${input.legalApprovalRef}:${rule}`;
+    }
   }
   if (status === 'QUOTED' && !policy) {
     status = 'REVIEW_REQUIRED';
@@ -252,6 +279,17 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       eligibleRate: eligibleRate.toFixed(6),
       status,
       reviewReason,
+      ...(input.settlementType === 'DECEASED_CLAIM' &&
+      input.claimantName &&
+      input.claimantRelation &&
+      input.legalApprovalRef
+        ? {
+            claimantName: input.claimantName,
+            claimantRelation: input.claimantRelation,
+            legalApprovalRef: input.legalApprovalRef,
+            specialInterestRule: input.specialInterestRule ?? 'CONTRACTED_NO_PENALTY',
+          }
+        : {}),
     }))
     .digest('hex');
 
@@ -316,6 +354,8 @@ export function quoteNidhiSettlement(actor: Actor, input: QuoteNidhiSettlementIn
         quoteHash: computed.quoteHash,
         evidenceHash: parsed.evidenceHash,
         reviewReason: computed.reviewReason,
+        claimantName: parsed.claimantName ?? null,
+        claimantRelation: parsed.claimantRelation ?? null,
         nomineeRevision: computed.account.nomineeRevision,
         makerId: actor.userId,
       },
@@ -391,6 +431,20 @@ export async function executeNidhiSettlementInTx(
     throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
   }
 
+  const deceasedClaimMeta = (() => {
+    if (settlement.settlementType !== 'DECEASED_CLAIM' || !settlement.reviewReason?.startsWith('LEGAL_APPROVED:')) {
+      return {};
+    }
+    const [, legalApprovalRef, ruleRaw] = settlement.reviewReason.split(':');
+    const ruleParsed = deceasedClaimSpecialRuleSchema.safeParse(ruleRaw);
+    return {
+      claimantName: settlement.claimantName ?? undefined,
+      claimantRelation: settlement.claimantRelation ?? undefined,
+      legalApprovalRef: legalApprovalRef || undefined,
+      specialInterestRule: ruleParsed.success ? ruleParsed.data : undefined,
+    };
+  })();
+
   const recomputed = await computeSettlementQuote(tx, actor, {
     accountId: settlement.accountId,
     requestKey: settlement.requestKey,
@@ -399,6 +453,7 @@ export async function executeNidhiSettlementInTx(
     businessDate: settlement.businessDate.toISOString().slice(0, 10),
     evidenceHash: settlement.evidenceHash,
     policyVersionId: settlement.policyVersionId,
+    ...deceasedClaimMeta,
   });
   if (recomputed.quoteHash !== settlement.quoteHash) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
 
@@ -462,6 +517,26 @@ export async function executeNidhiSettlementInTx(
       liabilityEventId: liabilityEvent.id,
     },
   });
+
+  if (settlement.settlementType === 'DECEASED_CLAIM') {
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_deposit_deceased_claim_settled',
+        entityType: 'nidhi_deposit_settlement',
+        entityId: settlement.id,
+        newValue: JSON.stringify({
+          accountId: settlement.accountId,
+          claimantName: settlement.claimantName,
+          claimantRelation: settlement.claimantRelation,
+          legalApproval: settlement.reviewReason,
+          netPayable: settlement.netPayable.toFixed(2),
+          liabilityEventId: liabilityEvent.id,
+        }),
+      },
+    });
+  }
 
   return { settlement: updated, replayed: false };
 }

@@ -183,6 +183,7 @@ export default function CustomerDepositsClient({
   const [renewProductCode, setRenewProductCode] = useState(data.products.find((p) => p.kind === 'FD')?.productCode ?? '');
   const [renewTenure, setRenewTenure] = useState('12');
   const [renewEvidenceHash, setRenewEvidenceHash] = useState('');
+  const [settlementTypeSelection, setSettlementTypeSelection] = useState<'MATURITY' | 'PREMATURE_CLOSURE' | 'RENEWAL' | 'DECEASED_CLAIM'>('MATURITY');
 
   const numbers = new Intl.NumberFormat(language);
 
@@ -964,15 +965,23 @@ export default function CustomerDepositsClient({
               onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.currentTarget);
+                const claimantName = String(fd.get('claimantName') ?? '').trim();
+                const claimantRelation = String(fd.get('claimantRelation') ?? '').trim();
+                const legalApprovalRef = String(fd.get('legalApprovalRef') ?? '').trim();
+                const specialInterestRule = String(fd.get('specialInterestRule') ?? '').trim();
                 void sendDepositCommand({
                   command: 'quoteSettlement',
                   accountId: String(fd.get('accountId') ?? ''),
                   requestKey: String(fd.get('requestKey') ?? '').trim(),
-                  settlementType: String(fd.get('settlementType') ?? 'MATURITY'),
+                  settlementType: settlementTypeSelection,
                   requestedDate: String(fd.get('requestedDate') ?? businessDate),
                   businessDate: String(fd.get('businessDate') ?? businessDate),
                   evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                   policyVersionId: data.activePolicyVersionId,
+                  ...(settlementTypeSelection === 'DECEASED_CLAIM' && claimantName ? { claimantName } : {}),
+                  ...(settlementTypeSelection === 'DECEASED_CLAIM' && claimantRelation ? { claimantRelation } : {}),
+                  ...(settlementTypeSelection === 'DECEASED_CLAIM' && legalApprovalRef ? { legalApprovalRef } : {}),
+                  ...(settlementTypeSelection === 'DECEASED_CLAIM' && specialInterestRule ? { specialInterestRule } : {}),
                 });
               }}
             >
@@ -987,12 +996,41 @@ export default function CustomerDepositsClient({
               </label>
               <label className="workspace-field">
                 <span>{copy.settlementType}</span>
-                <select name="settlementType" className="form-control" defaultValue="MATURITY">
+                <select
+                  name="settlementType"
+                  className="form-control"
+                  value={settlementTypeSelection}
+                  onChange={(e) => setSettlementTypeSelection(e.target.value as 'MATURITY' | 'PREMATURE_CLOSURE' | 'RENEWAL' | 'DECEASED_CLAIM')}
+                >
                   <option value="MATURITY">MATURITY</option>
                   <option value="PREMATURE_CLOSURE">PREMATURE_CLOSURE</option>
                   <option value="RENEWAL">RENEWAL</option>
+                  <option value="DECEASED_CLAIM">DECEASED_CLAIM</option>
                 </select>
               </label>
+              {settlementTypeSelection === 'DECEASED_CLAIM' && (
+                <>
+                  <label className="workspace-field">
+                    <span>{copy.customerClaimantNameLabel}</span>
+                    <input name="claimantName" className="form-control" minLength={2} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerClaimantRelationLabel}</span>
+                    <input name="claimantRelation" className="form-control" minLength={2} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerLegalApprovalRefLabel}</span>
+                    <input name="legalApprovalRef" className="form-control" />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerSpecialInterestRuleLabel}</span>
+                    <select name="specialInterestRule" className="form-control" defaultValue="CONTRACTED_NO_PENALTY">
+                      <option value="CONTRACTED_NO_PENALTY">CONTRACTED_NO_PENALTY</option>
+                      <option value="ELAPSED_NO_PENALTY">ELAPSED_NO_PENALTY</option>
+                    </select>
+                  </label>
+                </>
+              )}
               <label className="workspace-field">
                 <span>{copy.opsRequestRef}</span>
                 <input name="requestKey" className="form-control" required />
