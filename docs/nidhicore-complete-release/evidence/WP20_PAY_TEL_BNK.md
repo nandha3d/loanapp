@@ -16,3 +16,7 @@
 - `npm.cmd run test:ci`: `6/6` journal tests passed
 - `npm.cmd run test:ci:nidhi-wp20` (fresh MariaDB `127.0.0.1:3307/nidhi_sandbox_wp20_main`, 21 migrations): `3/3` passed
 - Regression (`127.0.0.1:3307`): `test:ci:nidhi` `20/20` passed
+
+## WP25 status
+
+The migrated WP20 suite passed three tests. Cash-transfer and offline-exception reads enforce the branch, and the offline case test checks resolution fields and replay. The rendered browser run captured teller reopen and statement import. Agent handover, vault posting and complete bank reconciliation still require rendered and ledger evidence. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

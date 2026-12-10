@@ -1,31 +1,47 @@
-# NidhiCore Finance — Isolated Sandbox Deployment Runbook
+# NidhiCore Finance hosted demo runbook
 
-## Target Environment
-- **Hostinger VPS ID:** `1731573` (`srv1731573.hstgr.cloud`)
-- **Public IPv4:** `187.127.177.121`
-- **OS Template:** Ubuntu 24.04 (`KVM 1`, `4 GB RAM`, `51.2 GB Disk`)
-- **Branch:** `integration/nidhi-v4-customer-product` (`Dockerfile`, `docker-compose.hosted-demo.yml`, `deploy/Caddyfile.hosted-demo`)
+The target is Hostinger VPS 1731573 and `https://nidhi.zolofunds.com`. Obtain explicit owner approval before changing the VPS, its Nginx configuration or DNS. Apply only to a release commit that passes [the release gates](FINAL_GO_NO_GO.md).
 
-## Sandbox Isolation & Security Controls (Mandatory)
-- `NIDHI_EDITION=nidhi`
-- `NIDHI_RUNTIME_MODE=sandbox`
-- `NIDHI_HOST_PROFILE=hosted_demo`
-- `NIDHI_DB_ALLOWLIST=nidhi_sandbox_`
-- `NIDHI_CUSTOMER_UI_ENABLED=true`
-- `productionExecutionDisabled: true` (real-money adapters, external bank payouts, and `/api/cron/*` remain fail-closed)
+## Prepare a side-by-side deployment
 
-## Deployment Steps (Run on VPS After Explicit Approval)
-1. Clone `https://github.com/nandha3d/loanapp.git` (`integration/nidhi-v4-customer-product`) to `/opt/nidhicore-demo`.
-2. Generate high-entropy secrets in `/opt/nidhicore-demo/.env.hosted-demo` (`AUTH_SECRET`, `NIDHI_SANDBOX_TOKEN_SECRET`, `NIDHI_HEALTH_TOKEN`, MariaDB root/app password, `NIDHI_ALLOWED_HOST`, `NIDHI_ALLOWED_ORIGIN`).
-3. Build & start containers:
-   `docker compose -f docker-compose.hosted-demo.yml --env-file .env.hosted-demo up -d --build`
-4. Apply the 21 additive Prisma migrations on the isolated `nidhi_sandbox_hosted` schema and seed deterministic demo data:
-   `docker compose -f docker-compose.hosted-demo.yml exec app npm run nidhi:seed-hosted-demo -- --reset`
-5. Generate individual expiring client invite links / demo credentials:
-   `docker compose -f docker-compose.hosted-demo.yml exec app npm run nidhi:invite-hosted-demo`
-6. Verify `/api/health` (with `x-nidhi-health-token`), `/nidhi/login`, `/nidhi/app`, `/nidhi/member/login`, and confirm fail-closed `404`/`403` on non-Nidhi/engineering routes.
+- Check that loopback port 3100 is free and record the health of the existing ZoloFunds site, Nginx configuration and database. Use checkout directory `/opt/nidhicore-demo`, Compose project `nidhicore-demo` and a dedicated MySQL volume. The `db` service has no host port. The `app` service binds `127.0.0.1:3100`.
+- Protect `.env.hosted-demo` with owner-only permissions. Set `NIDHI_TENANT_ID`, `NIDHI_HOSTED_ORIGIN=https://nidhi.zolofunds.com`, `NIDHI_DEMO_MODE=read_only`, `NIDHI_DB_NAME=nidhi_sandbox_hosted`, `NIDHI_DB_USER`, `NIDHI_DB_PASSWORD`, `NIDHI_DB_ROOT_PASSWORD`, `AUTH_SECRET`, `MOBILE_JWT_SECRET`, `PII_ENCRYPTION_KEY` and `NIDHI_HEALTH_TOKEN`. Set `NIDHI_SANDBOX_LEDGER_MATRIX_SHA256` to the independently reviewed synthetic matrix digest before seeding. Generate independent secrets and use URL-safe characters for the database password because Compose inserts it into `DATABASE_URL`. Compose supplies the sandbox edition, exact origin aliases and database host allowlist.
+- Check out the approved release SHA. The bootstrap verifies the pinned baseline SHA-256, applies the 21 Nidhi SQL migrations and checks Prisma drift and ledger triggers. The full legacy `prisma migrate deploy` chain failed on pristine MySQL 8.4.4 at `20260926000000_scope_premium_gl_journals`. The dedicated bootstrap requires an empty Nidhi schema. Existing schema upgrades need a reviewed migration sequence and a verified backup.
 
-## Rollback Procedure
-1. Tag previous image before every deploy (`docker tag nidhicore-demo:latest nidhicore-demo:rollback`).
-2. Take pre-deploy MariaDB dump (`mysqldump nidhi_sandbox_hosted > backup-predeploy.sql`).
-3. On regression: `docker compose -f docker-compose.hosted-demo.yml stop app`, re-tag `rollback`, restore SQL dump if needed, and restart `app`.
+```bash
+cd /opt/nidhicore-demo
+umask 077
+mkdir -p .ops
+git show 0c1a856961597d55fd136bc0b8cdef707f36ddd5:prisma/schema.prisma > .ops/nidhi-baseline.prisma
+set -a
+. ./.env.hosted-demo
+set +a
+dc() { docker compose --project-name nidhicore-demo --env-file .env.hosted-demo -f docker-compose.vps-nginx.yml "$@"; }
+dc --profile ops build app ops
+dc up -d --wait db
+dc --profile ops run --rm -T \
+  -v "$PWD/.ops/nidhi-baseline.prisma:/nidhi-baseline.prisma:ro" ops \
+  ./node_modules/.bin/tsx scripts/bootstrap-nidhi-hosted-schema.ts \
+  --baseline=/nidhi-baseline.prisma --confirm-tenant="$NIDHI_TENANT_ID"
+
+# Seed synthetic fixtures before the app starts. This setting affects only the ops process.
+dc --profile ops run --rm -T -e NIDHI_DEMO_MODE=interactive ops npm run nidhi:seed-hosted-demo
+dc up -d --wait app
+dc exec -T app node -e 'fetch("http://127.0.0.1:3000/api/health",{headers:{"x-nidhi-health-token":process.env.NIDHI_HEALTH_TOKEN}}).then(async r=>{if(!r.ok)process.exit(1);console.log(await r.json())})'
+```
+
+For a destructive refresh of a disposable demo, stop only the Nidhi app and validate an independent backup. The seed reset requires `--reset --confirm-tenant="$NIDHI_TENANT_ID"`. It refuses mismatched confirmation and schemas with additional tenants. Keep the existing ZoloFunds project and its volumes out of these commands.
+
+## Verify Nginx, HTTPS and access
+
+After owner approval, add only [the Nidhi vhost](../../../deploy/nginx.nidhi.zolofunds.com.conf), validate with `nginx -t` and configure a publicly trusted certificate for the Nidhi hostname. Redirect HTTP to HTTPS. Preserve the existing sites and verify that ZoloFunds stays healthy after reload.
+
+- Verify the public TLS certificate, HTTPS redirect, read-only profile and `productionExecutionDisabled: true` health response using the private health token. Confirm anonymous access cannot inspect health or staff data. Check `/nidhi/login`, `/nidhi/member/login` and denied engineering, posting, cron and webhook routes.
+- Perform signed-in staff and member read-only checks and record denied mutation responses. Issue named access using [the credentials guide](DEMO_CREDENTIALS_GUIDE.md).
+- Enable interactive mode only after written acceptance for the synthetic sandbox. Keep live financial execution disabled. The separate member loan collection flag stays off until the simulated channel is accepted.
+
+## Recovery and rollback
+
+Record the last approved image digest and compatible configuration. Quiesce the Nidhi app before the backup. Encrypt the backup and verify its SHA-256. Restore into a disposable schema and compare the independent ledger and trigger fingerprints. See [the defect register](WP25_FINAL_DEFECT_REGISTER.md) for the local drill.
+
+On rollback, stop only the Nidhi app. Restore into a fresh isolated schema if data rollback is required. Verify ledger totals, checksums, access and read-only HTTPS before switching the app to the validated backup. Record actual RPO and RTO, cutover times and proof that ZoloFunds stayed healthy.

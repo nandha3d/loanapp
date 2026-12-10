@@ -40,3 +40,7 @@
 - `npm.cmd run test:ci:nidhi` (`tests/e2e-business/nidhiLedger.test.ts` on `nidhi_sandbox_wp17_ledger`): **PASS** (`20/20`)
 - `npm.cmd run test:ci:nidhi-dev2` (`tests/e2e-business/nidhiDeveloper2.test.ts` on `nidhi_sandbox_wp17_dev2`): **PASS** (`1/1`)
 - `npm.cmd run test:ci:nidhi-browser` (`tests/e2e-business/nidhiBrowserApi.test.ts` on `nidhi_sandbox_wp17_browser`): **PASS** (`1/1`)
+
+## WP25 status
+
+The migrated WP17 suite passed five tests covering share refunds, transmission, redemption and a deceased fixed deposit claim. The extra rendered share, nominee and deceased-claim journeys remain open. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

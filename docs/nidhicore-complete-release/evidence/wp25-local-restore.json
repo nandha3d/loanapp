@@ -1,0 +1,21 @@
+{
+  "status": "VERIFIED_ISOLATED_RESTORE",
+  "mysqlVersion": "8.4.4",
+  "snapshotUtc": "2026-12-10T14:34:09.311683+00:00",
+  "sourceSchema": "nidhi_sandbox_wp25_8393_browser",
+  "restoreSchema": "nidhi_sandbox_wp25_8393_restore_final",
+  "backupBytes": 574032,
+  "backupSha256": "6e7f3a263bae6fda5e85999b94d4a8230b172ccbd61c0d5bdae427c841d6f2d9",
+  "sourceLedgerSha256": "3e8be1329738f8e84396b12ac48ef9c110fb8554d3a8bc46c8e3b93108338d2e",
+  "restoredLedgerSha256": "3e8be1329738f8e84396b12ac48ef9c110fb8554d3a8bc46c8e3b93108338d2e",
+  "restoredRowCounts": {
+    "nidhi_financial_events": 13,
+    "journal_entries": 13,
+    "journal_lines": 32,
+    "bank_statement_lines": 8,
+    "nidhi_collection_receipts": 4,
+    "nidhi_collection_receipt_items": 4
+  },
+  "rpoMs": 4918,
+  "rtoMs": 12097
+}

@@ -40,3 +40,7 @@
 - `US-ORG-004` (`AC-ORG-004-02` remains `Partial`): `evaluateBranchAuthorityLimit` proves versioned limit evaluation and over-limit approval routing in unit/MySQL tests, while automatic interception across every downstream financial origination endpoint is deferred to WP18–WP20 product wiring.
 - `US-SEC-004` (`AC-SEC-004-01` remains `Partial`): `evaluateApprovalRuleVersion` provides fail-closed versioned rule checks in tests, while `commandRules` in `lib/nidhi/policy.ts` are code-versioned rather than stored as a dynamic DB rule matrix per action/amount/branch tier.
 - `US-MEM-005` (`AC-MEM-005-01`, `AC-MEM-005-02` remain `Partial`): Nominee multi-row revisions, split/minor validation, prior-version retention, and Maker-Checker verification work end-to-end, while the UI captures `evidenceHash` rather than multipart binary document upload and member-initiated portal authentication belongs to WP23 (`PORT`).
+
+## WP25 status
+
+The migrated WP16 suite passed its four tests. The handover case expects the original requester ID to change and fails the original acceptance requirement for immutable creator attribution. Universal over-limit interception, approved command-rule versions and upload of actual nominee evidence remain open. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

@@ -15,3 +15,7 @@
 - `npm.cmd run test:calc`: `185/185` passed
 - `npm.cmd run test:ci`: `6/6` journal tests passed
 - `npm.cmd run test:ci:nidhi-wp21` (fresh MariaDB `127.0.0.1:3307/nidhi_sandbox_wp21_main`, 21 migrations): `2/2` passed
+
+## WP25 status
+
+The migrated WP21 suite passed two tests. Current business-date scheduled classification now derives days past due from scoped instalments. Historical statements, provisioning, recovery settlement and write-off still require criterion-level reconciliation evidence. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

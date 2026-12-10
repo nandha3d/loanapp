@@ -44,3 +44,7 @@
 - `AC-INT-001-01` remains `Partial` until external CA/CS signature is recorded on the worked deposit vectors (`pending CA/CS signature`).
 - `AC-INT-002-02` remains `Partial`: final-instalment rounding absorption passes in `tests/nidhiWp15GlInt.test.ts` and `tests/nidhiGateE.test.ts`; versioned loan rescheduling history UI/workflow is deferred/documented if required beyond fixed-schedule secured lending.
 - Browser E2E checks exercising the new WP15 accounting UI tabs (`Statements`, `Vouchers & Close`, `Calculation Trace`) will run alongside full customer lifecycle E2E in **WP24**.
+
+## WP25 status
+
+The migrated WP15 suite passed its four tests on MySQL 8.4.4. The standalone workflow, per-product GL mappings, complete financial statement reconciliation, versioned loan rescheduling and CA/CS acceptance still require evidence. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

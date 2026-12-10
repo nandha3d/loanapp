@@ -17,3 +17,7 @@
 - `npm.cmd run test:ci`: `6/6` journal tests passed
 - `npm.cmd run test:ci:nidhi-wp19` (fresh MariaDB `127.0.0.1:3307/nidhi_sandbox_wp19_main`, 21 migrations): `4/4` passed (`COL-001/002/004/005`, `COL-003`, `LON-005/006/007 & COL-006/007`)
 - Regression (`127.0.0.1:3307`): `test:ci:nidhi-wp18` passed, `test:ci:nidhi` `20/20` passed, `test:ci:nidhi-browser` `1/1` passed
+
+## WP25 status
+
+The migrated WP19 suite passed four tests for lending and custody controls. The closure certificate customer lookup is scoped by tenant, module and branch. Rendered custody, revaluation, foreclosure, disposal and release still need direct evidence. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

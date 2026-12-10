@@ -45,3 +45,7 @@
 ## Disclosure Notes
 
 - Synthetic deposit settlement tax treatment (`SYNTHETIC_NO_WITHHOLDING`) in `settlement.ts` remains subject to CA/CS sign-off (`pending CA/CS signature`), while periodic interest payouts use entity-level TDS computation (`computeEntityWithholdingInTx`).
+
+## WP25 status
+
+The migrated WP18 suite passed four tests covering schemes, retirement, certificates, lien and reschedule controls. Full rendered maturity, lien, settlement and RD rescheduling acceptance remains open. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

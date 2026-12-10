@@ -1,18 +1,29 @@
-# NidhiCore Finance — Client Demo Access & Role Matrix
+# NidhiCore Finance client demo credentials
 
-All demo accounts operate exclusively inside the isolated `hosted_demo` synthetic sandbox (`nidhi_sandbox_*`). No real-money execution or live customer PII is permitted.
+Issue access only to approved named recipients in the isolated synthetic sandbox. Confirm the username or member number belongs to the intended synthetic record. Share the login URL independently from any password or code. Keep CLI output out of shared logs, screenshots and evidence files.
 
-## Provisioning Individual Credentials (Zero Plaintext Secrets in Git)
-Run on the deployed sandbox container:
+## Staff access
+
+With the `dc` function from [the deployment runbook](DEPLOYMENT_RUNBOOK.md), issue an invitation for an existing named staff account. Use the shortest approved access window, between one and seven days. Assign `--viewer=1` for client preview. The CLI returns the reset URL, single-use code and expiry. Hosted staff authentication requires a current named access assignment.
+
 ```bash
-npm run nidhi:seed-hosted-demo -- --reset
-npm run nidhi:invite-hosted-demo
+dc --profile ops run --rm -T ops npm run nidhi:invite-hosted-demo -- --username=approved.demo.user --days=2 --viewer=1
 ```
 
-## Synthetic Demo Roles
-| Role | Route | Authority | Intended Demo Flow |
-|---|---|---|---|
-| Superadmin Checker | `/nidhi/login` -> `/nidhi/app` | `checker` (`BR-HO`, `BR-WEST`) | Approve policies, terms, sanctions, disbursements, FD/RD/share actions, day close, reconciliations, OTS/write-off |
-| Branch Admin Maker | `/nidhi/login` -> `/nidhi/app` | `maker` (`BR-HO`) | Intake members, KYC, gold/property appraisal, share apps, deposit quotes, collections, teller receipts |
-| Demo Read-Only Auditor | `/nidhi/login` -> `/nidhi/app` | `read_only_viewer` | Inspect registers, watermarked CSV exports, quotes (`NIDHI_SAFE_READ_POST_ACTIONS`), all writes denied (`403`) |
-| Member Self-Service (`PORT`) | `/nidhi/member/login` -> `/nidhi/member` | Scoped Member | View own deposits/savings/loans, submit service requests, sandbox payments & grievances |
+Recipients enter the one-time code on the reset page, set a password and sign in to `/nidhi/login`. Operators reissue lost or expired credentials. Existing authenticator enrollment remains required at sign-in when configured. Approve maker, checker and teller authority independently before interactive use.
+
+## Member access
+
+```bash
+dc --profile ops run --rm -T ops npm run nidhi:invite-hosted-demo -- --member-number=MEM-SYNTHETIC --days=2
+```
+
+The recipient signs in at `/nidhi/member/login` with the member number and the expiring access code. Reissuing the code revokes sessions tied to the old code. To revoke the credential and all associated sessions, run the same member command with `--revoke`.
+
+| User | Access during read-only preview |
+|---|---|
+| Named staff viewer | Branch-scoped registers, dashboards and watermarked exports |
+| Named staff maker or checker | Read-only preview while the hosted profile stays read-only |
+| Synthetic member | Own accounts, request history and payment history |
+
+Client credentials remain pending owner authorization and release acceptance.

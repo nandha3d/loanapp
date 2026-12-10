@@ -13,3 +13,7 @@
 - `npm.cmd run test:calc`: `185/185` passed
 - `npm.cmd run test:ci`: `6/6` journal tests passed
 - `npm.cmd run test:ci:nidhi-wp23` (fresh MariaDB `127.0.0.1:3307/nidhi_sandbox_wp23_main`, 21 migrations): `3/3` passed
+
+## WP25 status
+
+The former member-number and phone login and unconditional sandbox confirmations were withdrawn. WP25 requires an expiring code, tests member scoping and replay on migrated MySQL, and posts only enabled simulated loan collections through canonical staff reconciliation. Member statements, staff savings workflows, grievance escalation and native mobile acceptance remain open. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).

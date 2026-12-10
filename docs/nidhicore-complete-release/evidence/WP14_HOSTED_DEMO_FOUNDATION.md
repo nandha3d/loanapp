@@ -55,3 +55,7 @@
 - `AC-PLT-001-01` verified in automated tests and seed/invite CLI (`Pass`).
 - `AC-PLT-001-02` (live Hostinger VPS deployment, Docker image build, TLS certificate validation, and rollback drill) remains `Partial` until **WP24**.
 - `US-SEC-001` (hosted role-assignment approval workflow), `US-SEC-002` (mandatory MFA enforcement + login throttling E2E), `US-SEC-003` (comprehensive cross-branch guessed-ID negative E2E across all endpoints + CSV filter parity in **WP21**), `US-SEC-006` (pending-task reassignment workflow + live session revocation E2E), `US-AUD-001` (explicit `correlationId` + audit explorer UI), `US-AUD-002` (periodic access-review campaign/certification report), `US-PLT-005` (automated RPO/RTO backup/restore drill), and `US-PLT-006` (telemetry/mismatch alerting) remain tracked across **WP16**, **WP21**, **WP22**, and **WP24**.
+
+## WP25 status
+
+The side-by-side VPS path uses the ops service, a pinned Nidhi database bootstrap, read-only by default and an authenticated health probe. Local HTTPS accepted a single-use named staff invitation and denied authenticated staff profile mutation in read-only mode. Mandatory privileged MFA, full staff mutation coverage, public TLS, rollback and owner authorization remain open. [Current defect register](WP25_FINAL_DEFECT_REGISTER.md) · [Acceptance matrix](REQUIREMENT_COMPLETION_MATRIX.md).
