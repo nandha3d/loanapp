@@ -72,8 +72,12 @@ async function readCredential(tenantId: string, memberId: string) {
     select: { value: true },
   });
   if (!row) return null;
-  const credential = credentialSchema.parse(JSON.parse(row.value));
-  return Date.parse(credential.expiresAt) > Date.now() ? credential : null;
+  try {
+    const credential = credentialSchema.parse(JSON.parse(row.value));
+    return Date.parse(credential.expiresAt) > Date.now() ? credential : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function enrollMemberPortalCredential(tenantId: string, memberNumber: string, expiresAt: Date) {

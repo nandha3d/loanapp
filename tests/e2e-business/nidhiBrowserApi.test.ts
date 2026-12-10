@@ -48,6 +48,8 @@ import {
 } from '../../lib/nidhi/edition';
 import { MEMBER_COOKIE_NAME, enrollMemberPortalCredential } from '../../lib/nidhi/memberPortalAuth';
 import { initiateMemberSandboxPayment, MEMBER_SANDBOX_PAYMENT_FLAG } from '../../lib/nidhi/memberPortalPayments';
+import { issueNidhiRecoveryTokenInTx } from '../../lib/nidhi/authRecovery';
+import { setNidhiDemoAccessExpiryInTx } from '../../lib/nidhi/authority';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
 import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
@@ -3099,6 +3101,9 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         assert.equal(legacyLogin.status(), 400);
         assert.equal((await hosted.request.get(api)).status(), 401);
         assert.equal((await gotoStable(memberPage, hostedOrigin + NIDHI_MEMBER_PORTAL_LOGIN_PATH))?.status(), 200);
+        await memberPage.waitForSelector('form[data-hydrated="1"]');
+        assert.equal(await memberPage.locator('form').getAttribute('method'), 'post');
+        assert.equal(await memberPage.locator('#nidhi-member-access-code').getAttribute('name'), null);
         const portalCopy = (await import('../../lib/i18n')).getDictionarySync('en').nidhi;
         await memberPage.getByLabel(portalCopy.memberNumberLabel).fill(member.memberNumber);
         await memberPage.getByLabel(portalCopy.memberAccessCodeLabel).fill(enrolled.accessCode);
@@ -3129,10 +3134,44 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
             assert.equal((await denied.json()).error, 'NIDHI_DEMO_READ_ONLY');
           }
         }
-        if (evidenceDir) await memberPage.screenshot({ path: join(evidenceDir, `hosted-member-${demoMode}-390.png`), animations: 'disabled' });
+        if (evidenceDir) {
+          await memberPage.screenshot({
+            path: join(evidenceDir, `hosted-member-${demoMode}-390.png`), animations: 'disabled',
+            style: 'nextjs-portal { display: none; }',
+          });
+        }
         const loggedOut = await hosted.request.post(api, { headers, data: { command: 'logout' } });
         assert.equal(loggedOut.status(), 200);
         assert.equal((await hosted.request.get(api, { headers: { cookie: `${MEMBER_COOKIE_NAME}=${cookie.value}` } })).status(), 401);
+        if (demoMode === 'read_only') {
+          const invite = await prisma.$transaction(async (tx) => {
+            const userId = 'e2e-checker-user';
+            await setNidhiDemoAccessExpiryInTx(tx, tenantId, userId, new Date(Date.now() + 30 * 60_000));
+            return issueNidhiRecoveryTokenInTx(tx, { tenantId, userId, kind: 'invite', ttlMinutes: 5, issuedBy: null });
+          });
+          const hostedPassword = 'SyntheticHostedWp25Pass#2026';
+          const resetData = { command: 'completeReset', identifier: 'e2e_checker', code: invite.code, newPassword: hostedPassword };
+          const resetUrl = hostedOrigin + NIDHI_AUTH_RESET_COMMAND_PATH;
+          assert.equal((await hosted.request.post(resetUrl, { headers, data: resetData })).status(), 200);
+          assert.equal((await hosted.request.post(resetUrl, { headers, data: resetData })).status(), 400);
+          await gotoStable(memberPage, hostedOrigin + '/nidhi/login');
+          await memberPage.waitForSelector('form[data-hydrated="1"]');
+          await memberPage.fill('#nidhi-username', 'e2e_checker');
+          await memberPage.fill('#nidhi-password', hostedPassword);
+          await memberPage.fill('#nidhi-code', generateSync({ secret: syntheticSecret }));
+          await Promise.all([
+            memberPage.waitForURL(hostedOrigin + NIDHI_CUSTOMER_APP_PATH, { timeout: 60_000 }),
+            memberPage.click('button[type="submit"]'),
+          ]);
+          const staffWorkspace = await hosted.request.get(hostedOrigin + NIDHI_CUSTOMER_CONTEXT_PATH);
+          assert.equal(staffWorkspace.status(), 200);
+          assert.equal((await staffWorkspace.json()).data.isReadOnlyViewer, true);
+          const profileMutation = await hosted.request.post(hostedOrigin + NIDHI_CUSTOMER_PROFILE_API_PATH, {
+            headers, data: { command: 'changePassword', currentPassword: hostedPassword, newPassword: passwordPlain },
+          });
+          assert.equal(profileMutation.status(), 403);
+          assert.equal((await profileMutation.json()).error, 'NIDHI_DEMO_READ_ONLY');
+        }
       } finally {
         await hosted.close();
         await stopHosted();

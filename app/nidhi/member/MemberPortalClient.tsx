@@ -43,11 +43,15 @@ export default function MemberPortalClient({
   const [notice, setNotice] = useState<{ error: boolean; message: string } | null>(null);
   const [paymentRef, setPaymentRef] = useState<string | null>(null);
   const payableLoans = data.loans.filter(({ status }) => ['active', 'overdue'].includes(status));
+  const accountLabel = copy.customerTargetAccountLabel;
+  const typeLabel = copy.collectionTargetTypeLabel;
+  const amountLabel = copy.memberAccountAmountLabel;
+  const statusLabel = copy.statusLabel;
 
   const metrics: MetricItem[] = [
     { id: 'deposits', label: copy.deposits, value: String(data.deposits.length), icon: 'savings' },
     { id: 'loans', label: copy.securedLoansWorkbench, value: String(data.loans.length), icon: 'account_balance_wallet' },
-    { id: 'savings', label: 'Savings', value: String(data.savingsAccounts.length), icon: 'account_balance' },
+    { id: 'savings', label: copy.memberSavingsLabel, value: String(data.savingsAccounts.length), icon: 'account_balance' },
     { id: 'requests', label: copy.memberServiceRequestAction, value: String(data.serviceRequests.length), icon: 'assignment' },
   ];
 
@@ -128,7 +132,7 @@ export default function MemberPortalClient({
       <PageHeader
         as="h1"
         title={`${copy.memberPortalTitle} · ${data.member.memberNumber}`}
-        subtitle={`${data.member.name} (${data.member.membershipStatus}) · As of ${data.asOf.slice(0, 10)}`}
+        subtitle={`${data.member.name} · ${copy.uiAsOfLabel} ${data.asOf.slice(0, 10)}`}
         actions={
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void handleLogout()}>
             {copy.memberLogoutAction}
@@ -148,35 +152,35 @@ export default function MemberPortalClient({
             <table className="table">
               <thead>
                 <tr>
-                  <th>Account</th>
-                  <th>Type</th>
-                  <th>Amount / Outstanding</th>
-                  <th>Status</th>
+                  <th scope="col">{accountLabel}</th>
+                  <th scope="col">{typeLabel}</th>
+                  <th scope="col">{amountLabel}</th>
+                  <th scope="col">{statusLabel}</th>
                 </tr>
               </thead>
               <tbody>
                 {data.deposits.map((d) => (
                   <tr key={d.id}>
-                    <td><code>{d.accountNumber}</code></td>
-                    <td>{d.kind}</td>
-                    <td>{d.contractedAmount}</td>
-                    <td>{d.status}</td>
+                    <td data-label={accountLabel}><code>{d.accountNumber}</code></td>
+                    <td data-label={typeLabel}>{d.kind}</td>
+                    <td data-label={amountLabel}>{d.contractedAmount}</td>
+                    <td data-label={statusLabel}>{d.status}</td>
                   </tr>
                 ))}
                 {data.savingsAccounts.map((s) => (
                   <tr key={s.accountNumber}>
-                    <td><code>{s.accountNumber}</code></td>
-                    <td>SAVINGS</td>
-                    <td>{s.availableBalance}</td>
-                    <td>{s.status}</td>
+                    <td data-label={accountLabel}><code>{s.accountNumber}</code></td>
+                    <td data-label={typeLabel}>{copy.memberSavingsLabel}</td>
+                    <td data-label={amountLabel}>{s.availableBalance}</td>
+                    <td data-label={statusLabel}>{s.status}</td>
                   </tr>
                 ))}
                 {data.loans.map((l) => (
                   <tr key={l.id}>
-                    <td><code>{l.loanCode}</code></td>
-                    <td>LOAN</td>
-                    <td>{l.outstanding}</td>
-                    <td>{l.status}</td>
+                    <td data-label={accountLabel}><code>{l.loanCode}</code></td>
+                    <td data-label={typeLabel}>{copy.securedLoansWorkbench}</td>
+                    <td data-label={amountLabel}>{l.outstanding}</td>
+                    <td data-label={statusLabel}>{l.status}</td>
                   </tr>
                 ))}
               </tbody>
@@ -188,7 +192,7 @@ export default function MemberPortalClient({
           <div className="card-header">
             <h2>{copy.memberServiceRequestAction} &amp; {copy.memberGrievanceAction}</h2>
           </div>
-          <form className="workspace-form-grid" onSubmit={handleRequest}>
+          <form method="post" className="workspace-form-grid" onSubmit={handleRequest}>
             <label className="workspace-field">
               <span>Request Ref</span>
               <input name="requestId" className="form-control" required placeholder="REQ-MEM-01" />
@@ -211,7 +215,7 @@ export default function MemberPortalClient({
             </button>
           </form>
 
-          <form className="workspace-form-grid" onSubmit={handleGrievance}>
+          <form method="post" className="workspace-form-grid" onSubmit={handleGrievance}>
             <label className="workspace-field">
               <span>Case Ref</span>
               <input name="caseId" className="form-control" required placeholder="GRV-MEM-01" />
@@ -239,7 +243,7 @@ export default function MemberPortalClient({
         <section className="card workspace-panel">
           <div className="card-header"><h2>{copy.memberSandboxPayments}</h2></div>
           {paymentsAllowed && payableLoans.length > 0 && (
-            <form className="workspace-form-grid" onSubmit={handlePayment}>
+            <form method="post" className="workspace-form-grid" onSubmit={handlePayment}>
               <label className="workspace-field">
                 <span>{copy.customerTargetAccountLabel}</span>
                 <select name="targetRef" className="form-control" required>

@@ -784,6 +784,8 @@ export const te = {
     memberNumberLabel: 'సభ్యుల సంఖ్య',
     memberPhoneLabel: 'నమోదిత మొబైల్ నంబర్',
     memberAccessCodeLabel: 'సభ్యుని ప్రవేశ కోడ్',
+    memberSavingsLabel: 'పొదుపు',
+    memberAccountAmountLabel: 'మొత్తం లేదా నిల్వ',
     memberLoginFailed: 'సభ్యుని సంఖ్య లేదా ప్రవేశ కోడ్ తప్పు.',
     memberLoginRateLimited: 'చాలా ఎక్కువ ప్రయత్నాలు జరిగాయి. కొన్ని నిమిషాల తర్వాత మళ్లీ ప్రయత్నించండి.',
     memberSandboxPayments: 'అనుకరణ రుణ చెల్లింపులు',

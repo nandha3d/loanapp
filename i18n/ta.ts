@@ -784,6 +784,8 @@ export const ta = {
     memberNumberLabel: 'உறுப்பினர் எண்',
     memberPhoneLabel: 'பதிவு செய்யப்பட்ட கைபேசி எண்',
     memberAccessCodeLabel: 'உறுப்பினர் அணுகல் குறியீடு',
+    memberSavingsLabel: 'சேமிப்பு',
+    memberAccountAmountLabel: 'தொகை அல்லது இருப்பு',
     memberLoginFailed: 'உறுப்பினர் எண் அல்லது அணுகல் குறியீடு தவறானது.',
     memberLoginRateLimited: 'பல முறை முயற்சி செய்துள்ளீர்கள். சில நிமிடங்கள் கழித்து மீண்டும் முயற்சிக்கவும்.',
     memberSandboxPayments: 'உருவகப்படுத்தப்பட்ட கடன் செலுத்தல்கள்',

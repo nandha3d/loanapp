@@ -784,6 +784,8 @@ export const ml = {
     memberNumberLabel: 'അംഗത്വ നമ്പർ',
     memberPhoneLabel: 'രജിസ്റ്റർ ചെയ്ത മൊബൈൽ നമ്പർ',
     memberAccessCodeLabel: 'അംഗത്തിന്റെ പ്രവേശന കോഡ്',
+    memberSavingsLabel: 'സമ്പാദ്യം',
+    memberAccountAmountLabel: 'തുക അല്ലെങ്കിൽ ബാലൻസ്',
     memberLoginFailed: 'അംഗ നമ്പറോ പ്രവേശന കോഡോ തെറ്റാണ്.',
     memberLoginRateLimited: 'വളരെയധികം ശ്രമങ്ങൾ നടത്തി. കുറച്ച് മിനിറ്റുകൾക്കുശേഷം വീണ്ടും ശ്രമിക്കുക.',
     memberSandboxPayments: 'അനുകരണ വായ്പാ പേയ്‌മെന്റുകൾ',

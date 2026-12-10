@@ -196,8 +196,17 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
     assert.ok('counts' in job1);
     assert.equal(job1.counts.checked, 0);
     assert.equal(job1.evidenceHash.length, 64);
-    const maturity = await runBusinessDateScheduledJob(makerActor, { jobName: 'MATURITY_SCAN', businessDate: todayIso });
-    assert.equal(maturity.status, 'COMPLETED');
+    const maturityInput = { jobName: 'MATURITY_SCAN', businessDate: todayIso } as const;
+    const maturities = await Promise.allSettled([
+      runBusinessDateScheduledJob(makerActor, maturityInput),
+      runBusinessDateScheduledJob(makerActor, maturityInput),
+    ]);
+    const completed = maturities.flatMap((entry) => entry.status === 'fulfilled' ? [entry.value] : []);
+    assert.equal(completed.filter((run) => !run.replayed && run.status === 'COMPLETED').length, 1);
+    for (const result of maturities) {
+      if (result.status === 'rejected') assert.match(String(result.reason), /NIDHI_SCHEDULED_JOB_ALREADY_RUNNING/);
+    }
+    assert.equal((await runBusinessDateScheduledJob(makerActor, maturityInput)).replayed, true);
 
     const customer = await prisma.customer.create({
       data: { ...scope, name: 'Scheduled classification fixture', phone: '9999901220', address: 'Chennai', customerCode: 'WP25-REC-1' },

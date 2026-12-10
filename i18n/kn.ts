@@ -784,6 +784,8 @@ export const kn = {
     memberNumberLabel: 'ಸದಸ್ಯ ಸಂಖ್ಯೆ',
     memberPhoneLabel: 'ನೋಂದಾಯಿತ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ',
     memberAccessCodeLabel: 'ಸದಸ್ಯ ಪ್ರವೇಶ ಕೋಡ್',
+    memberSavingsLabel: 'ಉಳಿತಾಯ',
+    memberAccountAmountLabel: 'ಮೊತ್ತ ಅಥವಾ ಉಳಿಕೆ',
     memberLoginFailed: 'ಸದಸ್ಯ ಸಂಖ್ಯೆ ಅಥವಾ ಪ್ರವೇಶ ಕೋಡ್ ತಪ್ಪಾಗಿದೆ.',
     memberLoginRateLimited: 'ತುಂಬಾ ಪ್ರಯತ್ನಗಳಾಗಿವೆ. ಕೆಲವು ನಿಮಿಷಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
     memberSandboxPayments: 'ಅನುಕರಿಸಿದ ಸಾಲ ಪಾವತಿಗಳು',

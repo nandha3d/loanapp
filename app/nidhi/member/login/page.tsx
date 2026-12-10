@@ -3,6 +3,7 @@ import { getDictionary } from '@/lib/i18n';
 import { isNidhiCustomerWorkspaceEnabled } from '@/lib/features';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import MemberLoginForm from './MemberLoginForm';
+import styles from '../member.module.css';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,7 @@ export default async function NidhiMemberLoginPage() {
   const dict = await getDictionary(profile.tenantId);
 
   return (
-    <main className="nidhi-customer-shell" data-demo="true">
+    <main className={styles.login} data-demo="true">
       <div className="nidhi-customer-main">
         <section className="card workspace-panel">
           <div className="card-header">

@@ -784,6 +784,8 @@ export const en = {
     memberNumberLabel: 'Member Number',
     memberPhoneLabel: 'Registered Mobile Number',
     memberAccessCodeLabel: 'Member access code',
+    memberSavingsLabel: 'Savings',
+    memberAccountAmountLabel: 'Amount or balance',
     memberLoginFailed: 'Member number or access code is incorrect.',
     memberLoginRateLimited: 'Too many attempts. Try again in a few minutes.',
     memberSandboxPayments: 'Simulated loan payments',

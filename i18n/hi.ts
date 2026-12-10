@@ -784,6 +784,8 @@ export const hi = {
     memberNumberLabel: 'सदस्य संख्या',
     memberPhoneLabel: 'पंजीकृत मोबाइल नंबर',
     memberAccessCodeLabel: 'सदस्य पहुँच कोड',
+    memberSavingsLabel: 'बचत',
+    memberAccountAmountLabel: 'राशि या शेष',
     memberLoginFailed: 'सदस्य संख्या या पहुँच कोड गलत है।',
     memberLoginRateLimited: 'बहुत अधिक प्रयास हुए। कुछ मिनट बाद फिर से कोशिश करें।',
     memberSandboxPayments: 'सिमुलेटेड ऋण भुगतान',
