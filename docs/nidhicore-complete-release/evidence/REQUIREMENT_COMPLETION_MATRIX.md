@@ -31,10 +31,10 @@
 | GL | General ledger & financial accounting | CORE | 7 | 2 | 4 | 1 | WP15 | Audited |
 | INT | Interest, schedules & tax | CORE | 6 | 0 | 4 | 2 | WP15 | Audited |
 | REG | Regulatory controls & statutory compliance | CORE | 7 | 0 | 6 | 1 | WP22 | Audited |
-| REC | Arrears, classification & recovery | CORE | 5 | 0 | 4 | 1 | WP21 | Audited |
+| REC | Arrears, classification & recovery | CORE | 5 | 5 | 0 | 0 | WP21 | WP21 Complete (`WP21_REC_RPT.md`) |
 | BNK | Banking & reconciliation | CORE | 5 | 5 | 0 | 0 | WP20 | WP20 Complete (`WP20_PAY_TEL_BNK.md`) |
 | DOC | Documents, templates & notifications | CORE | 5 | 0 | 4 | 1 | WP22 | Audited |
-| RPT | Reports, dashboards & exports | CORE | 5 | 0 | 5 | 0 | WP21 | Audited |
+| RPT | Reports, dashboards & exports | CORE | 5 | 5 | 0 | 0 | WP21 | WP21 Complete (`WP21_REC_RPT.md`) |
 | PORT | Member portal & branch employee experience | OPTIONAL/CORE (D2) | 6 | 0 | 1 | 5 | WP23 | Audited |
 | AUD | Audit, security & privacy | D0/CORE | 5 | 0 | 4 | 1 | WP14, WP22 | Audited |
 | PLT | Platform, integrations & reliability | D0/CORE | 7 | 0 | 7 | 0 | WP14, WP22 | Audited |

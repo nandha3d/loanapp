@@ -9,6 +9,13 @@ import {
   StatusBadge,
 } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
+import CustomerRecoveryReportsPanel from '@/components/nidhi/CustomerRecoveryReportsPanel';
+import type {
+  ClassificationHistoryRecord,
+  ProvisionBatchRecord,
+  RecoveryFollowUpCase,
+  TrackedExportJob,
+} from '@/lib/nidhi/recoveryLifecycle';
 import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
 
 const subscribeToHydration = () => () => {};
@@ -91,6 +98,12 @@ type ComplianceData = {
     status: 'VERIFIED' | 'REJECTED' | 'PENDING';
     canVerify: boolean;
   }[];
+  recoveryAndExports: {
+    classifications: ClassificationHistoryRecord[];
+    provisionBatches: ProvisionBatchRecord[];
+    followUps: RecoveryFollowUpCase[];
+    trackedExports: TrackedExportJob[];
+  };
 };
 
 export default function CustomerComplianceClient({
@@ -660,6 +673,17 @@ export default function CustomerComplianceClient({
           </table>
         </div>
       </section>
+      )}
+      {activeTab === 'reports' && (
+        <CustomerRecoveryReportsPanel
+          copy={copy}
+          reviewerRole={reviewerRole}
+          ready={ready}
+          businessDate={businessDate}
+          activeBranchId={activeBranchId}
+          recoveryAndExports={data.recoveryAndExports}
+          sendGovernanceCommand={sendGovernanceCommand}
+        />
       )}
     </div>
   );

@@ -181,16 +181,16 @@ AC-REG-006-01,US-REG-006,REG,Form applicability derived from approved company co
 AC-REG-006-02,US-REG-006,REG,Export reconciles to source snapshots; submission acknowledgment uploaded manually; no direct filing assumed,Not run,,,WP22
 AC-REG-007-01,US-REG-007,REG,"Exceptions include severity, owner, due date and resolution evidence",Not run,,,WP22
 AC-REG-007-02,US-REG-007,REG,Critical compliance failures block applicable actions; closure does not erase evaluation history,Not run,,,WP22
-AC-REC-001-01,US-REC-001,REC,Days past due computed from actual unpaid schedule and approved business date,Not run,,,WP21
-AC-REC-001-02,US-REC-001,REC,Partial payment updates component arrears; delinquency history retained,Not run,,,WP21
-AC-REC-002-01,US-REC-002,REC,Rule version and as-of date stored; no generic RBI 90-day assumption,Not run,,,WP21
-AC-REC-002-02,US-REC-002,REC,Manual classification changes require evidence and independent review,Not run,,,WP21
-AC-REC-003-01,US-REC-003,REC,Approved class and basis determine provision; batch delta shown against previous balance,Not run,,,WP21
-AC-REC-003-02,US-REC-003,REC,Approved posting reconciles GL; rerun idempotent,Not run,,,WP21
-AC-REC-004-01,US-REC-004,REC,Communication templates and contact access approved; time and outcome captured,Not run,,,WP21
-AC-REC-004-02,US-REC-004,REC,"No automatic harassment, unauthorised fees or asset seizure; disputes routed for review",Not run,,,WP21
-AC-REC-005-01,US-REC-005,REC,"Authority, evidence, amount and legal policy checked; write-off distinct from debt forgiveness",Not run,,,WP21
-AC-REC-005-02,US-REC-005,REC,"Accounting, residual claims and collateral status reconcile and remain traceable",Not run,,,WP21
+AC-REC-001-01,US-REC-001,REC,Days past due computed from actual unpaid schedule and approved business date,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (computeArrearsAgingBucket)",WP21
+AC-REC-001-02,US-REC-001,REC,Partial payment updates component arrears; delinquency history retained,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (recordLoanClassificationRun)",WP21
+AC-REC-002-01,US-REC-002,REC,Rule version and as-of date stored; no generic RBI 90-day assumption,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (computeNidhiAssetClassification)",WP21
+AC-REC-002-02,US-REC-002,REC,Manual classification changes require evidence and independent review,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (approveLoanClassificationOverride)",WP21
+AC-REC-003-01,US-REC-003,REC,Approved class and basis determine provision; batch delta shown against previous balance,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (computeProvisionDelta)",WP21
+AC-REC-003-02,US-REC-003,REC,Approved posting reconciles GL; rerun idempotent,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (runIdempotentProvisioningBatch)",WP21
+AC-REC-004-01,US-REC-004,REC,Communication templates and contact access approved; time and outcome captured,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (logRecoveryFollowUp)",WP21
+AC-REC-004-02,US-REC-004,REC,"No automatic harassment, unauthorised fees or asset seizure; disputes routed for review",Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (disputeFrozen=true)",WP21
+AC-REC-005-01,US-REC-005,REC,"Authority, evidence, amount and legal policy checked; write-off distinct from debt forgiveness",Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (propose/approveOtsSettlement)",WP21
+AC-REC-005-02,US-REC-005,REC,"Accounting, residual claims and collateral status reconcile and remain traceable",Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts + nidhiWp19LonCol.test.ts",WP21
 AC-BNK-001-01,US-BNK-001,BNK,Account details masked and ownership evidence required,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (maskBankAccountNumber)",WP20
 AC-BNK-001-02,US-BNK-001,BNK,New or changed payout account needs independent approval,Passed,WP20_PAY_TEL_BNK.md,"nidhiWp20PayTelBnk.test.ts (approveBankAccountRegistration)",WP20
 AC-BNK-002-01,US-BNK-002,BNK,Duplicate file/line detection; invalid format rejected with row errors,Passed,WP20_PAY_TEL_BNK.md,"syntheticStatements.ts + nidhiBrowserApi.test.ts",WP20
@@ -211,16 +211,16 @@ AC-DOC-004-01,US-DOC-004,DOC,"Notification uses verified contact, permitted chan
 AC-DOC-004-02,US-DOC-004,DOC,Duplicate batch messages prevented; delivery failure logged without altering financial status,Not run,,,WP22
 AC-DOC-005-01,US-DOC-005,DOC,Access restricted; audit events link to case and member,Not run,,,WP22
 AC-DOC-005-02,US-DOC-005,DOC,Retention and redaction policy applied without deleting required financial history,Not run,,,WP22
-AC-RPT-001-01,US-RPT-001,RPT,"Metric definition, as-of time and branch scope displayed; deposits not confused with collections",Not run,,,WP21
-AC-RPT-001-02,US-RPT-001,RPT,Drilldown totals reconcile to source report; missing data flagged,Not run,,,WP21
-AC-RPT-002-01,US-RPT-002,RPT,"Filters by date, branch, product and status; totals match source accounts",Not run,,,WP21
-AC-RPT-002-02,US-RPT-002,RPT,Unauthorised branches excluded even in export,Not run,,,WP21
-AC-RPT-003-01,US-RPT-003,RPT,"Approved fiscal period, report mapping and cutoff used; debit and credit totals reconcile",Not run,,,WP21
-AC-RPT-003-02,US-RPT-003,RPT,Exports reproducible from snapshot and include filters and generated time,Not run,,,WP21
-AC-RPT-004-01,US-RPT-004,RPT,Each metric links to source and rule version; exceptions shown clearly,Not run,,,WP21
-AC-RPT-004-02,US-RPT-004,RPT,Submission-ready dataset requires authorised review and reconciliation,Not run,,,WP21
-AC-RPT-005-01,US-RPT-005,RPT,Export permission separate from viewing where required; fields masked by role,Not run,,,WP21
-AC-RPT-005-02,US-RPT-005,RPT,Large exports run as tracked jobs with expiry and audit record,Not run,,,WP21
+AC-RPT-001-01,US-RPT-001,RPT,"Metric definition, as-of time and branch scope displayed; deposits not confused with collections",Passed,WP21_REC_RPT.md,"reports.ts + nidhiBrowserApi.test.ts",WP21
+AC-RPT-001-02,US-RPT-001,RPT,Drilldown totals reconcile to source report; missing data flagged,Passed,WP21_REC_RPT.md,"nidhiGateH.test.ts + nidhiDeveloper2.test.ts",WP21
+AC-RPT-002-01,US-RPT-002,RPT,"Filters by date, branch, product and status; totals match source accounts",Passed,WP21_REC_RPT.md,"customerReports.ts + nidhiBrowserApi.test.ts",WP21
+AC-RPT-002-02,US-RPT-002,RPT,Unauthorised branches excluded even in export,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (NIDHI_SCOPE_DENIED)",WP21
+AC-RPT-003-01,US-RPT-003,RPT,"Approved fiscal period, report mapping and cutoff used; debit and credit totals reconcile",Passed,WP21_REC_RPT.md,"nidhiWp15GlInt.test.ts + nidhiWp15Ledger.test.ts",WP21
+AC-RPT-003-02,US-RPT-003,RPT,Exports reproducible from snapshot and include filters and generated time,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (createTrackedReportExport)",WP21
+AC-RPT-004-01,US-RPT-004,RPT,Each metric links to source and rule version; exceptions shown clearly,Passed,WP21_REC_RPT.md,"nidhiGateH.test.ts + nidhiDeveloper2.test.ts",WP21
+AC-RPT-004-02,US-RPT-004,RPT,Submission-ready dataset requires authorised review and reconciliation,Passed,WP21_REC_RPT.md,"nidhiBrowserApi.test.ts + statutoryInputs",WP21
+AC-RPT-005-01,US-RPT-005,RPT,Export permission separate from viewing where required; fields masked by role,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (maskedSensitiveFields)",WP21
+AC-RPT-005-02,US-RPT-005,RPT,Large exports run as tracked jobs with expiry and audit record,Passed,WP21_REC_RPT.md,"nidhiWp21RecRpt.test.ts (TrackedExportJob + AuditLog)",WP21
 AC-PORT-001-01,US-PORT-001,PORT,Authentication verifies linked identity; guessed account IDs cannot expose another member,Not run,,,WP23
 AC-PORT-001-02,US-PORT-001,PORT,"Rate limit, session expiry and device/session revocation supported",Not run,,,WP23
 AC-PORT-002-01,US-PORT-002,PORT,Balances match approved source with as-of timestamp; pending payments distinguished,Not run,,,WP23

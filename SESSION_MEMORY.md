@@ -479,3 +479,12 @@
 - **Verification**: Post-final-edit `typecheck` PASS (`0` errors); `i18n:check` PASS (`3,645` web keys); `test:nidhi-gates` PASS (`44/44`, including `nidhiWp20PayTelBnk.test.ts` `3/3`); `test:calc` PASS (`185/185`); `test:ci` PASS (`6/6` journal); migrated MariaDB `127.0.0.1:3307` suites PASS (`test:ci:nidhi-wp20` `3/3`, `test:ci:nidhi` `20/20`).
 - **Evidence & Traceability**: Created `docs/nidhicore-complete-release/evidence/WP20_PAY_TEL_BNK.md` and updated `acceptance-test-results.csv` (32 WP20 ACs), `completion-traceability.csv`, and `REQUIREMENT_COMPLETION_MATRIX.md`.
 - **Next**: Proceed to **WP21** (`REC`, `RPT` — `10` stories / `20` ACs).
+
+### 2026-12-10 — WP21 Recovery & Reporting (`REC`, `RPT` on `integration/nidhi-v4-customer-product`)
+- **Implemented**:
+  - Pure Rules (`lib/nidhi/recoveryProvisioningRules.ts`): `computeArrearsAgingBucket` (`CURRENT`, `1-30`, `31-60`, `61-90`, `90+`), `computeNidhiAssetClassification` (`STANDARD`..`LOSS` synthetic vectors `pending CA/CS signature`), `computeProvisionDelta` (`CHARGE`/`REVERSAL`/`NONE`), `recoveryFollowUpSchema`, `otsSettlementSchema`, `trackedExportSchema`, and `buildExportArtifactDigest`.
+  - Recovery & Export Engine (`lib/nidhi/recoveryLifecycle.ts`): `recordLoanClassificationRun` & Checker `approveLoanClassificationOverride`, idempotent `runIdempotentProvisioningBatch`, `logRecoveryFollowUp` with `disputeFrozen` routing, Maker-Checker `proposeOtsSettlement`/`approveOtsSettlement`, and branch-scoped `createTrackedReportExport` with role-based PII masking + expiry + `AuditLog`.
+  - API, V4.2 UI & 6-Locale i18n (`app/api/nidhi/customer/governance/route.ts`, `lib/nidhi/customerGovernance.ts`, `components/nidhi/CustomerRecoveryReportsPanel.tsx`, `app/nidhi/app/compliance/CustomerComplianceClient.tsx`, `i18n/{en,ta,hi,te,kn,ml}.ts`): wired 7 new governance commands and 10 new 6-locale keys (`3,655` web baseline).
+- **Verification**: Post-final-edit `typecheck` PASS (`0` errors); `i18n:check` PASS (`3,655` web keys); `test:nidhi-gates` PASS (`49/49`, including `nidhiWp21RecRpt.test.ts` `3/3`); `test:calc` PASS (`185/185`); `test:ci` PASS (`6/6` journal); migrated MariaDB `127.0.0.1:3307` `test:ci:nidhi-wp21` PASS (`2/2`).
+- **Evidence & Traceability**: Created `docs/nidhicore-complete-release/evidence/WP21_REC_RPT.md` and updated `acceptance-test-results.csv` (20 WP21 ACs), `completion-traceability.csv`, and `REQUIREMENT_COMPLETION_MATRIX.md`.
+- **Next**: Proceed to **WP22** (`REG`, `DOC`, `AUD`, `PLT` — `19` stories / `38` ACs).

@@ -6,6 +6,7 @@ import { computeCanonicalPayloadHash, findScopedNidhiReviewSubject, getNidhiOper
 import { envReviewerRole, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
 import { listCustomerPolicyDecisions, listCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { listRecoveryAndExportData } from '@/lib/nidhi/recoveryLifecycle';
 import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 
 export type GovernanceScopeActor = {
@@ -136,7 +137,10 @@ export async function getNidhiCustomerComplianceData(
     }
   }
 
+  const recoveryAndExports = await listRecoveryAndExportData(actor.tenantId);
+
   return {
+    recoveryAndExports,
     policyVersions: policyVersions.map((p) => ({
       id: p.id,
       versionCode: p.versionCode,

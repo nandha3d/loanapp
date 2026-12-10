@@ -276,7 +276,7 @@ export async function resolveOfflineCollectionException(
   const cleanId = z.string().trim().min(2).max(128).parse(input.exceptionId);
   const cleanNote = z.string().trim().min(3).max(255).parse(input.resolutionNote);
   return runNidhiLedgerTransaction(async (tx) => {
-    await lockSandboxLedger(tx, actor, input.decision === 'ACKNOWLEDGE_RETURN' ? 'make' : 'check');
+    await lockSandboxLedger(tx, actor, 'check');
     const key = `nidhi_off_exc:${cleanId}`;
     const row = await tx.appSetting.findUnique({
       where: { tenantId_key: { tenantId: actor.tenantId, key } },

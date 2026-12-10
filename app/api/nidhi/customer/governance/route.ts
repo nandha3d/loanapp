@@ -14,6 +14,16 @@ import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
+import {
+  approveLoanClassificationOverride,
+  approveOtsSettlement,
+  createTrackedReportExport,
+  logRecoveryFollowUp,
+  proposeOtsSettlement,
+  recordLoanClassificationRun,
+  runIdempotentProvisioningBatch,
+} from '@/lib/nidhi/recoveryLifecycle';
+import { otsSettlementSchema, recoveryFollowUpSchema, trackedExportSchema } from '@/lib/nidhi/recoveryProvisioningRules';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -85,6 +95,36 @@ const commandSchema = z.discriminatedUnion('command', [
     statutoryInputId: nidhiReference,
     evidenceHash: nidhiEvidenceHash,
   }).strict(),
+  z.object({
+    command: z.literal('classifyLoanAsset'),
+    loanId: nidhiReference,
+    asOfDate: z.iso.date(),
+    daysPastDue: z.number().int().min(0).max(5000),
+    overrideClass: z.enum(['STANDARD', 'SUB_STANDARD', 'DOUBTFUL_1', 'DOUBTFUL_2', 'DOUBTFUL_3', 'LOSS']).optional(),
+    overrideReason: z.string().trim().min(5).max(255).optional(),
+    evidenceHash: nidhiEvidenceHash.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('approveClassificationOverride'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('runProvisioningBatch'),
+    batchRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/),
+    businessDate: z.iso.date(),
+    entries: z.array(
+      z.object({
+        loanId: nidhiReference,
+        outstandingPrincipal: nidhiMoney,
+        provisionRatePct: nidhiMoney,
+        previousProvision: nidhiMoney,
+      }).strict(),
+    ).min(1),
+  }).strict(),
+  recoveryFollowUpSchema.extend({ command: z.literal('logRecoveryFollowUp') }).strict(),
+  otsSettlementSchema.extend({ command: z.literal('proposeOtsSettlement') }).strict(),
+  z.object({ command: z.literal('approveOtsSettlement'), approvalId: nidhiReference }).strict(),
+  trackedExportSchema.extend({ command: z.literal('createTrackedExport') }).strict(),
 ]);
 
 function withNoStore(res: Response) {
@@ -215,6 +255,40 @@ export async function POST(request: Request) {
       void _cmd;
       const created = await proposeNidhiStatutoryInput(result.staff, rest);
       return withNoStore(ok({ id: created.id, asOfDate: created.asOfDate.toISOString().slice(0, 10) }));
+    }
+    if (input.command === 'classifyLoanAsset') {
+      if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await recordLoanClassificationRun(result.staff, rest)));
+    }
+    if (input.command === 'approveClassificationOverride') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      return withNoStore(ok(await approveLoanClassificationOverride(result.staff, input.approvalId)));
+    }
+    if (input.command === 'runProvisioningBatch') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await runIdempotentProvisioningBatch(result.staff, rest)));
+    }
+    if (input.command === 'logRecoveryFollowUp') {
+      if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await logRecoveryFollowUp(result.staff, rest)));
+    }
+    if (input.command === 'proposeOtsSettlement') {
+      if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const { command: _cmd, ...rest } = input;
+      const app = await proposeOtsSettlement(result.staff, rest);
+      return withNoStore(ok({ approvalId: app.id, status: app.status }));
+    }
+    if (input.command === 'approveOtsSettlement') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      return withNoStore(ok(await approveOtsSettlement(result.staff, input.approvalId)));
+    }
+    if (input.command === 'createTrackedExport') {
+      if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await createTrackedReportExport(result.staff, rest)));
     }
     if (!(await getNidhiCustomerReportAuthority(result.staff)).company) {
       return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
