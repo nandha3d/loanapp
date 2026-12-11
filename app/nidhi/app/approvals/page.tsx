@@ -1,5 +1,6 @@
 import { getNidhiCustomerApprovalsData } from '@/lib/nidhi/customerGovernance';
 import { NIDHI_CUSTOMER_APPROVALS_PATH } from '@/lib/nidhi/edition';
+import { getUnifiedApprovalsInbox } from '@/lib/nidhi/workflowOrchestrator';
 import CustomerWorkspaceFrame, {
   CustomerDeniedView,
   loadCustomerWorkspaceContext,
@@ -19,7 +20,10 @@ export default async function NidhiCustomerApprovalsPage({
 
   const { dict, language, workspace, result } = ctx;
   const label = dict.nidhi;
-  const data = await getNidhiCustomerApprovalsData(result.staff, workspace.financialAuthority.reviewer);
+  const [data, unifiedInbox] = await Promise.all([
+    getNidhiCustomerApprovalsData(result.staff, workspace.financialAuthority.reviewer),
+    getUnifiedApprovalsInbox(result.staff),
+  ]);
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavApprovals} activePath={NIDHI_CUSTOMER_APPROVALS_PATH}>
@@ -34,6 +38,7 @@ export default async function NidhiCustomerApprovalsPage({
         activeBranchId={workspace.activeBranch.id}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
+        unifiedInbox={unifiedInbox}
       />
     </CustomerWorkspaceFrame>
   );

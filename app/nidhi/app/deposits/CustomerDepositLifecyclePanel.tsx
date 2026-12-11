@@ -181,7 +181,6 @@ export default function CustomerDepositLifecyclePanel({
                     toAccountId: String(fd.get('toAccountId') ?? ''),
                     referenceId: String(fd.get('referenceId') ?? '').trim(),
                     reason: String(fd.get('reason') ?? '').trim(),
-                    evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                   });
                 }}
               >
@@ -204,10 +203,6 @@ export default function CustomerDepositLifecyclePanel({
                 <label className="workspace-field">
                   <span>{copy.customerVoucherReasonLabel}</span>
                   <input name="reason" className="form-control" minLength={3} required />
-                </label>
-                <label className="workspace-field workspace-field--full">
-                  <span>{copy.approvalHash}</span>
-                  <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
@@ -343,7 +338,6 @@ export default function CustomerDepositLifecyclePanel({
                     accountId: String(fd.get('accountId') ?? ''),
                     shiftDays: Number(fd.get('shiftDays') ?? 7),
                     reason: String(fd.get('reason') ?? '').trim(),
-                    evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                   });
                 }}
               >
@@ -360,10 +354,6 @@ export default function CustomerDepositLifecyclePanel({
                 <label className="workspace-field">
                   <span>{copy.customerVoucherReasonLabel}</span>
                   <input name="reason" className="form-control" minLength={3} required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.approvalHash}</span>
-                  <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

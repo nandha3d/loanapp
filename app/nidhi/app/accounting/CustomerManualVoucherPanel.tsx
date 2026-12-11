@@ -79,7 +79,6 @@ export default function CustomerManualVoucherPanel({
         entryDate: String(fd.get('entryDate') ?? businessDate),
         voucherRef: String(fd.get('voucherRef') ?? '').trim(),
         reason: String(fd.get('reason') ?? '').trim(),
-        evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
         lines: [
           { accountId: drAccountId, debit: amount, credit: '0.00' },
           { accountId: crAccountId, debit: '0.00', credit: amount },
@@ -139,10 +138,6 @@ export default function CustomerManualVoucherPanel({
               <label className="workspace-field">
                 <span>{copy.quoteTotalDue}</span>
                 <input name="amount" className="form-control" inputMode="decimal" required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.fileChecksum}</span>
-                <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
               </label>
               <label className="workspace-field workspace-field--full">
                 <span>{copy.customerVoucherReasonLabel}</span>

@@ -930,7 +930,6 @@ export default function CustomerLendingClient({
                 firstDueDate: String(fd.get('firstDueDate') ?? ''),
                 shiftDays: Number(fd.get('shiftDays') ?? 1),
                 reason: String(fd.get('reason') ?? '').trim(),
-                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
               });
             }}
           >
@@ -953,10 +952,6 @@ export default function CustomerLendingClient({
             <label className="workspace-field">
               <span>{copy.notesLabel}</span>
               <input name="reason" className="form-control" minLength={5} required />
-            </label>
-            <label className="workspace-field workspace-field--full">
-              <span>{copy.customerEvidenceRefLabel}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
             </label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
@@ -1036,7 +1031,6 @@ export default function CustomerLendingClient({
                 maxRateSpreadPct: String(fd.get('maxRateSpreadPct') ?? '5.00').trim(),
                 memberExposureCap: String(fd.get('memberExposureCap') ?? '500000.00').trim(),
                 maxValuationAgeDays: Number(fd.get('maxValuationAgeDays') ?? 30),
-                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
               });
             }}
           >
@@ -1063,10 +1057,6 @@ export default function CustomerLendingClient({
             <label className="workspace-field">
               <span>{copy.memberExposureCap}</span>
               <input name="memberExposureCap" className="form-control" defaultValue="500000.00" required />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.approvalHash}</span>
-              <input name="evidenceHash" className="form-control" defaultValue={'a'.repeat(64)} required />
             </label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>

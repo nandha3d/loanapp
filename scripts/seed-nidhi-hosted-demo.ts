@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '../lib/db';
 import { formatBusinessDate } from '../lib/businessTime';
+import { buildVerifiedSourceRegister, computeSyntheticFixtureDigest } from '../lib/nidhi/regulatorySourceCatalogue';
 import { nidhiPostingIntentRef } from '../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../lib/nidhi/activation';
 import { computeRule14ReferenceDate } from '../lib/nidhi/reports';
@@ -378,12 +379,8 @@ async function main() {
           versionCode: 'DEMO-POL-V1',
           legalEntityRef: 'navodaya-synthetic-nidhi',
           legalRegime: 'NIDHI_RULES_2014',
-          sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
-            ruleId: `N${String(idx + 1).padStart(2, '0')}`,
-            url: 'https://example.invalid/nidhi-rules-2014',
-            section: `Synthetic rule evidence N${String(idx + 1).padStart(2, '0')}`,
-          })),
-          evidenceHash: 'a'.repeat(64),
+          sourceRegister: buildVerifiedSourceRegister('Nidhi Rules 2014'),
+          evidenceHash: computeSyntheticFixtureDigest('DEMO-POL-V1', { versionCode: 'DEMO-POL-V1', regime: 'NIDHI_RULES_2014' }),
           appliesFrom: new Date(Date.UTC(now.getUTCFullYear(), 0, 1)),
           appliesUntil: new Date(Date.UTC(now.getUTCFullYear() + 2, 11, 31)),
           makerId: demoMaker.id,
@@ -392,7 +389,7 @@ async function main() {
             create: {
               checkerId: demoChecker.id,
               checkerBranchId: hoBranch.id,
-              signedEvidenceHash: 'a'.repeat(64),
+              signedEvidenceHash: computeSyntheticFixtureDigest('DEMO-POL-V1-APPROVAL', { versionCode: 'DEMO-POL-V1', checker: 'demo_checker' }),
               approvedAt: new Date(now.getTime() - 3_600_000),
             },
           },
@@ -422,7 +419,7 @@ async function main() {
             appType: NIDHI_APP_TYPE,
             policyVersionId: policyVersion.id,
             ...spec,
-            evidenceHash: 'b'.repeat(64),
+            evidenceHash: computeSyntheticFixtureDigest(`LENDING_TERMS_${spec.collateralClass}`, spec),
             makerId: demoMaker.id,
             checkerId: demoChecker.id,
             approvedAt: new Date(now.getTime() - 3_600_000),
@@ -442,12 +439,8 @@ async function main() {
           versionCode: 'DEMO-POL-V2-PENDING',
           legalEntityRef: 'navodaya-synthetic-nidhi',
           legalRegime: 'NIDHI_RULES_2014_AMENDED_2022',
-          sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
-            ruleId: `N${String(idx + 1).padStart(2, '0')}`,
-            url: 'https://www.mca.gov.in/nidhi-rules-2022',
-            section: `Nidhi (Amendment) Rules 2022 — Rule N${String(idx + 1).padStart(2, '0')}`,
-          })),
-          evidenceHash: 'c'.repeat(64),
+          sourceRegister: buildVerifiedSourceRegister('Nidhi (Amendment) Rules 2022'),
+          evidenceHash: computeSyntheticFixtureDigest('DEMO-POL-V2-PENDING', { versionCode: 'DEMO-POL-V2-PENDING', regime: 'NIDHI_RULES_2014_AMENDED_2022' }),
           appliesFrom: new Date(Date.UTC(now.getUTCFullYear() + 3, 0, 1)),
           appliesUntil: new Date(Date.UTC(now.getUTCFullYear() + 4, 11, 31)),
           makerId: demoMaker.id,

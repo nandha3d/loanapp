@@ -5,6 +5,7 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerTellerData } from '@/lib/nidhi/customerCollectionsTeller';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { resolveDecisionIdForOperation } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   approveNidhiCashVarianceAndCloseInTx,
@@ -38,21 +39,24 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('executeDayClose'),
     businessDate: z.iso.date(),
-    closeDecisionId: nidhiReference,
+    closeDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     counts: z.array(countSchema).min(1),
     remarks: z.string().trim().max(255).optional(),
   }).strict(),
   z.object({
     command: z.literal('approveCashVarianceClose'),
     businessDate: z.iso.date(),
-    closeDecisionId: nidhiReference,
+    closeDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     counts: z.array(countSchema).min(1),
     remarks: z.string().trim().min(1).max(255),
   }).strict(),
   z.object({
     command: z.literal('reopenBusinessDay'),
     businessDate: z.iso.date(),
-    reopenDecisionId: nidhiReference,
+    reopenDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     reason: z.string().trim().min(1).max(255),
   }).strict(),
   z.object({
@@ -75,7 +79,8 @@ const commandSchema = z.discriminatedUnion('command', [
     sourceRef: nidhiReference,
     sequence: z.number().int().positive(),
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     outcome: z.enum(['CLEARED', 'RETURNED']),
     settlementLineId: nidhiReference.optional(),
     returnReason: z.string().trim().min(2).max(255).optional(),
@@ -151,8 +156,14 @@ export async function POST(request: Request) {
       return withNoStore(ok(await previewNidhiDayCloseFromServer(actor, input)));
     }
     if (input.command === 'approveCashVarianceClose') {
+      const closeDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.closeDecisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'dayClose',
+        subjectRef: input.businessDate,
+      });
       const closed = await prisma.$transaction(
-        (tx) => approveNidhiCashVarianceAndCloseInTx(tx, actor, input),
+        (tx) => approveNidhiCashVarianceAndCloseInTx(tx, actor, { ...input, closeDecisionId }),
         { isolationLevel: 'RepeatableRead' },
       );
       return withNoStore(ok(closed));
@@ -166,8 +177,14 @@ export async function POST(request: Request) {
       return withNoStore(ok(await actOnVaultDrawerTransfer(actor, rest)));
     }
     if (input.command === 'reopenBusinessDay') {
+      const reopenDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.reopenDecisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'dayReopen',
+        subjectRef: input.businessDate,
+      });
       const reopened = await prisma.$transaction(
-        (tx) => reopenNidhiBusinessDayInTx(tx, actor, input),
+        (tx) => reopenNidhiBusinessDayInTx(tx, actor, { ...input, reopenDecisionId }),
         { isolationLevel: 'RepeatableRead' },
       );
       return withNoStore(ok(reopened));
@@ -190,16 +207,28 @@ export async function POST(request: Request) {
     }
     if (input.command === 'settleCheque') {
       const { matrix } = buildSandboxLedgerMatrixSummary();
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, decisionId: rawDecisionId, ...rest } = input;
       void _cmd;
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'chequeClear',
+        subjectRef: rest.chequeId,
+      });
       const settled = await prisma.$transaction(
-        (tx) => settleNidhiChequeInstrumentInTx(tx, actor, matrix, rest),
+        (tx) => settleNidhiChequeInstrumentInTx(tx, actor, matrix, { ...rest, decisionId }),
         { isolationLevel: 'RepeatableRead' },
       );
       return withNoStore(ok({ id: settled.cheque.id, status: settled.status, replayed: settled.replayed }));
     }
+    const closeDecisionId = await resolveDecisionIdForOperation(actor, {
+      decisionId: input.closeDecisionId,
+      workflowRequestId: input.workflowRequestId,
+      operationKind: 'dayClose',
+      subjectRef: input.businessDate,
+    });
     const closed = await prisma.$transaction(
-      (tx) => executeNidhiBusinessDayCloseInTx(tx, actor, input),
+      (tx) => executeNidhiBusinessDayCloseInTx(tx, actor, { ...input, closeDecisionId }),
       { isolationLevel: 'RepeatableRead' },
     );
     return withNoStore(ok(closed));

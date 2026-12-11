@@ -15,6 +15,7 @@ export const NIDHI_SAFE_READ_POST_ACTIONS = new Set([
   'getRdScheduleStatus',
   'quoteForeclosure',
   'getClosureCertificate',
+  'previewWorkflow',
 ]);
 
 export function isNidhiDemoMutationPermitted(

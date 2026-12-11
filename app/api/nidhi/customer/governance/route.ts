@@ -66,6 +66,7 @@ import {
   securityIncidentSchema,
   statutoryFilingSchema,
 } from '@/lib/nidhi/regulatoryDocRules';
+import { resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -133,7 +134,8 @@ const commandSchema = z.discriminatedUnion('command', [
     approvedReserveReferenceDate: z.iso.date(),
     npaGrossAmount: nidhiMoney,
     npaProvisionHeld: nidhiMoney,
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     sourceDocumentRef: z.string().trim().min(2).max(191),
     caReviewerId: nidhiReference,
     csReviewerId: nidhiReference.optional(),
@@ -272,7 +274,8 @@ const commandSchema = z.discriminatedUnion('command', [
     versionCode: nidhiReference,
     rulesCount: z.number().int().positive(),
     sourceCitation: z.string().trim().min(3).max(200),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveRegulatoryCatalogue'),
@@ -485,9 +488,10 @@ export async function POST(request: Request) {
     }
     if (input.command === 'proposeStatutoryInput') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      const created = await proposeNidhiStatutoryInput(result.staff, rest);
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      const created = await proposeNidhiStatutoryInput(result.staff, { ...rest, evidenceHash });
       return withNoStore(ok({ id: created.id, asOfDate: created.asOfDate.toISOString().slice(0, 10) }));
     }
     if (input.command === 'classifyLoanAsset') {
@@ -622,7 +626,9 @@ export async function POST(request: Request) {
     }
     if (input.command === 'proposeRegulatoryCatalogue') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
-      return withNoStore(ok(await proposeRegulatoryCatalogue(result.staff, input)));
+      const { evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      return withNoStore(ok(await proposeRegulatoryCatalogue(result.staff, { ...rest, evidenceHash })));
     }
     if (input.command === 'approveRegulatoryCatalogue') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));

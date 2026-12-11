@@ -5,6 +5,7 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerLendingData } from '@/lib/nidhi/customerLending';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   approveCollateralDisposal,
@@ -70,12 +71,14 @@ const commandSchema = z.discriminatedUnion('command', [
     maxValuationAgeDays: z.number().int().positive().max(365),
     maxRescheduleShiftDays: z.int32().positive().optional(),
     requireFirstNamedJointHolder: z.boolean().optional(),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveTerms'),
     termsId: nidhiReference,
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('sanctionLoan'),
@@ -89,7 +92,8 @@ const commandSchema = z.discriminatedUnion('command', [
     startDate: z.iso.date(),
     lendingTermsId: nidhiReference,
     policyVersionId: nidhiReference,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('fundLoan'),
@@ -97,14 +101,16 @@ const commandSchema = z.discriminatedUnion('command', [
     sourceRef: nidhiReference,
     sequence: z.number().int().positive(),
     businessDate: z.iso.date(),
-    fundingDecisionId: nidhiReference,
-    ledgerDecisionId: nidhiReference,
+    fundingDecisionId: nidhiReference.optional(),
+    ledgerDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
   }).strict(),
   z.object({
     command: z.literal('settleLoan'),
     loanId: nidhiReference,
-    closureDecisionId: nidhiReference,
+    closureDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('quoteForeclosure'),
@@ -138,14 +144,22 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('approveWriteOff'),
     approvalId: nidhiReference,
   }).strict(),
-  loanRescheduleSchema.extend({ command: z.literal('proposeLoanReschedule') }).strict(),
+  loanRescheduleSchema.extend({
+    command: z.literal('proposeLoanReschedule'),
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+  }).strict(),
   z.object({
     command: z.literal('approveLoanReschedule'),
     approvalId: nidhiReference,
     expectedHash: nidhiEvidenceHash,
   }).strict(),
   goldAppraisalSchema.extend({ command: z.literal('intakeGoldCollateral') }).strict(),
-  propertyCollateralSchema.extend({ command: z.literal('intakePropertyCollateral') }).strict(),
+  propertyCollateralSchema.extend({
+    command: z.literal('intakePropertyCollateral'),
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+  }).strict(),
   z.object({
     command: z.literal('acceptDualCustody'),
     barcode: nidhiUpperRef,
@@ -328,19 +342,36 @@ export async function POST(request: Request) {
       return withNoStore(ok(await quoteNidhiSecuredLoanFromServer(actor, input)));
     }
     if (input.command === 'proposeTerms') {
-      const terms = await proposeNidhiLendingPolicyTerms(actor, input);
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      const terms = await proposeNidhiLendingPolicyTerms(actor, { ...rest, evidenceHash });
       return withNoStore(ok({ termsId: terms.id, collateralClass: terms.collateralClass }));
     }
     if (input.command === 'approveTerms') {
-      const terms = await approveNidhiLendingPolicyTerms(actor, input.termsId, input.evidenceHash);
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: input.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: { termsId: input.termsId },
+      });
+      const terms = await approveNidhiLendingPolicyTerms(actor, input.termsId, evidenceHash);
       return withNoStore(ok({ termsId: terms.id, approvedAt: terms.approvedAt }));
     }
     if (input.command === 'sanctionLoan') {
+      const { command: _cmd, workflowRequestId, decisionId: rawDecisionId, ...rest } = input;
+      void _cmd;
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'sanctionLoan',
+        subjectRef: rest.loanCode,
+      });
       const loan = await prisma.$transaction(
         (tx) =>
           sanctionNidhiSecuredLoanInTx(tx, actor, {
-            ...input,
-            startDate: new Date(`${input.startDate}T00:00:00.000Z`),
+            ...rest,
+            decisionId,
+            startDate: new Date(`${rest.startDate}T00:00:00.000Z`),
           }),
         { isolationLevel: 'RepeatableRead' },
       );
@@ -348,6 +379,18 @@ export async function POST(request: Request) {
     }
     if (input.command === 'fundLoan') {
       const { matrix } = buildSandboxLedgerMatrixSummary();
+      const fundingDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.fundingDecisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'fundLoanApproval',
+        subjectRef: input.loanId,
+      });
+      const ledgerDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.ledgerDecisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'fundLoanLedger',
+        subjectRef: input.loanId,
+      });
       const funded = await prisma.$transaction(
         (tx) =>
           fundNidhiSecuredLoanInTx(tx, actor, matrix, {
@@ -355,8 +398,8 @@ export async function POST(request: Request) {
             sourceRef: input.sourceRef,
             sequence: input.sequence,
             businessDate: input.businessDate,
-            fundingDecisionId: input.fundingDecisionId,
-            ledgerDecisionId: input.ledgerDecisionId,
+            fundingDecisionId,
+            ledgerDecisionId,
             settlementLineId: input.settlementLineId,
           }),
         { isolationLevel: 'RepeatableRead' },
@@ -369,11 +412,17 @@ export async function POST(request: Request) {
       }));
     }
     if (input.command === 'settleLoan') {
+      const closureDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.closureDecisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'settleLoan',
+        subjectRef: input.loanId,
+      });
       const loan = await prisma.$transaction(
         (tx) =>
           settleNidhiSecuredLoanInTx(tx, actor, {
             loanId: input.loanId,
-            closureDecisionId: input.closureDecisionId,
+            closureDecisionId,
             releasedById: actor.userId,
           }),
         { isolationLevel: 'RepeatableRead' },
@@ -397,8 +446,10 @@ export async function POST(request: Request) {
       return withNoStore(ok(await approveLoanWriteOff(actor, input.approvalId)));
     }
     if (input.command === 'proposeLoanReschedule') {
-      const { command: _cmd, ...payload } = input;
-      return withNoStore(ok(await proposeNidhiLoanReschedule(actor, payload)));
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...payload } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: payload });
+      return withNoStore(ok(await proposeNidhiLoanReschedule(actor, { ...payload, evidenceHash })));
     }
     if (input.command === 'approveLoanReschedule') {
       const revision = await approveNidhiLoanReschedule(actor, input.approvalId, input.expectedHash);
@@ -409,8 +460,10 @@ export async function POST(request: Request) {
       return withNoStore(ok(await intakeGoldOrSilverAppraisal(actor, payload)));
     }
     if (input.command === 'intakePropertyCollateral') {
-      const { command: _cmd, ...payload } = input;
-      return withNoStore(ok(await intakePropertyCollateral(actor, payload)));
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...payload } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: payload });
+      return withNoStore(ok(await intakePropertyCollateral(actor, { ...payload, evidenceHash })));
     }
     if (input.command === 'acceptDualCustody') {
       return withNoStore(ok(await acceptCollateralDualCustody(actor, input.barcode)));

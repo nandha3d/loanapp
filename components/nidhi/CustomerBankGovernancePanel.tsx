@@ -37,7 +37,6 @@ export default function CustomerBankGovernancePanel({
         ifscCode: String(fd.get('ifscCode') ?? '').trim().toUpperCase(),
         accountNumber: String(fd.get('accountNumber') ?? '').trim(),
         accountHolderName: String(fd.get('accountHolderName') ?? '').trim(),
-        ownershipEvidenceHash: String(fd.get('ownershipEvidenceHash') ?? '').trim(),
       },
       copy.registerBankAccountAction,
     );
@@ -56,7 +55,6 @@ export default function CustomerBankGovernancePanel({
         matchedDebits: String(fd.get('matchedDebits') ?? '0.00').trim(),
         statementEndingBalance: String(fd.get('statementEndingBalance') ?? '0.00').trim(),
         unmatchedLineIds: [],
-        evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
       },
       copy.reconCloseAction,
     );
@@ -98,10 +96,6 @@ export default function CustomerBankGovernancePanel({
               <span>Holder Name</span>
               <input name="accountHolderName" className="form-control" required defaultValue="NidhiCore Demo Ltd" />
             </label>
-            <label className="workspace-field">
-              <span>Evidence Hash</span>
-              <input name="ownershipEvidenceHash" className="form-control" required defaultValue={'a'.repeat(64)} />
-            </label>
             <button type="submit" className="btn btn-primary" disabled={!ready}>
               {copy.registerBankAccountAction}
             </button>
@@ -138,10 +132,6 @@ export default function CustomerBankGovernancePanel({
               <label className="workspace-field">
                 <span>Statement Ending</span>
                 <input name="statementEndingBalance" className="form-control" defaultValue="115000.00" required />
-              </label>
-              <label className="workspace-field">
-                <span>Evidence Hash</span>
-                <input name="evidenceHash" className="form-control" required defaultValue={'b'.repeat(64)} />
               </label>
               <button type="submit" className="btn btn-secondary" disabled={!ready}>
                 {copy.reconCloseAction}

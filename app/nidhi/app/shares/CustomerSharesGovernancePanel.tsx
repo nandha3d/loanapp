@@ -105,7 +105,6 @@ export default function CustomerSharesGovernancePanel({
                 authorizedShares: Number(fd.get('authorizedShares') ?? 0),
                 nominalValue: String(fd.get('nominalValue') ?? '10.00').trim(),
                 effectiveFrom: String(fd.get('effectiveFrom') ?? businessDate),
-                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                 reason: String(fd.get('reason') ?? '').trim(),
               });
             }}
@@ -125,10 +124,6 @@ export default function CustomerSharesGovernancePanel({
             <label className="workspace-field">
               <span>{copy.customerVoucherReasonLabel}</span>
               <input name="reason" className="form-control" minLength={3} required />
-            </label>
-            <label className="workspace-field workspace-field--full">
-              <span>{copy.approvalHash}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
             </label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
@@ -186,7 +181,6 @@ export default function CustomerSharesGovernancePanel({
                 applicationId: String(fd.get('applicationId') ?? ''),
                 businessDate: String(fd.get('businessDate') ?? businessDate),
                 reason: String(fd.get('reason') ?? '').trim(),
-                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                 ...(decisionId ? { decisionId } : {}),
                 ...(settlementLineId ? { settlementLineId } : {}),
               });
@@ -209,10 +203,6 @@ export default function CustomerSharesGovernancePanel({
             <label className="workspace-field">
               <span>{copy.customerVoucherReasonLabel}</span>
               <input name="reason" className="form-control" minLength={3} required />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.approvalHash}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
             </label>
             {reviewerRole === 'checker' && (
               <>
@@ -340,10 +330,6 @@ export default function CustomerSharesGovernancePanel({
             <label className="workspace-field">
               <span>{copy.customerVoucherReasonLabel}</span>
               <input name="reason" className="form-control" minLength={3} required />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.approvalHash}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
             </label>
             {txMode === 'TRANSMISSION' ? (
               <label className="workspace-field">

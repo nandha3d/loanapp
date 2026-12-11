@@ -1,0 +1,44 @@
+requirement_id,user_story_id,workflow,title,actor,goal,original_modules,status
+WP28-FR-01-01,WP28-US-01-01,01-members-kyc-and-nominees,Create a candidate,Maker,register a candidate with business fields and supporting files,MEM,Implemented
+WP28-FR-01-02,WP28-US-01-02,01-members-kyc-and-nominees,Review KYC and duplicates,Checker,review identity evidence and duplicate matches in one task,MEM DOC,Implemented
+WP28-FR-01-03,WP28-US-01-03,01-members-kyc-and-nominees,Admit member,Maker,submit a membership application using the candidate name and evidence,MEM REG,Implemented
+WP28-FR-01-04,WP28-US-01-04,01-members-kyc-and-nominees,Manage nominees,Maker,submit nominee details and upload proof,MEM DOC,Implemented
+WP28-FR-01-05,WP28-US-01-05,01-members-kyc-and-nominees,Membership exit and claims,Checker,review exit/claim readiness and obligations,MEM SHR,Implemented
+WP28-FR-02-01,WP28-US-02-01,02-shares-and-dividends,Share subscription,Maker,choose an approved member and share count,SHR PAY,Implemented
+WP28-FR-02-02,WP28-US-02-02,02-shares-and-dividends,Share allotment and certificate,Checker,review paid subscription and resolution,SHR DOC,Implemented
+WP28-FR-02-03,WP28-US-02-03,02-shares-and-dividends,Share transfer and redemption,Maker,request transfer or redemption using member references,SHR MEM GL,Implemented
+WP28-FR-02-04,WP28-US-02-04,02-shares-and-dividends,Dividend declaration and payout,Accountant,prepare entitlement and payout from approved resolution,SHR INT BNK,Implemented
+WP28-FR-03-01,WP28-US-03-01,03-deposit-schemes-fd-rd-savings,Create deposit scheme,Maker,configure a named scheme with terms and effective dates,PRD REG,Implemented
+WP28-FR-03-02,WP28-US-03-02,03-deposit-schemes-fd-rd-savings,FD quotation and application,Maker,"select member and scheme, enter amount and tenure",FD INT REG,Implemented
+WP28-FR-03-03,WP28-US-03-03,03-deposit-schemes-fd-rd-savings,FD approval and funding,Checker,review the application then confirm matching funds,FD BNK GL,Implemented
+WP28-FR-03-04,WP28-US-03-04,03-deposit-schemes-fd-rd-savings,RD opening and receipts,Maker,open RD and request installment collection,RD PAY INT,Implemented
+WP28-FR-03-05,WP28-US-03-05,03-deposit-schemes-fd-rd-savings,Savings account lifecycle,Maker,open and service permitted savings accounts,SAV GL,Implemented
+WP28-FR-03-06,WP28-US-03-06,03-deposit-schemes-fd-rd-savings,Deposit settlement and renewal,Checker,"review maturity, premature closure, renewal or claim",FD RD INT BNK,Implemented
+WP28-FR-03-07,WP28-US-03-07,03-deposit-schemes-fd-rd-savings,"FD certificate, lien and RD correction",Maker,"request certificate, lien or schedule correction from the account",FD RD COL,Implemented
+WP28-FR-04-01,WP28-US-04-01,04-secured-lending-and-collateral,Loan quote and application,Maker,"select approved member, security and loan terms",LON COL REG INT,Implemented
+WP28-FR-04-02,WP28-US-04-02,04-secured-lending-and-collateral,Collateral intake,Maker,record gold/property/FD lien evidence,COL DOC,Implemented
+WP28-FR-04-03,WP28-US-04-03,04-secured-lending-and-collateral,Loan sanction,Checker,"review eligibility, security and schedule",LON REG,Implemented
+WP28-FR-04-04,WP28-US-04-04,04-secured-lending-and-collateral,Disbursement,Checker,authorize and execute eligible synthetic loan funding,LON BNK GL,Implemented
+WP28-FR-04-05,WP28-US-04-05,04-secured-lending-and-collateral,Reschedule and close loan,Maker,request repayment change or settlement,LON INT COL,Implemented
+WP28-FR-04-06,WP28-US-04-06,04-secured-lending-and-collateral,Recovery and custody exceptions,Checker,"review arrears, foreclosure, custody or disposal requests",REC COL GL,Implemented
+WP28-FR-05-01,WP28-US-05-01,05-collections-teller-and-banking,Record collection,Teller,select member account and payment mode,PAY TEL GL,Implemented
+WP28-FR-05-02,WP28-US-05-02,05-collections-teller-and-banking,Reverse receipt,Maker,request correction by selecting original receipt,PAY GL,Implemented
+WP28-FR-05-03,WP28-US-05-03,05-collections-teller-and-banking,Open cash session and vault transfer,Teller,record opening cash and request transfer,TEL PAY,Implemented
+WP28-FR-05-04,WP28-US-05-04,05-collections-teller-and-banking,Cheque lifecycle,Teller,record cheque receipt and track clearance,TEL BNK,Implemented
+WP28-FR-05-05,WP28-US-05-05,05-collections-teller-and-banking,Day close and reopen,Teller,submit counted cash and variance,TEL GL,Implemented
+WP28-FR-05-06,WP28-US-05-06,05-collections-teller-and-banking,Bank import and reconciliation,Accountant,upload synthetic statement and match a transaction,BNK GL,Implemented
+WP28-FR-06-01,WP28-US-06-01,06-accounting-reports-and-recovery,Manual voucher,Accountant,prepare balanced voucher from accounts and reason,GL,Implemented
+WP28-FR-06-02,WP28-US-06-02,06-accounting-reports-and-recovery,Period closing and accrual,Accountant,review closing and interest batch before execution,GL INT PLT,Implemented
+WP28-FR-06-03,WP28-US-06-03,06-accounting-reports-and-recovery,Statements and reports,Accountant,open reports by scope/date and drill into records,RPT GL REG,Implemented
+WP28-FR-06-04,WP28-US-06-04,06-accounting-reports-and-recovery,Recovery and provisioning,Checker,review overdue accounts and proposed recovery actions,REC GL,Implemented
+WP28-FR-07-01,WP28-US-07-01,07-company-staff-and-governance,Company and branch setup,Admin,configure company and planned branches with evidence,ORG REG,Implemented
+WP28-FR-07-02,WP28-US-07-02,07-company-staff-and-governance,Financial authority and handover,Admin,assign scoped role and transfer tasks,SEC AUD,Implemented
+WP28-FR-07-03,WP28-US-07-03,07-company-staff-and-governance,Policy review and source validity,Compliance officer,review policy version and source catalogue,REG PRD DOC,Implemented
+WP28-FR-07-04,WP28-US-07-04,07-company-staff-and-governance,Statutory inputs and compliance snapshot,Maker,submit supported financial facts for review,REG GL,Implemented
+WP28-FR-07-05,WP28-US-07-05,07-company-staff-and-governance,Unified inbox and exceptions,Checker,review all assigned requests by business reference,SEC REG AUD,Implemented
+WP28-FR-07-06,WP28-US-07-06,07-company-staff-and-governance,Audit and privacy,Compliance officer,"inspect events, review access and handle incidents",AUD DOC,Implemented
+WP28-FR-08-01,WP28-US-08-01,08-member-portal-documents-and-platform,Member requests and grievances,Member,submit permitted own-account service requests,PORT DOC,Implemented
+WP28-FR-08-02,WP28-US-08-02,08-member-portal-documents-and-platform,Member payment and statement,Member,view activity and request permitted simulated payment,PORT PAY BNK,Implemented
+WP28-FR-08-03,WP28-US-08-03,08-member-portal-documents-and-platform,Documents and notifications,Maker,attach documents and generate approved outputs,DOC AUD,Implemented
+WP28-FR-08-04,WP28-US-08-04,08-member-portal-documents-and-platform,Hosted access and reliability,Admin,manage safe demo access and operational checks,PLT SEC AUD,Implemented
+WP28-FR-08-05,WP28-US-08-05,08-member-portal-documents-and-platform,Shared workflow accessibility,Maker,operate every routine form without technical plumbing,PLT SEC RPT,Implemented

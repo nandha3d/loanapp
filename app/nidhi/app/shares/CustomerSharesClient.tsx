@@ -349,15 +349,13 @@ export default function CustomerSharesClient({
                       command: 'allotShares',
                       applicationId: app.id,
                       businessDate: String(fd.get('businessDate') ?? businessDate),
-                      resolutionHash: String(fd.get('resolutionHash') ?? '').trim(),
-                      decisionId: String(fd.get('decisionId') ?? ''),
+                      ...(fd.get('decisionId') ? { decisionId: String(fd.get('decisionId')) } : {}),
                     });
                   }}
                 >
                   <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                  <input name="resolutionHash" className="form-control" placeholder={copy.customerResolutionHashLabel} pattern="[a-fA-F0-9]{64}" required />
-                  <select name="decisionId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                  <select name="decisionId" className="form-control" defaultValue="">
+                    <option value="">{copy.customerDecisionIdLabel} ({copy.customerNone})</option>
                     {subDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
                   </select>
                   <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>
@@ -584,9 +582,8 @@ export default function CustomerSharesClient({
                     dividendRatePct: String(fd.get('dividendRatePct') ?? '').trim(),
                     statutoryCapPct: String(fd.get('statutoryCapPct') ?? '').trim(),
                     faceValue: String(fd.get('faceValue') ?? '').trim(),
-                    evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
-                    termsDecisionId: String(fd.get('termsDecisionId') ?? ''),
-                    decisionId: String(fd.get('decisionId') ?? ''),
+                    ...(fd.get('termsDecisionId') ? { termsDecisionId: String(fd.get('termsDecisionId')) } : {}),
+                    ...(fd.get('decisionId') ? { decisionId: String(fd.get('decisionId')) } : {}),
                   }))
                 }
               >
@@ -624,8 +621,8 @@ export default function CustomerSharesClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerTermsDecisionLabel}</span>
-                  <select name="termsDecisionId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                  <select name="termsDecisionId" className="form-control" defaultValue="">
+                    <option value="">{copy.customerNone}</option>
                     {activeDecisions.filter((d) => d.command === 'payDividend').map((d) => (
                       <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
                     ))}
@@ -633,16 +630,12 @@ export default function CustomerSharesClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerPostingDecisionLabel}</span>
-                  <select name="decisionId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                  <select name="decisionId" className="form-control" defaultValue="">
+                    <option value="">{copy.customerNone}</option>
                     {activeDecisions.filter((d) => d.command === 'payDividend').map((d) => (
                       <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
                     ))}
                   </select>
-                </label>
-                <label className="workspace-field workspace-field--full">
-                  <span>{copy.approvalHash}</span>
-                  <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
@@ -693,10 +686,6 @@ export default function CustomerSharesClient({
                 <label className="workspace-field">
                   <span>{copy.customerTaxAmountLabel}</span>
                   <input name="taxAmount" className="form-control" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.approvalHash}</span>
-                  <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
@@ -750,7 +739,6 @@ export default function CustomerSharesClient({
                     minimumFdShares: Number(fd.get('minimumFdShares') ?? 1),
                     minimumRdShares: Number(fd.get('minimumRdShares') ?? 1),
                     minimumAge: Number(fd.get('minimumAge') ?? 18),
-                    evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                   }))
                 }
               >
@@ -770,10 +758,6 @@ export default function CustomerSharesClient({
                 <label className="workspace-field">
                   <span>{copy.customerMinAgeLabel}</span>
                   <input name="minimumAge" type="number" min={18} max={120} className="form-control" required />
-                </label>
-                <label className="workspace-field workspace-field--full">
-                  <span>{copy.approvalHash}</span>
-                  <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>

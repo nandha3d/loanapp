@@ -230,7 +230,6 @@ export default function CustomerMembersClient({
         customerId: String(fd.get('customerId') ?? ''),
         memberNumber: String(fd.get('memberNumber') ?? '').trim(),
         dateOfBirth: String(fd.get('dateOfBirth') ?? ''),
-        evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
       },
       () => {
         form.reset();
@@ -732,16 +731,12 @@ export default function CustomerMembersClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerDecisionIdLabel}</span>
-                  <select name="decisionId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
+                  <select name="decisionId" className="form-control" defaultValue="">
+                    <option value="">{copy.customerNone}</option>
                     {activeDecisions.filter((d) => d.command === 'exitMembership').map((d) => (
                       <option key={d.id} value={d.id}>{d.id} ({d.subjectRef.slice(0, 12)})</option>
                     ))}
                   </select>
-                </label>
-                <label className="workspace-field workspace-field--full">
-                  <span>{copy.approvalHash}</span>
-                  <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
                 </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
@@ -786,10 +781,6 @@ export default function CustomerMembersClient({
               <label className="workspace-field">
                 <span>{copy.customerDobLabel}</span>
                 <input name="dateOfBirth" type="date" className="form-control" required />
-              </label>
-              <label className="workspace-field workspace-field--full">
-                <span>{copy.approvalHash}</span>
-                <input name="evidenceHash" className="form-control" required minLength={64} maxLength={64} pattern="[a-fA-F0-9]{64}" />
               </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

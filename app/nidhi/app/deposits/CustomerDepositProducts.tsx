@@ -61,7 +61,6 @@ export default function CustomerDepositProducts({
             maximumMonths: Number(fields.get('maximumMonths')),
             maximumRate: String(fields.get('maximumRate')),
             maximumDepositLiability: String(fields.get('maximumDepositLiability')),
-            evidenceHash: String(fields.get('evidenceHash')),
           } });
         }}>
           <label className="workspace-field"><span>{copy.customerMinFdMonths}</span>
@@ -74,8 +73,6 @@ export default function CustomerDepositProducts({
             <input name="maximumRate" className="form-control" inputMode="decimal" required /></label>
           <label className="workspace-field"><span>{copy.customerMaxDepositLiability}</span>
             <input name="maximumDepositLiability" className="form-control" inputMode="decimal" required /></label>
-          <label className="workspace-field"><span>{copy.fileChecksum}</span>
-            <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required /></label>
           <div className="workspace-form-actions">
             <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerProposeDepositLimits}</button>
           </div>
@@ -95,7 +92,6 @@ export default function CustomerDepositProducts({
                 versionCode: String(fields.get('versionCode') ?? '').trim(),
                 effectiveFrom: String(fields.get('effectiveFrom') ?? ''),
                 effectiveTo: String(fields.get('effectiveTo') ?? ''),
-                evidenceHash: String(fields.get('evidenceHash') ?? '').trim(),
                 terms: {
                   currency: 'INR',
                   minimumMonths: Number(fields.get('minMonths') ?? 12),
@@ -155,8 +151,6 @@ export default function CustomerDepositProducts({
                 <option value="COMPOUND_QUARTERLY_ACTUAL_365">COMPOUND_QUARTERLY_ACTUAL_365</option>
                 <option value="SIMPLE_EQUAL_MONTHS">SIMPLE_EQUAL_MONTHS</option>
               </select></label>
-            <label className="workspace-field"><span>{copy.fileChecksum}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required /></label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerCreateDepositSchemeBtn}</button>
             </div>
@@ -171,7 +165,7 @@ export default function CustomerDepositProducts({
             command: 'draftProductFromVersion', sourceVersionId: template.id,
             code: String(fields.get('code')), versionCode: String(fields.get('versionCode')),
             effectiveFrom: String(fields.get('effectiveFrom')), effectiveTo: String(fields.get('effectiveTo')),
-            rates: fields.getAll('rate'), evidenceHash: String(fields.get('evidenceHash')),
+            rates: fields.getAll('rate'),
           });
         }}>
           <label className="workspace-field workspace-field--full"><span>{copy.customerDepositProductTemplate}</span>
@@ -198,8 +192,6 @@ export default function CustomerDepositProducts({
                   <input name="rate" className="form-control" inputMode="decimal" defaultValue={band.annualRate} required />
                 </label>
               ))}
-              <label className="workspace-field"><span>{copy.fileChecksum}</span>
-                <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required /></label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerProposeDepositProduct}</button>
               </div>
@@ -253,7 +245,6 @@ export default function CustomerDepositProducts({
               versionId: String(fd.get('versionId') ?? ''),
               effectiveFrom: String(fd.get('effectiveFrom') ?? ''),
               reason: String(fd.get('reason') ?? '').trim(),
-              evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
             });
           }}
         >
@@ -274,10 +265,6 @@ export default function CustomerDepositProducts({
           <label className="workspace-field">
             <span>{copy.customerVoucherReasonLabel}</span>
             <input name="reason" className="form-control" minLength={3} required />
-          </label>
-          <label className="workspace-field">
-            <span>{copy.fileChecksum}</span>
-            <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
           </label>
           <div className="workspace-form-actions">
             <button type="submit" className="btn btn-secondary" disabled={busy}>{copy.customerRetireProductBtn}</button>
@@ -324,7 +311,6 @@ export default function CustomerDepositProducts({
                   maxTenureMonths: Number(fd.get('maxTenureMonths') ?? 12),
                   effectiveFrom: String(fd.get('effectiveFrom') ?? ''),
                   effectiveTo: String(fd.get('effectiveTo') ?? ''),
-                  evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                 },
               });
             }}
@@ -352,8 +338,6 @@ export default function CustomerDepositProducts({
               <input name="effectiveFrom" type="date" className="form-control" required /></label>
             <label className="workspace-field"><span>{copy.customerPeriodToLabel}</span>
               <input name="effectiveTo" type="date" className="form-control" required /></label>
-            <label className="workspace-field"><span>{copy.fileChecksum}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required /></label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-secondary" disabled={busy}>{copy.customerProposeLoanSchemeBtn}</button>
             </div>

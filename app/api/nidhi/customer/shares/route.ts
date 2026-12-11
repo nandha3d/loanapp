@@ -5,6 +5,7 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerSharesData } from '@/lib/nidhi/customerMembers';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { createNidhiDividendPayoutBatch } from '@/lib/nidhi/membership/dividendPayouts';
 import { approveNidhiShareTerms, proposeNidhiShareTerms } from '@/lib/nidhi/membership/members';
@@ -33,12 +34,14 @@ const commandSchema = z.discriminatedUnion('command', [
     minimumFdShares: nidhiCount,
     minimumRdShares: nidhiCount,
     minimumAge: nidhiCount.max(120),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveShareTerms'),
     termsId: nidhiReference,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('requestShares'),
@@ -50,15 +53,18 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('postShareSubscription'),
     applicationId: nidhiReference,
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
   }).strict(),
   z.object({
     command: z.literal('allotShares'),
     applicationId: nidhiReference,
     businessDate: z.iso.date(),
-    resolutionHash: nidhiEvidenceHash,
-    decisionId: nidhiReference,
+    resolutionHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('issueShareCertificate'),
@@ -74,7 +80,8 @@ const commandSchema = z.discriminatedUnion('command', [
     toMemberId: nidhiReference,
     shares: nidhiCount,
     reason: z.string().trim().min(2).max(255),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('declareDividend'),
@@ -86,9 +93,11 @@ const commandSchema = z.discriminatedUnion('command', [
     dividendRatePct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
     statutoryCapPct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
     faceValue: nidhiMoney,
-    evidenceHash: nidhiEvidenceHash,
-    termsDecisionId: nidhiReference,
-    decisionId: nidhiReference,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+    termsDecisionId: nidhiReference.optional(),
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('prepareDividendBatch'),
@@ -97,11 +106,13 @@ const commandSchema = z.discriminatedUnion('command', [
     batchKey: nidhiReference,
     businessDate: z.iso.date(),
     taxAmount: nidhiMoney,
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('proposeAuthorizedCapital'),
     ...authorizedCapitalCeilingSchema.shape,
+    evidenceHash: nidhiEvidenceHash.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveAuthorizedCapital'),
@@ -112,7 +123,8 @@ const commandSchema = z.discriminatedUnion('command', [
     applicationId: nidhiReference,
     businessDate: z.iso.date(),
     reason: z.string().trim().min(3).max(255),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     decisionId: nidhiReference.optional(),
     settlementLineId: nidhiReference.optional(),
   }).strict(),
@@ -124,7 +136,8 @@ const commandSchema = z.discriminatedUnion('command', [
     shares: nidhiCount,
     requestKey: nidhiReference,
     businessDate: z.iso.date(),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     legalApprovalRef: nidhiReference,
     reason: z.string().trim().min(3).max(255),
     decisionId: nidhiReference.optional(),
@@ -142,7 +155,7 @@ const commandSchema = z.discriminatedUnion('command', [
     dividendRatePct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
     statutoryCapPct: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/),
     faceValue: nidhiMoney,
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
   }).strict(),
 ]);
 
@@ -248,13 +261,20 @@ export async function POST(request: Request) {
     const { matrix } = buildSandboxLedgerMatrixSummary();
 
     if (input.command === 'proposeShareTerms') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      const terms = await proposeNidhiShareTerms(actor, rest);
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      const terms = await proposeNidhiShareTerms(actor, { ...rest, evidenceHash });
       return withNoStore(ok({ id: terms.id, nominalValue: terms.nominalValue.toFixed(2) }));
     }
     if (input.command === 'approveShareTerms') {
-      const terms = await approveNidhiShareTerms(actor, input.termsId, input.decisionId);
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'approveShareTerms',
+        subjectRef: input.termsId,
+      });
+      const terms = await approveNidhiShareTerms(actor, input.termsId, decisionId);
       return withNoStore(ok({ id: terms.id, approvedAt: terms.approvedAt }));
     }
     if (input.command === 'requestShares') {
@@ -268,24 +288,41 @@ export async function POST(request: Request) {
       }));
     }
     if (input.command === 'postShareSubscription') {
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'shareSubscription',
+        subjectRef: input.applicationId,
+      });
       const event = await postNidhiShareSubscription(
         actor,
         matrix,
         input.applicationId,
         input.businessDate,
-        input.decisionId,
+        decisionId,
         input.settlementLineId,
       );
       return withNoStore(ok({ eventId: event.id }));
     }
     if (input.command === 'allotShares') {
+      const resolutionHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: input.resolutionHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: { applicationId: input.applicationId, businessDate: input.businessDate },
+      });
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'shareAllotment',
+        subjectRef: input.applicationId,
+      });
       const allotment = await allotNidhiShares(
         actor,
         matrix,
         input.applicationId,
         input.businessDate,
-        input.resolutionHash,
-        input.decisionId,
+        resolutionHash,
+        decisionId,
       );
       return withNoStore(ok({
         id: allotment.id,
@@ -300,43 +337,62 @@ export async function POST(request: Request) {
       return withNoStore(ok({ id: cert.id, serialNumber: cert.serialNumber, status: cert.status }));
     }
     if (input.command === 'executeShareTransfer') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, decisionId: rawDecisionId, workflowRequestId, ...rest } = input;
       void _cmd;
-      const transfer = await executeNidhiShareTransfer(actor, rest);
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'transferShares',
+        subjectRef: rest.requestKey,
+      });
+      const transfer = await executeNidhiShareTransfer(actor, { ...rest, decisionId });
       return withNoStore(ok({ id: transfer.id, status: transfer.status }));
     }
     if (input.command === 'declareDividend') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, termsDecisionId: rawTermsDec, decisionId: rawDec, workflowRequestId, ...rest } = input;
       void _cmd;
-      const decl = await declareNidhiDividend(actor, matrix, rest);
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDec,
+        workflowRequestId,
+        operationKind: 'declareDividend',
+        subjectRef: rest.resolutionRef,
+      });
+      const termsDecisionId = rawTermsDec?.trim() || decisionId;
+      const decl = await declareNidhiDividend(actor, matrix, { ...rest, evidenceHash, termsDecisionId, decisionId });
       return withNoStore(ok({ id: decl.id, status: decl.status, totalGross: decl.totalGross.toFixed(2) }));
     }
     if (input.command === 'quoteDividend') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await quoteNidhiDividend(actor, rest)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, fallbackPayload: rest });
+      return withNoStore(ok(await quoteNidhiDividend(actor, { ...rest, evidenceHash })));
     }
     if (input.command === 'proposeAuthorizedCapital') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await proposeAuthorizedCapitalCeiling(actor, rest)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, fallbackPayload: rest });
+      return withNoStore(ok(await proposeAuthorizedCapitalCeiling(actor, { ...rest, evidenceHash })));
     }
     if (input.command === 'approveAuthorizedCapital') {
       return withNoStore(ok(await approveAuthorizedCapitalCeiling(actor, input.approvalId)));
     }
     if (input.command === 'cancelOrRefundShareApplication') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await cancelOrRefundNidhiShareApplication(actor, matrix, rest)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      return withNoStore(ok(await cancelOrRefundNidhiShareApplication(actor, matrix, { ...rest, evidenceHash })));
     }
     if (input.command === 'executeShareTransmissionOrRedemption') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await executeNidhiShareTransmissionOrRedemption(actor, matrix, rest)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      return withNoStore(ok(await executeNidhiShareTransmissionOrRedemption(actor, matrix, { ...rest, evidenceHash })));
     }
-    const { command: _cmd, ...rest } = input;
+    const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
     void _cmd;
-    const batch = await createNidhiDividendPayoutBatch(actor, rest);
+    const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+    const batch = await createNidhiDividendPayoutBatch(actor, { ...rest, evidenceHash });
     return withNoStore(ok({ id: batch.id, batchKey: batch.batchKey, status: batch.status }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_SHARE_COMMAND_FAILED';

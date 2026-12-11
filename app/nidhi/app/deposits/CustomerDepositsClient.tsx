@@ -438,10 +438,6 @@ export default function CustomerDepositsClient({
                   <span>{copy.opsRequestRef}</span>
                   <input name="requestKey" className="form-control" required minLength={4} maxLength={64} />
                 </label>
-                <label className="workspace-field">
-                  <span>{copy.approvalHash}</span>
-                  <input name="evidenceHash" className="form-control" required minLength={64} maxLength={64} pattern="[a-fA-F0-9]{64}" />
-                </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                     {copy.customerApplyDepositTitle}
@@ -1059,10 +1055,6 @@ export default function CustomerDepositsClient({
               <label className="workspace-field">
                 <span>{copy.opsValueDate}</span>
                 <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.approvalHash}</span>
-                <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
               </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

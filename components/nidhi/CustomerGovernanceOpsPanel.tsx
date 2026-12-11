@@ -88,7 +88,6 @@ export default function CustomerGovernanceOpsPanel({
                 versionCode: String(fd.get('versionCode') ?? '').trim(),
                 rulesCount: Number(fd.get('rulesCount') ?? 13),
                 sourceCitation: String(fd.get('sourceCitation') ?? '').trim(),
-                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
               });
             }}
           >
@@ -103,10 +102,6 @@ export default function CustomerGovernanceOpsPanel({
             <label className="workspace-field">
               <span>{copy.nidhiSourceCitationLabel}</span>
               <input name="sourceCitation" className="form-control" defaultValue="Nidhi Rules 2014 (amended 2022)" required />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.customerEvidenceRefLabel}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
             </label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-primary" disabled={!ready}>

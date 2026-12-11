@@ -94,7 +94,6 @@ export default function CustomerCollateralCustodyPanel({
         valuationDate: String(fd.get('valuationDate') ?? businessDate),
         encumbranceClear: fd.get('encumbranceClear') === 'on',
         vaultLocation: String(fd.get('vaultLocation') ?? '').trim(),
-        evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
       },
       copy.collateralAppraisalTitle,
     );
@@ -223,15 +222,6 @@ export default function CustomerCollateralCustodyPanel({
               <label className="workspace-field">
                 <span>{copy.vaultLocationLabel}</span>
                 <input name="vaultLocation" className="form-control" required defaultValue="DOC-SAFE-01" />
-              </label>
-              <label className="workspace-field">
-                <span>Evidence Hash</span>
-                <input
-                  name="evidenceHash"
-                  className="form-control"
-                  required
-                  defaultValue="sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-                />
               </label>
               <label className="workspace-field">
                 <span>Encumbrance Clear</span>

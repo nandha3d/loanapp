@@ -26,3 +26,11 @@ Targeted Chromium verified that the same reversed receipt appears in the member 
 - [Side-by-side deployment](DEPLOYMENT_RUNBOOK.md) and [named demo credentials](DEMO_CREDENTIALS_GUIDE.md)
 - [Unsigned sign-off mockups with official references](APPROVAL_MOCKUPS.md)
 - [Hosted recovery and application rollback rehearsal](HOSTED_RECOVERY_REHEARSAL.md)
+- [WP28 Completion Report](WP28_COMPLETION_REPORT.md) and [WP28 Defect Register](WP28_DEFECT_REGISTER.md)
+
+## WP28 Business Workflow Simplification Update (11 December 2026)
+
+- **Implementation:** Complete (`43/43` WP28 user stories implemented across `NidhiWorkflowRequest` / `NidhiWorkflowRevision`, `lib/nidhi/workflowCompliance.ts`, `lib/nidhi/workflowOrchestrator.ts`, `lib/nidhi/regulatorySourceCatalogue.ts`, `/api/nidhi/customer/workflows`, `components/nidhi/workflow/*`, Unified Approvals Inbox, all 22 modules, 6-locale i18n, and cleaned seed scripts).
+- **Local Verification:** `prisma validate` PASS, `test:calc-run` (`185/185`) PASS, `i18n:check` PASS, `test:nidhi-gates` (`69/69`, including `nidhiWp28WorkflowSimplification.test.ts`) PASS, `test:security` PASS, `render-nidhi-release-matrix.py --check` PASS (`129` stories / `258` ACs intact).
+- **WP28 Hosted Sandbox Gate:** **PENDING CI & OWNER DEPLOY APPROVAL** — Migrated MySQL suites (`test:ci:nidhi*`), Linux Chromium E2E (`test:ci:nidhi-browser`), and hosted VPS deployment to `https://nidhi.zolofunds.com` await CI execution and explicit owner deployment approval.
+- **Production Gate:** **NO-GO** (unchanged; external CA/CS, payment provider, and owner RPO/RTO SLA sign-offs remain open).

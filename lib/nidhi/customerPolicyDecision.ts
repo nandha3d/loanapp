@@ -322,7 +322,7 @@ const KIND_COMMAND_META: Record<CustomerDecisionTargetKind, {
 
 export const CUSTOMER_POLICY_TARGET_RULES = KIND_COMMAND_META;
 
-async function resolveIntentForTarget(
+export async function resolveIntentForTarget(
   actor: NidhiPolicyActor,
   target: CustomerDecisionTarget,
 ): Promise<{

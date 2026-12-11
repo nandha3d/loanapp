@@ -67,13 +67,14 @@ import {
 } from '@/lib/nidhi/deposits/settlement';
 import { deceasedClaimSpecialRuleSchema } from '@/lib/nidhi/membership/shareClaimsRules';
 import { depositKind, depositMonths, depositRate, depositTerms } from '@/lib/nidhi/deposits/terms';
+import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('proposeDepositLimits'), limits: depositLimitsInputSchema }).strict(),
-  z.object({ command: z.literal('approveDepositLimits'), limitsId: nidhiReference, decisionId: nidhiReference }).strict(),
+  z.object({ command: z.literal('approveDepositLimits'), limitsId: nidhiReference, decisionId: nidhiReference.optional(), workflowRequestId: nidhiReference.optional() }).strict(),
   z.object({ command: z.literal('proposeDepositProduct'), version: depositProductVersionInputSchema }).strict(),
-  z.object({ command: z.literal('publishDepositProduct'), versionId: nidhiReference, decisionId: nidhiReference }).strict(),
+  z.object({ command: z.literal('publishDepositProduct'), versionId: nidhiReference, decisionId: nidhiReference.optional(), workflowRequestId: nidhiReference.optional() }).strict(),
   z.object({
     command: z.literal('draftProductFromVersion'),
     sourceVersionId: nidhiReference,
@@ -82,7 +83,8 @@ const commandSchema = z.discriminatedUnion('command', [
     effectiveFrom: z.iso.date(),
     effectiveTo: z.iso.date(),
     rates: z.array(depositRate).min(1).max(64),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('quoteDeposit'),
@@ -100,17 +102,20 @@ const commandSchema = z.discriminatedUnion('command', [
     amount: nidhiMoney,
     tenureMonths: depositMonths,
     quoteHash: nidhiEvidenceHash,
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveDeposit'),
     accountId: nidhiReference,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('fundFixedDeposit'),
     accountId: nidhiReference,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
   }).strict(),
   z.object({
@@ -126,14 +131,16 @@ const commandSchema = z.discriminatedUnion('command', [
     requestKey: nidhiReference,
     valueDate: z.iso.date(),
     amount: nidhiMoney,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('reverseDepositContribution'),
     originalEventId: z.string().min(1).max(191),
     sourceRef: nidhiReference,
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('quoteAccrualCorrection'),
@@ -155,7 +162,8 @@ const commandSchema = z.discriminatedUnion('command', [
     settlementType: settlementTypeSchema,
     requestedDate: z.iso.date(),
     businessDate: z.iso.date(),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     policyVersionId: nidhiReference,
     claimantName: z.string().trim().min(2).max(191).optional(),
     claimantRelation: z.string().trim().min(2).max(64).optional(),
@@ -213,7 +221,8 @@ const commandSchema = z.discriminatedUnion('command', [
     versionId: nidhiReference,
     effectiveFrom: z.iso.date(),
     reason: z.string().trim().min(3).max(255),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveDepositProductRetirement'),
@@ -260,7 +269,8 @@ const commandSchema = z.discriminatedUnion('command', [
     toAccountId: nidhiReference,
     referenceId: nidhiReference,
     reason: z.string().trim().min(3).max(255),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('rejectSettlement'),
@@ -377,16 +387,32 @@ export async function POST(request: Request) {
     const actor = result.staff;
     const { matrix } = buildSandboxLedgerMatrixSummary();
 
-    if (input.command === 'proposeDepositLimits' || input.command === 'approveDepositLimits') {
-      const record = input.command === 'proposeDepositLimits'
-        ? await proposeNidhiDepositLimits(actor, input.limits)
-        : await approveNidhiDepositLimits(actor, input.limitsId, input.decisionId);
+    if (input.command === 'approveDepositLimits') {
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'approveDepositLimits',
+        subjectRef: input.limitsId,
+      });
+      const record = await approveNidhiDepositLimits(actor, input.limitsId, decisionId);
       return withNoStore(ok({ id: record.id, approvedAt: record.approvedAt }));
     }
-    if (input.command === 'proposeDepositProduct' || input.command === 'publishDepositProduct') {
-      const record = input.command === 'proposeDepositProduct'
-        ? await proposeNidhiDepositProduct(actor, input.version)
-        : await approveNidhiDepositProduct(actor, input.versionId, input.decisionId);
+    if (input.command === 'proposeDepositLimits') {
+      const record = await proposeNidhiDepositLimits(actor, input.limits);
+      return withNoStore(ok({ id: record.id, approvedAt: record.approvedAt }));
+    }
+    if (input.command === 'publishDepositProduct') {
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'publishDepositProduct',
+        subjectRef: input.versionId,
+      });
+      const record = await approveNidhiDepositProduct(actor, input.versionId, decisionId);
+      return withNoStore(ok({ id: record.id, versionCode: record.versionCode, approvedAt: record.approvedAt }));
+    }
+    if (input.command === 'proposeDepositProduct') {
+      const record = await proposeNidhiDepositProduct(actor, input.version);
       return withNoStore(ok({ id: record.id, versionCode: record.versionCode, approvedAt: record.approvedAt }));
     }
     if (input.command === 'draftProductFromVersion') {
@@ -399,9 +425,14 @@ export async function POST(request: Request) {
       if (terms.rateBands.length !== input.rates.length) {
         return withNoStore(fail('NIDHI_DEPOSIT_RATE_BAND_INCOMPLETE', 400));
       }
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: input.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: { code: input.code, versionCode: input.versionCode, effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo, rates: input.rates },
+      });
       const record = await proposeNidhiDepositProduct(actor, {
         code: input.code, versionCode: input.versionCode, kind: depositKind.parse(template.product.kind),
-        effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo, evidenceHash: input.evidenceHash,
+        effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo, evidenceHash,
         terms: { ...terms, rateBands: terms.rateBands.map((band, index) => ({ ...band, annualRate: input.rates[index] })) },
       });
       return withNoStore(ok({ id: record.id, versionCode: record.versionCode, approvedAt: record.approvedAt }));
@@ -422,9 +453,14 @@ export async function POST(request: Request) {
       })));
     }
     if (input.command === 'applyDeposit') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      const created = await applyNidhiDepositAccount(actor, rest);
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: rawHash,
+        evidenceArtifactId,
+        fallbackPayload: rest,
+      });
+      const created = await applyNidhiDepositAccount(actor, { ...rest, evidenceHash });
       return withNoStore(ok({
         id: created.id,
         accountNumber: created.accountNumber,
@@ -434,11 +470,23 @@ export async function POST(request: Request) {
       }));
     }
     if (input.command === 'approveDeposit') {
-      const approved = await approveNidhiDepositAccount(actor, input.accountId, input.decisionId);
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'openDeposit',
+        subjectRef: input.accountId,
+      });
+      const approved = await approveNidhiDepositAccount(actor, input.accountId, decisionId);
       return withNoStore(ok({ id: approved.id, status: approved.status }));
     }
     if (input.command === 'fundFixedDeposit') {
-      const contribution = await fundNidhiFixedDeposit(actor, matrix, input.accountId, input.decisionId, input.settlementLineId);
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'fundFixedDeposit',
+        subjectRef: input.accountId,
+      });
+      const contribution = await fundNidhiFixedDeposit(actor, matrix, input.accountId, decisionId, input.settlementLineId);
       return withNoStore(ok({ id: contribution.id, eventId: contribution.eventId }));
     }
     if (input.command === 'quoteRdReceipt') {
@@ -447,18 +495,30 @@ export async function POST(request: Request) {
       return withNoStore(ok(await quoteNidhiRecurringReceipt(actor, { ...rest, mode: 'BRANCH_CASH' })));
     }
     if (input.command === 'postRdReceipt') {
-      const { command: _cmd, decisionId, ...rest } = input;
+      const { command: _cmd, decisionId: rawDecisionId, workflowRequestId, ...rest } = input;
       void _cmd;
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'postRdReceipt',
+        subjectRef: rest.accountId,
+      });
       const contribution = await postNidhiRecurringReceipt(actor, matrix, { ...rest, mode: 'BRANCH_CASH' }, decisionId);
       return withNoStore(ok({ id: contribution.id, eventId: contribution.eventId }));
     }
     if (input.command === 'reverseDepositContribution') {
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'reverseEvent',
+        subjectRef: input.originalEventId,
+      });
       const reversed = await runNidhiLedgerTransaction((tx) =>
         reverseNidhiSandboxEventInTx(tx, actor, {
           sourceRef: input.sourceRef,
           sequence: 1,
           businessDate: input.businessDate,
-          decisionId: input.decisionId,
+          decisionId,
           originalId: input.originalEventId,
         }),
       );
@@ -479,9 +539,10 @@ export async function POST(request: Request) {
       return withNoStore(ok({ id: res.correction.id, status: res.correction.status, replayed: res.replayed }));
     }
     if (input.command === 'quoteSettlement') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      const settlement = await quoteNidhiSettlement(actor, rest);
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      const settlement = await quoteNidhiSettlement(actor, { ...rest, evidenceHash });
       return withNoStore(ok({
         id: settlement.id,
         status: settlement.status,
@@ -508,9 +569,10 @@ export async function POST(request: Request) {
       return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
     }
     if (input.command === 'proposeDepositProductRetirement') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await proposeDepositProductRetirement(actor, rest)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      return withNoStore(ok(await proposeDepositProductRetirement(actor, { ...rest, evidenceHash })));
     }
     if (input.command === 'approveDepositProductRetirement') {
       return withNoStore(ok(await approveDepositProductRetirement(actor, input.approvalId)));
@@ -545,9 +607,10 @@ export async function POST(request: Request) {
       return withNoStore(ok(await releaseFdLien(actor, rest)));
     }
     if (input.command === 'substituteFdLien') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await substituteFdLienCollateral(actor, rest)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      return withNoStore(ok(await substituteFdLienCollateral(actor, { ...rest, evidenceHash })));
     }
     if (input.command === 'rejectSettlement') {
       const { command: _cmd, ...rest } = input;

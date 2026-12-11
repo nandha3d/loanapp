@@ -15,6 +15,7 @@ import { approveNidhiMembership, readNidhiKycEvidence, submitNidhiMembership, up
 import { nomineeProofProposalSchema, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
 import { readNomineeProof } from '@/lib/nidhi/membership/nomineeProof';
 import { executeNidhiMemberExit } from '@/lib/nidhi/membership/shareLifecycle';
+import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { NIDHI_EVIDENCE_MAX_BYTES } from '@/lib/nidhi/regulatoryDocRules';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -29,18 +30,21 @@ const commandSchema = z.discriminatedUnion('command', [
     legacyMemberId: z.string().trim().min(1).max(191).optional(),
     dateOfBirth: z.iso.date(),
     introducerMemberId: nidhiReference.optional(),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveMembership'),
     memberId: nidhiReference,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('verifyNominees'),
     memberProfileId: nidhiReference,
     revision: nidhiReference,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('executeMemberExit'),
@@ -51,8 +55,10 @@ const commandSchema = z.discriminatedUnion('command', [
     claimantRelation: z.string().trim().min(2).max(64).optional(),
     legalApprovalRef: nidhiReference.optional(),
     claimantVerified: z.boolean().optional(),
-    evidenceHash: nidhiEvidenceHash,
-    decisionId: nidhiReference,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('createCandidateCustomer'),
@@ -277,20 +283,38 @@ export async function POST(request: Request) {
       return withNoStore(ok(await getNidhiCustomerMemberDetail(result.staff, input.memberId)));
     }
     if (input.command === 'submitMembership') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: rawHash,
+        evidenceArtifactId,
+        fallbackPayload: rest,
+      });
       const created = await submitNidhiMembership(result.staff, {
         ...rest,
+        evidenceHash,
         applicantType: 'individual',
       });
       return withNoStore(ok({ id: created.id, memberNumber: created.memberNumber, membershipStatus: created.membershipStatus }));
     }
     if (input.command === 'approveMembership') {
-      const approved = await approveNidhiMembership(result.staff, input.memberId, input.decisionId);
+      const decisionId = await resolveDecisionIdForOperation(result.staff, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'admitMember',
+        subjectRef: input.memberId,
+      });
+      const approved = await approveNidhiMembership(result.staff, input.memberId, decisionId);
       return withNoStore(ok({ id: approved.id, memberNumber: approved.memberNumber, membershipStatus: approved.membershipStatus }));
     }
     if (input.command === 'verifyNominees') {
-      const rows = await verifyNidhiNominees(result.staff, input.memberProfileId, input.revision, input.decisionId);
+      const decisionId = await resolveDecisionIdForOperation(result.staff, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'verifyNominees',
+        subjectRef: input.memberProfileId,
+      });
+      const rows = await verifyNidhiNominees(result.staff, input.memberProfileId, input.revision, decisionId);
       return withNoStore(ok({ revision: input.revision, verifiedCount: rows.length }));
     }
     if (input.command === 'createCandidateCustomer') {
@@ -305,9 +329,20 @@ export async function POST(request: Request) {
     if (input.command === 'reviewMemberKyc') {
       return withNoStore(ok(await reviewMemberKyc(result.staff, input)));
     }
-    const { command: _cmd, ...exitRest } = input;
+    const { command: _cmd, evidenceArtifactId, workflowRequestId, evidenceHash: rawHash, decisionId: rawDecisionId, ...exitRest } = input;
     void _cmd;
-    const exit = await executeNidhiMemberExit(result.staff, exitRest);
+    const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+      evidenceHash: rawHash,
+      evidenceArtifactId,
+      fallbackPayload: exitRest,
+    });
+    const decisionId = await resolveDecisionIdForOperation(result.staff, {
+      decisionId: rawDecisionId,
+      workflowRequestId,
+      operationKind: 'exitMembership',
+      subjectRef: exitRest.memberProfileId,
+    });
+    const exit = await executeNidhiMemberExit(result.staff, { ...exitRest, evidenceHash, decisionId });
     return withNoStore(ok({ id: exit.id, status: exit.status }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_MEMBER_COMMAND_FAILED';

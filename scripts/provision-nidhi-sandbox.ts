@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hash } from 'bcryptjs';
 import { getNidhiEdition, NIDHI_APP_TYPE, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../lib/nidhi/edition';
+import { buildVerifiedSourceRegister, computeSyntheticFixtureDigest } from '../lib/nidhi/regulatorySourceCatalogue';
 import {
   buildSandboxLedgerMatrixSummary,
   ensureNidhiSandboxCoaAndPeriodInTx,
@@ -339,12 +340,8 @@ async function seedSandboxData(tenantId: string, customerWorkspace: boolean) {
               versionCode,
               legalEntityRef: 'nidhicore-sandbox-entity',
               legalRegime: 'NIDHI_RULES_2014',
-              sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
-                ruleId: `N${String(idx + 1).padStart(2, '0')}`,
-                url: 'https://example.invalid/nidhi-rules-2014',
-                section: `Synthetic sandbox citation N${String(idx + 1).padStart(2, '0')}`,
-              })),
-              evidenceHash: 'a'.repeat(64),
+              sourceRegister: buildVerifiedSourceRegister('Nidhi Rules 2014'),
+              evidenceHash: computeSyntheticFixtureDigest('SANDBOX-POL-V1', { versionCode }),
               appliesFrom: new Date(Date.now() - 86_400_000),
               appliesUntil: new Date(Date.now() + 365 * 86_400_000),
               makerId: maker.id,
@@ -353,7 +350,7 @@ async function seedSandboxData(tenantId: string, customerWorkspace: boolean) {
                 create: {
                   checkerId: checker.id,
                   checkerBranchId: branch.id,
-                  signedEvidenceHash: 'a'.repeat(64),
+                  signedEvidenceHash: computeSyntheticFixtureDigest('SANDBOX-POL-V1-APPROVAL', { versionCode }),
                   approvedAt: new Date(Date.now() - 3_600_000),
                 },
               },

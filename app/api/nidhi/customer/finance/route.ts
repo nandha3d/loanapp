@@ -50,6 +50,7 @@ import { getNidhiCustomerFinanceData, readNidhiCustomerAccountJournal } from '@/
 import { getNidhiCustomerReportAuthority, getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
+import { resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   approveNidhiPayoutBatch,
@@ -169,7 +170,7 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('proposeManualVoucher'),
-    voucher: proposeVoucherSchema,
+    voucher: proposeVoucherSchema.extend({ evidenceHash: nidhiEvidenceHash.optional() }),
   }).strict(),
   z.object({
     command: z.literal('approveManualVoucher'),
@@ -233,10 +234,16 @@ const commandSchema = z.discriminatedUnion('command', [
       subjectRef: z.string().trim().max(64).optional(),
     }).strict(),
   ]),
-  bankAccountRegisterSchema.extend({ command: z.literal('proposeBankAccount') }).strict(),
+  bankAccountRegisterSchema.extend({
+    command: z.literal('proposeBankAccount'),
+    ownershipEvidenceHash: nidhiEvidenceHash.optional(),
+  }).strict(),
   z.object({ command: z.literal('approveBankAccount'), accountId: nidhiReference }).strict(),
   manualBankMatchSchema.extend({ command: z.literal('manualMatchBankLine') }).strict(),
-  bankReconCloseSchema.extend({ command: z.literal('proposeReconClose') }).strict(),
+  bankReconCloseSchema.extend({
+    command: z.literal('proposeReconClose'),
+    evidenceHash: nidhiEvidenceHash.optional(),
+  }).strict(),
   z.object({ command: z.literal('approveReconClose'), reconId: z.string().trim().min(3).max(160) }).strict(),
 ]);
 
@@ -485,7 +492,11 @@ export async function POST(request: Request) {
       return withNoStore(ok({ id: account.id, isActive: account.isActive }));
     }
     if (input.command === 'proposeManualVoucher') {
-      return withNoStore(ok(await proposeNidhiManualVoucher(actor, input.voucher)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: input.voucher.evidenceHash,
+        fallbackPayload: input.voucher,
+      });
+      return withNoStore(ok(await proposeNidhiManualVoucher(actor, { ...input.voucher, evidenceHash })));
     }
     if (input.command === 'approveManualVoucher') {
       const approved = await approveNidhiManualVoucher(actor, input.approvalId);
@@ -533,8 +544,13 @@ export async function POST(request: Request) {
       return withNoStore(ok(evaluateWithholdingTrace(input)));
     }
     if (input.command === 'proposeBankAccount') {
-      const { command: _cmd, ...rest } = input;
-      return withNoStore(ok(await proposeBankAccountRegistration(actor, rest)));
+      const { command: _cmd, ownershipEvidenceHash: rawHash, ...rest } = input;
+      void _cmd;
+      const ownershipEvidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: rawHash,
+        fallbackPayload: rest,
+      });
+      return withNoStore(ok(await proposeBankAccountRegistration(actor, { ...rest, ownershipEvidenceHash })));
     }
     if (input.command === 'approveBankAccount') {
       return withNoStore(ok(await approveBankAccountRegistration(actor, input.accountId)));
@@ -544,8 +560,13 @@ export async function POST(request: Request) {
       return withNoStore(ok(await manualMatchBankStatementLine(actor, rest)));
     }
     if (input.command === 'proposeReconClose') {
-      const { command: _cmd, ...rest } = input;
-      return withNoStore(ok(await proposeBankReconciliationClose(actor, rest)));
+      const { command: _cmd, evidenceHash: rawHash, ...rest } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: rawHash,
+        fallbackPayload: rest,
+      });
+      return withNoStore(ok(await proposeBankReconciliationClose(actor, { ...rest, evidenceHash })));
     }
     if (input.command === 'approveReconClose') {
       return withNoStore(ok(await approveBankReconciliationClose(actor, input.reconId)));
