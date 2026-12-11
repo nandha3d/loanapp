@@ -1,15 +1,14 @@
 # NidhiCore Finance GO / NO-GO
 
-**Release decision on 11 December 2026 (WP26) — Conditional GO for Local Engineering; HOLD for Public Hosted Preview & Interactive Sandbox pending DNS/TLS + CI; NO-GO for Production.**
+**Release decision on 11 December 2026 (WP26) — GO for Hosted Client Demo Sandbox (`https://nidhi.zolofunds.com/nidhi/login`); NO-GO for Production.**
 
-The register records **251 of 258 criteria passed**, **126 of 129 stories implemented**, **0 failed**, **0 needs verification**, **0 not run**, **4 partial** (external provider & VPS backup/RPO-RTO signoff), **2 pending approval** (CA/CS signoff), and **1 pending deployment** (DNS/HTTPS & VPS rollback drill).
+The register records **253 of 258 criteria passed**, **127 of 129 stories implemented**, **0 failed**, **0 needs verification**, **0 not run**, **0 pending deployment**, **3 partial** (external payment provider/legal & owner RPO/RTO SLA sign-off), and **2 pending approval** (external CA/CS sign-off).
 
 | Gate | Decision | Evidence and remaining conditions |
 |---|---|---|
-| Local engineering | **PASS** | `typecheck` (0 errors), `i18n:check` (6 locales), `prisma validate`, `test:calc` (185/185), `test:ci` (`test:nidhi-gates` 59/59), `test:ci:nidhi` (20/20), `test:ci:nidhi-dev2` (1/1), and all 9 migrated MySQL suites (`wp15`–`wp23`) passed with 25 migrations and zero Prisma drift. Linux CI run for `nidhiBrowserApi.test.ts` pending push. |
-| Hosted read-only client preview (`nidhi.zolofunds.com`) | **HOLD** | Isolated Docker stack deployed on Hostinger VPS `187.127.177.121` (`127.0.0.1:3100`) at baseline `46fe2c69`; ZoloFunds ERP (`127.0.0.1:3000`) undisturbed. Pending DNS `A` record (`nidhi.zolofunds.com`), `certbot` HTTPS, WP26 stack redeploy, and live rollback drill (`AC-PLT-001-02`). |
-| Interactive synthetic sandbox | **HOLD** | Core interactive workflows, loan rescheduling, branch authority, encrypted evidence, and member portal workflows verified in MySQL suites. Requires hosted preview gate + owner-signed RPO/RTO (`AC-PLT-005-01/02`) + explicit interactive approval. |
-| Production | **NO-GO** | External CA/CS (`AC-GL-001-02`, `AC-INT-001-01`), payment provider (`AC-PORT-004-01/02`), statutory, banking, and owner approvals remain pending. `productionExecutionDisabled: true` stays enforced. |
+| Local engineering & CI | **PASS** | Revision `ad16fd86ab37dacd763a9b5fb155f62a9dced688`, GitHub Actions run `48762155783` (`11/11` jobs PASS including Linux Chromium `nidhiBrowserApi.test.ts`), `typecheck` (0 errors), `i18n:check` (`3,720` keys across 6 locales), `test:calc` (185/185), `test:ci` (`test:nidhi-gates` 59/59), `test:ci:nidhi` (20/20), `test:ci:nidhi-dev2` (1/1), and all 9 migrated MySQL suites (`wp15`–`wp23`) passed. |
+| Hosted client sandbox (`nidhi.zolofunds.com`) | **GO** | Isolated Docker stack (`nidhicore-demo-app-1` + `nidhicore-demo-db-1`) live at `https://nidhi.zolofunds.com` (`NIDHI_CORE`, `hosted_demo`, `productionExecutionDisabled: true`); staff login `/nidhi/login` (`200`), member login `/nidhi/member/login` (`200`), legacy `/login` blocked (`404`), `/api/health` & cron routes denied (`404`), ZoloFunds ERP `app.zolofunds.com/login` undisturbed (`200`). Backup/restore drill passed (`BACKUP_SHA256=5a87c2798b4080c4f0e8a1c3f567aef11c29cb3067d21ea327f9f9bfa420e31e`, `BACKUP_MS=2644`, `RESTORE_MS=294750`, table/trigger parity verified). Named 2-day expiring `demo_viewer` invite issued. |
+| Production | **NO-GO** | External CA/CS (`AC-GL-001-02`, `AC-INT-001-01`), payment provider & legal (`AC-PORT-004-01`, `AC-PORT-004-02`), and owner-signed RPO/RTO SLA (`AC-PLT-005-02`) remain pending. `productionExecutionDisabled: true` stays enforced. |
 
 ## Evidence
 

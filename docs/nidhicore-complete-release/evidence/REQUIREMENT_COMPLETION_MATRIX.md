@@ -27,7 +27,7 @@ Historical register labels and descriptions remain in the acceptance CSV. CA/CS,
 | MEM | 7 | 7 | 0 | 0 | 14 | 0 |
 | ORG | 6 | 6 | 0 | 0 | 12 | 0 |
 | PAY | 6 | 6 | 0 | 0 | 12 | 0 |
-| PLT | 7 | 5 | 2 | 0 | 11 | 3 |
+| PLT | 7 | 6 | 1 | 0 | 13 | 1 |
 | PORT | 6 | 5 | 1 | 0 | 10 | 2 |
 | PRD | 5 | 5 | 0 | 0 | 10 | 0 |
 | RD | 5 | 5 | 0 | 0 | 10 | 0 |
@@ -38,13 +38,13 @@ Historical register labels and descriptions remain in the acceptance CSV. CA/CS,
 | SEC | 6 | 6 | 0 | 0 | 12 | 0 |
 | SHR | 5 | 5 | 0 | 0 | 10 | 0 |
 | TEL | 5 | 5 | 0 | 0 | 10 | 0 |
-| **Total** | 129 | 126 | 3 | 0 | 251 | 7 |
+| **Total** | 129 | 127 | 2 | 0 | 253 | 5 |
 
 ## Work package totals
 
 | Work package | Stories | Criteria | Passed | Open |
 |---|---:|---:|---:|---:|
-| WP14 | 9 | 18 | 15 | 3 |
+| WP14 | 9 | 18 | 17 | 1 |
 | WP15 | 13 | 26 | 24 | 2 |
 | WP16 | 14 | 28 | 28 | 0 |
 | WP17 | 7 | 14 | 14 | 0 |
@@ -57,10 +57,10 @@ Historical register labels and descriptions remain in the acceptance CSV. CA/CS,
 
 ## Acceptance statuses
 
-- Pass · 251
+- Pass · 253
 - Fail · 0
-- Partial · 4
+- Partial · 3
 - Needs verification · 0
 - Not run · 0
 - Pending approval · 2
-- Pending deployment · 1
+- Pending deployment · 0
