@@ -19,6 +19,16 @@ import {
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_STAFF_API_PATH } from '@/lib/nidhi/edition';
 
+type PendingRoleAssignment = {
+  id: string;
+  targetUserId: string;
+  username: string;
+  role: string;
+  branchId: string;
+  branchLabel: string;
+  reason: string;
+  requestedById: string;
+};
 type BranchOption = { id: string; name: string; code: string | null };
 type StaffRow = {
   id: string;
@@ -66,6 +76,7 @@ export default function CustomerStaffClient({
   branches,
   staff,
   authorityGrants,
+  pendingRoleAssignments = [],
   auditLogs,
 }: {
   copy: typeof en.nidhi;
@@ -76,6 +87,7 @@ export default function CustomerStaffClient({
   branches: BranchOption[];
   staff: StaffRow[];
   authorityGrants: GrantRow[];
+  pendingRoleAssignments?: PendingRoleAssignment[];
   auditLogs: AuditRow[];
 }) {
   const router = useRouter();
@@ -366,6 +378,46 @@ export default function CustomerStaffClient({
             caption={copy.customerAuthorityGrantsTitle}
             emptyTitle={copy.customerNoAuthorityGrants}
           />
+          {pendingRoleAssignments.length > 0 && (
+            <div className="card workspace-panel" style={{ marginTop: 16 }}>
+              <div className="card-header">
+                <h2>{copy.nidhiPendingRoleApprovalsTitle}</h2>
+              </div>
+              <div className="table-container">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>{copy.username}</th>
+                      <th>{copy.roleLabel}</th>
+                      <th>{copy.branch}</th>
+                      <th>{copy.notesLabel}</th>
+                      <th>{copy.customerActionsLabel}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pendingRoleAssignments.map((item) => (
+                      <tr key={item.id}>
+                        <td>@{item.username}</td>
+                        <td>{roleName(item.role)}</td>
+                        <td>{item.branchLabel}</td>
+                        <td>{item.reason}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={busy}
+                            onClick={() => void sendCommand({ command: 'approveStaffRoleAssignment', approvalId: item.id })}
+                          >
+                            {copy.nidhiApproveRoleAssignmentBtn}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -568,6 +620,28 @@ export default function CustomerStaffClient({
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy}>
                   {copy.updateRoleBtn}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={(e) => {
+                    const form = e.currentTarget.closest('form');
+                    if (!form) return;
+                    const fd = new FormData(form);
+                    void sendCommand(
+                      {
+                        command: 'proposeStaffRoleAssignment',
+                        targetUserId: selectedStaff.id,
+                        role: String(fd.get('role') ?? selectedStaff.role),
+                        branchId: String(fd.get('branchId') ?? selectedStaff.branchId ?? activeBranchId),
+                        reason: 'Superadmin role change proposal',
+                      },
+                      () => setSelectedStaff(null),
+                    );
+                  }}
+                >
+                  {copy.nidhiProposeRoleApprovalBtn}
                 </button>
               </div>
             </form>

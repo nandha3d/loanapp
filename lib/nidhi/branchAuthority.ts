@@ -19,7 +19,9 @@ const limitSchema = z.object({
   maxMakerAmount: nidhiMoney,
   maxCashAmount: nidhiMoney,
   effectiveFrom: z.iso.date(),
+  effectiveUntil: z.iso.date().optional(),
   approved: z.boolean(),
+  revoked: z.boolean().optional(),
   reason: z.string().optional(),
 });
 
@@ -36,9 +38,14 @@ export async function readNidhiBranchLimitVersions(tx: Prisma.TransactionClient,
   }
 }
 
-async function effectiveLimit(tx: Prisma.TransactionClient, scope: ReturnType<typeof scopeOf>, day: string) {
-  return (await readNidhiBranchLimitVersions(tx, scope))
-    .filter((version) => version.approved && version.effectiveFrom <= day)
+function pickEffectiveLimit(versions: z.infer<typeof limitSchema>[], day: string) {
+  return versions
+    .filter((version) =>
+      version.approved &&
+      !version.revoked &&
+      version.effectiveFrom <= day &&
+      (!version.effectiveUntil || day <= version.effectiveUntil),
+    )
     .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom) || right.version - left.version)[0];
 }
 
@@ -81,8 +88,20 @@ export async function requireNidhiBranchAuthority(
 ) {
   const scope = scopeOf(actor);
   const authorityDay = formatBusinessDate(new Date());
-  const limit = await effectiveLimit(tx, scope, authorityDay);
-  if (!limit) return;
+  const [versions, mandatorySetting] = await Promise.all([
+    readNidhiBranchLimitVersions(tx, scope),
+    tx.appSetting.findUnique({
+      where: { tenantId_key: { tenantId: scope.tenantId, key: 'nidhi_branch_limits_mandatory' } },
+      select: { value: true },
+    }),
+  ]);
+  const limit = pickEffectiveLimit(versions, authorityDay);
+  if (!limit) {
+    if (versions.length > 0 || mandatorySetting?.value === '1') {
+      throw new Error('NIDHI_BRANCH_AUTHORITY_LIMIT_REQUIRED');
+    }
+    return;
+  }
   if (evaluateBranchAuthorityLimit(input.amount.toFixed(2), limit, authorityDay).withinLimit &&
       evaluateBranchAuthorityLimit(input.cash.toFixed(2), {
         ...limit, maxMakerAmount: limit.maxCashAmount,
@@ -151,7 +170,7 @@ export async function approveNidhiBranchAuthority(actor: NidhiPolicyActor, id: s
     if (request.requestedById === actor.userId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
     const detail = readBranchAuthorityReview(request.reviewNote);
     const day = formatBusinessDate(new Date());
-    const limit = await effectiveLimit(tx, scope, day);
+    const limit = pickEffectiveLimit(await readNidhiBranchLimitVersions(tx, scope), day);
     if (!detail || detail.authorityDay !== day || !limit || detail.limitHash !== hash(limit)) {
       throw new Error('NIDHI_BRANCH_AUTHORITY_APPROVAL_STALE');
     }

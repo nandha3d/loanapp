@@ -146,9 +146,38 @@ export async function getNidhiCustomerComplianceData(
   }
 
   const recoveryAndExports = await listRecoveryAndExportData(actor.tenantId);
+  const govRows = await prisma.appSetting.findMany({
+    where: {
+      tenantId: actor.tenantId,
+      group: {
+        in: [
+          'nidhi_reg_catalogue',
+          'nidhi_access_reviews',
+          'nidhi_security_incidents',
+          'nidhi_member_requests',
+          'nidhi_member_grievances',
+          'nidhi_grievance_tickets',
+        ],
+      },
+    },
+    orderBy: { updatedAt: 'desc' },
+    take: 100,
+  });
+  const parseGroup = <T,>(group: string): T[] =>
+    govRows.filter((r) => r.group === group).flatMap((r) => {
+      try { return [JSON.parse(r.value) as T]; } catch { return []; }
+    });
 
   return {
     recoveryAndExports,
+    governanceOps: {
+      catalogues: parseGroup<{ versionCode: string; rulesCount: number; sourceCitation: string; evidenceHash: string; status: string }>('nidhi_reg_catalogue'),
+      accessReviews: parseGroup<{ reviewRef: string; usersReviewed: number; status: string; notes: string }>('nidhi_access_reviews'),
+      incidents: parseGroup<{ incidentRef: string; severity: string; summary: string; status: string }>('nidhi_security_incidents'),
+      memberRequests: parseGroup<{ requestId: string; memberProfileId: string; kind: string; details: string; status: string }>('nidhi_member_requests'),
+      memberGrievances: parseGroup<{ caseId: string; memberProfileId: string; category: string; description: string; status: string }>('nidhi_member_grievances'),
+      staffGrievances: parseGroup<{ ticketRef: string; subject: string; severity: string; status: string }>('nidhi_grievance_tickets'),
+    },
     policyVersions: policyVersions.map((p) => ({
       id: p.id,
       versionCode: p.versionCode,

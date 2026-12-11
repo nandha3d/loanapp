@@ -60,7 +60,10 @@ import {
 } from '../../lib/nidhi/policyStore';
 import { reassignPendingNidhiTasks } from '../../lib/nidhi/staffAdmin';
 import { grantNidhiFinancialAuthority } from '../../lib/nidhi/authority';
-import { approveNidhiBranchAuthority, NIDHI_BRANCH_AUTHORITY_APPROVAL } from '../../lib/nidhi/branchAuthority';
+import { Prisma } from '@prisma/client';
+import {
+  approveNidhiBranchAuthority, NIDHI_BRANCH_AUTHORITY_APPROVAL, requireNidhiBranchAuthority,
+} from '../../lib/nidhi/branchAuthority';
 
 test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approvals hardening, duplicate/KYC, and Member 360', async (t) => {
   const edition = getNidhiEdition();
@@ -694,5 +697,53 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
     const readBack = await readNidhiKycEvidence(checkerActor, kycCust.id, 'kyc-v1');
     assert.deepEqual(readBack.content, pdfBytes);
     await assert.rejects(() => readNidhiKycEvidence({ ...checkerActor, branchId: branchB.id }, kycCust.id, 'kyc-v1'), /NIDHI_EVIDENCE_NOT_FOUND/);
+
+    // BUG-03: missing mandatory, expired, future-dated, unapproved, and revoked branch limits fail closed
+    await prisma.appSetting.upsert({
+      where: { tenantId_key: { tenantId, key: 'nidhi_branch_limits_mandatory' } },
+      create: { tenantId, key: 'nidhi_branch_limits_mandatory', value: '1', group: 'nidhi_org_governance' },
+      update: { value: '1' },
+    });
+    const branchNoLimit = await prisma.branch.create({
+      data: { tenantId, name: 'No Limit Branch', code: 'NOLIM', status: 'active' },
+    });
+    await assert.rejects(
+      () => prisma.$transaction((tx) => requireNidhiBranchAuthority(tx, { ...checkerActor, branchId: branchNoLimit.id }, {
+        action: 'branch_transfer_out', subject: branchB.id, intent: 'wp26-no-limit', requesterId: maker.id,
+        amount: new Prisma.Decimal('10.00'), cash: new Prisma.Decimal('0.00'),
+      })),
+      /NIDHI_BRANCH_AUTHORITY_LIMIT_REQUIRED/,
+    );
+    const futureDate = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+    const pastDate = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+    await prisma.appSetting.upsert({
+      where: { tenantId_key: { tenantId, key: `nidhi_branch_limits:${branchA.id}` } },
+      create: {
+        tenantId,
+        key: `nidhi_branch_limits:${branchA.id}`,
+        value: JSON.stringify([
+          { version: 1, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: pastDate, effectiveUntil: pastDate, approved: true },
+          { version: 2, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: futureDate, approved: true },
+          { version: 3, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: pastDate, approved: false },
+          { version: 4, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: pastDate, approved: true, revoked: true },
+        ]),
+        group: 'nidhi_org_governance',
+      },
+      update: {
+        value: JSON.stringify([
+          { version: 1, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: pastDate, effectiveUntil: pastDate, approved: true },
+          { version: 2, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: futureDate, approved: true },
+          { version: 3, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: pastDate, approved: false },
+          { version: 4, maxMakerAmount: '500.00', maxCashAmount: '500.00', effectiveFrom: pastDate, approved: true, revoked: true },
+        ]),
+      },
+    });
+    await assert.rejects(
+      () => prisma.$transaction((tx) => requireNidhiBranchAuthority(tx, checkerActor, {
+        action: 'branch_transfer_out', subject: branchB.id, intent: 'wp26-expired-limit', requesterId: maker.id,
+        amount: new Prisma.Decimal('10.00'), cash: new Prisma.Decimal('0.00'),
+      })),
+      /NIDHI_BRANCH_AUTHORITY_LIMIT_REQUIRED/,
+    );
   });
 });

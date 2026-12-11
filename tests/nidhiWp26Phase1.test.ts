@@ -31,6 +31,11 @@ test('WP26 Phase 1 pure rules: encrypted evidence validation, approval rules & r
     assert.throws(() => prepareEncryptedEvidence(Buffer.alloc(0), 'image/png'), /NIDHI_EVIDENCE_SIZE_INVALID/);
     assert.throws(() => prepareEncryptedEvidence(pdf, 'image/png'), /NIDHI_EVIDENCE_FORMAT_INVALID/);
     assert.throws(() => prepareEncryptedEvidence(png, 'application/octet-stream'), /NIDHI_EVIDENCE_FORMAT_INVALID/);
+
+    const eicarPdf = Buffer.from('%PDF-1.4\nX5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*');
+    assert.throws(() => prepareEncryptedEvidence(eicarPdf, 'application/pdf'), /NIDHI_EVIDENCE_MALWARE_DETECTED/);
+    const jsPdf = Buffer.from('%PDF-1.4\n1 0 obj << /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >> endobj');
+    assert.throws(() => prepareEncryptedEvidence(jsPdf, 'application/pdf'), /NIDHI_EVIDENCE_MALWARE_DETECTED/);
   });
 
   await t.test('evaluateApprovalRuleVersion fails closed when rule is missing or out of range', () => {

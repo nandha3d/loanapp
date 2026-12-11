@@ -9,6 +9,7 @@ import {
   prepareEncryptedEvidence,
   purgeEncryptedEvidenceIfAllowed,
   readEncryptedEvidence,
+  scanAndQuarantineEvidence,
   storeEncryptedEvidenceInTx,
 } from './evidenceStorage';
 import type { NidhiPolicyActor } from './policyStore';
@@ -504,6 +505,12 @@ export async function uploadScopedEvidenceArtifact(
   const cleanEntityId = anyRef.parse(input.entityId);
   const cleanRev = z.string().trim().min(1).max(64).parse(input.revision);
   const legalHold = Boolean(input.legalHold);
+  await scanAndQuarantineEvidence(
+    { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, category: 'DOCUMENT', subjectRef: cleanRef },
+    actor.userId,
+    content,
+    mimeType,
+  );
   const prepared = prepareEncryptedEvidence(content, mimeType);
 
   return runNidhiLedgerTransaction(async (tx) => {

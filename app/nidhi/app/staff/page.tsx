@@ -52,6 +52,7 @@ export default async function NidhiCustomerStaffPage({
         branches={staffData.branches}
         staff={staffData.staff}
         authorityGrants={staffData.authorityGrants}
+        pendingRoleAssignments={staffData.pendingRoleAssignments}
         auditLogs={auditLogs}
       />
     </CustomerWorkspaceFrame>

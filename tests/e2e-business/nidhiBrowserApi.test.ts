@@ -1912,6 +1912,19 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     }
 
     await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_COMPLIANCE_PATH + '?branch=' + encodeURIComponent(branch.id));
+    await customerPage.locator('#tab-governanceOps').click();
+    await customerPage.getByRole('heading', { name: 'Regulatory Rule Catalogue & Filing Calendar' }).waitFor({ state: 'visible' });
+    await customerPage.getByRole('button', { name: 'Load filing calendar' }).click();
+    await customerPage.getByText('NDH-1').waitFor({ state: 'visible' });
+    await customerPage.getByRole('button', { name: 'Search audit' }).click();
+    await customerPage.getByRole('button', { name: 'Export audit bundle' }).click();
+    await customerPage.getByText(/SHA-256: [a-f0-9]{64}/).waitFor({ state: 'visible' });
+    if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'wp26-governance-audit-ops.png'), animations: 'disabled' });
+
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_LENDING_PATH + '?branch=' + encodeURIComponent(branch.id));
+    await customerPage.getByRole('heading', { name: 'Loan Rescheduling & Schedule History' }).waitFor({ state: 'visible' });
+
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_COMPLIANCE_PATH + '?branch=' + encodeURIComponent(branch.id));
     await customerPage.locator('#tab-statutory').click();
     const statutoryRow = customerPage.getByRole('row').filter({ hasText: statutoryRef });
     await statutoryRow.getByText(getDictionarySync('en').nidhi.customerReviewEvidence).click();

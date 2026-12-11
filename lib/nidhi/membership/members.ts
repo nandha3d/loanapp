@@ -4,7 +4,7 @@ import { startOfBusinessDayUtc } from '@/lib/businessTime';
 import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransaction, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
 import { nidhiApprovalIntentRef, nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import type { NidhiPolicyActor } from '../policyStore';
-import { prepareEncryptedEvidence, readEncryptedEvidence, storeEncryptedEvidenceInTx } from '../evidenceStorage';
+import { prepareEncryptedEvidence, readEncryptedEvidence, scanAndQuarantineEvidence, storeEncryptedEvidenceInTx } from '../evidenceStorage';
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -223,7 +223,7 @@ export async function requireNidhiDepositShareEligibility(tx: Tx, actor: Actor, 
   return { member, shares, termsId: terms.id };
 }
 
-export function uploadNidhiKycEvidence(
+export async function uploadNidhiKycEvidence(
   actor: Actor,
   customerId: string,
   revision: string,
@@ -232,6 +232,12 @@ export function uploadNidhiKycEvidence(
 ) {
   const cleanCustomerId = nidhiReference.parse(customerId);
   const cleanRev = z.string().trim().min(1).max(64).parse(revision);
+  await scanAndQuarantineEvidence(
+    { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, category: 'KYC', subjectRef: cleanCustomerId },
+    actor.userId,
+    content,
+    mimeType,
+  );
   const prepared = prepareEncryptedEvidence(content, mimeType);
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');

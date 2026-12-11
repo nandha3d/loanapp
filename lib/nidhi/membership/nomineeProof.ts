@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { decryptField, encryptField } from '@/lib/pii';
+import { scanEvidencePayload } from '../evidenceScan';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { NIDHI_EVIDENCE_MAX_BYTES } from '../regulatoryDocRules';
 
@@ -20,6 +21,10 @@ export function prepareNomineeProof(content: Buffer, mimeType: string) {
   const format = formats.find((entry) => entry.mimeType === mimeType);
   if (!format || content.length <= format.signature.length || !content.subarray(0, format.signature.length).equals(format.signature)) {
     throw new Error('NIDHI_NOMINEE_PROOF_FORMAT_INVALID');
+  }
+  const scan = scanEvidencePayload(content, format.mimeType);
+  if (!scan.clean) {
+    throw new Error('NIDHI_EVIDENCE_MALWARE_DETECTED');
   }
   const encryptedContent = encryptField(content.toString('base64'));
   if (!encryptedContent) throw new Error('NIDHI_NOMINEE_PROOF_STORAGE_FAILED');

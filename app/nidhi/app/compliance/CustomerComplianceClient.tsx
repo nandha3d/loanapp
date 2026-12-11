@@ -10,6 +10,7 @@ import {
 } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import CustomerRecoveryReportsPanel from '@/components/nidhi/CustomerRecoveryReportsPanel';
+import CustomerGovernanceOpsPanel, { type GovernanceOpsData } from '@/components/nidhi/CustomerGovernanceOpsPanel';
 import type {
   ClassificationHistoryRecord,
   ProvisionBatchRecord,
@@ -104,6 +105,7 @@ type ComplianceData = {
     followUps: RecoveryFollowUpCase[];
     trackedExports: TrackedExportJob[];
   };
+  governanceOps?: GovernanceOpsData;
 };
 
 export default function CustomerComplianceClient({
@@ -123,7 +125,7 @@ export default function CustomerComplianceClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'policies' | 'evidence' | 'statutory' | 'reports'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'policies' | 'evidence' | 'statutory' | 'reports' | 'governanceOps'>('overview');
   const [busy, setBusy] = useState(false);
   const [reportAsOf, setReportAsOf] = useState(businessDate);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
@@ -221,6 +223,7 @@ export default function CustomerComplianceClient({
           { id: 'evidence', label: copy.customerEvidenceQueue, count: data.policyEvidence.length, icon: 'fact_check' },
           { id: 'statutory', label: copy.customerStatutoryInputsTitle, count: data.statutoryInputs.length, icon: 'assignment' },
           { id: 'reports', label: copy.reportCatalogue, count: data.reportCatalogue.length, icon: 'description' },
+          { id: 'governanceOps', label: copy.nidhiGovernanceOpsTab, icon: 'admin_panel_settings' },
         ]}
       />
 
@@ -682,6 +685,16 @@ export default function CustomerComplianceClient({
           businessDate={businessDate}
           activeBranchId={activeBranchId}
           recoveryAndExports={data.recoveryAndExports}
+          sendGovernanceCommand={sendGovernanceCommand}
+        />
+      )}
+      {activeTab === 'governanceOps' && data.governanceOps && (
+        <CustomerGovernanceOpsPanel
+          copy={copy}
+          reviewerRole={reviewerRole}
+          ready={ready}
+          activeBranchId={activeBranchId}
+          governanceOps={data.governanceOps}
           sendGovernanceCommand={sendGovernanceCommand}
         />
       )}

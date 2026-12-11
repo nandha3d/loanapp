@@ -98,6 +98,16 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
 
   const staffById = new Map(staff.map((u) => [u.id, u.username]));
   const branchById = new Map(branches.map((b) => [b.id, `${b.name}${b.code ? ` (${b.code})` : ''}`]));
+  const pendingRoleRows = await prisma.accountingApproval.findMany({
+    where: {
+      tenantId: edition.tenantId,
+      appType: NIDHI_APP_TYPE,
+      entityType: 'nidhi_staff_role_assignment',
+      status: 'pending',
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
 
   return {
     staff: staffWithAuth,
@@ -111,6 +121,23 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
         branchLabel: g.branchId === '*' ? '*' : (branchById.get(g.branchId) ?? g.branchId),
         active: isAuthorityGrantActive(g, g.branchId, now),
       })),
+    pendingRoleAssignments: pendingRoleRows.flatMap((row) => {
+      try {
+        const note = JSON.parse(row.reviewNote ?? '{}') as { role: string; branchId: string; reason: string };
+        return [{
+          id: row.id,
+          targetUserId: row.entityId,
+          username: staffById.get(row.entityId) ?? row.entityId,
+          role: note.role,
+          branchId: note.branchId,
+          branchLabel: branchById.get(note.branchId) ?? note.branchId,
+          reason: note.reason,
+          requestedById: row.requestedById,
+        }];
+      } catch {
+        return [];
+      }
+    }),
   };
 }
 

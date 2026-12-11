@@ -110,6 +110,8 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
     prisma.accountingApproval.findMany({
       where: {
         tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: actor.branchId,
         status: 'pending',
         entityType: {
           in: [
@@ -117,6 +119,7 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
             'nidhi_collateral_disposal',
             'nidhi_collateral_coverage_breach',
             'nidhi_loan_write_off',
+            'nidhi_loan_reschedule',
           ],
         },
       },

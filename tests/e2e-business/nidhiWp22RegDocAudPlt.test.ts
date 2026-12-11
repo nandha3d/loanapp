@@ -500,6 +500,24 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
     const docRead = await readScopedEvidenceArtifact(checkerActor, 'ART-WP26-1', 'v1');
     assert.deepEqual(docRead.content, docBytes);
 
+    // BUG-04: EICAR malware payload is rejected and quarantined with AuditLog entry
+    const eicarPdf = Buffer.from('%PDF-1.4\nX5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*');
+    await assert.rejects(
+      () => uploadScopedEvidenceArtifact(
+        makerActor,
+        { artifactRef: 'ART-WP26-EICAR', entityType: 'loan', entityId: 'LN-WP26-1', revision: 'v1' },
+        eicarPdf,
+        'application/pdf',
+      ),
+      /NIDHI_EVIDENCE_MALWARE_DETECTED/,
+    );
+    const quarantineRows = await prisma.appSetting.findMany({ where: { tenantId, group: 'nidhi_evidence_quarantine' } });
+    assert.equal(quarantineRows.length, 1);
+    const quarantineAudit = await prisma.auditLog.findFirst({
+      where: { tenantId, action: 'nidhi_evidence_quarantined', entityId: 'ART-WP26-EICAR' },
+    });
+    assert.ok(quarantineAudit);
+
     const grvPng = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('wp26-grv-proof')]);
     const updatedGrv = await updateGrievanceCase(checkerActor, {
       ticketRef: 'GRV-WP22-01',

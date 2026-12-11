@@ -211,6 +211,57 @@ export default function CustomerLendingClient({
     );
   }
 
+  const [historyLoanId, setHistoryLoanId] = useState(data.loans[0]?.loanId ?? '');
+  const [scheduleHistory, setScheduleHistory] = useState<{
+    id: string;
+    version: number;
+    shiftDays: number;
+    reason: string;
+    businessDate: string;
+    outstandingPrincipal: string;
+  }[]>([]);
+  const activeLoans = useMemo(
+    () => data.loans.filter((l) => l.status === 'active' || l.status === 'overdue'),
+    [data.loans],
+  );
+  const pendingReschedules = useMemo(
+    () =>
+      data.pendingLifecycleApprovals
+        .filter((a) => a.entityType === 'nidhi_loan_reschedule')
+        .flatMap((a) => {
+          try {
+            const note = JSON.parse(a.reviewNote) as {
+              loanId: string;
+              firstDueDate: string;
+              shiftDays: number;
+              reason: string;
+              intentHash: string;
+            };
+            return [{ approvalId: a.id, ...note }];
+          } catch {
+            return [];
+          }
+        }),
+    [data.pendingLifecycleApprovals],
+  );
+
+  async function loadScheduleHistory(loanId: string) {
+    if (!loanId) return;
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const res = await fetch(`${NIDHI_CUSTOMER_LENDING_API_PATH}?scheduleHistoryLoanId=${encodeURIComponent(loanId)}`);
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setNotice({ error: true, message: body?.error ?? copy.readError });
+        return;
+      }
+      setScheduleHistory(Array.isArray(body?.data) ? body.data : []);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const pendingLoans = data.loans.filter((l) => l.status === 'sanctioned' && !l.funded);
   const metrics: MetricItem[] = [
     { id: 'total-loans', label: copy.securedLoansWorkbench, value: numbers.format(data.summary.totalLoans), icon: 'account_balance_wallet' },
@@ -730,6 +781,57 @@ export default function CustomerLendingClient({
       </section>
       )}
 
+      {activeTab === 'pipeline' && pendingReschedules.length > 0 && (
+      <section className="card workspace-panel" aria-labelledby="customer-pending-reschedules-title">
+        <div className="card-header">
+          <h2 id="customer-pending-reschedules-title">{copy.nidhiReschedulePendingTitle}</h2>
+        </div>
+        <div className="table-container">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{copy.loanCode}</th>
+                <th>{copy.nidhiFirstDueDateLabel}</th>
+                <th>{copy.nidhiShiftDaysLabel}</th>
+                <th>{copy.notesLabel}</th>
+                <th>{copy.customerActionsLabel}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pendingReschedules.map((item) => (
+                <tr key={item.approvalId}>
+                  <td>{item.loanId}</td>
+                  <td>{item.firstDueDate}</td>
+                  <td>{item.shiftDays}</td>
+                  <td>{item.reason}</td>
+                  <td>
+                    {reviewerRole === 'checker' ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy || !ready}
+                        onClick={() =>
+                          void postLending({
+                            command: 'approveLoanReschedule',
+                            approvalId: item.approvalId,
+                            expectedHash: item.intentHash,
+                          })
+                        }
+                      >
+                        {copy.nidhiApproveRescheduleBtn}
+                      </button>
+                    ) : (
+                      <span className="workspace-muted">{copy.customerCheckerRequiredNote}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      )}
+
       {activeTab === 'portfolio' && (
       <section className="card workspace-panel" aria-labelledby="customer-loan-portfolio-title">
         <div className="card-header">
@@ -808,6 +910,109 @@ export default function CustomerLendingClient({
             </tbody>
           </table>
         </div>
+      </section>
+      )}
+
+      {activeTab === 'portfolio' && (
+      <section className="card workspace-panel" aria-labelledby="customer-loan-reschedule-title">
+        <div className="card-header">
+          <h2 id="customer-loan-reschedule-title">{copy.nidhiRescheduleSectionTitle}</h2>
+        </div>
+        {reviewerRole === 'maker' && activeLoans.length > 0 && (
+          <form
+            className="workspace-form-grid"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              void postLending({
+                command: 'proposeLoanReschedule',
+                loanId: String(fd.get('loanId') ?? ''),
+                firstDueDate: String(fd.get('firstDueDate') ?? ''),
+                shiftDays: Number(fd.get('shiftDays') ?? 1),
+                reason: String(fd.get('reason') ?? '').trim(),
+                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
+              });
+            }}
+          >
+            <label className="workspace-field">
+              <span>{copy.loanCode}</span>
+              <select name="loanId" className="form-control" required defaultValue={activeLoans[0]?.loanId}>
+                {activeLoans.map((l) => (
+                  <option key={l.id} value={l.loanId}>{l.loanCode} &middot; {l.memberName}</option>
+                ))}
+              </select>
+            </label>
+            <label className="workspace-field">
+              <span>{copy.nidhiFirstDueDateLabel}</span>
+              <input name="firstDueDate" type="date" defaultValue={businessDate} className="form-control" required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.nidhiShiftDaysLabel}</span>
+              <input name="shiftDays" type="number" min={1} max={365} defaultValue={7} className="form-control" required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.notesLabel}</span>
+              <input name="reason" className="form-control" minLength={5} required />
+            </label>
+            <label className="workspace-field workspace-field--full">
+              <span>{copy.customerEvidenceRefLabel}</span>
+              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
+            </label>
+            <div className="workspace-form-actions">
+              <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                {copy.nidhiProposeRescheduleBtn}
+              </button>
+            </div>
+          </form>
+        )}
+        <div className="workspace-form-grid" style={{ marginTop: 12 }}>
+          <label className="workspace-field">
+            <span>{copy.nidhiScheduleHistoryTitle}</span>
+            <select
+              className="form-control"
+              value={historyLoanId}
+              onChange={(e) => setHistoryLoanId(e.target.value)}
+            >
+              {data.loans.map((l) => (
+                <option key={l.id} value={l.loanId}>{l.loanCode} &middot; {l.memberName}</option>
+              ))}
+            </select>
+          </label>
+          <div className="workspace-form-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy || !ready || !historyLoanId}
+              onClick={() => void loadScheduleHistory(historyLoanId)}
+            >
+              {copy.nidhiLoadScheduleHistoryBtn}
+            </button>
+          </div>
+        </div>
+        {scheduleHistory.length > 0 && (
+          <div className="table-container" style={{ marginTop: 12 }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{copy.versionLabel}</th>
+                  <th>{copy.nidhiShiftDaysLabel}</th>
+                  <th>{copy.outstandingPrincipal}</th>
+                  <th>{copy.notesLabel}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scheduleHistory.map((rev) => (
+                  <tr key={rev.id}>
+                    <td>v{rev.version}</td>
+                    <td>{rev.shiftDays}</td>
+                    <td>{rev.outstandingPrincipal}</td>
+                    <td>{rev.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
       )}
 

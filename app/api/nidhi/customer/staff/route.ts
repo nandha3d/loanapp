@@ -7,9 +7,11 @@ import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { deliverNidhiLocalInvitation, getNidhiInvitationMailbox } from '@/lib/nidhi/localInvitation';
 import {
+  approveNidhiStaffRoleAssignment,
   inviteNidhiStaffMember,
   listNidhiStaffAuditLogs,
   listNidhiStaffWorkspace,
+  proposeNidhiStaffRoleAssignment,
   reassignPendingNidhiTasks,
   reissueNidhiStaffInvite,
   revokeNidhiStaffSessions,
@@ -66,6 +68,17 @@ const commandSchema = z.discriminatedUnion('command', [
     fromUserId: nidhiReference,
     toUserId: nidhiReference,
     reason: z.string().trim().min(2).max(200),
+  }).strict(),
+  z.object({
+    command: z.literal('proposeStaffRoleAssignment'),
+    targetUserId: nidhiReference,
+    role: roleSchema,
+    branchId: nidhiReference,
+    reason: z.string().trim().min(3).max(200),
+  }).strict(),
+  z.object({
+    command: z.literal('approveStaffRoleAssignment'),
+    approvalId: nidhiReference,
   }).strict(),
 ]);
 
@@ -165,6 +178,12 @@ export async function POST(request: Request) {
         toUserId: input.toUserId,
         reason: input.reason,
       })));
+    }
+    if (input.command === 'proposeStaffRoleAssignment') {
+      return withNoStore(ok(await proposeNidhiStaffRoleAssignment(result.staff, input)));
+    }
+    if (input.command === 'approveStaffRoleAssignment') {
+      return withNoStore(ok(await approveNidhiStaffRoleAssignment(result.staff, input.approvalId)));
     }
     return withNoStore(ok(await revokeNidhiFinancialAuthority(result.staff, input)));
   } catch (err) {
