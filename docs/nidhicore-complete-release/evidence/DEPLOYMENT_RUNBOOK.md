@@ -38,6 +38,7 @@ After owner approval, add only [the Nidhi vhost](../../../deploy/nginx.nidhi.zol
 
 - Verify the public TLS certificate, HTTPS redirect, read-only profile and `productionExecutionDisabled: true` health response using the private health token. Confirm anonymous access cannot inspect health or staff data. Check `/nidhi/login`, `/nidhi/member/login` and denied engineering, posting, cron and webhook routes.
 - Perform signed-in staff and member read-only checks and record denied mutation responses. Issue named access using [the credentials guide](DEMO_CREDENTIALS_GUIDE.md).
+- Member account activity downloads default off. For an approved synthetic statement scenario, set the tenant's `nidhi_member_statement_download_enabled` feature setting to `1`. Verify that each download uses the demo watermark, only includes activity for the session's own account, and is unavailable after logout.
 - Enable interactive mode only after written acceptance for the synthetic sandbox. Keep live financial execution disabled. The separate member loan collection flag stays off until the simulated channel is accepted.
 
 ## Recovery and rollback

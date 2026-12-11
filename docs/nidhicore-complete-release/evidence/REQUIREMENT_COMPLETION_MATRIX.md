@@ -28,7 +28,7 @@ Historical register labels and descriptions remain in the acceptance CSV. CA/CS,
 | ORG | 7 | 5 | 2 | 0 | 0 | 13 |
 | PAY | 6 | 6 | 0 | 0 | 0 | 12 |
 | PLT | 10 | 0 | 10 | 0 | 1 | 20 |
-| PORT | 10 | 2 | 8 | 0 | 2 | 14 |
+| PORT | 9 | 2 | 7 | 0 | 3 | 13 |
 | PRD | 5 | 5 | 0 | 0 | 0 | 10 |
 | RD | 5 | 5 | 0 | 0 | 0 | 10 |
 | REC | 5 | 5 | 0 | 0 | 0 | 10 |
@@ -38,7 +38,7 @@ Historical register labels and descriptions remain in the acceptance CSV. CA/CS,
 | SEC | 10 | 2 | 8 | 0 | 2 | 14 |
 | SHR | 5 | 5 | 0 | 0 | 0 | 10 |
 | TEL | 6 | 5 | 1 | 0 | 0 | 10 |
-| **Total** | 146 | 93 | 53 | 0 | 10 | 284 |
+| **Total** | 145 | 93 | 52 | 0 | 11 | 283 |
 
 ## Work package totals
 
@@ -53,13 +53,13 @@ Historical register labels and descriptions remain in the acceptance CSV. CA/CS,
 | WP20 | 16 | 32 | 0 | 32 |
 | WP21 | 10 | 20 | 0 | 20 |
 | WP22 | 19 | 38 | 1 | 37 |
-| WP23 | 11 | 22 | 2 | 20 |
+| WP23 | 11 | 22 | 3 | 19 |
 
 ## Acceptance statuses
 
-- Pass · 10
+- Pass · 11
 - Fail · 0
-- Partial · 17
+- Partial · 16
 - Needs verification · 227
 - Not run · 3
 - Pending approval · 0

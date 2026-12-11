@@ -38,3 +38,9 @@ Chromium signed in as a synthetic member over HTTPS, displayed an earlier settle
 ## Public hosted environment
 
 Public TLS, Nginx, port 3100 on the VPS, client access and ZoloFunds coexistence require owner-approved deployment and live verification. Local hosted profiles use synthetic financial data and have no live banking access. [Release gates](FINAL_GO_NO_GO.md).
+
+## Member activity statements
+
+The local Chromium suite passed 1/1 on `084bf704e49cd7236638aa275fbaf40e28987164` with both self-signed HTTPS demo profiles. In read-only mode the test verified that the links were absent until the tenant flag was enabled. Both profiles downloaded a watermarked loan collection CSV, checked the receipt reference against MySQL, verified private no-store caching, and matched a posted FD contribution. A request naming another member returned HTTP 404. Logout revoked download access. The interactive statement-copy request returned its reference and pending staff verification status. Migrated WP23 passed 3/3 and verified savings deposits, uncleared activity and interest credits and confirmed member and tenant isolation. [Member statement controls at 390 px](wp25-browser/wp25-member-statement-390.png).
+
+The exact revision passed the CI browser and migrated WP23 checks. [CI browser check](https://github.com/nandha3d/loanapp/actions/runs/48710072111/job/149730834245) · [Migrated WP23 job](https://github.com/nandha3d/loanapp/actions/runs/48710072111/job/149730834043) · [CI screenshot artifact](https://github.com/nandha3d/loanapp/actions/runs/48710072111/artifacts/16486221670).
