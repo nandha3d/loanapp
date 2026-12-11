@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 REM ============================================================================
-REM NidhiCore Finance — Isolated Sandbox VPS Deploy Script (nidhi.zolofunds.com)
+REM NidhiCore Finance ??? Isolated Sandbox VPS Deploy Script (nidhi.zolofunds.com)
 REM Target: Hostinger VPS 187.127.177.121 (/opt/nidhicore-demo)
 REM Compose project: nidhicore-demo (127.0.0.1:3100 behind host Nginx)
 REM ============================================================================
@@ -41,3 +41,4 @@ if errorlevel 1 (
 
 echo Deploy complete: https://nidhi.zolofunds.com
 endlocal
+
