@@ -26,6 +26,7 @@ import {
   resolveMemberPortalSession, revokeMemberPortalCredential, revokeMemberPortalSession,
 } from '../../lib/nidhi/memberPortalAuth';
 import { initiateMemberSandboxPayment, MEMBER_SANDBOX_PAYMENT_FLAG } from '../../lib/nidhi/memberPortalPayments';
+import { getMemberAccountStatement, memberStatementDownloadsEnabled } from '../../lib/nidhi/memberPortalStatements';
 
 test('WP23 SAV & PORT migrated MySQL suite: savings lifecycle, interest cap, freeze/close, member portal scoping & requests', async (t) => {
   const edition = getNidhiEdition();
@@ -169,11 +170,14 @@ test('WP23 SAV & PORT migrated MySQL suite: savings lifecycle, interest cap, fre
       /NIDHI_MEMBER_SCOPE_DENIED/,
     );
 
-    await submitMemberServiceRequest(tenantId, member.id, {
+    const statementRequest = await submitMemberServiceRequest(tenantId, member.id, {
       requestId: 'REQ-2301',
       kind: 'STATEMENT_COPY',
       details: 'Email Q4 savings statement',
     });
+    assert.equal(statementRequest.requestId, 'REQ-2301');
+    assert.equal(statementRequest.status, 'PENDING_STAFF_VERIFICATION');
+    assert.equal(await memberStatementDownloadsEnabled(tenantId), false);
     const intent = {
       paymentRef: 'PAY-2301',
       targetRef: 'SAV-2301',
@@ -204,6 +208,19 @@ test('WP23 SAV & PORT migrated MySQL suite: savings lifecycle, interest cap, fre
       prisma.loan.create({ data: { ...loanData, customerId: customer.id, loanCode: 'LOAN-WP23-01' } }),
       prisma.loan.create({ data: { ...loanData, customerId: otherCustomer.id, loanCode: 'LOAN-WP23-02' } }),
     ]);
+    const savingsStatement = { kind: 'savings', accountId: 'SAV-2301' } as const;
+    const savingsCsv = await getMemberAccountStatement(tenantId, member.id, savingsStatement, 'local_demo');
+    assert.match(savingsCsv, /DEMO \/ NOT FOR FINANCIAL USE/);
+    assert.match(savingsCsv, /"DEPOSIT","3000\.00","UNCLEARED"/);
+    assert.match(savingsCsv, /"INTEREST_CREDIT","160\.00","CLEARED"/);
+    await assert.rejects(getMemberAccountStatement(tenantId, otherMember.id, savingsStatement, 'local_demo'),
+      /NIDHI_MEMBER_STATEMENT_NOT_FOUND/);
+    for (const accountId of [otherLoan.id, 'missing-statement-account']) {
+      await assert.rejects(getMemberAccountStatement(tenantId, member.id, { kind: 'loan', accountId }, 'local_demo'),
+        /NIDHI_MEMBER_STATEMENT_NOT_FOUND/);
+    }
+    await assert.rejects(getMemberAccountStatement('wrong-tenant', member.id, savingsStatement, 'local_demo'),
+      /NIDHI_MEMBER_STATEMENT_NOT_FOUND/);
     const payment = { ...intent, targetRef: ownedLoan.id };
     const pending = await initiateMemberSandboxPayment(tenantId, member.id, payment);
     assert.equal(pending.status, 'PENDING_SANDBOX_COLLECTION');

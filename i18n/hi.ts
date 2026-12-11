@@ -800,6 +800,7 @@ export const hi = {
     memberPaymentSettled: 'सैंडबॉक्स में निपटान हुआ',
     memberPaymentReversed: 'भुगतान उलट दिया गया',
     memberServiceRequestAction: 'सेवा अनुरोध सबमिट करें',
+    memberDownloadStatement: 'विवरण डाउनलोड करें',
     memberGrievanceAction: 'शिकायत दर्ज करें',
     memberLogoutAction: 'साइन आउट',
   },

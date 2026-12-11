@@ -800,6 +800,7 @@ export const en = {
     memberPaymentSettled: 'Settled in sandbox',
     memberPaymentReversed: 'Reversed',
     memberServiceRequestAction: 'Submit Service Request',
+    memberDownloadStatement: 'Download statement',
     memberGrievanceAction: 'Submit Grievance',
     memberLogoutAction: 'Sign Out',
   },

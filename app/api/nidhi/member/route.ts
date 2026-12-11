@@ -14,6 +14,7 @@ import {
   resolveMemberPortalSession, revokeMemberPortalSession,
 } from '@/lib/nidhi/memberPortalAuth';
 import { initiateMemberSandboxPayment, memberPaymentInput } from '@/lib/nidhi/memberPortalPayments';
+import { getMemberAccountStatement, memberStatementDownloadsEnabled, memberStatementInput } from '@/lib/nidhi/memberPortalStatements';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -64,7 +65,29 @@ export async function GET(request: Request) {
   const session = await resolveMemberPortalSession(profile.tenantId, (await cookies()).get(MEMBER_COOKIE_NAME)?.value);
   if (!session) return withNoStore(fail('NIDHI_MEMBER_UNAUTHENTICATED', 401));
 
-  const requestedId = new URL(request.url).searchParams.get('memberId') ?? undefined;
+  const params = new URL(request.url).searchParams;
+  const requestedId = params.get('memberId') ?? undefined;
+  if (params.has('statement')) {
+    if (requestedId && requestedId !== session.memberProfileId) return withNoStore(fail('NIDHI_MEMBER_SCOPE_DENIED', 404));
+    if (!await memberStatementDownloadsEnabled(profile.tenantId)) return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
+    const parsed = memberStatementInput.safeParse({ kind: params.get('statement'), accountId: params.get('accountId') });
+    if (!parsed.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
+    try {
+      const csv = await getMemberAccountStatement(profile.tenantId, session.memberProfileId, parsed.data, profile.workspace);
+      return withNoStore(new Response(csv, {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="nidhi-account-statement.csv"',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    } catch (error) {
+      if (error instanceof Error && error.message === 'NIDHI_MEMBER_STATEMENT_NOT_FOUND') {
+        return withNoStore(fail(error.message, 404));
+      }
+      return withNoStore(fail('NIDHI_MEMBER_PORTAL_FAILED', 500));
+    }
+  }
   try {
     return withNoStore(ok(await getMemberPortalOverview(profile.tenantId, session.memberProfileId, requestedId)));
   } catch (err) {

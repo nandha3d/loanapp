@@ -800,6 +800,7 @@ export const ta = {
     memberPaymentSettled: 'சாண்ட்பாக்ஸில் தீர்வு செய்யப்பட்டது',
     memberPaymentReversed: 'செலுத்தல் திரும்பப் பெறப்பட்டது',
     memberServiceRequestAction: 'சேவை கோரிக்கை சமர்ப்பி',
+    memberDownloadStatement: 'கணக்கு அறிக்கையைப் பதிவிறக்கு',
     memberGrievanceAction: 'குறைதீர் புகார் சமர்ப்பி',
     memberLogoutAction: 'வெளியேறு',
   },

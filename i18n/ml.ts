@@ -800,6 +800,7 @@ export const ml = {
     memberPaymentSettled: 'സാൻഡ്‌ബോക്സിൽ തീർപ്പാക്കി',
     memberPaymentReversed: 'പേയ്‌മെന്റ് റദ്ദാക്കി',
     memberServiceRequestAction: 'സേവന അഭ്യർത്ഥന സമർപ്പിക്കുക',
+    memberDownloadStatement: 'സ്റ്റേറ്റ്‌മെന്റ് ഡൗൺലോഡ് ചെയ്യുക',
     memberGrievanceAction: 'പരാതി സമർപ്പിക്കുക',
     memberLogoutAction: 'സൈൻ ഔട്ട്',
   },

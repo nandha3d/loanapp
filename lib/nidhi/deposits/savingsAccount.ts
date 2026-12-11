@@ -297,6 +297,14 @@ export async function freezeOrCloseSavingsAccount(
   });
 }
 
+export async function getSavingsAccount(tx: Prisma.TransactionClient, tenantId: string, accountId: string) {
+  const row = await tx.appSetting.findUnique({
+    where: { tenantId_key: { tenantId, key: `nidhi_sav:${accountId}` }, group: SAV_GROUP },
+    select: { value: true },
+  });
+  return row ? JSON.parse(row.value) as NidhiSavingsAccountRecord : null;
+}
+
 export async function listSavingsAccounts(tenantId: string): Promise<NidhiSavingsAccountRecord[]> {
   const rows = await prisma.appSetting.findMany({
     where: { tenantId, group: SAV_GROUP },

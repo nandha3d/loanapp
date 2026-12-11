@@ -9,6 +9,7 @@ import {
 import { getMemberPortalOverview } from '@/lib/nidhi/memberPortal';
 import { MEMBER_COOKIE_NAME, resolveMemberPortalSession } from '@/lib/nidhi/memberPortalAuth';
 import { memberSandboxPaymentsEnabled } from '@/lib/nidhi/memberPortalPayments';
+import { memberStatementDownloadsEnabled } from '@/lib/nidhi/memberPortalStatements';
 import MemberPortalClient from './MemberPortalClient';
 
 export const dynamic = 'force-dynamic';
@@ -21,15 +22,19 @@ export default async function NidhiMemberPortalPage() {
   const session = await resolveMemberPortalSession(profile.tenantId, jar.get(MEMBER_COOKIE_NAME)?.value);
   if (!session) redirect(NIDHI_MEMBER_PORTAL_LOGIN_PATH);
 
-  const overview = await getMemberPortalOverview(profile.tenantId, session.memberProfileId);
-  const dict = await getDictionary(profile.tenantId);
   const readOnly = profile.workspace === 'hosted_demo' && profile.demoMode === 'read_only';
-  const paymentsAllowed = !readOnly && await memberSandboxPaymentsEnabled(profile.tenantId);
+  const [overview, dict, paymentsAllowed, statementsAllowed] = await Promise.all([
+    getMemberPortalOverview(profile.tenantId, session.memberProfileId),
+    getDictionary(profile.tenantId),
+    !readOnly && memberSandboxPaymentsEnabled(profile.tenantId),
+    memberStatementDownloadsEnabled(profile.tenantId),
+  ]);
 
   return (
     <main className="nidhi-customer-shell" data-demo="true">
       <div className="nidhi-customer-main">
-        <MemberPortalClient copy={dict.nidhi} data={overview} readOnly={readOnly} paymentsAllowed={paymentsAllowed} />
+        <MemberPortalClient copy={dict.nidhi} data={overview} readOnly={readOnly}
+          paymentsAllowed={paymentsAllowed} statementsAllowed={statementsAllowed} />
       </div>
     </main>
   );

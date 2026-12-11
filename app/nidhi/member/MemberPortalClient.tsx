@@ -32,11 +32,13 @@ export default function MemberPortalClient({
   data,
   readOnly,
   paymentsAllowed,
+  statementsAllowed,
 }: {
   copy: typeof en.nidhi;
   data: PortalOverview;
   readOnly: boolean;
   paymentsAllowed: boolean;
+  statementsAllowed: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -47,6 +49,18 @@ export default function MemberPortalClient({
   const typeLabel = copy.collectionTargetTypeLabel;
   const amountLabel = copy.memberAccountAmountLabel;
   const statusLabel = copy.statusLabel;
+
+  function statementLink(statement: 'deposit' | 'loan' | 'savings', accountId: string, accountLabel: string) {
+    const params = new URLSearchParams({ statement, accountId });
+    return (
+      <td data-label={copy.customerActionsLabel}>
+        <a className="btn btn-secondary btn-sm" aria-label={`${copy.memberDownloadStatement} · ${accountLabel}`}
+          href={`${NIDHI_MEMBER_PORTAL_API_PATH}?${params}`}>
+          {copy.memberDownloadStatement}
+        </a>
+      </td>
+    );
+  }
 
   const metrics: MetricItem[] = [
     { id: 'deposits', label: copy.deposits, value: String(data.deposits.length), icon: 'savings' },
@@ -156,6 +170,7 @@ export default function MemberPortalClient({
                   <th scope="col">{typeLabel}</th>
                   <th scope="col">{amountLabel}</th>
                   <th scope="col">{statusLabel}</th>
+                  {statementsAllowed && <th scope="col">{copy.customerActionsLabel}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -165,6 +180,7 @@ export default function MemberPortalClient({
                     <td data-label={typeLabel}>{d.kind}</td>
                     <td data-label={amountLabel}>{d.contractedAmount}</td>
                     <td data-label={statusLabel}>{d.status}</td>
+                    {statementsAllowed && statementLink('deposit', d.id, d.accountNumber)}
                   </tr>
                 ))}
                 {data.savingsAccounts.map((s) => (
@@ -173,6 +189,7 @@ export default function MemberPortalClient({
                     <td data-label={typeLabel}>{copy.memberSavingsLabel}</td>
                     <td data-label={amountLabel}>{s.availableBalance}</td>
                     <td data-label={statusLabel}>{s.status}</td>
+                    {statementsAllowed && statementLink('savings', s.accountNumber, s.accountNumber)}
                   </tr>
                 ))}
                 {data.loans.map((l) => (
@@ -181,6 +198,7 @@ export default function MemberPortalClient({
                     <td data-label={typeLabel}>{copy.securedLoansWorkbench}</td>
                     <td data-label={amountLabel}>{l.outstanding}</td>
                     <td data-label={statusLabel}>{l.status}</td>
+                    {statementsAllowed && statementLink('loan', l.id, l.loanCode)}
                   </tr>
                 ))}
               </tbody>

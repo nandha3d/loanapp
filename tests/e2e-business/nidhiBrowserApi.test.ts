@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -48,6 +48,7 @@ import {
 } from '../../lib/nidhi/edition';
 import { MEMBER_COOKIE_NAME, enrollMemberPortalCredential } from '../../lib/nidhi/memberPortalAuth';
 import { initiateMemberSandboxPayment, MEMBER_SANDBOX_PAYMENT_FLAG } from '../../lib/nidhi/memberPortalPayments';
+import { MEMBER_STATEMENT_DOWNLOAD_FLAG } from '../../lib/nidhi/memberPortalStatements';
 import { issueNidhiRecoveryTokenInTx } from '../../lib/nidhi/authRecovery';
 import { setNidhiDemoAccessExpiryInTx } from '../../lib/nidhi/authority';
 import { calculateDepositPreview, depositQuoteHash } from '../../lib/nidhi/deposits/calculation';
@@ -3175,6 +3176,43 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === 'Lax');
         assert.equal((await hosted.request.get(api + '?memberId=wrong-member')).status(), 404);
         await memberPage.getByText(portalCopy.memberPaymentSettled, { exact: false }).waitFor();
+        const loanStatementUrl = api + '?' + new URLSearchParams({ statement: 'loan', accountId: activeLoan.id });
+        if (demoMode === 'read_only') {
+          assert.equal((await hosted.request.get(loanStatementUrl)).status(), 404);
+          assert.equal(await memberPage.getByRole('link', { name: new RegExp(portalCopy.memberDownloadStatement) }).count(), 0);
+          await prisma.appSetting.create({
+            data: { tenantId, key: MEMBER_STATEMENT_DOWNLOAD_FLAG, value: '1', group: 'features' },
+          });
+          await memberPage.reload();
+        }
+        const statementLink = memberPage.getByRole('link', { name: `${portalCopy.memberDownloadStatement} · ${activeLoan.loanCode}` });
+        const [statementDownload] = await Promise.all([memberPage.waitForEvent('download'), statementLink.click()]);
+        assert.equal(statementDownload.suggestedFilename(), 'nidhi-account-statement.csv');
+        const statementCsv = await readFile(await statementDownload.path(), 'utf8');
+        assert.match(statementCsv, /DEMO \/ NOT FOR FINANCIAL USE/);
+        const repayment = await prisma.nidhiCollectionReceipt.findFirstOrThrow({
+          where: { tenantId, appType, branchId: branch.id, memberProfileId: member.id, status: 'POSTED',
+            items: { some: { targetType: 'loan', targetId: activeLoan.id } } },
+          select: { receiptRef: true },
+        });
+        assert.ok(statementCsv.includes(`"${repayment.receiptRef}","COLLECTION",`));
+        const statementResponse = await hosted.request.get(loanStatementUrl);
+        assert.match(statementResponse.headers()['cache-control'], /private, no-store/);
+        assert.equal((await hosted.request.get(loanStatementUrl + '&memberId=wrong-member')).status(), 404);
+        const fdStatementUrl = api + '?' + new URLSearchParams({ statement: 'deposit', accountId: fdAccount.id });
+        const fdStatement = await hosted.request.get(fdStatementUrl);
+        assert.equal(fdStatement.status(), 200);
+        assert.match(await fdStatement.text(), /"CONTRIBUTION","100000\.00","POSTED"/);
+        if (demoMode === 'interactive') {
+          const statementRequest = await hosted.request.post(api, {
+            headers, data: { command: 'submitServiceRequest', requestId: 'wp25-own-statement',
+              kind: 'STATEMENT_COPY', details: 'Synthetic statement request' },
+          });
+          assert.equal(statementRequest.status(), 200);
+          const result = (await statementRequest.json()).data;
+          assert.equal(result.requestId, 'wp25-own-statement');
+          assert.equal(result.status, 'PENDING_STAFF_VERIFICATION');
+        }
         const paymentButton = memberPage.getByRole('button', { name: portalCopy.memberPaymentAction });
         if (demoMode === 'interactive') {
           const paymentForm = memberPage.locator('form').filter({ has: paymentButton });
@@ -3203,6 +3241,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         const loggedOut = await hosted.request.post(api, { headers, data: { command: 'logout' } });
         assert.equal(loggedOut.status(), 200);
         assert.equal((await hosted.request.get(api, { headers: { cookie: `${MEMBER_COOKIE_NAME}=${cookie.value}` } })).status(), 401);
+        assert.equal((await hosted.request.get(loanStatementUrl)).status(), 401);
         if (demoMode === 'read_only') {
           const invite = await prisma.$transaction(async (tx) => {
             const userId = 'e2e-checker-user';

@@ -800,6 +800,7 @@ export const kn = {
     memberPaymentSettled: 'ಸ್ಯಾಂಡ್‌ಬಾಕ್ಸ್‌ನಲ್ಲಿ ಪಾವತಿ ಪೂರ್ಣಗೊಂಡಿದೆ',
     memberPaymentReversed: 'ಪಾವತಿ ಹಿಂತೆಗೆದುಕೊಳ್ಳಲಾಗಿದೆ',
     memberServiceRequestAction: 'ಸೇವಾ ವಿನಂತಿ ಸಲ್ಲಿಸಿ',
+    memberDownloadStatement: 'ಖಾತೆ ವಿವರವನ್ನು ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ',
     memberGrievanceAction: 'ದೂರು ಸಲ್ಲಿಸಿ',
     memberLogoutAction: 'ಸೈನ್ ಔಟ್',
   },

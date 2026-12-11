@@ -800,6 +800,7 @@ export const te = {
     memberPaymentSettled: 'శాండ్‌బాక్స్‌లో పరిష్కరించబడింది',
     memberPaymentReversed: 'చెల్లింపు వెనక్కి తీసుకోబడింది',
     memberServiceRequestAction: 'సేవా అభ్యర్థన సమర్పించండి',
+    memberDownloadStatement: 'ఖాతా స్టేట్‌మెంట్‌ను డౌన్‌లోడ్ చేయండి',
     memberGrievanceAction: 'ఫిర్యాదు నమోదు చేయండి',
     memberLogoutAction: 'సైన్ అవుట్',
   },
