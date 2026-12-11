@@ -15,6 +15,16 @@ The rendered browser/API suite passed on revision `9fe913329e4a507cadff6e4eb30ea
 
 The screenshots document those checkpoints. Several WP15–WP23 workbench actions still lack rendered end-to-end coverage. All 22 modules and the complete B01–B16 journey list remain open as a release acceptance gate.
 
+## Follow-up on staff handover and nominee proof
+
+The authenticated Chromium and API test passed on `e184f020c5092984d0c2f6911dc8608f9422c554`. Both additive migrations applied to disposable MySQL 8.4.4 with zero Prisma drift. [CI browser job](https://github.com/nandha3d/loanapp/actions/runs/48580968688/job/149274294383) · [Screenshot artifact](https://github.com/nandha3d/loanapp/actions/runs/48580968688/artifacts/16423111728).
+
+| Criteria | Observed result |
+|---|---|
+| AC-SEC-006-02 | A superadmin used the Staff drawer to reassign a pending accounting approval. The stored assignee changed and the original requester and status were preserved. The migrated WP16 suite also checked a disabled original maker, review inbox and Finance visibility, other-branch isolation, and completed history. [Staff handover confirmation](wp25-browser/wp25-staff-handover.png) |
+| AC-SEC-006-01 | A superadmin revoked a signed-in maker's sessions. The same browser session then received HTTP 403 on the workspace and members APIs. |
+| AC-MEM-005-01 and AC-MEM-005-02 | An authenticated maker uploaded a synthetic PNG in the nominee form. A checker retrieved the exact bytes as a private attachment and verified the revision through an independent decision. The download request for a different branch returned HTTP 404. WP16 verified that the prior revision remained, encrypted storage matched the recorded digest, and a changed file could not overwrite the revision. [Nominee Management workspace](wp25-browser/wp25-nominee-proof.png) |
+
 ## Local hosted read-only profile over HTTPS
 
 The local smoke and CI used the hosted profile, a disposable synthetic MySQL schema and self-signed loopback HTTPS. Member access-code sign-in rendered the scoped portal with a Secure and HttpOnly cookie. CI verified HTTP 403 for service, grievance and payment mutations. A named staff invitation worked once, reuse failed, and the staff password mutation returned HTTP 403 after successful sign-in. [Member at 390 px](wp25-browser/wp25-member-read-only-390.png) · [Staff at 390 px](wp25-browser/wp25-staff-read-only-390.png).
