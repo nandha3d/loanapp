@@ -4,25 +4,48 @@ import './helpers/apiClient';
 import prisma from '../../lib/db';
 import { startOfBusinessDayUtc } from '../../lib/businessTime';
 import {
+  nidhiPostingIntentRef, postNidhiSandboxEventInTx, runNidhiLedgerTransaction,
+} from '../../lib/accounting/nidhiLedger';
+import {
   buildSandboxLedgerMatrixSummary,
   ensureNidhiSandboxCoaAndPeriodInTx,
 } from '../../lib/nidhi/activation';
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
+import { generateNidhiCustomerReportCsv } from '../../lib/nidhi/customerReports';
+import { commandRules, type NidhiCommand } from '../../lib/nidhi/policy';
+import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '../../lib/nidhi/reports';
 import {
   approveDocumentTemplate,
+  approveRegulatoryCatalogue,
+  completeAccessReview,
   createGrievanceCase,
   evaluateAccessReviewAndBundle,
   evaluatePrivacyDeletionRequest,
+  executePrivacyRedaction,
+  exportScopedAuditBundle,
+  getNidhiStatutoryFilingCalendar,
   logComplianceException,
+  manageMemberConsent,
   openSecurityIncident,
+  proposeAccessReview,
   proposeDocumentTemplate,
+  proposeRegulatoryCatalogue,
+  queryNidhiAuditExplorer,
+  queueDocumentReminder,
+  readGrievanceEvidence,
+  readScopedEvidenceArtifact,
   recordBackupRestoreDrill,
   recordStatutoryFilingSrn,
   registerScopedEvidenceArtifact,
+  renderApprovedDocumentTemplate,
   resolveComplianceException,
+  resolveSecurityIncident,
   runBusinessDateScheduledJob,
   runOpeningBalanceDryRunImport,
   setCompanyOperatingStatus,
+  updateGrievanceCase,
+  uploadScopedEvidenceArtifact,
 } from '../../lib/nidhi/regulatoryGovernanceOps';
 
 test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templates, grievances, privacy hold, jobs, backup drill & opening dry-run', async (t) => {
@@ -55,7 +78,7 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
   const today = startOfBusinessDayUtc();
   const todayIso = today.toISOString().slice(0, 10);
   await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType, today));
-  const { sha256 } = buildSandboxLedgerMatrixSummary();
+  const { matrix, sha256 } = buildSandboxLedgerMatrixSummary();
   process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
 
   await t.test('REG-002/006/007 & DOC-002/003/005: operating status, SRN, critical exception resolution, templates & grievances', async () => {
@@ -168,6 +191,212 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
     );
   });
 
+  await t.test('AC-REG-003-01 and AC-REG-006-02: NDH-3 reconciles figures and evidence to the same approved input', async () => {
+    const reportCode = 'NDH_3_HALF_YEARLY_WORKPAPER';
+    const preview = await generateNidhiCustomerReportCsv(checkerActor, reportCode, todayIso);
+    assert.match(preview.csv, /"statutorySourceId",""/);
+    assert.match(preview.csv, /"complianceStatus","REVIEW_REQUIRED"/);
+    assert.match(preview.csv, /"verifiedByCs","false"/);
+    await assert.rejects(() => generateNidhiCustomerReportCsv(makerActor, reportCode, todayIso), /NIDHI_POLICY_CHECKER_REQUIRED/);
+
+    const previousDate = new Date(today.getTime() - 86_400_000).toISOString().slice(0, 10);
+    const nextDate = new Date(today.getTime() + 86_400_000).toISOString().slice(0, 10);
+    const draft = {
+      asOfDate: todayIso,
+      effectiveFrom: todayIso,
+      effectiveTo: nextDate,
+      paidUpEquityShareCapital: '2500000.00',
+      netOwnedFunds: '1500000.00',
+      approvedReserveReferenceDate: previousDate,
+      eligibleUnencumberedReserve: '2500.00',
+      npaGrossAmount: '0.00',
+      npaProvisionHeld: '0.00',
+      evidenceHash: 'e'.repeat(64),
+      sourceDocumentRef: 'synthetic-first-document',
+      caReviewerId: 'synthetic-ca',
+    };
+    const first = await proposeNidhiStatutoryInput(makerActor, { ...draft, csReviewerId: 'synthetic-cs-reference' });
+    await approveNidhiStatutoryInput(checkerActor, first.id, first.evidenceHash);
+    const selected = await proposeNidhiStatutoryInput(makerActor, {
+      ...draft,
+      asOfDate: previousDate,
+      paidUpEquityShareCapital: '2400000.00',
+      netOwnedFunds: '1600000.00',
+      evidenceHash: 'f'.repeat(64),
+      sourceDocumentRef: 'synthetic-reconciled-document',
+    });
+    await assert.rejects(() => approveNidhiStatutoryInput(checkerActor, selected.id, first.evidenceHash), /NIDHI_STATUTORY_EVIDENCE_MISMATCH/);
+    await approveNidhiStatutoryInput(checkerActor, selected.id, selected.evidenceHash);
+
+    const exported = await generateNidhiCustomerReportCsv(checkerActor, reportCode, todayIso);
+    assert.ok(exported.csv.includes(`"statutorySourceId","${selected.id}"`));
+    assert.ok(exported.csv.includes(`"sourceMeasurementDate","${previousDate}"`));
+    assert.ok(exported.csv.includes(`"sourceEvidenceHash","${selected.evidenceHash}"`));
+    assert.match(exported.csv, /"sourceDocumentRef","synthetic-reconciled-document"/);
+    assert.match(exported.csv, /"csReviewerReferenceRecorded","false"/);
+    assert.match(exported.csv, /"partII_paidUpEquity","2400000.00"/);
+    assert.match(exported.csv, /"partIII_netOwnedFunds","1600000.00"/);
+    assert.match(exported.csv, /"verifiedByCs","false"/);
+    assert.match(exported.csv, /"filingClaim","WORKPAPER_ONLY_REQUIRES_CS_FILING"/);
+    assert.match(exported.csv, /"statutoryDueDate",""/);
+    assert.doesNotMatch(exported.csv, /synthetic-first-document|synthetic-cs-reference/);
+
+    const acknowledgment = {
+      formCode: 'NDH-3', periodRef: 'synthetic-wp26-period', srnNumber: 'SYNTHETIC-WP26-SRN',
+      dueDate: todayIso, filedDate: todayIso, evidenceHash: '1'.repeat(64), statutoryInputId: selected.id,
+    } as const;
+    await assert.rejects(() => recordStatutoryFilingSrn(makerActor, acknowledgment), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await assert.rejects(
+      () => recordStatutoryFilingSrn(checkerActor, { ...acknowledgment, statutoryInputId: 'missing-statutory-input' }),
+      /NIDHI_STATUTORY_INPUT_NOT_FOUND/,
+    );
+    const uploaded = await recordStatutoryFilingSrn(checkerActor, acknowledgment);
+    assert.equal(uploaded.recordingMethod, 'MANUAL_ACKNOWLEDGMENT');
+    assert.equal(uploaded.sourceEvidenceHash, selected.evidenceHash);
+    assert.equal(uploaded.evidenceHash, acknowledgment.evidenceHash);
+    assert.deepEqual(await recordStatutoryFilingSrn(checkerActor, acknowledgment), uploaded);
+    await assert.rejects(
+      () => recordStatutoryFilingSrn(checkerActor, { ...acknowledgment, srnNumber: 'CONFLICTING-SRN' }),
+      /NIDHI_STATUTORY_FILING_CONFLICT/,
+    );
+    const history = await prisma.auditLog.findMany({
+      where: {
+        tenantId, entityType: 'statutory_filing', entityId: `NDH-3:${acknowledgment.periodRef}`,
+        action: 'NIDHI_STATUTORY_FILING_RECORDED',
+      },
+    });
+    assert.equal(history.length, 1);
+    assert.deepEqual(JSON.parse(history[0]?.newValue ?? 'null'), uploaded);
+  });
+
+  await t.test('AC-REG-007-01 and AC-REG-007-02: scoped ownership, a ledger hold, and immutable checker resolution', async () => {
+    const otherBranch = await prisma.branch.create({
+      data: { tenantId, name: 'Branch B', code: 'BR-B', superadminId: checker.id, enabledModules: '["microlending"]' },
+    });
+    const otherOwner = await prisma.user.create({
+      data: {
+        ...scope, branchId: otherBranch.id, role: 'admin', name: 'Branch B staff',
+        username: 'wp26-reg-b', phone: '0000001203',
+      },
+    });
+    const exception = {
+      exceptionCode: 'WP26-REG-007',
+      severity: 'CRITICAL',
+      ownerUserId: checker.id,
+      dueDate: todayIso,
+      description: 'Synthetic exception awaiting signed reserve remediation',
+    } as const;
+    await assert.rejects(() => logComplianceException(checkerActor, exception), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await assert.rejects(
+      () => logComplianceException(makerActor, { ...exception, ownerUserId: otherOwner.id }),
+      /NIDHI_COMPLIANCE_EXCEPTION_OWNER_NOT_FOUND/,
+    );
+    await assert.rejects(() => logComplianceException(makerActor, { ...exception, dueDate: 'invalid' }));
+
+    const observedAt = new Date(Date.now() - 60_000);
+    const validUntil = new Date(Date.now() + 3_600_000);
+    const rules = Object.fromEntries([...new Set([...commandRules.openDeposit, ...commandRules.repayLoan])]
+      .map((rule) => [rule, 'PASS' as const]));
+    const version = await proposeSandboxPolicyVersion(makerActor, {
+      versionCode: 'wp26-reg-exception-fixture', legalEntityRef: 'synthetic-company', legalRegime: 'synthetic-only',
+      evidenceHash: 'a'.repeat(64), appliesFrom: observedAt, appliesUntil: validUntil,
+      sourceRegister: Object.keys(rules).map((ruleId) => ({ ruleId, url: 'https://example.invalid/synthetic', section: ruleId })),
+    });
+    await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64));
+    type Posting = Parameters<typeof postNidhiSandboxEventInTx>[3];
+    async function authorize(draft: Omit<Posting, 'decisionId'>, command: NidhiCommand) {
+      const decision = await recordSandboxPolicyDecision(makerActor, {
+        decisionRef: nidhiPostingIntentRef(makerActor, matrix, draft),
+        subjectRef: draft.subjectRef,
+        command,
+        facts: {
+          ...scope, command, subjectId: draft.subjectRef, ref: draft.sourceRef, policyVersionId: version.id,
+          observedAt, validUntil, existingObligation: command === 'repayLoan', rules,
+        },
+      });
+      assert.equal((decision.evaluation as { status: string }).status, 'ALLOW');
+      return { ...draft, decisionId: decision.id };
+    }
+    const bankGl = await prisma.account.findFirstOrThrow({
+      where: { tenantId, code: matrix.accounts.bank_account },
+    });
+    const bank = await prisma.bankAccount.create({
+      data: {
+        ...scope, name: 'Synthetic WP26 bank', bankName: 'Synthetic',
+        accountNo: '0000000001', ledgerAccountId: bankGl.id, openingAsOf: today,
+      },
+    });
+    const bankStatement = await prisma.bankStatement.create({
+      data: {
+        bankAccountId: bank.id, fileName: 'synthetic.csv', fileFormat: 'csv',
+        statementFrom: today, statementTo: today, openingBalance: 0, closingBalance: 125, importedById: maker.id,
+      },
+    });
+    const bankLine = await prisma.bankStatementLine.create({
+      data: {
+        statementId: bankStatement.id, reference: 'wp26-fd-hold', description: 'Synthetic FD',
+        postingDate: today, debit: 0, credit: 125,
+      },
+    });
+    const deposit = await authorize({
+      kind: 'fd_receipt', components: { principal: '125' }, businessDate: todayIso, sequence: 1,
+      sourceRef: 'wp26-fd-hold', subjectRef: 'wp26-fd', settlementLineId: bankLine.id,
+    }, 'openDeposit');
+    const repayment = await authorize({
+      kind: 'loan_repaid', components: { principal: '5' }, businessDate: todayIso, sequence: 1,
+      sourceRef: 'wp26-repayment', subjectRef: 'wp26-existing-loan',
+    }, 'repayLoan');
+    const post = (input: Posting) =>
+      runNidhiLedgerTransaction((tx) => postNidhiSandboxEventInTx(tx, checkerActor, matrix, input));
+
+    const opened = await logComplianceException(makerActor, exception);
+    assert.equal(opened.status, 'OPEN');
+    assert.equal(opened.severity, 'CRITICAL');
+    assert.equal(opened.ownerUserId, checker.id);
+    assert.equal(opened.dueDate, todayIso);
+    const journalBefore = await prisma.journalEntry.count({ where: scope });
+    await assert.rejects(() => post(deposit), /NIDHI_CRITICAL_COMPLIANCE_HOLD/);
+    assert.equal(await prisma.journalEntry.count({ where: scope }), journalBefore);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, sourceRef: deposit.sourceRef } }), 0);
+    assert.equal((await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: bankLine.id } })).matchedJournalLineId, null);
+    assert.equal((await post(repayment)).event.kind, 'loan_repaid');
+
+    const closure = { exceptionCode: exception.exceptionCode, evidenceHash: 'c'.repeat(64), resolutionNote: 'Synthetic evidence verified' };
+    await assert.rejects(
+      () => resolveComplianceException({ ...checkerActor, branchId: otherBranch.id }, closure),
+      /NIDHI_COMPLIANCE_EXCEPTION_NOT_FOUND/,
+    );
+    await assert.rejects(() => resolveComplianceException(checkerActor, { ...closure, evidenceHash: 'bad' }));
+    const attempt = () => resolveComplianceException(checkerActor, closure);
+    const [closed, replayed] = await Promise.all([attempt(), attempt()]);
+    assert.deepEqual(replayed, closed);
+    assert.equal(closed.status, 'RESOLVED');
+    assert.equal(closed.resolvedById, checker.id);
+    assert.equal(closed.resolutionEvidenceHash, closure.evidenceHash);
+    await assert.rejects(
+      () => resolveComplianceException(checkerActor, { ...closure, evidenceHash: 'd'.repeat(64) }),
+      /NIDHI_COMPLIANCE_EXCEPTION_RESOLUTION_CONFLICT/,
+    );
+    assert.equal((await post(deposit)).event.kind, 'fd_receipt');
+    assert.ok((await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: bankLine.id } })).matchedJournalLineId);
+
+    const history = await prisma.auditLog.findMany({
+      where: { tenantId, entityType: 'compliance_exception', entityId: exception.exceptionCode },
+    });
+    assert.equal(history.length, 2);
+    const openedLog = history.find(({ action }) => action === 'NIDHI_COMPLIANCE_EXCEPTION_LOGGED');
+    const closedLog = history.find(({ action }) => action === 'NIDHI_COMPLIANCE_EXCEPTION_RESOLVED');
+    assert.equal(openedLog?.userId, maker.id);
+    assert.deepEqual(JSON.parse(openedLog?.newValue ?? 'null'), opened);
+    assert.equal(closedLog?.userId, checker.id);
+    assert.deepEqual(JSON.parse(closedLog?.oldValue ?? 'null'), { status: 'OPEN' });
+    assert.deepEqual(JSON.parse(closedLog?.newValue ?? 'null'), { status: 'RESOLVED', evidenceHash: closure.evidenceHash });
+    const saved = await prisma.appSetting.findUniqueOrThrow({
+      where: { tenantId_key: { tenantId, key: `nidhi_exc:${exception.exceptionCode}` } },
+    });
+    assert.deepEqual(JSON.parse(saved.value), closed);
+  });
+
   await t.test('AUD-002/004/005 & PLT-004/005/007: incident, audit bundle, idempotent job, backup drill & opening dry-run', async () => {
     const inc = await openSecurityIncident(checkerActor, {
       incidentRef: 'INC-WP22-01',
@@ -242,5 +471,116 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
       { accountCode: '3010', debit: '0.00', credit: '50000.00' },
     ]);
     assert.equal(dryRun.balanced, true);
+  });
+
+  await t.test('WP26 REG/DOC/AUD: encrypted evidence, template rendering, consent/reminders, audit explorer, access review, redaction, incident resolution & calendar', async () => {
+    const catHash = 'a'.repeat(64);
+    await proposeRegulatoryCatalogue(makerActor, {
+      versionCode: 'REG-CAT-2026',
+      rulesCount: 13,
+      sourceCitation: 'Nidhi Rules 2014 (amended 2022)',
+      evidenceHash: catHash,
+    });
+    await assert.rejects(() => approveRegulatoryCatalogue(makerActor, 'REG-CAT-2026', catHash), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const approvedCat = await approveRegulatoryCatalogue(checkerActor, 'REG-CAT-2026', catHash);
+    assert.equal(approvedCat.status, 'APPROVED');
+
+    const calendar = await getNidhiStatutoryFilingCalendar(checkerActor, todayIso);
+    assert.equal(calendar.length, 4);
+    assert.ok(calendar.some((c) => c.formCode === 'NDH-3' && c.status === 'FILED'));
+
+    const docBytes = Buffer.from('%PDF-1.4\n%wp26-doc-evidence');
+    const docMeta = await uploadScopedEvidenceArtifact(
+      makerActor,
+      { artifactRef: 'ART-WP26-1', entityType: 'loan', entityId: 'LN-WP26-1', revision: 'v1', legalHold: true },
+      docBytes,
+      'application/pdf',
+    );
+    assert.equal(docMeta.legalHold, true);
+    const docRead = await readScopedEvidenceArtifact(checkerActor, 'ART-WP26-1', 'v1');
+    assert.deepEqual(docRead.content, docBytes);
+
+    const grvPng = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('wp26-grv-proof')]);
+    const updatedGrv = await updateGrievanceCase(checkerActor, {
+      ticketRef: 'GRV-WP22-01',
+      status: 'RESOLVED',
+      note: 'Resolved with encrypted proof',
+      evidenceRevision: 'res-v1',
+      evidenceContent: grvPng,
+      evidenceMimeType: 'image/png',
+    });
+    assert.equal(updatedGrv.status, 'RESOLVED');
+    assert.deepEqual((await readGrievanceEvidence(checkerActor, 'GRV-WP22-01', 'res-v1')).content, grvPng);
+
+    const rendered = await renderApprovedDocumentTemplate(makerActor, {
+      templateCode: 'RECEIPT_V1',
+      version: 1,
+      variables: { receiptRef: 'RCP-WP26-1', amount: '10000.00' },
+    });
+    assert.match(rendered.output, /RCP-WP26-1/);
+    assert.match(rendered.output, /Disclosure:/);
+
+    const consentCust = await prisma.customer.create({
+      data: { ...scope, name: 'Privacy Redactable', phone: '9888877777', address: 'Madurai', aadharNumber: '123412341234', pan: 'ABCDE1234F', customerCode: 'WP26-PRIV-1' },
+    });
+    await assert.rejects(
+      () => queueDocumentReminder(makerActor, {
+        reminderRef: 'REM-WP26-1',
+        customerId: consentCust.id,
+        channel: 'SMS',
+        templateCode: 'RECEIPT_V1',
+        version: 1,
+        message: 'Reminder',
+      }),
+      /NIDHI_CONSENT_REQUIRED/,
+    );
+    await manageMemberConsent(makerActor, {
+      customerId: consentCust.id,
+      channel: 'SMS',
+      granted: true,
+      purpose: 'Statutory account notices',
+    });
+    const reminder = await queueDocumentReminder(makerActor, {
+      reminderRef: 'REM-WP26-1',
+      customerId: consentCust.id,
+      channel: 'SMS',
+      templateCode: 'RECEIPT_V1',
+      version: 1,
+      message: 'Reminder',
+    });
+    assert.equal(reminder.status, 'SUPPRESSED_SANDBOX');
+
+    const explorer = await queryNidhiAuditExplorer(checkerActor, { entityType: 'document_reminder' });
+    assert.ok(explorer.count >= 1);
+    const auditExport = await exportScopedAuditBundle(checkerActor, { limit: 10 });
+    assert.match(auditExport.csv, /id,createdAt,userId,action,entityType,entityId/);
+    assert.equal(auditExport.manifestHash.length, 64);
+
+    await proposeAccessReview(makerActor, { reviewRef: 'AR-WP26-1', notes: 'Quarterly branch access review' });
+    await assert.rejects(() => completeAccessReview(makerActor, 'AR-WP26-1', 'Self complete'), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    const completedAr = await completeAccessReview(checkerActor, 'AR-WP26-1', 'Confirmed active staff only');
+    assert.equal(completedAr.status, 'COMPLETED');
+
+    await openSecurityIncident(makerActor, {
+      incidentRef: 'INC-WP26-01',
+      severity: 'SEV2',
+      summary: 'Synthetic token anomaly detected in sandbox',
+      containmentAction: 'Isolated session token scope',
+      ownerUserId: checker.id,
+    });
+    const resolvedInc = await resolveSecurityIncident(checkerActor, {
+      incidentRef: 'INC-WP26-01',
+      containmentAction: 'Revoked affected token and rotated secret',
+      resolutionNote: 'Confirmed no exfiltration',
+      evidenceHash: 'f'.repeat(64),
+    });
+    assert.equal(resolvedInc.status, 'RESOLVED');
+
+    const redacted = await executePrivacyRedaction(checkerActor, consentCust.id, false);
+    assert.equal(redacted.redacted, true);
+    const afterRedact = await prisma.customer.findUniqueOrThrow({ where: { id: consentCust.id } });
+    assert.match(afterRedact.name, /^REDACTED-/);
+    assert.equal(afterRedact.aadharNumber, null);
+    assert.equal(afterRedact.pan, null);
   });
 });

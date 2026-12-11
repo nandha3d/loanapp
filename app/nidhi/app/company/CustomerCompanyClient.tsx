@@ -225,6 +225,7 @@ export default function CustomerCompanyClient({
         <CustomerOrgGovernanceTab
           copy={copy}
           busy={busy}
+          activeBranchId={activeBranchId}
           orgGovernance={orgGovernance}
           postCompany={postCompany}
         />

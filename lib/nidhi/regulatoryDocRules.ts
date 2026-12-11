@@ -37,6 +37,7 @@ export const statutoryFilingSchema = z.object({
   srnNumber: z.string().trim().min(4).max(64),
   filedDate: z.iso.date(),
   evidenceHash: nidhiEvidenceHash,
+  statutoryInputId: nidhiReference.optional(),
 }).strict();
 
 export const complianceExceptionSchema = z.object({

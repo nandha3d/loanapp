@@ -2,8 +2,11 @@ import { z } from 'zod';
 import prisma from '@/lib/db';
 import { listSavingsAccounts } from './deposits/savingsAccount';
 import { NIDHI_APP_TYPE } from './edition';
+import { prepareEncryptedEvidence, storeEncryptedEvidenceInTx } from './evidenceStorage';
 import { activePortalMemberScope } from './memberPortalAuth';
 import { listMemberPortalPayments } from './memberPortalPayments';
+import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
+import type { NidhiPolicyActor } from './policyStore';
 
 const PORTAL_REQ_GROUP = 'nidhi_member_requests';
 const PORTAL_GRIEVANCE_GROUP = 'nidhi_member_grievances';
@@ -133,4 +136,168 @@ export async function submitMemberGrievance(
     },
   });
   return record;
+}
+
+export async function reviewMemberServiceRequest(
+  actor: NidhiPolicyActor,
+  input: { requestId: string; action: 'VERIFY' | 'APPROVE' | 'REJECT'; note: string },
+) {
+  const cleanId = z.string().trim().min(1).max(64).parse(input.requestId);
+  const cleanNote = z.string().trim().min(3).max(300).parse(input.note);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, input.action === 'VERIFY' ? 'make' : 'check');
+    const key = `nidhi_mem_req:${cleanId}`;
+    const row = await tx.appSetting.findUnique({ where: { tenantId_key: { tenantId: actor.tenantId, key } } });
+    if (!row) throw new Error('NIDHI_MEMBER_REQUEST_NOT_FOUND');
+    const prev = JSON.parse(row.value) as {
+      requestId: string;
+      memberProfileId: string;
+      kind: string;
+      status: string;
+      verifiedById?: string;
+    };
+    const member = await tx.nidhiMemberProfile.findFirst({
+      where: { id: prev.memberProfileId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+      select: { id: true },
+    });
+    if (!member) throw new Error('NIDHI_MEMBER_REQUEST_NOT_FOUND');
+
+    if (input.action === 'VERIFY') {
+      if (prev.status !== 'PENDING_STAFF_VERIFICATION') throw new Error('NIDHI_MEMBER_REQUEST_STATE_INVALID');
+      const updated = {
+        ...prev,
+        status: 'VERIFIED_PENDING_APPROVAL' as const,
+        verifiedById: actor.userId,
+        verificationNote: cleanNote,
+        verifiedAt: new Date().toISOString(),
+      };
+      await tx.appSetting.update({ where: { id: row.id }, data: { value: JSON.stringify(updated) } });
+      await tx.auditLog.create({
+        data: {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          action: 'NIDHI_MEMBER_REQUEST_VERIFIED',
+          entityType: 'member_service_request',
+          entityId: cleanId,
+          newValue: JSON.stringify(updated),
+        },
+      });
+      return updated;
+    }
+
+    if (prev.status !== 'VERIFIED_PENDING_APPROVAL') throw new Error('NIDHI_MEMBER_REQUEST_VERIFICATION_REQUIRED');
+    if (prev.verifiedById === actor.userId) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    const updated = {
+      ...prev,
+      status: input.action === 'APPROVE' ? ('APPROVED' as const) : ('REJECTED' as const),
+      decidedById: actor.userId,
+      decisionNote: cleanNote,
+      decidedAt: new Date().toISOString(),
+    };
+    await tx.appSetting.update({ where: { id: row.id }, data: { value: JSON.stringify(updated) } });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: `NIDHI_MEMBER_REQUEST_${updated.status}`,
+        entityType: 'member_service_request',
+        entityId: cleanId,
+        newValue: JSON.stringify(updated),
+      },
+    });
+    return updated;
+  });
+}
+
+export async function submitMemberGrievanceWithEvidence(
+  tenantId: string,
+  memberProfileId: string,
+  input: z.input<typeof memberGrievanceSchema>,
+  evidence?: { content: Buffer; mimeType: string },
+) {
+  const parsed = memberGrievanceSchema.parse(input);
+  const prepared = evidence ? prepareEncryptedEvidence(evidence.content, evidence.mimeType) : null;
+  const member = await prisma.nidhiMemberProfile.findFirst({
+    where: { ...activePortalMemberScope(tenantId), id: memberProfileId },
+    select: { id: true, branchId: true },
+  });
+  if (!member) throw new Error('NIDHI_MEMBER_NOT_FOUND');
+
+  return prisma.$transaction(async (tx) => {
+    let evidenceDigest: string | undefined;
+    if (prepared) {
+      await storeEncryptedEvidenceInTx(
+        tx,
+        {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: member.branchId,
+          category: 'GRIEVANCE',
+          subjectRef: parsed.caseId,
+          revision: 'member-submit',
+        },
+        memberProfileId,
+        prepared,
+        false,
+        null,
+      );
+      evidenceDigest = prepared.checksumSha256;
+    }
+    const record = {
+      ...parsed,
+      memberProfileId,
+      branchId: member.branchId,
+      status: 'OPEN' as const,
+      ...(evidenceDigest ? { evidenceChecksumSha256: evidenceDigest } : {}),
+      createdAt: new Date().toISOString(),
+    };
+    await tx.appSetting.create({
+      data: {
+        tenantId,
+        key: `nidhi_mem_grv:${parsed.caseId}`,
+        value: JSON.stringify(record),
+        group: PORTAL_GRIEVANCE_GROUP,
+      },
+    });
+    return record;
+  });
+}
+
+export async function resolveMemberGrievance(
+  actor: NidhiPolicyActor,
+  input: { caseId: string; status: 'ACKNOWLEDGED' | 'ESCALATED' | 'RESOLVED' | 'CLOSED'; note: string },
+) {
+  const cleanId = z.string().trim().min(1).max(64).parse(input.caseId);
+  const cleanNote = z.string().trim().min(3).max(400).parse(input.note);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, input.status === 'RESOLVED' || input.status === 'CLOSED' ? 'check' : 'make');
+    const key = `nidhi_mem_grv:${cleanId}`;
+    const row = await tx.appSetting.findUnique({ where: { tenantId_key: { tenantId: actor.tenantId, key } } });
+    if (!row) throw new Error('NIDHI_MEMBER_GRIEVANCE_NOT_FOUND');
+    const prev = JSON.parse(row.value) as { memberProfileId: string; branchId?: string; status: string };
+    const member = await tx.nidhiMemberProfile.findFirst({
+      where: { id: prev.memberProfileId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+      select: { id: true },
+    });
+    if (!member) throw new Error('NIDHI_MEMBER_GRIEVANCE_NOT_FOUND');
+    const updated = {
+      ...prev,
+      status: input.status,
+      resolutionNote: cleanNote,
+      updatedById: actor.userId,
+      updatedAt: new Date().toISOString(),
+    };
+    await tx.appSetting.update({ where: { id: row.id }, data: { value: JSON.stringify(updated) } });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: `NIDHI_MEMBER_GRIEVANCE_${input.status}`,
+        entityType: 'member_grievance',
+        entityId: cleanId,
+        newValue: JSON.stringify(updated),
+      },
+    });
+    return updated;
+  });
 }

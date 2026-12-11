@@ -248,6 +248,8 @@ export const te = {
     customerProposePlannedBranchBtn: 'ప్రణాళికాబద్ధ శాఖను ప్రతిపాదించు',
     customerActivateBranchBtn: 'శాఖను సక్రియం చేయి',
     customerBranchLimitsTitle: 'శాఖ నియంత్రణ పరిమితులు',
+    customerBranchAuthorityReview: 'పరిమితి మించిన లావాదేవీ',
+    customerBranchCashLimitLabel: 'నగదు పరిమితి',
     customerProposeLimitBtn: 'శాఖ పరిమితిని ప్రతిపాదించు',
     customerBranchClosureTitle: 'శాఖ మూసివేత & బదిలీ',
     customerRequestClosureBtn: 'శాఖ మూసివేతను అభ్యర్థించు',

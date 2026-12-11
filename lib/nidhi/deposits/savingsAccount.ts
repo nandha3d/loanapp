@@ -3,12 +3,14 @@ import { z } from 'zod';
 import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
 import prisma from '@/lib/db';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
+import { requireNidhiBranchAuthority } from '../branchAuthority';
 import type { NidhiPolicyActor } from '../policyStore';
 
 type Actor = NidhiPolicyActor;
 const SAV_GROUP = 'nidhi_savings_accounts';
 const SAV_INT_GROUP = 'nidhi_savings_interest_batches';
 const SavDecimal = Prisma.Decimal.clone({ precision: 34 });
+const noCash = new Prisma.Decimal(0);
 
 export interface NidhiSavingsAccountRecord {
   accountId: string;
@@ -45,6 +47,24 @@ const openSavSchema = z.object({
   chequeFacilityRequested: z.boolean().default(false),
 }).strict();
 
+async function requireSavingsBranch(tx: Prisma.TransactionClient, actor: Actor, memberProfileId: string) {
+  const member = await tx.nidhiMemberProfile.findFirst({
+    where: { id: memberProfileId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+    select: { id: true },
+  });
+  if (!member) throw new Error('NIDHI_SAVINGS_ACCOUNT_NOT_FOUND');
+}
+
+function checkSavingsLimit(
+  tx: Prisma.TransactionClient, actor: Actor, action: string, accountNumber: string, amount: Prisma.Decimal,
+  cash: boolean, snapshot: unknown,
+) {
+  return requireNidhiBranchAuthority(tx, actor, {
+    action, amount, cash: cash ? amount : noCash, subject: accountNumber,
+    requesterId: actor.userId, intent: JSON.stringify(snapshot),
+  });
+}
+
 export async function openSavingsAccount(
   actor: Actor,
   input: z.input<typeof openSavSchema>,
@@ -76,6 +96,7 @@ export async function openSavingsAccount(
 
     const now = new Date().toISOString();
     const initAmt = new SavDecimal(parsed.initialDeposit);
+    if (initAmt.gt(0)) await checkSavingsLimit(tx, actor, 'savings_opening_deposit', parsed.accountNumber, initAmt, true, parsed);
     const record: NidhiSavingsAccountRecord = {
       accountId: parsed.accountNumber,
       accountNumber: parsed.accountNumber,
@@ -113,10 +134,12 @@ export async function postSavingsDeposit(
     });
     if (!row) throw new Error('NIDHI_SAVINGS_ACCOUNT_NOT_FOUND');
     const rec = JSON.parse(row.value) as NidhiSavingsAccountRecord;
+    await requireSavingsBranch(tx, actor, rec.memberProfileId);
     if (rec.status === 'CLOSED') throw new Error('NIDHI_SAVINGS_ACCOUNT_CLOSED');
 
     const avail = new SavDecimal(rec.availableBalance);
     const uncleared = new SavDecimal(rec.unclearedBalance);
+    await checkSavingsLimit(tx, actor, 'savings_deposit', rec.accountNumber, amt, input.mode === 'CASH', [row.updatedAt, input]);
     const updated: NidhiSavingsAccountRecord = {
       ...rec,
       availableBalance: input.cleared ? avail.plus(amt).toFixed(2) : avail.toFixed(2),
@@ -157,6 +180,7 @@ export async function withdrawSavings(
     });
     if (!row) throw new Error('NIDHI_SAVINGS_ACCOUNT_NOT_FOUND');
     const rec = JSON.parse(row.value) as NidhiSavingsAccountRecord;
+    await requireSavingsBranch(tx, actor, rec.memberProfileId);
     if (rec.status === 'FROZEN') throw new Error('NIDHI_SAVINGS_ACCOUNT_FROZEN');
     if (rec.status === 'CLOSED') throw new Error('NIDHI_SAVINGS_ACCOUNT_CLOSED');
 
@@ -164,6 +188,7 @@ export async function withdrawSavings(
     if (amt.gt(withdrawable)) {
       throw new Error('NIDHI_SAVINGS_INSUFFICIENT_AVAILABLE_BALANCE');
     }
+    await checkSavingsLimit(tx, actor, 'savings_withdrawal', rec.accountNumber, amt, input.mode === 'CASH', [row.updatedAt, input]);
 
     const updated: NidhiSavingsAccountRecord = {
       ...rec,
@@ -200,6 +225,13 @@ export async function creditSavingsInterest(
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'check');
+    const key = `nidhi_sav:${input.accountNumber}`;
+    const row = await tx.appSetting.findUnique({
+      where: { tenantId_key: { tenantId: actor.tenantId, key } },
+    });
+    if (!row) throw new Error('NIDHI_SAVINGS_ACCOUNT_NOT_FOUND');
+    const rec = JSON.parse(row.value) as NidhiSavingsAccountRecord;
+    await requireSavingsBranch(tx, actor, rec.memberProfileId);
     const batchKey = `nidhi_sav_int:${input.accountNumber}:${input.businessDate}`;
     const existingBatch = await tx.appSetting.findUnique({
       where: { tenantId_key: { tenantId: actor.tenantId, key: batchKey } },
@@ -208,13 +240,6 @@ export async function creditSavingsInterest(
       return { ...(JSON.parse(existingBatch.value) as Record<string, unknown>), replayed: true };
     }
 
-    const key = `nidhi_sav:${input.accountNumber}`;
-    const row = await tx.appSetting.findUnique({
-      where: { tenantId_key: { tenantId: actor.tenantId, key } },
-    });
-    if (!row) throw new Error('NIDHI_SAVINGS_ACCOUNT_NOT_FOUND');
-    const rec = JSON.parse(row.value) as NidhiSavingsAccountRecord;
-
     const qualifyingBalance = SavDecimal.min(new SavDecimal(rec.availableBalance), cap);
     const interest = qualifyingBalance
       .times(rate)
@@ -222,6 +247,7 @@ export async function creditSavingsInterest(
       .times(input.days)
       .div(365)
       .toDecimalPlaces(2, SavDecimal.ROUND_HALF_UP);
+    if (interest.gt(0)) await checkSavingsLimit(tx, actor, 'savings_interest', rec.accountNumber, interest, false, [row.updatedAt, input]);
 
     const updated: NidhiSavingsAccountRecord = {
       ...rec,
@@ -271,6 +297,7 @@ export async function freezeOrCloseSavingsAccount(
     });
     if (!row) throw new Error('NIDHI_SAVINGS_ACCOUNT_NOT_FOUND');
     const rec = JSON.parse(row.value) as NidhiSavingsAccountRecord;
+    await requireSavingsBranch(tx, actor, rec.memberProfileId);
 
     if (input.action === 'CLOSE') {
       const total = new SavDecimal(rec.availableBalance).plus(rec.unclearedBalance);
@@ -313,4 +340,31 @@ export async function listSavingsAccounts(tenantId: string): Promise<NidhiSaving
     orderBy: { updatedAt: 'desc' },
   });
   return rows.map((r) => JSON.parse(r.value) as NidhiSavingsAccountRecord);
+}
+
+export async function reconcileSavingsControlBalance(actor: Actor) {
+  const accounts = await listSavingsAccounts(actor.tenantId);
+  const memberIds = Array.from(new Set(accounts.map((a) => a.memberProfileId)));
+  const branchMembers = memberIds.length
+    ? await prisma.nidhiMemberProfile.findMany({
+        where: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, id: { in: memberIds } },
+        select: { id: true },
+      })
+    : [];
+  const allowed = new Set(branchMembers.map((m) => m.id));
+  const scopedAccounts = accounts.filter((a) => allowed.has(a.memberProfileId));
+  let totalAvailable = new SavDecimal(0);
+  let totalUncleared = new SavDecimal(0);
+  for (const acct of scopedAccounts) {
+    totalAvailable = totalAvailable.plus(acct.availableBalance);
+    totalUncleared = totalUncleared.plus(acct.unclearedBalance);
+  }
+  return {
+    branchId: actor.branchId,
+    accountCount: scopedAccounts.length,
+    totalAvailable: totalAvailable.toFixed(2),
+    totalUncleared: totalUncleared.toFixed(2),
+    totalCombined: totalAvailable.plus(totalUncleared).toFixed(2),
+    reconciledAt: new Date().toISOString(),
+  };
 }

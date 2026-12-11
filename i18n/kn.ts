@@ -248,6 +248,8 @@ export const kn = {
     customerProposePlannedBranchBtn: 'ಯೋಜಿತ ಶಾಖೆ ಪ್ರಸ್ತಾಪಿಸಿ',
     customerActivateBranchBtn: 'ಶಾಖೆ ಸಕ್ರಿಯಗೊಳಿಸಿ',
     customerBranchLimitsTitle: 'ಶಾಖೆ ನಿಯಂತ್ರಣ ಮಿತಿಗಳು',
+    customerBranchAuthorityReview: 'ಮಿತಿ ಮೀರಿದ ವ್ಯವಹಾರ',
+    customerBranchCashLimitLabel: 'ನಗದು ಮಿತಿ',
     customerProposeLimitBtn: 'ಶಾಖೆ ಮಿತಿ ಪ್ರಸ್ತಾಪಿಸಿ',
     customerBranchClosureTitle: 'ಶಾಖೆ ಮುಕ್ತಾಯ ಮತ್ತು ಹಸ್ತಾಂತರ',
     customerRequestClosureBtn: 'ಶಾಖೆ ಮುಕ್ತಾಯ ವಿನಂತಿಸಿ',

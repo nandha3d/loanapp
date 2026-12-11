@@ -594,3 +594,96 @@ export async function reassignPendingNidhiTasks(
     };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
+
+export async function proposeNidhiStaffRoleAssignment(
+  actor: SuperadminActor,
+  input: { targetUserId: string; role: NidhiStaffRole; branchId: string; reason: string },
+) {
+  const edition = assertSuperadminActor(actor);
+  return prisma.$transaction(async (tx) => {
+    const [target, branch] = await Promise.all([
+      tx.user.findFirst({
+        where: {
+          id: input.targetUserId,
+          tenantId: edition.tenantId,
+          appType: NIDHI_APP_TYPE,
+          role: { in: [...NIDHI_ALLOWED_STAFF_ROLES] },
+          deletedAt: null,
+        },
+        select: { id: true, role: true, branchId: true },
+      }),
+      tx.branch.findFirst({
+        where: { id: input.branchId, tenantId: edition.tenantId, status: 'active', deletedAt: null },
+        select: { id: true },
+      }),
+    ]);
+    if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
+    if (!branch) throw new Error('NIDHI_STAFF_BRANCH_NOT_FOUND');
+    const approval = await tx.accountingApproval.create({
+      data: {
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: branch.id,
+        entityType: 'nidhi_staff_role_assignment',
+        entityId: target.id,
+        amount: 0,
+        approverRole: 'nidhi_policy_checker',
+        requestedById: actor.userId,
+        reviewNote: JSON.stringify({ role: input.role, branchId: branch.id, reason: input.reason.trim() }),
+      },
+      select: { id: true, entityId: true, status: true },
+    });
+    return approval;
+  });
+}
+
+export async function approveNidhiStaffRoleAssignment(actor: SuperadminActor, approvalId: string) {
+  const edition = assertSuperadminActor(actor);
+  return prisma.$transaction(async (tx) => {
+    const approval = await tx.accountingApproval.findFirst({
+      where: {
+        id: approvalId,
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        entityType: 'nidhi_staff_role_assignment',
+        status: 'pending',
+      },
+    });
+    if (!approval || !approval.reviewNote) throw new Error('NIDHI_APPROVAL_NOT_FOUND');
+    if (approval.requestedById === actor.userId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    const payload = JSON.parse(approval.reviewNote) as { role: NidhiStaffRole; branchId: string; reason: string };
+
+    const updated = await tx.user.update({
+      where: { id: approval.entityId },
+      data: { role: payload.role, branchId: payload.branchId },
+      select: { id: true, role: true, branchId: true },
+    });
+    const now = new Date();
+    await revokeAllSessionsForUser(tx, { tenantId: edition.tenantId, userId: approval.entityId, now });
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: edition.tenantId, key: `${SESSION_REVOKED_KEY_PREFIX}${approval.entityId}` } },
+      update: { value: String(now.getTime()), group: 'nidhi_auth' },
+      create: {
+        tenantId: edition.tenantId,
+        key: `${SESSION_REVOKED_KEY_PREFIX}${approval.entityId}`,
+        value: String(now.getTime()),
+        group: 'nidhi_auth',
+      },
+    });
+    await tx.accountingApproval.update({
+      where: { id: approval.id },
+      data: { status: 'approved', approvedById: actor.userId, reviewedAt: now },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_staff_role_approved',
+        entityType: 'user',
+        entityId: updated.id,
+        newValue: JSON.stringify({ ...payload, approvalId: approval.id }),
+      },
+    });
+    return updated;
+  });
+}

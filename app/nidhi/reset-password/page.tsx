@@ -29,6 +29,7 @@ export default async function NidhiResetPasswordPage({ searchParams }: { searchP
         </header>
         <ResetPasswordForm
           copy={dict.nidhi}
+          settings={dict.settings}
           initialIdentifier={initialIdentifier}
           initialCode={initialCode}
         />

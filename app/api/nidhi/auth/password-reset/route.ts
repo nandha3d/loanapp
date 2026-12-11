@@ -13,10 +13,20 @@ const commandSchema = z.discriminatedUnion('command', [
     identifier: z.string().trim().min(1).max(160),
     code: z.string().trim().min(6).max(64),
     newPassword: z.string().min(8).max(128),
+    authenticator: z.object({
+      setupToken: z.string().min(1).max(4096),
+      code: z.string().regex(/^\d{6}$/),
+    }).strict().optional(),
   }).strict(),
 ]);
 
 export async function POST(request: Request) {
+  const response = await handleReset(request);
+  response.headers.set('Cache-Control', 'private, no-store');
+  return response;
+}
+
+async function handleReset(request: Request) {
   const edition = getNidhiEdition();
   const hosted = getNidhiHostedProfile();
   if (!edition || (process.env.NODE_ENV === 'production' && !hosted)) {
@@ -45,6 +55,6 @@ export async function POST(request: Request) {
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_AUTH_RESET_FAILED';
     const status = code === 'NIDHI_RATE_LIMITED' ? 429 : code.startsWith('NIDHI_') ? 400 : 500;
-    return fail(code, status);
+    return fail(code.startsWith('NIDHI_') ? code : 'NIDHI_AUTH_RESET_FAILED', status);
   }
 }

@@ -13,6 +13,13 @@ async function main() {
   assert.equal(await openSetup(customerToken, customerClaims), claims.secret);
   await assert.rejects(openSetup(token, customerClaims));
   await assert.rejects(openSetup(customerToken, claims));
+  const hostedClaims = { ...claims, purpose: 'nidhi-hosted-invite', version: 'first-invitation-digest' } as const;
+  const hostedToken = await sealSetup(hostedClaims);
+  assert.equal(await openSetup(hostedToken, hostedClaims), claims.secret);
+  await assert.rejects(openSetup(hostedToken, { ...hostedClaims, version: 'replacement-invitation-digest' }));
+  await assert.rejects(openSetup(hostedToken, { ...hostedClaims, userId: 'another-staff-member' }));
+  await assert.rejects(openSetup(hostedToken, customerClaims));
+  await assert.rejects(openSetup(customerToken, hostedClaims));
   console.log('2FA setup token binding passed');
 }
 

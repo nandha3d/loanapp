@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1] / "docs" / "nidhicore-complete-releas
 MATRIX = ROOT / "evidence" / "REQUIREMENT_COMPLETION_MATRIX.md"
 STORY_STATES = ("Implemented", "Partial", "Missing")
 TEST_STATES = ("Pass", "Fail", "Partial", "Needs verification", "Not run", "Pending approval", "Pending deployment")
-PACKAGE = re.compile(r"WP(?:1[4-9]|2[0-5])")
+PACKAGE = re.compile(r"WP(?:1[4-9]|2[0-6])")
 BACKLOG_COLUMNS = (
     "requirement_id user_story_id module capability priority module_file client_status "
     "implementation_status owner acceptance_summary"

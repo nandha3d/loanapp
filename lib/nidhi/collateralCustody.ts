@@ -13,6 +13,7 @@ import {
   propertyCollateralSchema,
 } from './lendingLifecycleRules';
 import type { NidhiPolicyActor } from './policyStore';
+import { prepareEncryptedEvidence, readEncryptedEvidence, storeEncryptedEvidenceInTx } from './evidenceStorage';
 
 type Actor = NidhiPolicyActor;
 const CUSTODY_GROUP = 'nidhi_collateral_custody';
@@ -766,4 +767,49 @@ export async function listCollateralCustodyRecords(tenantId: string): Promise<Co
     orderBy: { updatedAt: 'desc' },
   });
   return rows.map((r) => JSON.parse(r.value) as CollateralCustodyRecord);
+}
+
+export function uploadCollateralEvidence(
+  actor: Actor,
+  barcode: string,
+  revision: string,
+  content: Buffer,
+  mimeType: string,
+) {
+  const cleanBarcode = nidhiUpperRef.parse(barcode);
+  const cleanRev = z.string().trim().min(1).max(64).parse(revision);
+  const prepared = prepareEncryptedEvidence(content, mimeType);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const record = await readCustodyRecord(tx, actor.tenantId, cleanBarcode);
+    if (!record) throw new Error('NIDHI_COLLATERAL_CUSTODY_NOT_FOUND');
+    const customer = await tx.customer.findFirst({
+      where: {
+        id: record.customerId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!customer) throw new Error('NIDHI_COLLATERAL_CUSTODY_NOT_FOUND');
+    return storeEncryptedEvidenceInTx(
+      tx,
+      {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        category: 'COLLATERAL',
+        subjectRef: cleanBarcode,
+        revision: cleanRev,
+      },
+      actor.userId,
+      prepared,
+    );
+  });
+}
+
+export function readCollateralEvidence(actor: Actor, barcode: string, revision: string) {
+  return readEncryptedEvidence(actor, 'COLLATERAL', barcode, revision);
 }

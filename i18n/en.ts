@@ -248,6 +248,8 @@ export const en = {
     customerProposePlannedBranchBtn: 'Propose planned branch',
     customerActivateBranchBtn: 'Activate planned branch',
     customerBranchLimitsTitle: 'Branch Control Limits',
+    customerBranchAuthorityReview: 'Over-limit transaction',
+    customerBranchCashLimitLabel: 'Cash limit',
     customerProposeLimitBtn: 'Propose branch limit',
     customerBranchClosureTitle: 'Branch Closure & Handover',
     customerRequestClosureBtn: 'Request branch closure',

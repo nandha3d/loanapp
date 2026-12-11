@@ -14,10 +14,13 @@ import {
   moveCollateralPacket,
   proposeCollateralDisposal,
   proposeCollateralRelease,
+  readCollateralEvidence,
   reportCustodyDiscrepancy,
   revalueCollateral,
+  uploadCollateralEvidence,
   acceptCollateralDualCustody,
 } from '@/lib/nidhi/collateralCustody';
+import { NIDHI_EVIDENCE_MAX_BYTES } from '@/lib/nidhi/regulatoryDocRules';
 import {
   approveLoanWriteOff,
   approveNidhiLendingPolicyTerms,
@@ -37,6 +40,12 @@ import {
   nidhiUpperRef,
   propertyCollateralSchema,
 } from '@/lib/nidhi/lendingLifecycleRules';
+import {
+  approveNidhiLoanReschedule,
+  getNidhiLoanRescheduleHistory,
+  loanRescheduleSchema,
+  proposeNidhiLoanReschedule,
+} from '@/lib/nidhi/loanReschedules';
 
 const collateralClassSchema = z.enum(['GOLD', 'PROPERTY', 'FD_LIEN']);
 
@@ -59,6 +68,7 @@ const commandSchema = z.discriminatedUnion('command', [
     maxRateSpreadPct: nidhiMoney,
     memberExposureCap: nidhiMoney,
     maxValuationAgeDays: z.number().int().positive().max(365),
+    maxRescheduleShiftDays: z.int32().positive().optional(),
     requireFirstNamedJointHolder: z.boolean().optional(),
     evidenceHash: nidhiEvidenceHash,
   }).strict(),
@@ -128,6 +138,12 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('approveWriteOff'),
     approvalId: nidhiReference,
   }).strict(),
+  loanRescheduleSchema.extend({ command: z.literal('proposeLoanReschedule') }).strict(),
+  z.object({
+    command: z.literal('approveLoanReschedule'),
+    approvalId: nidhiReference,
+    expectedHash: nidhiEvidenceHash,
+  }).strict(),
   goldAppraisalSchema.extend({ command: z.literal('intakeGoldCollateral') }).strict(),
   propertyCollateralSchema.extend({ command: z.literal('intakePropertyCollateral') }).strict(),
   z.object({
@@ -185,6 +201,7 @@ const MAKER_COMMANDS = new Set([
   'intakeGoldCollateral',
   'intakePropertyCollateral',
   'proposeWriteOff',
+  'proposeLoanReschedule',
   'proposeCollateralRelease',
   'proposeCollateralDisposal',
 ]);
@@ -199,15 +216,54 @@ export async function GET(request: Request) {
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
+  const search = new URL(request.url).searchParams;
+  if (search.get('evidenceCategory') === 'COLLATERAL') {
+    if (!result.workspace.financialAuthority.reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    const subjectRef = nidhiUpperRef.safeParse(search.get('subjectRef'));
+    const revision = z.string().trim().min(1).max(64).safeParse(search.get('revision'));
+    if (!subjectRef.success || !revision.success) return withNoStore(fail('NIDHI_LOAN_COMMAND_INVALID', 400));
+    try {
+      const { content, mimeType, extension } = await readCollateralEvidence(result.staff, subjectRef.data, revision.data);
+      return withNoStore(new Response(new Uint8Array(content), {
+        headers: {
+          'Content-Type': mimeType,
+          'Content-Disposition': `attachment; filename="collateral-evidence.${extension}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'NIDHI_EVIDENCE_NOT_FOUND') return withNoStore(fail(code, 404));
+      if (code === 'NIDHI_POLICY_AUTHORITY_DENIED') return withNoStore(fail(code, 403));
+      return withNoStore(fail('NIDHI_EVIDENCE_READ_FAILED', 500));
+    }
+  }
+  const historyId = search.get('scheduleHistoryLoanId');
+  if (historyId !== null) {
+    if (!result.workspace.financialAuthority.reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    const parsed = nidhiReference.safeParse(historyId);
+    if (!parsed.success) return withNoStore(fail('NIDHI_LOAN_COMMAND_INVALID', 400));
+    try {
+      return withNoStore(ok(await getNidhiLoanRescheduleHistory(result.staff, parsed.data)));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'NIDHI_LOAN_NOT_FOUND') return withNoStore(fail(code, 404));
+      if (code === 'NIDHI_POLICY_AUTHORITY_DENIED') return withNoStore(fail(code, 403));
+      return withNoStore(fail('NIDHI_LOAN_COMMAND_FAILED', 500));
+    }
+  }
+
   return withNoStore(ok(await getNidhiCustomerLendingData(result.staff)));
 }
 
 export async function POST(request: Request) {
   const profile = getNidhiCustomerProfile();
   if (!profile) return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
+  const contentType = request.headers.get('content-type') ?? '';
+  const mediaType = contentType.split(';')[0].trim();
   if (
     request.headers.get('origin') !== profile.origin ||
-    request.headers.get('content-type')?.split(';')[0] !== 'application/json'
+    (mediaType !== 'application/json' && mediaType !== 'multipart/form-data')
   ) {
     return withNoStore(fail('NIDHI_POLICY_ORIGIN_DENIED', 403));
   }
@@ -215,6 +271,40 @@ export async function POST(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+
+  if (mediaType === 'multipart/form-data') {
+    try {
+      await assertNidhiCustomerMutationAllowed(result, 'uploadCollateralEvidence');
+    } catch {
+      return withNoStore(fail('NIDHI_DEMO_READ_ONLY', 403));
+    }
+    if (result.workspace.financialAuthority.reviewer !== 'maker') {
+      return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    }
+    try {
+      if (Number(request.headers.get('content-length')) > NIDHI_EVIDENCE_MAX_BYTES) {
+        return withNoStore(fail('NIDHI_EVIDENCE_SIZE_INVALID', 413));
+      }
+      const form = await request.formData();
+      const barcode = nidhiUpperRef.parse(form.get('barcode'));
+      const revision = z.string().trim().min(1).max(64).parse(form.get('revision'));
+      const proof = form.get('proof');
+      if (!(proof instanceof File)) return withNoStore(fail('NIDHI_LOAN_COMMAND_INVALID', 400));
+      const stored = await uploadCollateralEvidence(
+        result.staff,
+        barcode,
+        revision,
+        Buffer.from(await proof.arrayBuffer()),
+        proof.type,
+      );
+      return withNoStore(ok({ barcode, revision, checksumSha256: stored.checksumSha256 }));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'NIDHI_EVIDENCE_UPLOAD_FAILED';
+      if (code === 'NIDHI_EVIDENCE_SIZE_INVALID') return withNoStore(fail(code, 413));
+      if (code === 'NIDHI_EVIDENCE_REVISION_CONFLICT') return withNoStore(fail(code, 409));
+      return withNoStore(fail(code.startsWith('NIDHI_') ? code : 'NIDHI_EVIDENCE_UPLOAD_FAILED', 400));
+    }
+  }
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return withNoStore(fail('NIDHI_LOAN_COMMAND_INVALID', 400));
@@ -305,6 +395,14 @@ export async function POST(request: Request) {
     }
     if (input.command === 'approveWriteOff') {
       return withNoStore(ok(await approveLoanWriteOff(actor, input.approvalId)));
+    }
+    if (input.command === 'proposeLoanReschedule') {
+      const { command: _cmd, ...payload } = input;
+      return withNoStore(ok(await proposeNidhiLoanReschedule(actor, payload)));
+    }
+    if (input.command === 'approveLoanReschedule') {
+      const revision = await approveNidhiLoanReschedule(actor, input.approvalId, input.expectedHash);
+      return withNoStore(ok({ loanId: revision.loanId, version: revision.version, revisionId: revision.id }));
     }
     if (input.command === 'intakeGoldCollateral') {
       const { command: _cmd, ...payload } = input;

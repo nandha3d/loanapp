@@ -5,7 +5,7 @@ import { compare } from 'bcryptjs';
 // Prisma is imported dynamically inside functions to prevent Edge Runtime errors in middleware
 import { verifySync } from 'otplib';
 import { checkRateLimit, getClientIp, loginIpKey, loginUserKey } from './rateLimit';
-import { getNidhiEdition, getNidhiWorkspaceLandingPath, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_LOGIN_PATH } from './nidhi/edition';
+import { getNidhiEdition, getNidhiHostedProfile, getNidhiWorkspaceLandingPath, isNidhiStaffScope, NIDHI_APP_TYPE, NIDHI_LOGIN_PATH } from './nidhi/edition';
 
 const LOGIN_MAX_ATTEMPTS = Number(process.env.LOGIN_MAX_ATTEMPTS || 10);
 const LOGIN_WINDOW_MS = Number(process.env.LOGIN_WINDOW_MS || 15 * 60 * 1000);
@@ -245,6 +245,12 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
           }
 
           // ── 2FA Verification ─────────────────────────────────────────────────
+          let verifiedNidhiMfa: string | undefined;
+          const hosted = edition && getNidhiHostedProfile();
+          if (hosted && !user.totpSecret) {
+            const { requiresHostedNidhiStaffMfaInTx } = await import('./nidhi/staffMfa');
+            if (await requiresHostedNidhiStaffMfaInTx(prisma, user)) return null;
+          }
           if (user.totpSecret) {
             const totpCode = credentials.totpCode as string;
             if (!totpCode) {
@@ -253,6 +259,10 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             const { valid: isTotpValid } = verifySync({ token: totpCode, secret: user.totpSecret });
             if (!isTotpValid) {
               throw new Error('INVALID_TOTP');
+            }
+            if (hosted) {
+              const { nidhiStaffMfaProof } = await import('./nidhi/staffMfa');
+              verifiedNidhiMfa = nidhiStaffMfaProof(user.totpSecret);
             }
           }
           // ─────────────────────────────────────────────────────────────────────
@@ -289,6 +299,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             phone: user.phone,
             username: user.username,
             rememberMe: credentials.rememberMe === 'true',
+            verifiedNidhiMfa,
             nidhiProvisioningMfa: user.role === 'developer' && !isWhatsappAuth && Boolean(user.totpSecret) &&
               user.tenantId === process.env.NIDHI_CONTROL_PLANE_TENANT_ID,
           };
@@ -588,6 +599,9 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             nidhiEdition: edition.id,
             tenantId: edition.tenantId,
             issuedAtMs: Date.now(),
+            ...(account?.provider === 'credentials' && user.verifiedNidhiMfa
+              ? { verifiedNidhiMfa: user.verifiedNidhiMfa }
+              : {}),
           };
         }
         if (token.nidhiEdition !== edition.id || token.tenantId !== edition.tenantId || typeof token.userId !== 'string') {
@@ -787,7 +801,7 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
           prisma.user.findFirst({
             where: { id: token.userId, tenantId: edition.tenantId, appType: NIDHI_APP_TYPE,
               status: 'active', deletedAt: null, tenant: { status: 'active', deletedAt: null } },
-            select: { id: true, tenantId: true, appType: true, branchId: true, role: true, name: true },
+            select: { id: true, tenantId: true, appType: true, branchId: true, role: true, name: true, totpSecret: true },
           }),
           prisma.appSetting.findUnique({
             where: { tenantId_key: { tenantId: edition.tenantId, key: `nidhi_session_revoked_at:${token.userId}` } },
@@ -805,7 +819,13 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
         if (revokedAtMs > 0 && (!issuedAtMs || issuedAtMs <= revokedAtMs)) {
           return null;
         }
-        return user && isNidhiStaffScope(edition, user) ? { expires: session.expires, user } : null;
+        if (!user || !isNidhiStaffScope(edition, user)) return null;
+        if (getNidhiHostedProfile()) {
+          const { hasRequiredHostedNidhiStaffMfaInTx } = await import('./nidhi/staffMfa');
+          if (!await hasRequiredHostedNidhiStaffMfaInTx(prisma, user, token.verifiedNidhiMfa)) return null;
+        }
+        const { totpSecret: _totpSecret, ...sessionUser } = user;
+        return { expires: session.expires, user: sessionUser };
       }
       if (session.user) {
         (session.user as any).id = token.userId;
@@ -933,19 +953,19 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
     sessionToken: {
       name: `next-auth.session-token`,
       options: {
-        domain: process.env.NODE_ENV === 'production'
-          ? ((process.env.NEXT_PUBLIC_ROOT_DOMAIN || process.env.APP_ROOT_DOMAIN) ? `.${(process.env.NEXT_PUBLIC_ROOT_DOMAIN || process.env.APP_ROOT_DOMAIN)!.split(':')[0]}` : undefined)
-          : (process.env.NEXT_PUBLIC_ROOT_DOMAIN && process.env.NEXT_PUBLIC_ROOT_DOMAIN.includes('lvh.me') ? '.lvh.me' : undefined),
+        domain: process.env.NIDHI_CUSTOMER_WORKSPACE === 'hosted_demo'
+          ? undefined
+          : process.env.NODE_ENV === 'production'
+            ? ((process.env.NEXT_PUBLIC_ROOT_DOMAIN || process.env.APP_ROOT_DOMAIN) ? `.${(process.env.NEXT_PUBLIC_ROOT_DOMAIN || process.env.APP_ROOT_DOMAIN)!.split(':')[0]}` : undefined)
+            : (process.env.NEXT_PUBLIC_ROOT_DOMAIN && process.env.NEXT_PUBLIC_ROOT_DOMAIN.includes('lvh.me') ? '.lvh.me' : undefined),
         path: '/',
         httpOnly: true,
         sameSite: 'lax',
-        // The Secure flag must track the actual serving scheme, not the build
-        // mode: a production build served over plain HTTP (e.g. an IP-only VPS
-        // before SSL) or local HTTP dev must NOT set Secure, or the browser drops
-        // the cookie and login never persists.
-        secure:
-          process.env.NODE_ENV === 'production' &&
-          (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || '').startsWith('https://'),
+        // The hosted Nidhi profile requires HTTPS. Legacy deployments keep
+        // their existing scheme-based cookie options.
+        secure: process.env.NIDHI_CUSTOMER_WORKSPACE === 'hosted_demo' ||
+          (process.env.NODE_ENV === 'production' &&
+            (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || '').startsWith('https://')),
       },
     },
   },

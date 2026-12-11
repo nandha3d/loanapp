@@ -116,10 +116,9 @@ test('Compliance snapshot never returns fake green on missing/stale evidence and
     companyName: 'NidhiCore Finance Ltd',
     cin: 'U65999TN2026PLC000001',
     snapshot: compliant,
-    csReviewerId: 'cs-1',
   });
   assert.equal(ndh3.filingClaim, 'WORKPAPER_ONLY_REQUIRES_CS_FILING');
-  assert.equal(ndh3.verifiedByCs, true);
+  assert.equal(ndh3.verifiedByCs, false);
 });
 
 test('Approval engine blocks self-approval, read-only approvers, revoked roles, and post-edit hash drift', () => {

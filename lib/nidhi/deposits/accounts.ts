@@ -8,6 +8,7 @@ import {
 import { requireSandboxMatrix, type NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { NIDHI_JOURNAL_SOURCE } from '@/lib/accounting/postingKeys';
 import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
+import { requireNidhiBranchAuthority } from '../branchAuthority';
 import { requireNidhiDepositShareEligibility } from '../membership/members';
 import type { NidhiPolicyActor } from '../policyStore';
 import { calculateDepositPreview, depositCalendarDay, depositQuoteHash } from './calculation';
@@ -107,8 +108,13 @@ export function approveNidhiDepositAccount(actor: Actor, id: string, decisionId:
     if (account.approvalDecisionId === decisionId && account.checkerId === checkerId) return account;
     if (account.status !== 'approval_pending') throw new Error('NIDHI_DEPOSIT_APPROVAL_STATE');
     await recheckNidhiDepositApplication(tx, actor, account);
-    const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'openDeposit', depositAccountAdmissionIntent(actor, account));
+    const intent = depositAccountAdmissionIntent(actor, account);
+    const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'openDeposit', intent);
     if (makerId !== account.makerId) throw new Error('NIDHI_DEPOSIT_APPLICATION_MAKER');
+    await requireNidhiBranchAuthority(tx, actor, {
+      action: 'deposit_admission', subject: id, intent, requesterId: makerId,
+      amount: account.contractedAmount, cash: new Prisma.Decimal(0),
+    });
     if (account.kind === 'RD') {
       const { quote } = contractedDepositQuote(account);
       await tx.nidhiDepositInstallment.createMany({ data: quote.contributions.map((installment, index) => ({

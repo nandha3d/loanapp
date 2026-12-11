@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './helpers/apiClient';
 import prisma from '../../lib/db';
+import { nidhiPostingIntentRef, runNidhiLedgerTransaction } from '../../lib/accounting/nidhiLedger';
 import { startOfBusinessDayUtc } from '../../lib/businessTime';
 import {
   buildSandboxLedgerMatrixSummary,
@@ -23,11 +24,24 @@ import {
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
 import {
   approveLoanWriteOff,
+  approveNidhiLendingPolicyTerms,
+  buildNidhiLoanFundingApprovalIntent,
+  buildNidhiReducingBalanceSchedule,
   executeLoanForeclosureQuote,
+  fundNidhiSecuredLoanInTx,
   generateLoanClosureCertificate,
   proposeLoanWriteOff,
+  proposeNidhiLendingPolicyTerms,
   quoteLoanForeclosure,
 } from '../../lib/nidhi/lending';
+import { postNidhiLoanRepaymentInTx } from '../../lib/nidhi/collections';
+import {
+  approveNidhiLoanReschedule,
+  getNidhiLoanRescheduleHistory,
+  proposeNidhiLoanReschedule,
+} from '../../lib/nidhi/loanReschedules';
+import { commandRules, type NidhiCommand } from '../../lib/nidhi/policy';
+import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 
 test('WP19 LON & COL migrated MySQL suite: collateral custody lifecycle, foreclosure, closure cert, write-off, release & disposal', async (t) => {
   const edition = getNidhiEdition();
@@ -59,7 +73,7 @@ test('WP19 LON & COL migrated MySQL suite: collateral custody lifecycle, foreclo
   const today = startOfBusinessDayUtc();
   const todayIso = today.toISOString().slice(0, 10);
   await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType, today));
-  const { sha256 } = buildSandboxLedgerMatrixSummary();
+  const { sha256, matrix } = buildSandboxLedgerMatrixSummary();
   process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
 
   const customer = await prisma.customer.create({
@@ -71,6 +85,151 @@ test('WP19 LON & COL migrated MySQL suite: collateral custody lifecycle, foreclo
       address: 'Chennai',
       status: 'active',
     },
+  });
+
+  await t.test('AC-INT-002-02: approved secured-loan date deferrals reconcile and preserve paid rows and history', async () => {
+    const otherBranch = await prisma.branch.create({
+      data: { tenantId, name: 'Reschedule other branch', code: 'RES-B', superadminId: checker.id, enabledModules: '["microlending"]' },
+    });
+    const otherChecker = { ...checkerActor, branchId: otherBranch.id };
+    const rules = [...new Set([...commandRules.fundSecuredLoan, ...commandRules.repayLoan])];
+    const policyVersion = await proposeSandboxPolicyVersion(makerActor, {
+      versionCode: 'wp26-reschedule-policy', legalEntityRef: 'wp19-nidhi', legalRegime: 'synthetic',
+      evidenceHash: 'a'.repeat(64),
+      appliesFrom: new Date(Date.now() - 60_000),
+      appliesUntil: new Date(Date.now() + 3_600_000),
+      sourceRegister: rules.map((ruleId) => ({ ruleId, url: 'https://example.invalid/wp26', section: ruleId })),
+    });
+    await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64));
+    const terms = await proposeNidhiLendingPolicyTerms(makerActor, {
+      policyVersionId: policyVersion.id, collateralClass: 'GOLD', maxLtvPct: '75.00',
+      maxTenureMonths: 12, maxRateSpreadPct: '5.00', memberExposureCap: '50000.00',
+      maxValuationAgeDays: 30, maxRescheduleShiftDays: 10, evidenceHash: 'c'.repeat(64),
+    });
+    const startDate = new Date(today);
+    startDate.setUTCDate(12);
+    startDate.setUTCMonth(startDate.getUTCMonth() - 1);
+    const schedule = buildNidhiReducingBalanceSchedule({
+      principal: '3000.01', annualRatePct: 12, tenureMonths: 3, startDate,
+    });
+    assert.deepEqual(schedule.map((row) => row.principalComponent), ['1000.00', '1000.00', '1000.01']);
+    const loan = await prisma.loan.create({
+      data: {
+        ...scope, customerId: customer.id, loanCode: 'WP26-RESCHEDULE', loanType: 'gold', isSecured: true,
+        principal: '3000.01', outstandingPrincipal: '3000.01', deduction: 0, disbursed: '3000.01',
+        totalPayable: '3060.01', frequency: 'monthly', tenure: 3, totalInstalments: 3, perInstalment: '1030.00',
+        interestRate: '12.00', penaltyRate: 0, startDate, status: 'sanctioned',
+        endDate: new Date(schedule[2].dueDate),
+        instalments: { create: schedule.map((row) => ({
+          instalmentNo: row.instalmentNo, dueDate: new Date(row.dueDate), dueAmount: row.totalDue,
+          principalComponent: row.principalComponent, interestComponent: row.interestComponent, chargesComponent: 0,
+        })) },
+      },
+      include: { instalments: { orderBy: { instalmentNo: 'asc' } } },
+    });
+    const secured = await prisma.nidhiSecuredLoan.create({
+      data: {
+        ...scope, loanId: loan.id, memberProfileId: 'wp26-reschedule-member', lendingTermsId: terms.id,
+        collateralClass: 'GOLD', collateralId: 'wp26-collateral', sanctionDecisionId: 'wp26-reschedule-sanction',
+        quoteHash: 'd'.repeat(64),
+      },
+    });
+    const makeDecision = (command: NidhiCommand, intent: string) => recordSandboxPolicyDecision(makerActor, {
+      command, subjectRef: loan.id, decisionRef: intent,
+      facts: {
+        ...scope, command, subjectId: loan.id, ref: 'wp26-synthetic-reschedule', policyVersionId: policyVersion.id,
+        observedAt: new Date(Date.now() - 1_000), validUntil: new Date(Date.now() + 600_000), existingObligation: true,
+        rules: Object.fromEntries(rules.map((rule) => [rule, 'PASS' as const])),
+      },
+    });
+    const ledgerBank = await prisma.account.findFirstOrThrow({ where: { tenantId, code: matrix.accounts.bank_account } });
+    const bank = await prisma.bankAccount.create({
+      data: { ...scope, name: 'Synthetic reschedule bank', bankName: 'Synthetic', accountNo: '261101',
+        ledgerAccountId: ledgerBank.id, openingAsOf: today },
+    });
+    const statement = await prisma.bankStatement.create({
+      data: {
+        bankAccountId: bank.id, fileName: 'reschedule.csv', fileFormat: 'csv', statementFrom: today, statementTo: today,
+        openingBalance: '3000.01', closingBalance: 0, importedById: maker.id,
+      },
+    });
+    const fundRef = 'wp26-fund-reschedule';
+    const line = await prisma.bankStatementLine.create({
+      data: { statementId: statement.id, postingDate: today, description: 'Synthetic loan funding', reference: fundRef, debit: '3000.01' },
+    });
+    const fundingDecision = await makeDecision('fundSecuredLoan', buildNidhiLoanFundingApprovalIntent(makerActor, {
+      loanId: loan.id, loanCode: loan.loanCode, principal: '3000.01', collateralClass: secured.collateralClass,
+      collateralId: secured.collateralId, sanctionDecisionId: secured.sanctionDecisionId,
+      settlementLineId: line.id, businessDate: todayIso,
+    }));
+    const ledgerFunding = await makeDecision('fundSecuredLoan', nidhiPostingIntentRef(makerActor, matrix, {
+      sourceRef: fundRef, sequence: 1, businessDate: todayIso, subjectRef: loan.id,
+      kind: 'loan_funded', components: { principal: '3000.01' },
+    }));
+    await runNidhiLedgerTransaction((tx) => fundNidhiSecuredLoanInTx(tx, checkerActor, matrix, {
+      loanId: loan.id, sourceRef: fundRef, sequence: 1, businessDate: todayIso, fundingDecisionId: fundingDecision.id,
+      ledgerDecisionId: ledgerFunding.id, settlementLineId: line.id,
+    }));
+    const repay = async (sourceRef: string, principal: string, interest: string) => {
+      const decision = await makeDecision('repayLoan', nidhiPostingIntentRef(makerActor, matrix, {
+        sourceRef, sequence: 1, businessDate: todayIso, subjectRef: loan.id, kind: 'loan_repaid',
+        components: { principal, ...(interest === '0.00' ? {} : { interest }) },
+      }));
+      await runNidhiLedgerTransaction((tx) => postNidhiLoanRepaymentInTx(tx, checkerActor, matrix, {
+        sourceRef, sequence: 1, businessDate: todayIso, decisionId: decision.id, loanId: loan.id, principal, interest,
+      }));
+    };
+    await repay('wp26-early-repayment', '1000.00', '30.00');
+    const request = { loanId: loan.id, firstDueDate: schedule[1].dueDate, shiftDays: 5,
+      reason: 'Approved synthetic date deferral', evidenceHash: 'e'.repeat(64) };
+    await assert.rejects(proposeNidhiLoanReschedule(makerActor, request), /NIDHI_LOAN_RESCHEDULE_POLICY_REQUIRED/);
+    await approveNidhiLendingPolicyTerms(checkerActor, terms.id, terms.evidenceHash);
+    await assert.rejects(proposeNidhiLoanReschedule(makerActor, { ...request, shiftDays: 11 }), /NIDHI_LOAN_RESCHEDULE_LIMIT_EXCEEDED/);
+    const before = await prisma.loan.findUniqueOrThrow({ where: { id: loan.id },
+      include: { instalments: { orderBy: { instalmentNo: 'asc' } } } });
+    const eventCount = await prisma.nidhiFinancialEvent.count({ where: { ...scope, subjectRef: loan.id } });
+    const journalCount = await prisma.journalEntry.count({ where: scope });
+    const proposal = await proposeNidhiLoanReschedule(makerActor, request);
+    assert.deepEqual(await proposeNidhiLoanReschedule(makerActor, request), proposal);
+    const competing = await proposeNidhiLoanReschedule(makerActor, { ...request, shiftDays: 1 });
+    await assert.rejects(approveNidhiLoanReschedule(makerActor, proposal.approvalId, proposal.intentHash), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await assert.rejects(approveNidhiLoanReschedule(otherChecker, proposal.approvalId, proposal.intentHash), /NIDHI_APPROVAL_NOT_FOUND/);
+    await assert.rejects(approveNidhiLoanReschedule(checkerActor, proposal.approvalId, 'f'.repeat(64)), /NIDHI_LOAN_RESCHEDULE_STALE/);
+    assert.equal(await prisma.nidhiLoanScheduleRevision.count({ where: { loanId: loan.id } }), 0);
+    const revision = await approveNidhiLoanReschedule(checkerActor, proposal.approvalId, proposal.intentHash);
+    assert.equal(revision.version, 2);
+    assert.equal(revision.makerId, maker.id);
+    assert.equal(revision.checkerId, checker.id);
+    assert.equal((await approveNidhiLoanReschedule(checkerActor, proposal.approvalId, proposal.intentHash)).id, revision.id);
+    await assert.rejects(approveNidhiLoanReschedule(checkerActor, competing.approvalId, competing.intentHash), /NIDHI_LOAN_RESCHEDULE_FUTURE_DATE_REQUIRED|NIDHI_LOAN_RESCHEDULE_STALE/);
+    await assert.rejects(getNidhiLoanRescheduleHistory(otherChecker, loan.id), /NIDHI_LOAN_NOT_FOUND/);
+    await assert.rejects(prisma.nidhiLoanScheduleRevision.update({ where: { id: revision.id }, data: { reason: 'overwrite' } }), /IMMUTABLE_NIDHI_LOAN_SCHEDULE/);
+    await assert.rejects(prisma.nidhiLoanScheduleRevision.delete({ where: { id: revision.id } }), /IMMUTABLE_NIDHI_LOAN_SCHEDULE/);
+
+    const after = await prisma.loan.findUniqueOrThrow({ where: { id: loan.id },
+      include: { instalments: { orderBy: { instalmentNo: 'asc' } } } });
+    assert.deepEqual(after.instalments[0], before.instalments[0], 'Original paid instalment and receipt data remain byte-for-byte');
+    assert.deepEqual(after.instalments.map(({ id, dueAmount, principalComponent, interestComponent }) =>
+      [id, dueAmount, principalComponent, interestComponent]), before.instalments.map(({ id, dueAmount, principalComponent, interestComponent }) =>
+      [id, dueAmount, principalComponent, interestComponent]));
+    assert.deepEqual(after.instalments.slice(1).map(({ dueDate }) => dueDate.toISOString().slice(0, 10)),
+      proposal.changedDates.map(({ dueDate }) => dueDate));
+    assert.equal(after.endDate?.toISOString().slice(0, 10), proposal.changedDates.at(-1)?.dueDate);
+    assert.equal(after.outstandingPrincipal?.toFixed(2), '2000.01');
+    assert.equal(after.totalCollected.toFixed(2), '1030.00');
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { ...scope, subjectRef: loan.id } }), eventCount);
+    assert.equal(await prisma.journalEntry.count({ where: scope }), journalCount);
+    await repay('wp26-after-reschedule', '50.00', '20.00');
+    await assert.rejects(proposeNidhiLoanReschedule(makerActor, {
+      ...request, firstDueDate: proposal.changedDates[0].dueDate,
+    }), /NIDHI_LOAN_RESCHEDULE_PAYMENT_HISTORY_PROTECTED/);
+    const next = await proposeNidhiLoanReschedule(makerActor, { ...request, firstDueDate: proposal.changedDates[1].dueDate });
+    const second = await approveNidhiLoanReschedule(checkerActor, next.approvalId, next.intentHash);
+    assert.equal(second.version, 3);
+    assert.deepEqual((await getNidhiLoanRescheduleHistory(checkerActor, loan.id)).map((row) => row.id), [second.id, revision.id]);
+    await assert.rejects(proposeNidhiLoanReschedule(makerActor, {
+      ...request, firstDueDate: next.changedDates[0].dueDate, shiftDays: 1,
+    }), /NIDHI_LOAN_RESCHEDULE_LIMIT_EXCEEDED/);
   });
 
   await t.test('COL-001/002/004/005: gold intake, duplicate barcode block, dual custody, move, discrepancy lock, revaluation breach', async () => {

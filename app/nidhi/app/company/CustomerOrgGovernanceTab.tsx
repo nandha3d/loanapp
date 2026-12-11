@@ -9,11 +9,13 @@ type OrgGovernanceData = Awaited<ReturnType<typeof getNidhiCompanyAdminWorkspace
 export default function CustomerOrgGovernanceTab({
   copy,
   busy,
+  activeBranchId,
   orgGovernance,
   postCompany,
 }: {
   copy: typeof en.nidhi;
   busy: boolean;
+  activeBranchId: string;
   orgGovernance: OrgGovernanceData;
   postCompany: (payload: Record<string, unknown>, onSuccess?: () => void) => Promise<void>;
 }) {
@@ -167,8 +169,8 @@ export default function CustomerOrgGovernanceTab({
           >
             <label className="workspace-field">
               <span>{copy.branch}</span>
-              <select name="branchId" className="form-control" required defaultValue={activeBranches[0]?.id ?? ''}>
-                {activeBranches.map((b) => (
+              <select name="branchId" className="form-control" required defaultValue={activeBranchId}>
+                {activeBranches.filter((b) => b.id === activeBranchId).map((b) => (
                   <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
                 ))}
               </select>
@@ -182,7 +184,7 @@ export default function CustomerOrgGovernanceTab({
               <input name="maxMakerAmount" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field">
-              <span>{copy.customerCollectionAmountLabel}</span>
+              <span>{copy.customerBranchCashLimitLabel}</span>
               <input name="maxCashAmount" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field workspace-field--full">
@@ -198,7 +200,10 @@ export default function CustomerOrgGovernanceTab({
             <div className="workspace-subtable">
               {orgGovernance.pendingOrgApprovals.map((req) => (
                 <div key={req.id} className="workspace-row-actions">
-                  <span>{req.entityType} &middot; {req.note}</span>
+                  {req.authority ? (
+                    <span>{copy.customerBranchAuthorityReview} &middot; {copy.customerCollectionAmountLabel} {req.authority.amount}
+                      {' · '}{copy.customerBranchCashLimitLabel} {req.authority.cash}</span>
+                  ) : <span>{req.entityType} &middot; {req.note}</span>}
                   {!req.isOwnProposal && (
                     <button
                       type="button"
@@ -212,7 +217,7 @@ export default function CustomerOrgGovernanceTab({
                               ? 'approveOperatingStatus'
                               : req.entityType === 'nidhi_branch_closure'
                                 ? 'approveBranchClosure'
-                                : 'approveBranchLimits';
+                                : req.authority ? 'approveBranchAuthority' : 'approveBranchLimits';
                         void postCompany({ command: cmd, approvalId: req.id });
                       }}
                     >

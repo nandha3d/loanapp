@@ -600,7 +600,7 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
             effectiveFrom: { lte: asOfDt },
             effectiveTo: { gt: asOfDt },
           },
-          orderBy: { approvedAt: 'desc' },
+          orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
         }),
         tx.loan.findMany({
           where: {
@@ -785,6 +785,12 @@ export async function buildAuthoritativeEntityComplianceSnapshot(
         npaProvisionDifference,
       },
       statutoryInputId: approvedInput?.id ?? null,
+      statutorySource: approvedInput ? {
+        measurementDate: approvedInput.asOfDate.toISOString().slice(0, 10),
+        documentRef: approvedInput.sourceDocumentRef,
+        evidenceHash: approvedInput.evidenceHash,
+        csReviewerReferenceRecorded: Boolean(approvedInput.csReviewerId?.trim()),
+      } : null,
       derivedLoanPrincipalOutstanding: formatPaise(derivedLoanPrincipalPaise),
       derivedLoanNpaGross: derivedNpaGrossStr,
       derivedLoanProvision: derivedNpaProvStr,
@@ -864,11 +870,10 @@ export function buildNidhiManagementSummary(input: {
 
 export function buildNdh3Workpaper(input: {
   halfYearEndDate: string;
-  dueDate: string;
+  dueDate: string | null;
   companyName: string;
   cin: string;
   snapshot: ReturnType<typeof buildNidhiComplianceSnapshot>;
-  csReviewerId?: string | null;
 }) {
   return {
     form: 'NDH-3' as const,
@@ -877,8 +882,7 @@ export function buildNdh3Workpaper(input: {
     companyName: input.companyName,
     cin: input.cin,
     filingClaim: 'WORKPAPER_ONLY_REQUIRES_CS_FILING' as const,
-    verifiedByCs: Boolean(input.csReviewerId?.trim()),
-    csReviewerId: input.csReviewerId?.trim() || null,
+    verifiedByCs: false as const,
     complianceStatus: input.snapshot.overallStatus,
     reviewReasons: input.snapshot.reviewReasons,
     formFields: {

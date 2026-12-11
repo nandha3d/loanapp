@@ -11,7 +11,7 @@ import {
 } from '@/lib/nidhi/customerMembers';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
-import { approveNidhiMembership, submitNidhiMembership } from '@/lib/nidhi/membership/members';
+import { approveNidhiMembership, readNidhiKycEvidence, submitNidhiMembership, uploadNidhiKycEvidence } from '@/lib/nidhi/membership/members';
 import { nomineeProofProposalSchema, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
 import { readNomineeProof } from '@/lib/nidhi/membership/nomineeProof';
 import { executeNidhiMemberExit } from '@/lib/nidhi/membership/shareLifecycle';
@@ -120,13 +120,28 @@ async function readNomineeMultipart(request: Request, contentType: string) {
   }).formData();
   const proposals = form.getAll('proposal');
   const proofs = form.getAll('proof');
-  const [payload] = proposals;
   const [proof] = proofs;
-  if (typeof payload !== 'string' || !(proof instanceof File) ||
-      proposals.length !== 1 || proofs.length !== 1) {
+  if (!(proof instanceof File) || proofs.length !== 1) {
+    throw new Error('NIDHI_NOMINEE_PROOF_REQUIRED');
+  }
+  const kind = form.get('kind');
+  if (kind === 'kyc') {
+    const customerId = nidhiReference.parse(form.get('customerId'));
+    const revision = z.string().trim().min(1).max(64).parse(form.get('revision'));
+    return {
+      kind: 'kyc' as const,
+      customerId,
+      revision,
+      content: Buffer.from(await proof.arrayBuffer()),
+      mimeType: proof.type,
+    };
+  }
+  const [payload] = proposals;
+  if (typeof payload !== 'string' || proposals.length !== 1) {
     throw new Error('NIDHI_NOMINEE_PROOF_REQUIRED');
   }
   return {
+    kind: 'nominee' as const,
     proposal: nomineeProofProposalSchema.parse(JSON.parse(payload)),
     content: Buffer.from(await proof.arrayBuffer()),
     mimeType: proof.type,
@@ -139,6 +154,26 @@ export async function GET(request: Request) {
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
   const params = new URL(request.url).searchParams;
+  if (params.get('evidenceCategory') === 'KYC') {
+    const subjectRef = nidhiReference.safeParse(params.get('subjectRef'));
+    const revision = z.string().trim().min(1).max(64).safeParse(params.get('revision'));
+    if (!subjectRef.success || !revision.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
+    if (!result.workspace.financialAuthority.reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    try {
+      const { content, mimeType, extension } = await readNidhiKycEvidence(result.staff, subjectRef.data, revision.data);
+      return withNoStore(new Response(new Uint8Array(content), {
+        headers: {
+          'Content-Type': mimeType,
+          'Content-Disposition': `attachment; filename="kyc-evidence.${extension}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    } catch (error) {
+      if (error instanceof Error && error.message === 'NIDHI_EVIDENCE_NOT_FOUND') return withNoStore(fail(error.message, 404));
+      if (error instanceof Error && error.message === 'NIDHI_POLICY_AUTHORITY_DENIED') return withNoStore(fail(error.message, 403));
+      return withNoStore(fail('NIDHI_EVIDENCE_READ_FAILED', 500));
+    }
+  }
   if (params.has('proofRevision')) {
     const memberId = nidhiReference.safeParse(params.get('memberId'));
     const revision = nidhiReference.safeParse(params.get('proofRevision'));
@@ -196,6 +231,16 @@ export async function POST(request: Request) {
       return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
     }
     try {
+      if (upload.kind === 'kyc') {
+        const stored = await uploadNidhiKycEvidence(
+          result.staff,
+          upload.customerId,
+          upload.revision,
+          upload.content,
+          upload.mimeType,
+        );
+        return withNoStore(ok({ customerId: upload.customerId, revision: upload.revision, checksumSha256: stored.checksumSha256 }));
+      }
       const { proposal, content, mimeType } = upload;
       const rows = await proposeNidhiNomineesWithProof(result.staff, proposal, content, mimeType);
       return withNoStore(ok({ revision: rows[0]?.revision ?? proposal.revision, count: rows.length }));

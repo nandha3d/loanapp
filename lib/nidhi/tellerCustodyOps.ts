@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
 import prisma from '@/lib/db';
 import { nidhiMoney, nidhiReference } from './approvalIntent';
+import { requireNidhiBranchAuthority } from './branchAuthority';
 import { cashTransferSchema } from './paymentsTellerBankRules';
 import type { NidhiPolicyActor } from './policyStore';
 
@@ -23,6 +24,7 @@ export interface VaultDrawerTransferRecord {
   notes: string;
   status: 'PENDING_ACCEPTANCE' | 'ACCEPTED' | 'REJECTED' | 'RETURNED_ACKNOWLEDGED';
   rejectionReason?: string;
+  requestedById?: string;
   createdAt: string;
   actedAt?: string;
   actedById?: string;
@@ -61,6 +63,7 @@ export async function proposeVaultDrawerTransfer(
       ...parsed,
       appType: actor.appType,
       branchId: actor.branchId,
+      requestedById: actor.userId,
       status: 'PENDING_ACCEPTANCE',
       createdAt: new Date().toISOString(),
     };
@@ -126,6 +129,13 @@ export async function actOnVaultDrawerTransfer(
       }
     }
 
+    if (input.decision === 'ACCEPT') {
+      const amount = new Prisma.Decimal(nidhiMoney.parse(record.amount));
+      await requireNidhiBranchAuthority(tx, actor, {
+        action: 'vault_drawer_transfer', subject: cleanRef, intent: JSON.stringify(record),
+        requesterId: record.requestedById ?? actor.userId, amount, cash: amount,
+      });
+    }
     const updated: VaultDrawerTransferRecord = {
       ...record,
       status:

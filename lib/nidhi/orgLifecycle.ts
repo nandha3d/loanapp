@@ -9,11 +9,16 @@ import { reconcileNidhiBranchPair } from '@/lib/accounting/nidhiLedgerControls';
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import prisma from '@/lib/db';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from './approvalIntent';
+import {
+  NIDHI_BRANCH_AUTHORITY_APPROVAL, NIDHI_BRANCH_LIMITS_PREFIX, readBranchAuthorityReview, readNidhiBranchLimitVersions,
+} from './branchAuthority';
 import { getNidhiEdition, isNidhiSandboxRuntimeAllowed, isNidhiStaffScope, NIDHI_APP_TYPE } from './edition';
 import {
+  type ApprovalRuleVersion,
   type BranchLimitVersion,
   type CompanyOperatingStatus,
   companyLegalRevisionSchema,
+  evaluateApprovalRuleVersion,
   evaluateBranchActivationEligibility,
 } from './orgGovernance';
 import type { NidhiPolicyActor } from './policyStore';
@@ -26,7 +31,7 @@ const COMPANY_REVISIONS_KEY = 'nidhi_company_profile_revisions';
 const LEGAL_REV_DRAFT_PREFIX = 'nidhi_legal_rev_draft:';
 const OP_STATUS_DRAFT_PREFIX = 'nidhi_op_status_draft:';
 const BRANCH_META_PREFIX = 'nidhi_branch_meta:';
-const BRANCH_LIMITS_PREFIX = 'nidhi_branch_limits:';
+const BRANCH_LIMITS_PREFIX = NIDHI_BRANCH_LIMITS_PREFIX;
 const BRANCH_CLOSURE_PREFIX = 'nidhi_branch_closure:';
 
 function assertOrgActor(actor: Actor) {
@@ -571,11 +576,12 @@ export async function proposeBranchControlLimits(
     maxCashAmount: nidhiMoney,
     reason: z.string().trim().min(3).max(300),
   }).parse(input);
+  if (parsed.branchId !== actor.branchId) throw new Error('NIDHI_BRANCH_NOT_FOUND');
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const branch = await tx.branch.findFirst({
-      where: { id: parsed.branchId, tenantId: actor.tenantId, deletedAt: null },
+      where: { id: parsed.branchId, tenantId: actor.tenantId, status: 'active', deletedAt: null },
       select: { id: true },
     });
     if (!branch) throw new Error('NIDHI_BRANCH_NOT_FOUND');
@@ -616,6 +622,7 @@ export async function approveBranchControlLimits(actor: Actor, approvalId: strin
         id,
         tenantId: actor.tenantId,
         appType: actor.appType,
+        branchId: actor.branchId,
         entityType: 'nidhi_branch_limit',
         approverRole: 'nidhi_policy_checker',
       },
@@ -635,14 +642,11 @@ export async function approveBranchControlLimits(actor: Actor, approvalId: strin
       maxCashAmount: string;
       reason: string;
     };
+    if (draft.branchId !== actor.branchId || req.entityId !== draft.branchId) throw new Error('NIDHI_BRANCH_LIMIT_NOT_FOUND');
 
-    const existingRow = await tx.appSetting.findUnique({
-      where: { tenantId_key: { tenantId: actor.tenantId, key: `${BRANCH_LIMITS_PREFIX}${draft.branchId}` } },
-      select: { value: true },
-    });
-    const versions: BranchLimitVersion[] = existingRow?.value ? (JSON.parse(existingRow.value) as BranchLimitVersion[]) : [];
+    const versions = await readNidhiBranchLimitVersions(tx, actor);
     const nextVersion: BranchLimitVersion = {
-      version: versions.length + 1,
+      version: versions.reduce((latest, version) => Math.max(latest, version.version), 0) + 1,
       maxMakerAmount: draft.maxMakerAmount,
       maxCashAmount: draft.maxCashAmount,
       effectiveFrom: draft.effectiveFrom,
@@ -653,11 +657,11 @@ export async function approveBranchControlLimits(actor: Actor, approvalId: strin
 
     await tx.appSetting.upsert({
       where: { tenantId_key: { tenantId: actor.tenantId, key: `${BRANCH_LIMITS_PREFIX}${draft.branchId}` } },
-      update: { value: JSON.stringify(versions.slice(0, 25)), group: 'nidhi_branch' },
+      update: { value: JSON.stringify(versions), group: 'nidhi_branch' },
       create: {
         tenantId: actor.tenantId,
         key: `${BRANCH_LIMITS_PREFIX}${draft.branchId}`,
-        value: JSON.stringify(versions.slice(0, 25)),
+        value: JSON.stringify(versions),
         group: 'nidhi_branch',
       },
     });
@@ -689,7 +693,10 @@ export async function listOrgGovernanceOverview(tenantId: string, activeBranchId
       where: {
         tenantId,
         appType: actor.appType,
-        entityType: { in: ['nidhi_company_legal_rev', 'nidhi_operating_status', 'nidhi_branch_closure', 'nidhi_branch_limit'] },
+        OR: [
+          { entityType: { in: ['nidhi_company_legal_rev', 'nidhi_operating_status', 'nidhi_branch_closure'] } },
+          { branchId: activeBranchId, entityType: { in: ['nidhi_branch_limit', NIDHI_BRANCH_AUTHORITY_APPROVAL] } },
+        ],
         status: 'pending',
       },
       orderBy: { createdAt: 'desc' },
@@ -738,14 +745,20 @@ export async function listOrgGovernanceOverview(tenantId: string, activeBranchId
     legalRevisions: revRow?.value ? (JSON.parse(revRow.value) as unknown[]) : [],
     allBranches,
     branchLimits,
-    pendingOrgApprovals: pendingApprovals.map((a) => ({
-      id: a.id,
-      entityType: a.entityType,
-      entityId: a.entityId,
-      note: a.reviewNote,
-      isOwnProposal: a.requestedById === actor.userId,
-      createdAt: a.createdAt.toISOString().slice(0, 10),
-    })),
+    pendingOrgApprovals: pendingApprovals.flatMap((a) => {
+      const isAuthorityRequest = a.entityType === NIDHI_BRANCH_AUTHORITY_APPROVAL;
+      const authority = isAuthorityRequest ? readBranchAuthorityReview(a.reviewNote) : null;
+      if (isAuthorityRequest && (!authority || authority.authorityDay !== throughDate)) return [];
+      return [{
+        id: a.id,
+        entityType: a.entityType,
+        entityId: a.entityId,
+        note: authority ? null : a.reviewNote,
+        authority: authority && { amount: authority.amount, cash: authority.cash },
+        isOwnProposal: a.requestedById === actor.userId,
+        createdAt: a.createdAt.toISOString().slice(0, 10),
+      }];
+    }),
     interbranchTransfers: transfers,
   };
 }
@@ -775,4 +788,94 @@ export async function postInterbranchTransfer(
       decisionId: input.decisionId,
     }),
   );
+}
+
+const approvalRuleSchema = z.object({
+  version: z.string().trim().min(1).max(32),
+  action: z.string().trim().min(2).max(64),
+  minAmount: nidhiMoney,
+  maxAmount: nidhiMoney,
+  scope: z.enum(['BRANCH', 'ENTITY']),
+  requiredApproverRole: z.string().trim().min(2).max(64),
+}).strict();
+
+export async function proposeApprovalRuleMatrix(
+  actor: Actor,
+  input: { versionCode: string; rules: ApprovalRuleVersion[]; evidenceHash: string },
+) {
+  assertOrgActor(actor);
+  const cleanCode = nidhiReference.parse(input.versionCode);
+  const cleanHash = nidhiEvidenceHash.parse(input.evidenceHash);
+  const rules = z.array(approvalRuleSchema).min(1).parse(input.rules);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const approval = await tx.accountingApproval.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        entityType: 'nidhi_approval_rule_matrix',
+        entityId: cleanCode,
+        amount: 0,
+        approverRole: 'nidhi_policy_checker',
+        requestedById: actor.userId,
+        reviewNote: JSON.stringify({ versionCode: cleanCode, rules, evidenceHash: cleanHash }),
+      },
+      select: { id: true, entityId: true, status: true },
+    });
+    return approval;
+  });
+}
+
+export async function approveApprovalRuleMatrix(actor: Actor, approvalId: string, expectedHash: string) {
+  assertOrgActor(actor);
+  const cleanId = nidhiReference.parse(approvalId);
+  const cleanHash = nidhiEvidenceHash.parse(expectedHash);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const approval = await tx.accountingApproval.findFirst({
+      where: {
+        id: cleanId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        entityType: 'nidhi_approval_rule_matrix',
+        status: 'pending',
+      },
+    });
+    if (!approval || !approval.reviewNote) throw new Error('NIDHI_APPROVAL_NOT_FOUND');
+    if (approval.requestedById === actor.userId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    const payload = JSON.parse(approval.reviewNote) as { versionCode: string; rules: ApprovalRuleVersion[]; evidenceHash: string };
+    if (payload.evidenceHash !== cleanHash) throw new Error('NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED');
+
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: actor.tenantId, key: 'nidhi_approval_rule_matrix' } },
+      create: {
+        tenantId: actor.tenantId,
+        key: 'nidhi_approval_rule_matrix',
+        value: JSON.stringify({ ...payload, approvedById: actor.userId, approvedAt: new Date().toISOString() }),
+        group: 'nidhi_org_governance',
+      },
+      update: {
+        value: JSON.stringify({ ...payload, approvedById: actor.userId, approvedAt: new Date().toISOString() }),
+      },
+    });
+    await tx.accountingApproval.update({
+      where: { id: approval.id },
+      data: { status: 'approved', approvedById: actor.userId, reviewedAt: new Date() },
+    });
+    return payload;
+  });
+}
+
+export async function evaluateDbApprovalRule(
+  tenantId: string,
+  input: { action: string; amount: string; scope: 'BRANCH' | 'ENTITY' },
+) {
+  const row = await prisma.appSetting.findUnique({
+    where: { tenantId_key: { tenantId, key: 'nidhi_approval_rule_matrix' } },
+    select: { value: true },
+  });
+  if (!row) throw new Error('NIDHI_APPROVAL_RULE_MISSING');
+  const parsed = JSON.parse(row.value) as { rules?: ApprovalRuleVersion[] };
+  return evaluateApprovalRuleVersion(parsed.rules ?? [], input);
 }

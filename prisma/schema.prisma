@@ -676,6 +676,7 @@ model Loan {
   dealer               FinancePartner?     @relation("LoanDealer", fields: [dealerId], references: [id])
   bankRepledges        BankRepledge[]
   nachMandate          NachMandate?
+  nidhiScheduleRevisions NidhiLoanScheduleRevision[]
 
   @@unique([tenantId, loanCode])
   @@index([brokerId], map: "loans_broker_id_fkey")
@@ -3106,6 +3107,7 @@ model AccountingApproval {
   requestedBy User   @relation("ApprovalRequester", fields: [requestedById], references: [id])
   approvedBy  User?  @relation("ApprovalApprover", fields: [approvedById], references: [id])
   nidhiAssignee User? @relation("NidhiAccountingAssignee", fields: [nidhiAssigneeId], references: [id], onDelete: SetNull)
+  nidhiLoanScheduleRevision NidhiLoanScheduleRevision?
 
   @@index([tenantId, status, level])
   @@index([tenantId, appType, status, level])
@@ -3771,6 +3773,27 @@ model NidhiNomineeProof {
 
   @@unique([tenantId, appType, branchId, memberProfileId, revision], map: "nidhi_nominee_proofs_scope_key")
   @@map("nidhi_nominee_proofs")
+}
+
+model NidhiEncryptedEvidence {
+  id               String   @id @default(cuid()) @db.VarChar(128)
+  tenantId         String   @map("tenant_id")
+  appType          String   @map("app_type") @db.VarChar(32)
+  branchId         String   @map("branch_id")
+  category         String   @db.VarChar(32)
+  subjectRef       String   @map("subject_ref") @db.VarChar(128)
+  revision         String   @db.VarChar(64)
+  mimeType         String   @map("mime_type") @db.VarChar(32)
+  sizeBytes        Int      @map("size_bytes")
+  checksumSha256   String   @map("checksum_sha256") @db.Char(64)
+  encryptedContent String   @map("encrypted_content") @db.LongText
+  legalHold        Boolean  @default(false) @map("legal_hold")
+  uploadedById     String   @map("uploaded_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, branchId, category, subjectRef, revision], map: "nidhi_encrypted_evidence_scope_key")
+  @@index([tenantId, appType, category, subjectRef], map: "nidhi_encrypted_evidence_lookup_idx")
+  @@map("nidhi_encrypted_evidence")
 }
 
 model NidhiShareTerms {
@@ -4492,6 +4515,7 @@ model NidhiLendingPolicyTerms {
   maxRateSpreadPct             Decimal   @map("max_rate_spread_pct") @db.Decimal(5, 2)
   memberExposureCap            Decimal   @map("member_exposure_cap") @db.Decimal(18, 2)
   maxValuationAgeDays          Int       @map("max_valuation_age_days")
+  maxRescheduleShiftDays       Int?      @map("max_reschedule_shift_days")
   requireFirstNamedJointHolder Boolean   @default(true) @map("require_first_named_joint_holder")
   evidenceHash                 String    @map("evidence_hash") @db.Char(64)
   makerId                      String    @map("maker_id")
@@ -4501,9 +4525,42 @@ model NidhiLendingPolicyTerms {
 
   policyVersion NidhiPolicyVersion @relation(fields: [tenantId, appType, policyVersionId], references: [tenantId, appType, id], onDelete: Restrict, onUpdate: Restrict)
   securedLoans  NidhiSecuredLoan[]
+  scheduleRevisions NidhiLoanScheduleRevision[]
 
   @@unique([tenantId, appType, policyVersionId, collateralClass], map: "nidhi_lending_policy_class_key")
   @@map("nidhi_lending_policy_terms")
+}
+
+model NidhiLoanScheduleRevision {
+  id                String   @id @default(cuid()) @db.VarChar(128)
+  tenantId          String   @map("tenant_id")
+  appType           String   @map("app_type") @db.VarChar(32)
+  branchId          String   @map("branch_id")
+  loanId            String   @map("loan_id")
+  approvalId        String   @unique(map: "nidhi_loan_reschedule_approval_key") @map("approval_id")
+  policyTermsId     String   @map("policy_terms_id") @db.VarChar(128)
+  version           Int
+  shiftDays         Int      @map("shift_days")
+  businessDate      DateTime @map("business_date") @db.Date
+  makerId           String   @map("maker_id")
+  checkerId         String   @map("checker_id")
+  reason            String   @db.VarChar(255)
+  evidenceHash      String   @map("evidence_hash") @db.Char(64)
+  intentHash        String   @map("intent_hash") @db.Char(64)
+  priorSchedule     Json     @map("prior_schedule")
+  approvedSchedule  Json     @map("approved_schedule")
+  outstandingPrincipal Decimal @map("outstanding_principal") @db.Decimal(12, 2)
+  totalCollected    Decimal  @map("total_collected") @db.Decimal(12, 2)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  loan        Loan                   @relation(fields: [loanId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approval    AccountingApproval     @relation(fields: [approvalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  policyTerms NidhiLendingPolicyTerms @relation(fields: [policyTermsId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, appType, branchId, loanId, version], map: "nidhi_loan_reschedule_scope_key")
+  @@index([loanId], map: "nidhi_loan_reschedule_loan_idx")
+  @@index([policyTermsId], map: "nidhi_loan_reschedule_policy_idx")
+  @@map("nidhi_loan_schedule_revisions")
 }
 
 model NidhiDepositJointHolder {

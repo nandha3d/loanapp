@@ -4,6 +4,7 @@ import { startOfBusinessDayUtc } from '@/lib/businessTime';
 import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransaction, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
 import { nidhiApprovalIntentRef, nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import type { NidhiPolicyActor } from '../policyStore';
+import { prepareEncryptedEvidence, readEncryptedEvidence, storeEncryptedEvidenceInTx } from '../evidenceStorage';
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -220,4 +221,47 @@ export async function requireNidhiDepositShareEligibility(tx: Tx, actor: Actor, 
   const shares = await nidhiMemberShareCount(tx, actor, member.id);
   if (shares < (kind === 'FD' ? terms.minimumFdShares : terms.minimumRdShares)) throw new Error('NIDHI_DEPOSIT_SHARES_REQUIRED');
   return { member, shares, termsId: terms.id };
+}
+
+export function uploadNidhiKycEvidence(
+  actor: Actor,
+  customerId: string,
+  revision: string,
+  content: Buffer,
+  mimeType: string,
+) {
+  const cleanCustomerId = nidhiReference.parse(customerId);
+  const cleanRev = z.string().trim().min(1).max(64).parse(revision);
+  const prepared = prepareEncryptedEvidence(content, mimeType);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const customer = await tx.customer.findFirst({
+      where: {
+        id: cleanCustomerId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND');
+    return storeEncryptedEvidenceInTx(
+      tx,
+      {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        category: 'KYC',
+        subjectRef: customer.id,
+        revision: cleanRev,
+      },
+      actor.userId,
+      prepared,
+    );
+  });
+}
+
+export function readNidhiKycEvidence(actor: Actor, customerId: string, revision: string) {
+  return readEncryptedEvidence(actor, 'KYC', customerId, revision);
 }

@@ -19,7 +19,7 @@
     "test:e2e-nidhi-journal": "tsx --test tests/e2e-business/nidhiJournal.test.ts",
     "test:e2e-nidhi-ledger": "tsx --test tests/e2e-business/nidhiLedger.test.ts",
     "test:ci:nidhi": "tsx scripts/test-nidhi-migrated-ledger.ts",
-    "test:nidhi-gates": "tsx --test tests/nidhiGateA.test.ts tests/nidhiGateE.test.ts tests/nidhiGateF.test.ts tests/nidhiGateH.test.ts tests/nidhiHostedDemo.test.ts tests/nidhiWp15GlInt.test.ts tests/nidhiWp16OrgSecMem.test.ts tests/nidhiWp17SharesClaims.test.ts tests/nidhiWp18PrdFdRd.test.ts tests/nidhiWp19LonCol.test.ts tests/nidhiWp20PayTelBnk.test.ts tests/nidhiWp21RecRpt.test.ts tests/nidhiWp22RegDocAudPlt.test.ts tests/nidhiWp23SavPort.test.ts",
+    "test:nidhi-gates": "tsx --test tests/nidhiGateA.test.ts tests/nidhiGateE.test.ts tests/nidhiGateF.test.ts tests/nidhiGateH.test.ts tests/nidhiHostedDemo.test.ts tests/nidhiWp15GlInt.test.ts tests/nidhiWp16OrgSecMem.test.ts tests/nidhiWp17SharesClaims.test.ts tests/nidhiWp18PrdFdRd.test.ts tests/nidhiWp19LonCol.test.ts tests/nidhiWp20PayTelBnk.test.ts tests/nidhiWp21RecRpt.test.ts tests/nidhiWp22RegDocAudPlt.test.ts tests/nidhiWp23SavPort.test.ts tests/nidhiWp26Phase1.test.ts",
     "test:e2e-nidhi-wp15": "tsx --test tests/e2e-business/nidhiWp15Ledger.test.ts",
     "test:ci:nidhi-wp15": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-wp15",
     "test:e2e-nidhi-wp16": "tsx --test tests/e2e-business/nidhiWp16OrgSecMem.test.ts",

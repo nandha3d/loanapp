@@ -17,6 +17,7 @@ import { buildDedupKey } from './postingKeys';
 import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { requireNidhiBranchAuthority } from '@/lib/nidhi/branchAuthority';
 import type { NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 
 type Actor = NidhiPolicyActor;
@@ -308,7 +309,21 @@ export async function approveNidhiManualVoucher(actor: Actor, approvalId: string
 
     await assertCurrentNidhiLedgerMaker(tx, actor, request.requestedById);
     const periodKey = await openSandboxLedgerPeriod(tx, actor, entry.entryDate);
-    prepareDecimalJournal(entry.lines.map((l) => ({ accountId: l.accountId, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2) })));
+    const prepared = prepareDecimalJournal(entry.lines.map((l) => ({ accountId: l.accountId, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2) })));
+    const cashAccounts = await tx.account.findMany({
+      where: { tenantId: actor.tenantId, id: { in: prepared.lines.map((line) => line.accountId) }, subType: 'cash' },
+      select: { id: true },
+    });
+    const cashIds = new Set(cashAccounts.map(({ id }) => id));
+    const cashLines = prepared.lines.filter((line) => cashIds.has(line.accountId));
+    const cash = Prisma.Decimal.max(
+      cashLines.reduce((total, line) => total.plus(line.debit), new Prisma.Decimal(0)),
+      cashLines.reduce((total, line) => total.plus(line.credit), new Prisma.Decimal(0)),
+    );
+    await requireNidhiBranchAuthority(tx, actor, {
+      action: 'manual_voucher', subject: entry.id, requesterId: request.requestedById,
+      intent: JSON.stringify([id, entry.entryDate, prepared.lines]), amount: prepared.totalDebit, cash,
+    });
 
     const now = new Date();
     const updatedEntry = await tx.journalEntry.update({
@@ -593,6 +608,10 @@ export async function approveNidhiFyCarryForward(actor: Actor, approvalId: strin
     let entryId: string | null = null;
     if (carryForward.lines.length >= 2) {
       const prepared = prepareDecimalJournal(carryForward.lines);
+      await requireNidhiBranchAuthority(tx, actor, {
+        action: 'fiscal_year_carry_forward', subject: fy, requesterId: request.requestedById,
+        intent: JSON.stringify([id, maxTo, prepared.lines]), amount: prepared.totalDebit, cash: new Prisma.Decimal(0),
+      });
       const entry = await tx.journalEntry.create({
         data: {
           tenantId: actor.tenantId,

@@ -13,14 +13,19 @@ import {
   listSavingsAccounts,
   openSavingsAccount,
   postSavingsDeposit,
+  reconcileSavingsControlBalance,
   withdrawSavings,
 } from '../../lib/nidhi/deposits/savingsAccount';
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
 import {
   getMemberPortalOverview,
+  resolveMemberGrievance,
+  reviewMemberServiceRequest,
   submitMemberGrievance,
+  submitMemberGrievanceWithEvidence,
   submitMemberServiceRequest,
 } from '../../lib/nidhi/memberPortal';
+import { readEncryptedEvidence } from '../../lib/nidhi/evidenceStorage';
 import {
   authenticateMemberPortal, checkMemberLoginLimit, enrollMemberPortalCredential,
   resolveMemberPortalSession, revokeMemberPortalCredential, revokeMemberPortalSession,
@@ -264,5 +269,44 @@ test('WP23 SAV & PORT migrated MySQL suite: savings lifecycle, interest cap, fre
       assert.equal((await checkMemberLoginLimit(tenantId, `wp23-${attempt}`, member.memberNumber)).allowed, true);
     }
     assert.equal((await checkMemberLoginLimit(tenantId, 'other-ip', member.memberNumber.toLowerCase())).allowed, false);
+
+    // WP26 SAV reconciliation + PORT-003 service request approval + PORT-005 grievance encrypted evidence & resolution
+    const savRecon = await reconcileSavingsControlBalance(makerActor);
+    assert.equal(savRecon.accountCount, 1);
+    assert.equal(savRecon.totalCombined, '8160.00');
+
+    const verifiedReq = await reviewMemberServiceRequest(makerActor, {
+      requestId: 'REQ-2301',
+      action: 'VERIFY',
+      note: 'Verified member identity for statement request',
+    });
+    assert.equal(verifiedReq.status, 'VERIFIED_PENDING_APPROVAL');
+    await assert.rejects(
+      () => reviewMemberServiceRequest(makerActor, { requestId: 'REQ-2301', action: 'APPROVE', note: 'Self approve' }),
+      /NIDHI_POLICY_AUTHORITY_DENIED/,
+    );
+    const approvedReq = await reviewMemberServiceRequest(checkerActor, {
+      requestId: 'REQ-2301',
+      action: 'APPROVE',
+      note: 'Approved statement copy release',
+    });
+    assert.equal(approvedReq.status, 'APPROVED');
+
+    const grvBytes = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('synthetic-grievance-attachment')]);
+    const grvWithProof = await submitMemberGrievanceWithEvidence(
+      tenantId,
+      member.id,
+      { caseId: 'GRV-2302', category: 'PAYMENT', description: 'Payment receipt mismatch', consentGiven: true },
+      { content: grvBytes, mimeType: 'image/png' },
+    );
+    assert.ok(grvWithProof.evidenceChecksumSha256);
+    const readGrv = await readEncryptedEvidence(checkerActor, 'GRIEVANCE', 'GRV-2302', 'member-submit');
+    assert.deepEqual(readGrv.content, grvBytes);
+    const resolvedGrv = await resolveMemberGrievance(checkerActor, {
+      caseId: 'GRV-2302',
+      status: 'RESOLVED',
+      note: 'Reconciled receipt and closed grievance',
+    });
+    assert.equal(resolvedGrv.status, 'RESOLVED');
   });
 });

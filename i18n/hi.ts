@@ -248,6 +248,8 @@ export const hi = {
     customerProposePlannedBranchBtn: 'योजनाबद्ध शाखा प्रस्तावित करें',
     customerActivateBranchBtn: 'शाखा सक्रिय करें',
     customerBranchLimitsTitle: 'शाखा नियंत्रण सीमाएं',
+    customerBranchAuthorityReview: 'सीमा से अधिक लेनदेन',
+    customerBranchCashLimitLabel: 'नकद सीमा',
     customerProposeLimitBtn: 'शाखा सीमा प्रस्तावित करें',
     customerBranchClosureTitle: 'शाखा बंद व हस्तांतरण',
     customerRequestClosureBtn: 'शाखा बंद करने का अनुरोध',

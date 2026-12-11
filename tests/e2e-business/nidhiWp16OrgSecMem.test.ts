@@ -28,19 +28,24 @@ import {
   approveNidhiShareTerms,
   memberAdmissionIntent,
   proposeNidhiShareTerms,
+  readNidhiKycEvidence,
   shareTermsIntent,
   submitNidhiMembership,
+  uploadNidhiKycEvidence,
 } from '../../lib/nidhi/membership/members';
 import { readNomineeProof } from '../../lib/nidhi/membership/nomineeProof';
 import { nomineeRevisionIntent, proposeNidhiNominees, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '../../lib/nidhi/membership/nominees';
 import { allotNidhiShares, postNidhiShareSubscription, requestNidhiShares, shareAllotmentDraft, shareSubscriptionDraft } from '../../lib/nidhi/membership/shares';
 import {
   activatePlannedBranch,
+  approveApprovalRuleMatrix,
   approveBranchClosure,
   approveBranchControlLimits,
   approveCompanyLegalRevision,
   approveOperatingStatusChange,
+  evaluateDbApprovalRule,
   postInterbranchTransfer,
+  proposeApprovalRuleMatrix,
   proposeBranchControlLimits,
   proposeCompanyLegalRevision,
   proposeOperatingStatusChange,
@@ -55,6 +60,7 @@ import {
 } from '../../lib/nidhi/policyStore';
 import { reassignPendingNidhiTasks } from '../../lib/nidhi/staffAdmin';
 import { grantNidhiFinancialAuthority } from '../../lib/nidhi/authority';
+import { approveNidhiBranchAuthority, NIDHI_BRANCH_AUTHORITY_APPROVAL } from '../../lib/nidhi/branchAuthority';
 
 test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approvals hardening, duplicate/KYC, and Member 360', async (t) => {
   const edition = getNidhiEdition();
@@ -599,5 +605,94 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
     });
     assert.ok(viewLog);
     void branchBChecker;
+  });
+
+  await t.test('AC-ORG-004-01/02: effective branch versions and scoped single-use approval before posting', async () => {
+    const publish = async (effectiveFrom: string, maxMakerAmount: string, maxCashAmount: string) => {
+      const proposal = await proposeBranchControlLimits(makerActor, {
+        branchId: branchA.id, effectiveFrom, maxMakerAmount, maxCashAmount, reason: 'WP26 branch authority fixture',
+      });
+      await assert.rejects(approveBranchControlLimits(makerActor, proposal.approvalId), /NIDHI_POLICY_AUTHORITY_DENIED/);
+      await assert.rejects(approveBranchControlLimits(branchBChecker, proposal.approvalId), /NIDHI_POLICY_AUTHORITY_DENIED|NIDHI_BRANCH_LIMIT_NOT_FOUND/);
+      return approveBranchControlLimits(checkerActor, proposal.approvalId);
+    };
+    await assert.rejects(proposeBranchControlLimits(checkerActor, {
+      branchId: branchA.id, effectiveFrom: todayIso, maxMakerAmount: '1000.00', maxCashAmount: '500.00', reason: 'Incorrect maker role',
+    }), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await assert.rejects(proposeBranchControlLimits(makerActor, {
+      branchId: branchB.id, effectiveFrom: todayIso, maxMakerAmount: '1000.00', maxCashAmount: '500.00', reason: 'Wrong branch',
+    }), /NIDHI_BRANCH_NOT_FOUND/);
+    const active = await publish(todayIso, '1000.00', '500.00');
+    const nextDay = new Date(today.getTime() + 86_400_000).toISOString().slice(0, 10);
+    const future = await publish(nextDay, '100.00', '50.00');
+    assert.equal(future.version, active.version + 1);
+
+    const transfer = async (sourceRef: string, amount: string) => {
+      const draft = {
+        kind: 'branch_transfer_out' as const, subjectRef: branchB.id, sourceRef, sequence: 1,
+        businessDate: todayIso, components: { amount },
+      };
+      const decision = await authorizeIntent('transferBranchCash', branchB.id, nidhiPostingIntentRef(makerActor, matrix, draft));
+      return () => postInterbranchTransfer(checkerActor, matrix, {
+        direction: 'out', counterpartyBranchId: branchB.id, sourceRef, sequence: 1,
+        businessDate: todayIso, amount, decisionId: decision.id,
+      });
+    };
+    assert.equal((await (await transfer('wp26-limit-boundary', '500.00'))()).replayed, false);
+    const overLimit = await transfer('wp26-limit-exception', '500.01');
+    const before = await prisma.nidhiFinancialEvent.count({ where: scope });
+    await assert.rejects(overLimit, /NIDHI_BRANCH_AUTHORITY_APPROVAL_REQUIRED/);
+    await assert.rejects(overLimit, /NIDHI_BRANCH_AUTHORITY_APPROVAL_REQUIRED/);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before);
+    const requestWhere = { ...scope, entityType: NIDHI_BRANCH_AUTHORITY_APPROVAL };
+    assert.equal(await prisma.accountingApproval.count({ where: requestWhere }), 1);
+    const approval = await prisma.accountingApproval.findFirstOrThrow({ where: requestWhere });
+    assert.equal(approval.status, 'pending');
+    assert.equal(approval.requestedById, maker.id);
+    assert.equal(approval.amount.toFixed(2), '500.01');
+    await assert.rejects(approveNidhiBranchAuthority(branchBChecker, approval.id), /NIDHI_BRANCH_AUTHORITY_APPROVAL_NOT_FOUND/);
+    await assert.rejects(approveNidhiBranchAuthority(makerActor, approval.id), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await approveNidhiBranchAuthority(checkerActor, approval.id);
+    const posted = await overLimit();
+    assert.equal(posted.replayed, false);
+    const journal = await prisma.journalEntry.findFirstOrThrow({ where: { ...scope, id: posted.event.journalEntryId } });
+    assert.equal(journal.totalDebit.toFixed(2), '500.01');
+    assert.equal(journal.totalCredit.toFixed(2), '500.01');
+    assert.equal((await overLimit()).replayed, true);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before + 1);
+    assert.equal((await prisma.accountingApproval.findFirstOrThrow({ where: requestWhere })).status, 'executed');
+    const distinctPayment = await transfer('wp26-limit-distinct', '500.01');
+    await assert.rejects(distinctPayment, /NIDHI_BRANCH_AUTHORITY_APPROVAL_REQUIRED/);
+    assert.equal(await prisma.accountingApproval.count({ where: { ...requestWhere, status: 'pending' } }), 1);
+  });
+
+  await t.test('WP26 SEC-004 & MEM-003: DB-versioned approval rules and encrypted KYC evidence storage', async () => {
+    const ruleEvidence = 'b'.repeat(64);
+    await assert.rejects(() => evaluateDbApprovalRule(tenantId, { action: 'loan_sanction', amount: '1000.00', scope: 'BRANCH' }), /NIDHI_APPROVAL_RULE_MISSING/);
+    const ruleApproval = await proposeApprovalRuleMatrix(makerActor, {
+      versionCode: 'rules-v1',
+      evidenceHash: ruleEvidence,
+      rules: [{
+        version: 'v1', action: 'loan_sanction', minAmount: '1.00', maxAmount: '100000.00',
+        scope: 'BRANCH', requiredApproverRole: 'nidhi_policy_checker',
+      }],
+    });
+    await assert.rejects(() => approveApprovalRuleMatrix(makerActor, ruleApproval.id, ruleEvidence), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await approveApprovalRuleMatrix(checkerActor, ruleApproval.id, ruleEvidence);
+    const matched = await evaluateDbApprovalRule(tenantId, { action: 'loan_sanction', amount: '5000.00', scope: 'BRANCH' });
+    assert.equal(matched.version, 'v1');
+
+    const kycCust = await createNidhiCandidateCustomer(makerActor, {
+      name: 'Encrypted KYC Member',
+      phone: '9876509988',
+      dateOfBirth: '1991-04-15',
+      applicantType: 'individual',
+    });
+    const pdfBytes = Buffer.from('%PDF-1.4\n%synthetic-kyc-scan');
+    const stored = await uploadNidhiKycEvidence(makerActor, kycCust.id, 'kyc-v1', pdfBytes, 'application/pdf');
+    assert.equal(stored.mimeType, 'application/pdf');
+    const readBack = await readNidhiKycEvidence(checkerActor, kycCust.id, 'kyc-v1');
+    assert.deepEqual(readBack.content, pdfBytes);
+    await assert.rejects(() => readNidhiKycEvidence({ ...checkerActor, branchId: branchB.id }, kycCust.id, 'kyc-v1'), /NIDHI_EVIDENCE_NOT_FOUND/);
   });
 });

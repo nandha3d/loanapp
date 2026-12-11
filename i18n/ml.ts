@@ -248,6 +248,8 @@ export const ml = {
     customerProposePlannedBranchBtn: 'പ്ലാൻ ചെയ്ത ശാഖ നിർദ്ദേശിക്കുക',
     customerActivateBranchBtn: 'ശാഖ സജീവമാക്കുക',
     customerBranchLimitsTitle: 'ശാഖാ നിയന്ത്രണ പരിധികൾ',
+    customerBranchAuthorityReview: 'പരിധി കവിഞ്ഞ ഇടപാട്',
+    customerBranchCashLimitLabel: 'പണ പരിധി',
     customerProposeLimitBtn: 'ശാഖാ പരിധി നിർദ്ദേശിക്കുക',
     customerBranchClosureTitle: 'ശാഖ അടയ്ക്കലും കൈമാറ്റവും',
     customerRequestClosureBtn: 'ശാഖ അടയ്ക്കാൻ അഭ്യർത്ഥിക്കുക',

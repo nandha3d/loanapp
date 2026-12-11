@@ -6,7 +6,7 @@ export type SetupClaims = {
   userId: string;
   version: string;
   secret: string;
-  purpose?: 'nidhi-customer';
+  purpose?: 'nidhi-customer' | 'nidhi-hosted-invite';
 };
 
 function key(): Uint8Array {

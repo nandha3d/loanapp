@@ -1,6 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
+import { generateSecret, generateURI, verifySync } from 'otplib';
+import QRCode from 'qrcode';
 import prisma from '@/lib/db';
 import { escapeHtml } from '@/lib/escapeHtml';
 import {
@@ -15,6 +17,9 @@ import { recordNidhiDemoEgressSuppressed } from '@/lib/nidhi/demoEgressSink';
 import { sendEmail } from '@/lib/notify/channels/email';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { openSetup, sealSetup } from '@/lib/twoFactorToken';
+import { isNidhiDemoAccessExpiredInTx } from './authority';
+import { requiresHostedNidhiStaffMfaInTx } from './staffMfa';
 
 const RECOVERY_KEY_PREFIX = 'nidhi_recovery:';
 const SESSION_REVOKED_KEY_PREFIX = 'nidhi_session_revoked_at:';
@@ -172,7 +177,7 @@ export async function requestNidhiPasswordReset(req: Request, identifierRaw: str
 
 export async function completeNidhiPasswordReset(
   req: Request,
-  input: { identifier: string; code: string; newPassword: string },
+  input: { identifier: string; code: string; newPassword: string; authenticator?: { setupToken: string; code: string } },
 ) {
   const edition = getNidhiEdition();
   const hosted = getNidhiHostedProfile();
@@ -195,27 +200,25 @@ export async function completeNidhiPasswordReset(
     throw new Error('NIDHI_RATE_LIMITED');
   }
 
-  const user = await prisma.user.findFirst({
-    where: {
-      tenantId: edition.tenantId,
-      appType: NIDHI_APP_TYPE,
-      role: { in: [...STAFF_ROLES] },
-      status: 'active',
-      deletedAt: null,
-      OR: [
-        { username: identifier },
-        { email: identifier.toLowerCase() },
-      ],
-    },
-    select: { id: true, username: true },
+  const staffScope = {
+    tenantId: edition.tenantId,
+    appType: NIDHI_APP_TYPE,
+    role: { in: [...STAFF_ROLES] },
+    status: 'active',
+    deletedAt: null,
+    tenant: { status: 'active', deletedAt: null },
+  };
+  const staff = await prisma.user.findFirst({
+    where: { ...staffScope, OR: [{ username: identifier }, { email: identifier.toLowerCase() }] },
+    select: { id: true },
   });
-  if (!user) throw new Error('NIDHI_RECOVERY_CODE_INVALID');
+  if (!staff) throw new Error('NIDHI_RECOVERY_CODE_INVALID');
 
-  const key = `${RECOVERY_KEY_PREFIX}${user.id}`;
-  const submittedHash = hashRecoveryCode(user.id, code);
+  const key = `${RECOVERY_KEY_PREFIX}${staff.id}`;
+  const submittedHash = hashRecoveryCode(staff.id, code);
   const passwordHash = await hash(input.newPassword, 12);
 
-  await prisma.$transaction(
+  return prisma.$transaction(
     async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: string; value: string }>>`
         SELECT id, value
@@ -233,12 +236,51 @@ export async function completeNidhiPasswordReset(
         parsed = null;
       }
       const now = new Date();
-      if (!parsed || !parsed.tokenHash || !parsed.expiresAt || new Date(parsed.expiresAt) <= now) {
+      const expiresAt = Date.parse(parsed?.expiresAt ?? '');
+      if (!parsed?.tokenHash || !Number.isFinite(expiresAt) || expiresAt <= now.getTime()) {
         throw new Error('NIDHI_RECOVERY_CODE_EXPIRED');
       }
       if (hosted && parsed.kind !== 'invite') throw new Error('NIDHI_RECOVERY_CODE_INVALID');
       if (!constantTimeHexEqual(submittedHash, parsed.tokenHash)) {
         throw new Error('NIDHI_RECOVERY_CODE_INVALID');
+      }
+
+      const user = await tx.user.findFirst({
+        where: { ...staffScope, id: staff.id },
+        select: { id: true, tenantId: true, username: true, role: true, totpSecret: true },
+      });
+      if (!user || (hosted && await isNidhiDemoAccessExpiredInTx(tx, edition.tenantId, user.id, now))) {
+        throw new Error('NIDHI_RECOVERY_CODE_INVALID');
+      }
+
+      let authenticatorSecret: string | undefined;
+      if (hosted && !user.totpSecret && await requiresHostedNidhiStaffMfaInTx(tx, user, now)) {
+        const setupClaims = {
+          tenantId: edition.tenantId,
+          userId: user.id,
+          version: parsed.tokenHash,
+          purpose: 'nidhi-hosted-invite' as const,
+        };
+        if (!input.authenticator) {
+          const secret = generateSecret();
+          return {
+            authenticatorSetup: {
+              secret,
+              qrCodeUrl: await QRCode.toDataURL(generateURI({ secret, label: user.username, issuer: NIDHI_PRODUCT_NAME })),
+              setupToken: await sealSetup({ ...setupClaims, secret }),
+            },
+          };
+        }
+        try {
+          authenticatorSecret = await openSetup(input.authenticator.setupToken, setupClaims);
+          if (!verifySync({ token: input.authenticator.code, secret: authenticatorSecret }).valid) {
+            throw new Error('Invalid authenticator code');
+          }
+        } catch {
+          throw new Error('NIDHI_AUTHENTICATOR_SETUP_FAILED');
+        }
+      } else if (input.authenticator) {
+        throw new Error('NIDHI_AUTHENTICATOR_SETUP_FAILED');
       }
 
       const consumed = await tx.appSetting.deleteMany({
@@ -248,10 +290,11 @@ export async function completeNidhiPasswordReset(
         throw new Error('NIDHI_RECOVERY_CODE_ALREADY_USED');
       }
 
-      await tx.user.update({
-        where: { id: user.id },
-        data: { passwordHash },
+      const updatedUser = await tx.user.updateMany({
+        where: { ...staffScope, id: user.id, role: user.role, totpSecret: user.totpSecret },
+        data: { passwordHash, ...(authenticatorSecret ? { totpSecret: authenticatorSecret } : {}) },
       });
+      if (updatedUser.count !== 1) throw new Error('NIDHI_RECOVERY_CODE_INVALID');
 
       await revokeAllSessionsForUser(tx, {
         tenantId: edition.tenantId,
@@ -281,13 +324,13 @@ export async function completeNidhiPasswordReset(
           newValue: JSON.stringify({
             username: user.username,
             kind: parsed.kind,
+            ...(authenticatorSecret ? { authenticatorEnrolled: true } : {}),
             sessionsRevokedAt: now.toISOString(),
           }),
         },
       });
+      return { reset: true as const, username: user.username };
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
-
-  return { reset: true as const, username: user.username };
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { approveNidhiBranchAuthority } from '@/lib/nidhi/branchAuthority';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { buildSandboxLedgerMatrixSummary, createSandboxBranch } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
@@ -97,6 +98,10 @@ const commandSchema = z.discriminatedUnion('command', [
     approvalId: nidhiReference,
   }).strict(),
   z.object({
+    command: z.literal('approveBranchAuthority'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
     command: z.literal('postInterbranchTransferOut'),
     counterpartyBranchId: nidhiReference,
     sourceRef: nidhiReference,
@@ -192,6 +197,9 @@ export async function POST(request: Request) {
     if (input.command === 'approveBranchLimits') {
       return withNoStore(ok(await approveBranchControlLimits(result.staff, input.approvalId)));
     }
+    if (input.command === 'approveBranchAuthority') {
+      return withNoStore(ok(await approveNidhiBranchAuthority(result.staff, input.approvalId)));
+    }
     const { matrix } = buildSandboxLedgerMatrixSummary();
     return withNoStore(ok(await postInterbranchTransfer(result.staff, matrix, {
       direction: input.command === 'postInterbranchTransferOut' ? 'out' : 'in',
@@ -204,6 +212,8 @@ export async function POST(request: Request) {
     })));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_COMPANY_COMMAND_FAILED';
-    return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
+    const status = code.endsWith('_NOT_FOUND') ? 404
+      : code === 'NIDHI_BRANCH_AUTHORITY_APPROVAL_REQUIRED' ? 409 : code.startsWith('NIDHI_') ? 400 : 500;
+    return withNoStore(fail(code, status));
   }
 }

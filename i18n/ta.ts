@@ -248,6 +248,8 @@ export const ta = {
     customerProposePlannedBranchBtn: 'திட்டமிட்ட கிளையை முன்மொழி',
     customerActivateBranchBtn: 'கிளையைச் செயல்படுத்து',
     customerBranchLimitsTitle: 'கிளை கட்டுப்பாட்டு வரம்புகள்',
+    customerBranchAuthorityReview: 'வரம்பை மீறிய பரிவர்த்தனை',
+    customerBranchCashLimitLabel: 'ரொக்க வரம்பு',
     customerProposeLimitBtn: 'கிளை வரம்பை முன்மொழி',
     customerBranchClosureTitle: 'கிளை மூடல் & ஒப்படைப்பு',
     customerRequestClosureBtn: 'கிளை மூடல் கோரு',

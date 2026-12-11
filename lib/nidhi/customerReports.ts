@@ -8,7 +8,6 @@ import { classifyNidhiLoanNpa } from '@/lib/nidhi/lending';
 import {
   buildAuthoritativeEntityComplianceSnapshot,
   buildNdh3Workpaper,
-  computeRule14ReferenceDate,
   NIDHI_REPORT_CATALOGUE,
   readEffectiveNidhiLoanPrincipal,
 } from '@/lib/nidhi/reports';
@@ -338,22 +337,16 @@ async function buildNidhiCustomerReportCsvBody(
       };
     }
     case 'NDH_3_HALF_YEARLY_WORKPAPER': {
-      const [snapshot, tenant, statutory] = await Promise.all([
+      const [snapshot, tenant] = await Promise.all([
         buildAuthoritativeEntityComplianceSnapshot(actor, asOf),
         prisma.tenant.findUnique({ where: { id: actor.tenantId }, select: { name: true, slug: true } }),
-        prisma.nidhiStatutoryInput.findFirst({
-          where: { ...tenantScope, approvedAt: { not: null }, effectiveFrom: { lte: asOfDay }, effectiveTo: { gt: asOfDay } },
-          orderBy: { asOfDate: 'desc' },
-          select: { csReviewerId: true },
-        }),
       ]);
       const workpaper = buildNdh3Workpaper({
         halfYearEndDate: asOf,
-        dueDate: computeRule14ReferenceDate(asOf),
+        dueDate: null,
         companyName: tenant?.name ?? actor.tenantId,
         cin: tenant?.slug ?? actor.tenantId,
         snapshot,
-        csReviewerId: statutory?.csReviewerId ?? null,
       });
       return {
         filename: `nidhi-ndh3-workpaper-${asOf}.csv`,
@@ -362,9 +355,15 @@ async function buildNidhiCustomerReportCsvBody(
           [
             ['form', workpaper.form],
             ['halfYearEndDate', workpaper.halfYearEndDate],
+            ['statutoryDueDate', workpaper.statutoryDueDate],
             ['companyName', workpaper.companyName],
             ['filingClaim', workpaper.filingClaim],
             ['verifiedByCs', workpaper.verifiedByCs],
+            ['statutorySourceId', snapshot.statutoryInputId],
+            ['sourceMeasurementDate', snapshot.statutorySource?.measurementDate ?? null],
+            ['sourceDocumentRef', snapshot.statutorySource?.documentRef ?? null],
+            ['sourceEvidenceHash', snapshot.statutorySource?.evidenceHash ?? null],
+            ['csReviewerReferenceRecorded', snapshot.statutorySource?.csReviewerReferenceRecorded ?? false],
             ['complianceStatus', workpaper.complianceStatus],
             ...Object.entries(workpaper.formFields),
             ...workpaper.reviewReasons.map((r) => ['reviewReason', r]),

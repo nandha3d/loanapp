@@ -83,7 +83,12 @@ async function waitForServer(url: string, timeoutMs = 90_000) {
 }
 
 function manageBrowserServer(proc: ChildProcess, distDir: string) {
-  const closed = new Promise<void>((resolve) => proc.once('close', () => resolve()));
+  const closed = proc.exitCode !== null || proc.signalCode !== null
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        proc.once('exit', () => resolve());
+        proc.once('close', () => resolve());
+      });
   let stop: Promise<void> | undefined;
   return () => (stop ??= (async () => {
     if (proc.pid && proc.exitCode === null && proc.signalCode === null) {
@@ -101,6 +106,7 @@ function manageBrowserServer(proc: ChildProcess, distDir: string) {
     try {
       await Promise.race([closed, new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(new Error('Next.js server did not close within 20 seconds')), 20_000);
+        timeout.unref();
       })]);
     } finally {
       clearTimeout(timeout);
@@ -3243,26 +3249,92 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         assert.equal((await hosted.request.get(api, { headers: { cookie: `${MEMBER_COOKIE_NAME}=${cookie.value}` } })).status(), 401);
         assert.equal((await hosted.request.get(loanStatementUrl)).status(), 401);
         if (demoMode === 'read_only') {
+          const userId = 'e2e-checker-user';
           const invite = await prisma.$transaction(async (tx) => {
-            const userId = 'e2e-checker-user';
+            // The local profile enrolled this account earlier. Exercise a hosted first enrollment.
+            await tx.user.updateMany({ where: { id: userId, tenantId, appType }, data: { totpSecret: null } });
             await setNidhiDemoAccessExpiryInTx(tx, tenantId, userId, new Date(Date.now() + 30 * 60_000));
             return issueNidhiRecoveryTokenInTx(tx, { tenantId, userId, kind: 'invite', ttlMinutes: 5, issuedBy: null });
           });
           const hostedPassword = 'SyntheticHostedWp25Pass#2026';
           const resetData = { command: 'completeReset', identifier: 'e2e_checker', code: invite.code, newPassword: hostedPassword };
           const resetUrl = hostedOrigin + NIDHI_AUTH_RESET_COMMAND_PATH;
-          assert.equal((await hosted.request.post(resetUrl, { headers, data: resetData })).status(), 200);
-          assert.equal((await hosted.request.post(resetUrl, { headers, data: resetData })).status(), 400);
-          await gotoStable(memberPage, hostedOrigin + '/nidhi/login');
+          const workspaceUrl = hostedOrigin + NIDHI_CUSTOMER_CONTEXT_PATH;
+          const loginUrl = hostedOrigin + '/nidhi/login';
+          async function prepareHostedLogin(password: string, code = '') {
+            await gotoStable(memberPage, loginUrl);
+            await memberPage.waitForSelector('form[data-hydrated="1"]');
+            await memberPage.fill('#nidhi-username', 'e2e_checker');
+            await memberPage.fill('#nidhi-password', password);
+            await memberPage.fill('#nidhi-code', code);
+          }
+          await prepareHostedLogin(passwordPlain);
+          await memberPage.click('button[type="submit"]');
+          await memberPage.getByRole('alert').filter({ hasText: portalCopy.loginError }).waitFor();
+          assert.equal((await hosted.request.get(workspaceUrl)).status(), 403);
+
+          await gotoStable(memberPage, hostedOrigin + '/nidhi/reset-password');
           await memberPage.waitForSelector('form[data-hydrated="1"]');
-          await memberPage.fill('#nidhi-username', 'e2e_checker');
-          await memberPage.fill('#nidhi-password', hostedPassword);
-          await memberPage.fill('#nidhi-code', generateSync({ secret: syntheticSecret }));
+          await memberPage.fill('#nidhi-rp-identifier', resetData.identifier);
+          await memberPage.fill('#nidhi-rp-code', resetData.code);
+          await memberPage.fill('#nidhi-rp-password', hostedPassword);
+          const [setupResponse] = await Promise.all([
+            memberPage.waitForResponse((response) => response.url() === resetUrl && response.request().method() === 'POST'),
+            memberPage.click('button[type="submit"]'),
+          ]);
+          assert.equal(setupResponse.status(), 200);
+          assert.match(setupResponse.headers()['cache-control'], /no-store/);
+          const hostedSetupKey = memberPage.getByTestId('nidhi-invite-authenticator-key');
+          await hostedSetupKey.waitFor();
+          const hostedSecret = (await hostedSetupKey.innerText()).trim();
+          assert.ok(hostedSecret);
+          const pendingStaff = await prisma.user.findFirstOrThrow({ where: { id: userId, tenantId, appType },
+            select: { passwordHash: true, totpSecret: true } });
+          assert.equal(pendingStaff.totpSecret, null);
+          assert.equal(pendingStaff.passwordHash === passwordHash, true);
+          assert.equal((await hosted.request.get(workspaceUrl)).status(), 403);
+
+          const validEnrollmentCode = generateSync({ secret: hostedSecret });
+          const wrongEnrollmentCode = `${validEnrollmentCode[0] === '0' ? '1' : '0'}${validEnrollmentCode.slice(1)}`;
+          await memberPage.fill('#nidhi-rp-authenticator', wrongEnrollmentCode);
+          const [deniedEnrollment] = await Promise.all([
+            memberPage.waitForResponse((response) => response.url() === resetUrl && response.request().method() === 'POST'),
+            memberPage.click('button[type="submit"]'),
+          ]);
+          assert.equal(deniedEnrollment.status(), 400);
+          assert.equal((await deniedEnrollment.json()).error, 'NIDHI_AUTHENTICATOR_SETUP_FAILED');
+          await memberPage.fill('#nidhi-rp-authenticator', generateSync({ secret: hostedSecret }));
+          await memberPage.click('button[type="submit"]');
+          await memberPage.getByRole('status').filter({ hasText: portalCopy.resetSuccessNotice }).waitFor();
+          const enrolledStaff = await prisma.user.findFirstOrThrow({ where: { id: userId, tenantId, appType },
+            select: { totpSecret: true } });
+          assert.equal(enrolledStaff.totpSecret === hostedSecret, true);
+          assert.equal((await hosted.request.post(resetUrl, { headers, data: resetData })).status(), 400);
+          const expiredInvite = await prisma.$transaction(async (tx) => {
+            const issued = await issueNidhiRecoveryTokenInTx(tx, { tenantId, userId, kind: 'invite', ttlMinutes: 5, issuedBy: null });
+            const where = { tenantId_key: { tenantId, key: `nidhi_recovery:${userId}` } };
+            const saved = await tx.appSetting.findUniqueOrThrow({ where });
+            await tx.appSetting.update({
+              where, data: { value: JSON.stringify({ ...JSON.parse(saved.value), expiresAt: new Date(0).toISOString() }) },
+            });
+            return issued;
+          });
+          const deniedExpired = await hosted.request.post(resetUrl, { headers, data: { ...resetData, code: expiredInvite.code } });
+          assert.equal(deniedExpired.status(), 400);
+          assert.equal((await deniedExpired.json()).error, 'NIDHI_RECOVERY_CODE_EXPIRED');
+          await prepareHostedLogin(hostedPassword);
+          await memberPage.click('button[type="submit"]');
+          await memberPage.getByRole('alert').filter({ hasText: portalCopy.loginError }).waitFor();
+          assert.equal((await hosted.request.get(workspaceUrl)).status(), 403);
+
+          await prepareHostedLogin(hostedPassword, generateSync({ secret: hostedSecret }));
           await Promise.all([
             memberPage.waitForURL(hostedOrigin + NIDHI_CUSTOMER_APP_PATH, { timeout: 60_000 }),
             memberPage.click('button[type="submit"]'),
           ]);
-          const staffWorkspace = await hosted.request.get(hostedOrigin + NIDHI_CUSTOMER_CONTEXT_PATH);
+          const staffCookie = (await hosted.cookies()).find(({ name }) => name === 'next-auth.session-token');
+          assert.ok(staffCookie?.secure && staffCookie.httpOnly && staffCookie.sameSite === 'Lax');
+          const staffWorkspace = await hosted.request.get(workspaceUrl);
           assert.equal(staffWorkspace.status(), 200);
           assert.equal((await staffWorkspace.json()).data.isReadOnlyViewer, true);
           const profileMutation = await hosted.request.post(hostedOrigin + NIDHI_CUSTOMER_PROFILE_API_PATH, {
@@ -3270,6 +3342,23 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
           });
           assert.equal(profileMutation.status(), 403);
           assert.equal((await profileMutation.json()).error, 'NIDHI_DEMO_READ_ONLY');
+          if (evidenceDir) {
+            await memberPage.screenshot({
+              path: join(evidenceDir, 'wp26-hosted-staff-mfa-390.png'), animations: 'disabled',
+              style: 'nextjs-portal { display: none; }',
+            });
+          }
+          await prisma.$transaction((tx) => setNidhiDemoAccessExpiryInTx(tx, tenantId, userId, new Date(0)));
+          assert.equal((await hosted.request.get(workspaceUrl)).status(), 403);
+          await hosted.clearCookies();
+          await prisma.$transaction(async (tx) => {
+            await setNidhiDemoAccessExpiryInTx(tx, tenantId, userId, new Date(Date.now() + 30 * 60_000));
+            await tx.user.updateMany({ where: { id: userId, tenantId, appType }, data: { status: 'inactive' } });
+          });
+          await prepareHostedLogin(hostedPassword, generateSync({ secret: hostedSecret }));
+          await memberPage.click('button[type="submit"]');
+          await memberPage.getByRole('alert').filter({ hasText: portalCopy.loginError }).waitFor();
+          assert.equal((await hosted.request.get(workspaceUrl)).status(), 403);
         }
       } finally {
         await hosted.close();

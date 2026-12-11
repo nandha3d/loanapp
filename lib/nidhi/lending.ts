@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { requireNidhiBranchAuthority } from './branchAuthority';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { formatBusinessDate } from '@/lib/businessTime';
@@ -268,6 +269,7 @@ export async function proposeNidhiLendingPolicyTerms(
     maxRateSpreadPct: string;
     memberExposureCap: string;
     maxValuationAgeDays: number;
+    maxRescheduleShiftDays?: number;
     requireFirstNamedJointHolder?: boolean;
     evidenceHash: string;
   },
@@ -287,6 +289,7 @@ export async function proposeNidhiLendingPolicyTerms(
     if (!/^[a-f0-9]{64}$/i.test(input.evidenceHash)) {
       throw new Error('NIDHI_LENDING_EVIDENCE_HASH_REQUIRED');
     }
+    const maxRescheduleShiftDays = z.int32().positive().optional().parse(input.maxRescheduleShiftDays);
 
     return tx.nidhiLendingPolicyTerms.create({
       data: {
@@ -299,6 +302,7 @@ export async function proposeNidhiLendingPolicyTerms(
         maxRateSpreadPct: input.maxRateSpreadPct,
         memberExposureCap: input.memberExposureCap,
         maxValuationAgeDays: input.maxValuationAgeDays,
+        maxRescheduleShiftDays,
         requireFirstNamedJointHolder: input.requireFirstNamedJointHolder ?? true,
         evidenceHash: input.evidenceHash.toLowerCase(),
         makerId: actor.userId,
@@ -802,7 +806,7 @@ export async function sanctionNidhiSecuredLoanInTx(
     return existing;
   }
 
-  await requireNidhiSandboxDecision(tx, actor, input.decisionId, input.loanCode, 'sanctionSecuredLoan', intentRef);
+  const makerId = await requireNidhiSandboxDecision(tx, actor, input.decisionId, input.loanCode, 'sanctionSecuredLoan', intentRef);
 
   const profile = await tx.nidhiMemberProfile.findFirst({
     where: { ...scope, customerId: input.customerId },
@@ -962,6 +966,10 @@ export async function sanctionNidhiSecuredLoanInTx(
   const quoteHash = createHash('sha256')
     .update(JSON.stringify({ loanCode: input.loanCode, memberNumber: member.memberNumber, termsId: terms.id, schedule }))
     .digest('hex');
+  await requireNidhiBranchAuthority(tx, actor, {
+    action: 'loan_sanction', subject: input.loanCode, intent: intentRef, requesterId: makerId,
+    amount: new Prisma.Decimal(input.requestedPrincipal), cash: new Prisma.Decimal(0),
+  });
 
   const createdLoan = await tx.loan.create({
     data: {
@@ -1578,6 +1586,8 @@ export function approveLoanWriteOff(actor: NidhiPolicyActor, approvalId: string)
       where: {
         id: cleanId,
         tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
         entityType: 'nidhi_loan_write_off',
         status: 'pending',
       },
@@ -1590,6 +1600,10 @@ export function approveLoanWriteOff(actor: NidhiPolicyActor, approvalId: string)
     const payload = JSON.parse(approval.reviewNote) as z.infer<typeof loanWriteOffSchema> & {
       remainingPrincipal: string;
     };
+    await requireNidhiBranchAuthority(tx, actor, {
+      action: 'loan_write_off', subject: payload.loanId, intent: approval.reviewNote, requesterId: approval.requestedById,
+      amount: new Prisma.Decimal(payload.remainingPrincipal), cash: new Prisma.Decimal(0),
+    });
     const closedAt = new Date();
     await tx.loan.updateMany({
       where: { id: payload.loanId, tenantId: actor.tenantId, branchId: actor.branchId },

@@ -3,12 +3,14 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { startOfBusinessDate, startOfBusinessDayUtc } from '@/lib/businessTime';
+import { assertNoNidhiComplianceHold } from '@/lib/nidhi/complianceHolds';
 import {
   getNidhiEdition,
   isNidhiSandboxLedgerWriteAllowed,
   isNidhiStaffScope,
 } from '@/lib/nidhi/edition';
 import { assessNidhiPolicy, type NidhiCommand } from '@/lib/nidhi/policy';
+import { NidhiBranchAuthorityRequired, queueNidhiBranchAuthorityReview, requireNidhiBranchAuthority } from '@/lib/nidhi/branchAuthority';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '@/lib/nidhi/policyStore';
 import { bumpAccountBalance } from './balances';
 import { prepareDecimalJournal, prepareDecimalJournalReversal } from './journalInput';
@@ -127,6 +129,7 @@ export async function requireNidhiSandboxDecision(tx: Tx, actor: Actor, id: stri
     observedAt: new Date(facts.observedAt), validUntil: new Date(facts.validUntil),
   }, now);
   if (result.status !== 'ALLOW') throw new Error('NIDHI_LEDGER_POLICY_REQUIRED');
+  await assertNoNidhiComplianceHold(tx, actor, command);
   return decision.actorId;
 }
 
@@ -276,6 +279,12 @@ export async function postNidhiSandboxEventInTx(
     }
   }
   const journal = await mappedJournal(tx, actor, plan, matrix);
+  const cashKeys = new Set(['branch_cash', 'agent_cash']);
+  const cashAmount = plan.allocation.reduce((total, { debitKey, creditKey, amount }) =>
+    cashKeys.has(debitKey) || cashKeys.has(creditKey) ? total.plus(amount) : total, new Prisma.Decimal(0));
+  await requireNidhiBranchAuthority(tx, actor, {
+    action: input.kind, subject: subjectRef, intent: hash, requesterId: makerId, amount: journal.totalDebit, cash: cashAmount,
+  });
   const bankIndex = plan.lines.findIndex((line) => line.accountId === 'bank_account');
   const event = await persistEvent(tx, actor, source, journal, plan.cash, {
     kind: input.kind, subjectRef, matrixHash, hash, businessDate: date, periodKey, makerId,
@@ -344,6 +353,11 @@ export async function reverseNidhiSandboxEventInTx(
   const periodKey = await openSandboxLedgerPeriod(tx, actor, date);
   const journal = prepareDecimalJournalReversal(scope(actor), original.journal);
   const cash = original.cashEntry;
+  const movement = ['branch_transfer_in', 'branch_transfer_out', 'cash_handover'].includes(original.kind);
+  await requireNidhiBranchAuthority(tx, actor, {
+    action: kind, subject: original.subjectRef, intent: hash, requesterId: makerId, amount: journal.totalDebit,
+    cash: movement ? journal.totalDebit : cash?.category === 'cash' ? cash.amount : new Prisma.Decimal(0),
+  });
   const event = await persistEvent(tx, actor, source, journal, cash ? {
     type: cash.type === 'nidhi_receipt' ? 'payment' : 'receipt', category: cash.category, amount: cash.amount,
   } : null, {
@@ -361,6 +375,7 @@ export async function runNidhiLedgerTransaction<T>(work: (tx: Tx) => Promise<T>)
     try {
       return await prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
+      if (error instanceof NidhiBranchAuthorityRequired) await queueNidhiBranchAuthorityReview(error.request);
       if (attempt === 3 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2034') throw error;
     }
   }
