@@ -35,9 +35,11 @@ export interface NidhiSavingsAccountRecord {
   }>;
 }
 
+export const nidhiSavingsAccountNumber = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{3,40}$/);
+
 const openSavSchema = z.object({
   memberProfileId: nidhiReference,
-  accountNumber: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{3,40}$/),
+  accountNumber: nidhiSavingsAccountNumber,
   productCode: z.string().trim().min(2).max(40).default('SAV-STD'),
   initialDeposit: nidhiMoney.default('0.00'),
   chequeFacilityRequested: z.boolean().default(false),

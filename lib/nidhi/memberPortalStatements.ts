@@ -2,16 +2,16 @@ import { z } from 'zod';
 import prisma from '@/lib/db';
 import { nidhiReference } from './approvalIntent';
 import { formatCsvRows, withNidhiDemoCsvWatermark } from './demoGuards';
-import { getSavingsAccount } from './deposits/savingsAccount';
+import { getSavingsAccount, nidhiSavingsAccountNumber } from './deposits/savingsAccount';
 import { NIDHI_APP_TYPE } from './edition';
 import { activePortalMemberScope } from './memberPortalAuth';
 
 export const MEMBER_STATEMENT_DOWNLOAD_FLAG = 'nidhi_member_statement_download_enabled';
 
-export const memberStatementInput = z.object({
-  kind: z.enum(['loan', 'deposit', 'savings']),
-  accountId: nidhiReference,
-});
+export const memberStatementInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.enum(['loan', 'deposit']), accountId: nidhiReference }),
+  z.object({ kind: z.literal('savings'), accountId: nidhiSavingsAccountNumber }),
+]);
 
 export async function memberStatementDownloadsEnabled(tenantId: string) {
   const setting = await prisma.appSetting.findUnique({
