@@ -57,7 +57,8 @@ async function buildNidhiCustomerReportCsvBody(
   const asOfEnd = new Date(startOfBusinessTomorrow(new Date(`${asOf}T00:00:00.000Z`)).getTime() - 1);
   const asOfDay = new Date(`${asOf}T00:00:00.000Z`);
   const def = NIDHI_REPORT_CATALOGUE.find((item) => item.code === reportCode);
-  if (!def && reportCode !== 'compliance') throw new Error('NIDHI_REPORT_NOT_FOUND');
+  const isPolicyRegister = reportCode === 'POLICY_VERSIONS_REGISTER' || reportCode === 'POLICY_DECISIONS_REGISTER';
+  if (!def && reportCode !== 'compliance' && !isPolicyRegister) throw new Error('NIDHI_REPORT_NOT_FOUND');
   const authority = await getNidhiCustomerReportAuthority(actor);
   if (reportCode === 'compliance' || def?.scope === 'company_authorized') {
     if (!authority.company) throw new Error('NIDHI_POLICY_CHECKER_REQUIRED');
@@ -368,6 +369,90 @@ async function buildNidhiCustomerReportCsvBody(
             ...Object.entries(workpaper.formFields),
             ...workpaper.reviewReasons.map((r) => ['reviewReason', r]),
           ],
+        ),
+      };
+    }
+    case 'POLICY_VERSIONS_REGISTER': {
+      const versions = await prisma.nidhiPolicyVersion.findMany({
+        where: { ...tenantScope, createdAt: { lte: asOfEnd } },
+        orderBy: [{ appliesFrom: 'desc' }, { createdAt: 'desc' }],
+        include: { approval: { select: { approvedAt: true, checkerId: true, signedEvidenceHash: true } } },
+      });
+      const rejectionLogs = versions.length > 0 ? await prisma.auditLog.findMany({
+        where: {
+          tenantId: actor.tenantId,
+          entityType: 'nidhi_policy_version',
+          entityId: { in: versions.map((v) => v.id) },
+          action: 'nidhi_policy_version_rejected',
+        },
+        select: { entityId: true, userId: true, newValue: true, createdAt: true },
+      }) : [];
+      const rejectedMap = new Map(rejectionLogs.map((l) => [l.entityId, l]));
+      const userIds = Array.from(new Set([
+        ...versions.map((v) => v.makerId),
+        ...versions.map((v) => v.approval?.checkerId).filter((v): v is string => Boolean(v)),
+        ...rejectionLogs.map((l) => l.userId).filter((v): v is string => Boolean(v)),
+      ]));
+      const users = userIds.length > 0 ? await prisma.user.findMany({
+        where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: { in: userIds } },
+        select: { id: true, username: true },
+      }) : [];
+      const userMap = new Map(users.map((u) => [u.id, u.username]));
+      return {
+        filename: `nidhi-policy-versions-${asOf}.csv`,
+        csv: formatCsvRows(
+          ['versionCode', 'legalEntityRef', 'legalRegime', 'appliesFrom', 'appliesUntil', 'status', 'maker', 'checker', 'approvedAt', 'evidenceHash', 'signedEvidenceHash'],
+          versions.map((v) => {
+            const rej = rejectedMap.get(v.id);
+            const status = rej ? 'REJECTED' : v.appliesUntil <= now ? 'EXPIRED' : v.approval ? 'APPROVED' : 'PENDING';
+            return [
+              v.versionCode,
+              v.legalEntityRef,
+              v.legalRegime,
+              v.appliesFrom.toISOString().slice(0, 10),
+              v.appliesUntil.toISOString().slice(0, 10),
+              status,
+              userMap.get(v.makerId) ?? v.makerId,
+              v.approval ? (userMap.get(v.approval.checkerId) ?? v.approval.checkerId) : (rej?.userId ? (userMap.get(rej.userId) ?? rej.userId) : '-'),
+              v.approval?.approvedAt ? v.approval.approvedAt.toISOString().slice(0, 10) : '-',
+              v.evidenceHash,
+              v.approval?.signedEvidenceHash ?? '-',
+            ];
+          }),
+        ),
+      };
+    }
+    case 'POLICY_DECISIONS_REGISTER': {
+      const decisions = await prisma.nidhiPolicyDecision.findMany({
+        where: {
+          ...scope,
+          evaluatedAt: { lte: asOfEnd },
+          OR: [{ decisionRef: { startsWith: 'nidhi-' } }, { decisionRef: { startsWith: 'ledger-' } }],
+        },
+        orderBy: [{ evaluatedAt: 'desc' }, { id: 'desc' }],
+        take: 200,
+        include: { financialEvent: { select: { id: true, kind: true, sourceRef: true, businessDate: true } } },
+      });
+      return {
+        filename: `nidhi-policy-decisions-${asOf}.csv`,
+        csv: formatCsvRows(
+          ['decisionId', 'decisionRef', 'command', 'subjectRef', 'status', 'reason', 'factsRef', 'consumed', 'financialEventId', 'evaluatedAt'],
+          decisions.map((d) => {
+            const ev = (d.evaluation ?? {}) as { status?: string; reason?: string; factsRef?: string | null; facts?: { validUntil?: string } };
+            const expired = ev.status === 'ALLOW' && ev.facts?.validUntil && new Date(ev.facts.validUntil) <= now;
+            return [
+              d.id,
+              d.decisionRef,
+              d.command,
+              d.subjectRef,
+              expired ? 'EXPIRED' : (ev.status ?? 'UNKNOWN'),
+              ev.reason ?? '-',
+              ev.factsRef ?? '-',
+              d.financialEvent ? 'YES' : 'NO',
+              d.financialEvent?.id ?? '-',
+              d.evaluatedAt.toISOString(),
+            ];
+          }),
         ),
       };
     }

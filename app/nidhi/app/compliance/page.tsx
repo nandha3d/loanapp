@@ -32,35 +32,18 @@ export default async function NidhiCustomerCompliancePage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavCompliance} activePath={NIDHI_CUSTOMER_COMPLIANCE_PATH}>
-      <header className="workspace-dashboard-heading">
-        <span className="badge badge-pending">{label.customerDemo}</span>
-        <h1>{label.customerNavCompliance}</h1>
-        <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
-      </header>
-      {canReadEntityReport && (
-        <section className="card workspace-panel" aria-label={label.complianceSnapshot}>
-          <form method="get" action={NIDHI_CUSTOMER_COMPLIANCE_PATH} className="workspace-form-grid">
-            <input type="hidden" name="branch" value={workspace.activeBranch.id} />
-            <input type="hidden" name="lang" value={language} />
-            <input type="hidden" name="theme" value={ctx.themeKey} />
-            <label className="workspace-field">
-              <span>{label.forecastAsOf}</span>
-              <input type="date" name="asOf" className="form-control" defaultValue={asOf ?? workspace.businessDate} max={workspace.businessDate} required />
-            </label>
-            <div className="workspace-form-actions">
-              <button className="btn btn-primary" type="submit">{label.customerLoadComplianceReport}</button>
-              {asOf && data.snapshot && <a className="btn btn-secondary" href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${reportParams}`}>{label.customerDownloadComplianceReport}</a>}
-            </div>
-          </form>
-          {!asOf && <p role="alert">{label.customerInvalidReportDate}</p>}
-        </section>
-      )}
       <CustomerComplianceClient
         copy={label}
         language={language}
+        themeKey={ctx.themeKey}
+        companyName={workspace.companyName}
+        activeBranchName={workspace.activeBranch.name}
         activeBranchId={workspace.activeBranch.id}
         businessDate={workspace.businessDate}
         reviewerRole={reviewer}
+        canReadEntityReport={canReadEntityReport}
+        asOf={asOf}
+        reportUrl={asOf && data.snapshot ? `${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${reportParams}` : null}
         data={asOf || !canReadEntityReport ? data : { ...data, snapshot: null }}
       />
     </CustomerWorkspaceFrame>

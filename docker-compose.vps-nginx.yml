@@ -50,6 +50,8 @@ services:
       TRUST_PROXY: "true"
       MOBILE_JWT_SECRET: ${MOBILE_JWT_SECRET:?MOBILE_JWT_SECRET is required}
       PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?PII_ENCRYPTION_KEY is required}
+      NIDHI_CLAMD_HOST: ${NIDHI_CLAMD_HOST:-}
+      NIDHI_CLAMD_REQUIRED: ${NIDHI_CLAMD_REQUIRED:-0}
       NIDHI_HEALTH_TOKEN: ${NIDHI_HEALTH_TOKEN:?NIDHI_HEALTH_TOKEN is required}
       NIDHI_POLICY_MAKER_ID: ${NIDHI_POLICY_MAKER_ID:-}
       NIDHI_POLICY_CHECKER_ID: ${NIDHI_POLICY_CHECKER_ID:-}
@@ -62,6 +64,22 @@ services:
       timeout: 5s
       start_period: 25s
       retries: 3
+
+  clamd:
+    image: clamav/clamav:stable
+    profiles: ["antivirus"]
+    restart: unless-stopped
+    environment:
+      CLAMD_STARTUP_TIMEOUT: "120"
+      CLAMD_CONF_StreamMaxLength: 10M
+      CLAMD_CONF_MaxFileSize: 10M
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      CLAMD_CONF_AlertEncrypted: "yes"
+      CLAMD_CONF_FailIfCvdOlderThan: "7"
+    volumes:
+      - nidhi_clamav_db:/var/lib/clamav
+    networks:
+      - nidhi_internal
 
   ops:
     build:
@@ -99,3 +117,4 @@ networks:
 
 volumes:
   nidhi_demo_db:
+  nidhi_clamav_db:

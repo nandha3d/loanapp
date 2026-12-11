@@ -55,6 +55,8 @@ type CollectionsData = {
     status: string;
     itemCount: number;
     firstEventId: string | null;
+    requiresBankReturn: boolean;
+    returnLines: { id: string; reference: string; postingDate: string; bankLabel: string }[];
   }[];
 };
 
@@ -118,6 +120,7 @@ export default function CustomerCollectionsClient({
   const [dAmount, setDAmount] = useState(data.loanTargets[0]?.suggestedAmount ?? '1000.00');
   const [dEventId, setDEventId] = useState(data.receipts.find((r) => r.firstEventId)?.firstEventId ?? '');
   const [dRevSourceRef, setDRevSourceRef] = useState('coll-rev-01');
+  const [dReturnLineId, setDReturnLineId] = useState('');
   const [postMode, setPostMode] = useState<'cash' | 'verified_upi' | 'bank_transfer'>('cash');
 
   const numbers = new Intl.NumberFormat(language);
@@ -135,6 +138,8 @@ export default function CustomerCollectionsClient({
     () => data.bankLines.filter((l) => l.direction === 'CREDIT'),
     [data.bankLines],
   );
+  const reversalReceipt = data.receipts.find((receipt) => receipt.firstEventId === dEventId);
+  const decisionReturnLine = reversalReceipt?.returnLines.find((line) => line.id === dReturnLineId);
 
   async function sendCollectionCommand(
     payload: Record<string, unknown>,
@@ -389,17 +394,32 @@ export default function CustomerCollectionsClient({
                 <>
                   <label className="workspace-field">
                     <span>{copy.customerContributionEventLabel}</span>
-                    <select name="dEventId" className="form-control" value={dEventId} onChange={(e) => setDEventId(e.target.value)}>
+                    <select name="dEventId" className="form-control" value={dEventId} onChange={(e) => {
+                      setDEventId(e.target.value);
+                      setDReturnLineId('');
+                    }}>
                       <option value="">{copy.customerNone}</option>
                       {data.receipts.filter((r) => r.firstEventId && r.status === 'POSTED').map((r) => (
                         <option key={r.id} value={r.firstEventId!}>{r.receiptRef} ({r.totalAmount})</option>
                       ))}
                     </select>
                   </label>
-                  <label className="workspace-field">
-                    <span>{copy.opsRequestRef}</span>
-                    <input name="dRevSourceRef" className="form-control" value={dRevSourceRef} onChange={(e) => setDRevSourceRef(e.target.value)} />
-                  </label>
+                  {reversalReceipt?.requiresBankReturn ? (
+                    <label className="workspace-field">
+                      <span>{copy.customerBankLineLabel}</span>
+                      <select className="form-control" value={dReturnLineId} onChange={(e) => setDReturnLineId(e.target.value)}>
+                        <option value="">{copy.customerNone}</option>
+                        {reversalReceipt.returnLines.map((line) => (
+                          <option key={line.id} value={line.id}>{line.reference} · {line.postingDate} · {line.bankLabel}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="workspace-field">
+                      <span>{copy.opsRequestRef}</span>
+                      <input name="dRevSourceRef" className="form-control" value={dRevSourceRef} onChange={(e) => setDRevSourceRef(e.target.value)} />
+                    </label>
+                  )}
                 </>
               )}
             </div>
@@ -430,9 +450,14 @@ export default function CustomerCollectionsClient({
                       ? { accountId: dTargetId, requestKey: dRequestKey.trim(), valueDate: dDate, amount: dAmount.trim() }
                       : null;
                   }
-                  return dEventId
-                    ? { originalEventId: dEventId, sourceRef: dRevSourceRef.trim(), sequence: 1, businessDate: dDate }
-                    : null;
+                  if (!dEventId || (reversalReceipt?.requiresBankReturn && !decisionReturnLine)) return null;
+                  return {
+                    originalEventId: dEventId,
+                    sourceRef: decisionReturnLine?.reference ?? dRevSourceRef.trim(),
+                    sequence: 1,
+                    businessDate: decisionReturnLine?.postingDate ?? dDate,
+                    ...(decisionReturnLine && { settlementLineId: decisionReturnLine.id }),
+                  };
                 }}
                 onRecorded={() => router.refresh()}
               />
@@ -573,6 +598,7 @@ export default function CustomerCollectionsClient({
                 <tr><td colSpan={7}>{copy.customerNoReceipts}</td></tr>
               ) : data.receipts.map((r) => {
                 const revDecisions = activeDecisions.filter((d) => d.command === 'correctFinancialEvent');
+                const digital = r.requiresBankReturn;
                 return (
                   <tr key={r.id}>
                     <td>{r.receiptRef}</td>
@@ -588,30 +614,45 @@ export default function CustomerCollectionsClient({
                             {copy.viewReceiptBtn}
                           </button>
                         )}
-                        {reviewerRole === 'checker' && r.status === 'POSTED' && (
+                        {reviewerRole === 'checker' && r.status === 'POSTED' && (!digital || r.itemCount === 1) && (
                           <form
                             className="workspace-inline-form"
                             onSubmit={(e) => {
                               e.preventDefault();
                               const fd = new FormData(e.currentTarget);
+                              const bankLine = r.returnLines.find((line) => line.id === fd.get('settlementLineId'));
+                              if (digital && !bankLine) return;
                               void sendCollectionCommand({
                                 command: 'reverseCollection',
                                 receiptId: r.id,
-                                sourceRef: String(fd.get('sourceRef') ?? '').trim(),
-                                businessDate: String(fd.get('businessDate') ?? businessDate),
+                                sourceRef: bankLine?.reference ?? String(fd.get('sourceRef') ?? '').trim(),
+                                businessDate: bankLine?.postingDate ?? String(fd.get('businessDate') ?? businessDate),
                                 reason: String(fd.get('reason') ?? '').trim(),
                                 decisionId: String(fd.get('decisionId') ?? ''),
+                                ...(bankLine && { settlementLineId: bankLine.id }),
                               });
                             }}
                           >
-                            <input name="sourceRef" className="form-control" defaultValue="coll-rev-01" required />
-                            <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                            <input name="reason" className="form-control" defaultValue="Customer reversal request" required />
+                            {digital ? (
+                              <select name="settlementLineId" aria-label={copy.customerBankLineLabel} className="form-control" required defaultValue="">
+                                <option value="" disabled>{copy.customerBankLineLabel}</option>
+                                {r.returnLines.map((line) => (
+                                  <option key={line.id} value={line.id}>{line.reference} · {line.postingDate} · {line.bankLabel}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <>
+                                <input name="sourceRef" className="form-control" defaultValue="coll-rev-01" required />
+                                <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
+                              </>
+                            )}
+                            <input name="reason" className="form-control" aria-label={copy.customerVoucherReasonLabel}
+                              placeholder={copy.customerVoucherReasonLabel} defaultValue={digital ? undefined : 'Customer reversal request'} required />
                             <select name="decisionId" className="form-control" required defaultValue={revDecisions[0]?.id ?? ''}>
                               <option value="" disabled>{copy.customerDecisionIdLabel}</option>
                               {revDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
                             </select>
-                            <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !ready}>
+                            <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !ready || (digital && r.returnLines.length === 0)}>
                               {copy.reverseCollectionBtn}
                             </button>
                           </form>

@@ -6,6 +6,7 @@ import prisma from '../lib/db';
 import { formatBusinessDate } from '../lib/businessTime';
 import { nidhiPostingIntentRef } from '../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../lib/nidhi/activation';
+import { computeRule14ReferenceDate } from '../lib/nidhi/reports';
 import {
   readAuthorityGrantsInTx,
   setNidhiDemoViewerInTx,
@@ -334,6 +335,38 @@ async function main() {
 
     const accounting = await ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, NIDHI_APP_TYPE);
     const now = new Date();
+    const expiredPolicy = await tx.nidhiPolicyVersion.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, versionCode: 'DEMO-POL-V0-EXPIRED' },
+    });
+    if (!expiredPolicy) {
+      await tx.nidhiPolicyVersion.create({
+        data: {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          versionCode: 'DEMO-POL-V0-EXPIRED',
+          legalEntityRef: 'navodaya-synthetic-nidhi',
+          legalRegime: 'NIDHI_RULES_2014',
+          sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
+            ruleId: `N${String(idx + 1).padStart(2, '0')}`,
+            url: 'https://www.mca.gov.in/nidhi-rules-2014',
+            section: `Nidhi Rules 2014 — Rule N${String(idx + 1).padStart(2, '0')} (Historical)`,
+          })),
+          evidenceHash: 'e'.repeat(64),
+          appliesFrom: new Date(Date.UTC(now.getUTCFullYear() - 2, 0, 1)),
+          appliesUntil: new Date(Date.UTC(now.getUTCFullYear() - 1, 11, 31)),
+          makerId: demoMaker.id,
+          makerBranchId: hoBranch.id,
+          approval: {
+            create: {
+              checkerId: demoChecker.id,
+              checkerBranchId: hoBranch.id,
+              signedEvidenceHash: 'e'.repeat(64),
+              approvedAt: new Date(Date.UTC(now.getUTCFullYear() - 2, 0, 2)),
+            },
+          },
+        },
+      });
+    }
     let policyVersion = await tx.nidhiPolicyVersion.findFirst({
       where: { tenantId, appType: NIDHI_APP_TYPE, versionCode: 'DEMO-POL-V1' },
     });
@@ -396,6 +429,31 @@ async function main() {
           },
         });
       }
+    }
+
+    const pendingPolicy = await tx.nidhiPolicyVersion.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, versionCode: 'DEMO-POL-V2-PENDING' },
+    });
+    if (!pendingPolicy) {
+      await tx.nidhiPolicyVersion.create({
+        data: {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          versionCode: 'DEMO-POL-V2-PENDING',
+          legalEntityRef: 'navodaya-synthetic-nidhi',
+          legalRegime: 'NIDHI_RULES_2014_AMENDED_2022',
+          sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
+            ruleId: `N${String(idx + 1).padStart(2, '0')}`,
+            url: 'https://www.mca.gov.in/nidhi-rules-2022',
+            section: `Nidhi (Amendment) Rules 2022 — Rule N${String(idx + 1).padStart(2, '0')}`,
+          })),
+          evidenceHash: 'c'.repeat(64),
+          appliesFrom: new Date(Date.UTC(now.getUTCFullYear() + 3, 0, 1)),
+          appliesUntil: new Date(Date.UTC(now.getUTCFullYear() + 4, 11, 31)),
+          makerId: demoMaker.id,
+          makerBranchId: hoBranch.id,
+        },
+      });
     }
 
     const bankCoa = await tx.account.findUnique({ where: { tenantId_code: { tenantId, code: '1201' } }, select: { id: true } });
@@ -850,6 +908,61 @@ async function main() {
         openingBalance: '25000.00',
       }),
     );
+  }
+
+  // Seed synthetic statutory inputs (one approved, one pending checker review)
+  const rule14RefDate = computeRule14ReferenceDate(today);
+  const existingApprovedStat = await prisma.nidhiStatutoryInput.findFirst({
+    where: { tenantId, appType: NIDHI_APP_TYPE, sourceDocumentRef: 'SYNTH-CA-CERT-DEMO-01' },
+  });
+  if (!existingApprovedStat) {
+    await prisma.nidhiStatutoryInput.create({
+      data: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        asOfDate: new Date(`${today}T00:00:00.000Z`),
+        effectiveFrom: new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1)),
+        effectiveTo: new Date(Date.UTC(new Date().getUTCFullYear() + 1, 11, 31)),
+        paidUpEquityShareCapital: '2500000.00',
+        netOwnedFunds: '4500000.00',
+        eligibleUnencumberedReserve: '500000.00',
+        approvedReserveReferenceDate: new Date(`${rule14RefDate}T00:00:00.000Z`),
+        npaGrossAmount: '0.00',
+        npaProvisionHeld: '0.00',
+        evidenceHash: 'd'.repeat(64),
+        sourceDocumentRef: 'SYNTH-CA-CERT-DEMO-01',
+        caReviewerId: 'SYNTH-CA-001',
+        csReviewerId: 'SYNTH-CS-001',
+        makerId: bootstrap.demoMaker.id,
+        checkerId: bootstrap.demoChecker.id,
+        approvedAt: new Date(Date.now() - 1_800_000),
+      },
+    });
+  }
+  const existingPendingStat = await prisma.nidhiStatutoryInput.findFirst({
+    where: { tenantId, appType: NIDHI_APP_TYPE, sourceDocumentRef: 'SYNTH-CA-CERT-DEMO-02-PENDING' },
+  });
+  if (!existingPendingStat) {
+    await prisma.nidhiStatutoryInput.create({
+      data: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        asOfDate: new Date(`${today}T00:00:00.000Z`),
+        effectiveFrom: new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1)),
+        effectiveTo: new Date(Date.UTC(new Date().getUTCFullYear() + 1, 11, 31)),
+        paidUpEquityShareCapital: '2600000.00',
+        netOwnedFunds: '4750000.00',
+        eligibleUnencumberedReserve: '550000.00',
+        approvedReserveReferenceDate: new Date(`${rule14RefDate}T00:00:00.000Z`),
+        npaGrossAmount: '0.00',
+        npaProvisionHeld: '0.00',
+        evidenceHash: 'f'.repeat(64),
+        sourceDocumentRef: 'SYNTH-CA-CERT-DEMO-02-PENDING',
+        caReviewerId: 'SYNTH-CA-002',
+        csReviewerId: 'SYNTH-CS-002',
+        makerId: bootstrap.demoMaker.id,
+      },
+    });
   }
 
   // Reconcile GL debits === credits invariant

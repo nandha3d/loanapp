@@ -769,7 +769,7 @@ export async function listCollateralCustodyRecords(tenantId: string): Promise<Co
   return rows.map((r) => JSON.parse(r.value) as CollateralCustodyRecord);
 }
 
-export function uploadCollateralEvidence(
+export async function uploadCollateralEvidence(
   actor: Actor,
   barcode: string,
   revision: string,
@@ -778,7 +778,7 @@ export function uploadCollateralEvidence(
 ) {
   const cleanBarcode = nidhiUpperRef.parse(barcode);
   const cleanRev = z.string().trim().min(1).max(64).parse(revision);
-  const prepared = prepareEncryptedEvidence(content, mimeType);
+  const prepared = await prepareEncryptedEvidence(content, mimeType);
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const record = await readCustodyRecord(tx, actor.tenantId, cleanBarcode);

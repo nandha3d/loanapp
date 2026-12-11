@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
 import prisma from '@/lib/db';
+import { scanWithClamd } from './clamd';
+
+type ScanScope = {
+  tenantId: string;
+  appType: string;
+  branchId: string;
+  category: string;
+  subjectRef: string;
+};
 
 const EICAR_SIGNATURE = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 
@@ -47,44 +56,44 @@ export function scanEvidencePayload(content: Buffer, mimeType: string): Evidence
 /**
  * Scans uploaded evidence and persists an isolated quarantine + audit record on threat detection.
  */
-export async function scanAndQuarantineEvidence(
-  scope: { tenantId: string; appType: string; branchId: string; category: string; subjectRef: string },
-  uploadedById: string | null,
+export async function requireCleanEvidence(
   content: Buffer,
   mimeType: string,
+  audit?: { scope: ScanScope; uploadedById: string | null },
 ) {
-  const result = scanEvidencePayload(content, mimeType);
+  let result = scanEvidencePayload(content, mimeType);
+  const host = process.env.NIDHI_CLAMD_HOST?.trim();
+  if (result.clean && (host || process.env.NIDHI_CLAMD_REQUIRED === '1')) {
+    const port = Number(process.env.NIDHI_CLAMD_PORT ?? 3310);
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error('NIDHI_EVIDENCE_SCANNER_UNAVAILABLE');
+    }
+    const threatName = await scanWithClamd(content, host, port);
+    const details = { ...result, scanner: 'clamav', scannedAt: new Date().toISOString() };
+    result = threatName ? { ...details, clean: false, threatName } : details;
+  }
   if (result.clean) return result;
+  if (!audit) throw new Error('NIDHI_EVIDENCE_MALWARE_DETECTED');
+
+  const { scope, uploadedById } = audit;
+  const { threatName, sha256, scanner, scannedAt } = result;
+  const key = `nidhi_quarantine:${createHash('sha256')
+    .update(JSON.stringify([scope.appType, scope.branchId, scope.category, scope.subjectRef, sha256]))
+    .digest('hex').slice(0, 32)}`;
+  const value = JSON.stringify({
+    ...scope, mimeType, sizeBytes: content.length, sha256, threatName, scanner, quarantinedAt: scannedAt,
+  });
 
   await prisma.$transaction(async (tx) => {
-    const key = `nidhi_quarantine:${result.sha256.slice(0, 24)}`;
     await tx.appSetting.upsert({
       where: { tenantId_key: { tenantId: scope.tenantId, key } },
       create: {
         tenantId: scope.tenantId,
         key,
-        value: JSON.stringify({
-          ...scope,
-          mimeType,
-          sizeBytes: content.length,
-          sha256: result.sha256,
-          threatName: result.threatName,
-          scanner: result.scanner,
-          quarantinedAt: result.scannedAt,
-        }),
+        value,
         group: 'nidhi_evidence_quarantine',
       },
-      update: {
-        value: JSON.stringify({
-          ...scope,
-          mimeType,
-          sizeBytes: content.length,
-          sha256: result.sha256,
-          threatName: result.threatName,
-          scanner: result.scanner,
-          quarantinedAt: result.scannedAt,
-        }),
-      },
+      update: { value },
     });
     await tx.auditLog.create({
       data: {
@@ -96,9 +105,9 @@ export async function scanAndQuarantineEvidence(
         newValue: JSON.stringify({
           appType: scope.appType,
           branchId: scope.branchId,
-          sha256: result.sha256,
-          threatName: result.threatName,
-          scanner: result.scanner,
+          sha256,
+          threatName,
+          scanner,
         }),
       },
     });

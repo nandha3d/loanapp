@@ -16,6 +16,8 @@ import {
   proposeBankReconciliationClose,
 } from '../../lib/nidhi/banking/bankGovernance';
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
+import { previewNidhiSyntheticStatement, stageNidhiSyntheticStatement } from '../../lib/nidhi/banking/syntheticStatements';
+import { openNidhiTellerSessionInTx, requireOpenTellerSessionInTx } from '../../lib/nidhi/teller';
 import { assertNoUnresolvedCashTransfersInTx } from '../../lib/nidhi/tellerCustodyOps';
 import {
   actOnVaultDrawerTransfer,
@@ -56,7 +58,7 @@ test('WP20 PAY, TEL & BNK migrated MySQL suite: bank accounts, recon close, cash
   const today = startOfBusinessDayUtc();
   const todayIso = today.toISOString().slice(0, 10);
   await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType, today));
-  const { sha256 } = buildSandboxLedgerMatrixSummary();
+  const { matrix, sha256 } = buildSandboxLedgerMatrixSummary();
   process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
 
   await t.test('BNK-001/003/005: bank account masking + maker-checker, manual line match, and recon close', async () => {
@@ -158,6 +160,54 @@ test('WP20 PAY, TEL & BNK migrated MySQL suite: bank accounts, recon close, cash
     const data = await listBankGovernanceData(tenantId);
     assert.equal(data.bankAccounts.length, 1);
     assert.equal(data.reconciliations.length, 1);
+  });
+
+  await t.test('AC-BNK-002-01 rejects malformed rows and stages an identical file once', async () => {
+    const bankCoa = await prisma.account.findFirstOrThrow({ where: { tenantId, code: matrix.accounts.bank_account } });
+    const account = await prisma.bankAccount.create({
+      data: {
+        ...scope, name: 'Statement validation', bankName: 'Synthetic bank', accountNo: '99900020',
+        ledgerAccountId: bankCoa.id, openingBalance: '100.00', openingAsOf: today,
+      },
+    });
+    const header = 'date,reference,debit,credit';
+    const row = `${todayIso},validation-credit,0.00,25.00`;
+    const input = {
+      bankAccountId: account.id, from: todayIso, to: todayIso, openingBalance: '100.00',
+      closingBalance: '125.00', csv: `${header}\n${row}`,
+    };
+    await assert.rejects(
+      previewNidhiSyntheticStatement(makerActor, { ...input, csv: `invalid-header\n${row}` }),
+      /NIDHI_BANK_STATEMENT_FORMAT/,
+    );
+    await assert.rejects(
+      previewNidhiSyntheticStatement(makerActor, { ...input, csv: `${header}\n${row}\n${row}`, closingBalance: '150.00' }),
+      /NIDHI_BANK_STATEMENT_ROW/,
+    );
+    const preview = await previewNidhiSyntheticStatement(makerActor, input);
+    const staged = await stageNidhiSyntheticStatement(makerActor, input, preview.fileHash);
+    assert.equal((await stageNidhiSyntheticStatement(makerActor, input, preview.fileHash)).id, staged.id);
+    assert.equal(await prisma.bankStatementLine.count({ where: { statementId: staged.id } }), 1);
+  });
+
+  await t.test('AC-TEL-001-01 and AC-TEL-001-02: opening requires a scoped teller and reuses the active session', async () => {
+    await assert.rejects(
+      prisma.$transaction((tx) => requireOpenTellerSessionInTx(tx, checkerActor, todayIso)),
+      /NIDHI_TELLER_SESSION_NOT_OPEN/,
+    );
+    await assert.rejects(
+      prisma.$transaction((tx) => openNidhiTellerSessionInTx(tx, checkerActor, {
+        businessDate: todayIso, tellerUserId: 'missing-teller', openingBalance: '500.00',
+      })),
+      /NIDHI_TELLER_NOT_AUTHORIZED/,
+    );
+    const open = () => prisma.$transaction((tx) => openNidhiTellerSessionInTx(tx, checkerActor, {
+      businessDate: todayIso, tellerUserId: checker.id, openingBalance: '500.00',
+    }));
+    const session = await open();
+    assert.equal(session.openingBalance.toFixed(2), '500.00');
+    assert.equal((await open()).id, session.id);
+    assert.equal(await prisma.nidhiTellerSession.count({ where: { ...scope, status: 'OPEN' } }), 1);
   });
 
   await t.test('TEL-003/005 & PAY-004/006: cash transfer dual acknowledgment, day-close block, receipt reprint audit & offline exceptions', async () => {

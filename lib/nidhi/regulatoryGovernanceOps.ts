@@ -9,7 +9,6 @@ import {
   prepareEncryptedEvidence,
   purgeEncryptedEvidenceIfAllowed,
   readEncryptedEvidence,
-  scanAndQuarantineEvidence,
   storeEncryptedEvidenceInTx,
 } from './evidenceStorage';
 import type { NidhiPolicyActor } from './policyStore';
@@ -505,13 +504,10 @@ export async function uploadScopedEvidenceArtifact(
   const cleanEntityId = anyRef.parse(input.entityId);
   const cleanRev = z.string().trim().min(1).max(64).parse(input.revision);
   const legalHold = Boolean(input.legalHold);
-  await scanAndQuarantineEvidence(
-    { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, category: 'DOCUMENT', subjectRef: cleanRef },
-    actor.userId,
-    content,
-    mimeType,
-  );
-  const prepared = prepareEncryptedEvidence(content, mimeType);
+  const prepared = await prepareEncryptedEvidence(content, mimeType, {
+    scope: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, category: 'DOCUMENT', subjectRef: cleanRef },
+    uploadedById: actor.userId,
+  });
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
@@ -571,7 +567,7 @@ export async function updateGrievanceCase(
   const cleanRef = anyRef.parse(input.ticketRef);
   const cleanNote = z.string().trim().min(5).max(500).parse(input.note);
   const prepared = input.evidenceContent && input.evidenceMimeType
-    ? prepareEncryptedEvidence(input.evidenceContent, input.evidenceMimeType)
+    ? await prepareEncryptedEvidence(input.evidenceContent, input.evidenceMimeType)
     : null;
 
   return runNidhiLedgerTransaction(async (tx) => {

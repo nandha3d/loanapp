@@ -4,7 +4,7 @@ import { z } from 'zod';
 import prisma from '@/lib/db';
 import { decryptField, encryptField } from '@/lib/pii';
 const evidenceRefSchema = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
-import { scanAndQuarantineEvidence, scanEvidencePayload } from './evidenceScan';
+import { requireCleanEvidence } from './evidenceScan';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
 import { NIDHI_EVIDENCE_MAX_BYTES } from './regulatoryDocRules';
 
@@ -26,7 +26,9 @@ type EvidenceScope = Pick<NidhiPolicyActor, 'tenantId' | 'appType' | 'branchId'>
 /**
  * Validates magic bytes and size, computes SHA-256 digest, and encrypts evidence bytes at rest.
  */
-export function prepareEncryptedEvidence(content: Buffer, mimeType: string) {
+export async function prepareEncryptedEvidence(
+  content: Buffer, mimeType: string, audit?: Parameters<typeof requireCleanEvidence>[2],
+) {
   if (!content.length || content.length > NIDHI_EVIDENCE_MAX_BYTES) {
     throw new Error('NIDHI_EVIDENCE_SIZE_INVALID');
   }
@@ -34,23 +36,18 @@ export function prepareEncryptedEvidence(content: Buffer, mimeType: string) {
   if (!format || content.length <= format.signature.length || !content.subarray(0, format.signature.length).equals(format.signature)) {
     throw new Error('NIDHI_EVIDENCE_FORMAT_INVALID');
   }
-  const scan = scanEvidencePayload(content, format.mimeType);
-  if (!scan.clean) {
-    throw new Error('NIDHI_EVIDENCE_MALWARE_DETECTED');
-  }
+  const scan = await requireCleanEvidence(content, format.mimeType, audit);
   const encryptedContent = encryptField(content.toString('base64'));
   if (!encryptedContent) {
     throw new Error('NIDHI_EVIDENCE_STORAGE_FAILED');
   }
   return {
-    checksumSha256: createHash('sha256').update(content).digest('hex'),
+    checksumSha256: scan.sha256,
     sizeBytes: content.length,
     mimeType: format.mimeType,
     encryptedContent,
   };
 }
-
-export { scanAndQuarantineEvidence };
 
 /**
  * Stores encrypted evidence idempotently inside the caller's transaction and writes an audit entry.
@@ -59,7 +56,7 @@ export async function storeEncryptedEvidenceInTx(
   tx: Prisma.TransactionClient,
   scope: EvidenceScope,
   uploadedById: string,
-  evidence: ReturnType<typeof prepareEncryptedEvidence>,
+  evidence: Awaited<ReturnType<typeof prepareEncryptedEvidence>>,
   legalHold = false,
   auditUserId: string | null = uploadedById,
 ) {

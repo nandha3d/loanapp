@@ -66,6 +66,7 @@ const commandSchema = z.discriminatedUnion('command', [
     reason: z.string().trim().min(2).max(255),
     decisionId: nidhiReference.optional(),
     reversalDecisions: z.record(nidhiReference, nidhiReference).optional(),
+    settlementLineId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('getReceipt'),
@@ -191,6 +192,7 @@ export async function POST(request: Request) {
           reason: input.reason,
           decisionId: input.decisionId,
           reversalDecisions: input.reversalDecisions,
+          settlementLineId: input.settlementLineId,
         }),
       { isolationLevel: 'RepeatableRead' },
     );

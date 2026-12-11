@@ -3,6 +3,7 @@ import 'server-only';
 import prisma from '@/lib/db';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { MEMBER_PAYMENT_COLLECTION_PREFIX } from '@/lib/nidhi/memberPortalPayments';
 import { listTellerCustodyOps } from '@/lib/nidhi/tellerCustodyOps';
 
 export type CollectionsScopeActor = {
@@ -117,6 +118,11 @@ export async function getNidhiCustomerCollectionsData(actor: CollectionsScopeAct
       status: r.status,
       itemCount: r.items.length,
       firstEventId: r.items[0]?.eventId ?? null,
+      requiresBankReturn: r.requestId.startsWith(MEMBER_PAYMENT_COLLECTION_PREFIX),
+      returnLines: r.status === 'POSTED' && r.requestId.startsWith(MEMBER_PAYMENT_COLLECTION_PREFIX) && r.items.length === 1
+        ? bankLines.filter((line) => line.direction === 'DEBIT' && line.reference
+          && line.amount === r.totalAmount.toFixed(2) && line.postingDate >= r.collectionDate.toISOString().slice(0, 10))
+        : [],
     })),
   };
 }

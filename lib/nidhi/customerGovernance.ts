@@ -120,12 +120,28 @@ export async function getNidhiCustomerComplianceData(
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
   const reportAuthority = await getNidhiCustomerReportAuthority(actor);
   const canReviewStatutoryInputs = reportAuthority.company;
-  const [policyVersions, statutoryInputs, policyDecisions, policyEvidence] = await Promise.all([
+  const [policyVersions, statutoryInputs, policyDecisions, policyEvidence, shareTermsList, depositLimitsList, docTemplates, encryptedDocs] = await Promise.all([
     prisma.nidhiPolicyVersion.findMany({
       where: tenantScope,
-      orderBy: { appliesFrom: 'desc' },
-      take: 25,
-      include: { approval: { select: { approvedAt: true, checkerId: true } } },
+      orderBy: [{ appliesFrom: 'desc' }, { createdAt: 'desc' }],
+      take: 100,
+      include: {
+        approval: { select: { approvedAt: true, checkerId: true, checkerBranchId: true, signedEvidenceHash: true } },
+        lendingTerms: {
+          select: {
+            id: true,
+            collateralClass: true,
+            maxLtvPct: true,
+            maxTenureMonths: true,
+            maxRateSpreadPct: true,
+            memberExposureCap: true,
+            maxValuationAgeDays: true,
+            maxRescheduleShiftDays: true,
+            requireFirstNamedJointHolder: true,
+            approvedAt: true,
+          },
+        },
+      },
     }),
     !reportAuthority.company && reviewerRole !== 'maker' ? [] : prisma.nidhiStatutoryInput.findMany({
       where: { ...tenantScope, ...(!reportAuthority.company ? { makerId: actor.userId } : {}) },
@@ -134,7 +150,67 @@ export async function getNidhiCustomerComplianceData(
     }),
     listCustomerPolicyDecisions(actor),
     listCustomerPolicyEvidence(actor, reviewerRole),
+    prisma.nidhiShareTerms.findMany({
+      where: { ...tenantScope, branchId: actor.branchId },
+      select: {
+        id: true, policyVersionId: true, nominalValue: true, minimumFdShares: true,
+        minimumRdShares: true, minimumAge: true, approvedAt: true,
+      },
+    }),
+    prisma.nidhiDepositLimits.findMany({
+      where: tenantScope,
+      select: {
+        id: true, policyVersionId: true, minimumFdMonths: true, minimumRdMonths: true,
+        maximumMonths: true, maximumRate: true, maximumDepositLiability: true, approvedAt: true,
+      },
+    }),
+    prisma.appSetting.findMany({
+      where: { tenantId: actor.tenantId, group: 'nidhi_doc_template' },
+      take: 50,
+    }),
+    prisma.nidhiEncryptedEvidence.findMany({
+      where: { ...tenantScope, branchId: actor.branchId, category: { in: ['DOCUMENT', 'POLICY'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { id: true, category: true, subjectRef: true, revision: true, checksumSha256: true, createdAt: true },
+    }),
   ]);
+
+  const versionIds = policyVersions.map((p) => p.id);
+  const policyAuditLogs = versionIds.length > 0 ? await prisma.auditLog.findMany({
+    where: {
+      tenantId: actor.tenantId,
+      entityType: 'nidhi_policy_version',
+      entityId: { in: versionIds },
+      action: { in: ['nidhi_policy_version_proposed', 'nidhi_policy_version_approved', 'nidhi_policy_version_rejected'] },
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { entityId: true, userId: true, action: true, newValue: true, createdAt: true },
+  }) : [];
+
+  const policyUserIds = Array.from(new Set([
+    ...policyVersions.map((p) => p.makerId),
+    ...policyVersions.map((p) => p.approval?.checkerId).filter((v): v is string => Boolean(v)),
+    ...policyAuditLogs.map((l) => l.userId).filter((v): v is string => Boolean(v)),
+  ]));
+  const policyUsers = policyUserIds.length > 0 ? await prisma.user.findMany({
+    where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: { in: policyUserIds } },
+    select: { id: true, username: true },
+  }) : [];
+  const policyUserMap = new Map(policyUsers.map((u) => [u.id, u.username]));
+  const shareTermsByVersion = new Map(shareTermsList.map((s) => [s.policyVersionId, s]));
+  const depositLimitsByVersion = new Map(depositLimitsList.map((d) => [d.policyVersionId, d]));
+  const parsedDocTemplates = docTemplates.flatMap((row) => {
+    try {
+      const val = JSON.parse(row.value) as { templateCode?: string; version?: number; title?: string; status?: string };
+      return val.templateCode ? [{
+        templateCode: val.templateCode,
+        version: val.version ?? 1,
+        title: val.title ?? val.templateCode,
+        status: val.status ?? 'DRAFT',
+      }] : [];
+    } catch { return []; }
+  });
 
   let snapshot: Awaited<ReturnType<typeof buildAuthoritativeEntityComplianceSnapshot>> | null = null;
   if (canReviewStatutoryInputs) {
@@ -178,15 +254,160 @@ export async function getNidhiCustomerComplianceData(
       memberGrievances: parseGroup<{ caseId: string; memberProfileId: string; category: string; description: string; status: string }>('nidhi_member_grievances'),
       staffGrievances: parseGroup<{ ticketRef: string; subject: string; severity: string; status: string }>('nidhi_grievance_tickets'),
     },
-    policyVersions: policyVersions.map((p) => ({
-      id: p.id,
-      versionCode: p.versionCode,
-      evidenceHash: reviewerRole === 'checker' && !p.approval ? p.evidenceHash : null,
-      appliesFrom: p.appliesFrom.toISOString().slice(0, 10),
-      appliesUntil: p.appliesUntil.toISOString().slice(0, 10),
-      approved: Boolean(p.approval),
-      approvedAt: p.approval?.approvedAt ? p.approval.approvedAt.toISOString().slice(0, 10) : null,
-    })),
+    policyVersions: policyVersions.map((p) => {
+      const now = new Date();
+      const logsForVersion = policyAuditLogs.filter((l) => l.entityId === p.id);
+      const rejectionLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_rejected');
+      let rejection: { checker: string | null; reason: string; rejectedAt: string } | null = null;
+      if (rejectionLog) {
+        try {
+          const parsed = JSON.parse(rejectionLog.newValue ?? '{}') as { reason?: string; rejectedAt?: string; checkerId?: string };
+          rejection = {
+            checker: policyUserMap.get(rejectionLog.userId ?? parsed.checkerId ?? '') ?? rejectionLog.userId ?? null,
+            reason: parsed.reason ?? '',
+            rejectedAt: (parsed.rejectedAt ?? rejectionLog.createdAt.toISOString()).slice(0, 10),
+          };
+        } catch {
+          rejection = {
+            checker: policyUserMap.get(rejectionLog.userId ?? '') ?? null,
+            reason: '',
+            rejectedAt: rejectionLog.createdAt.toISOString().slice(0, 10),
+          };
+        }
+      }
+      const isExpired = p.appliesUntil <= now;
+      const isApproved = Boolean(p.approval);
+      const isRejected = Boolean(rejection);
+      const status: 'PENDING' | 'APPROVED' | 'EXPIRED' | 'REJECTED' = isRejected
+        ? 'REJECTED'
+        : isExpired
+          ? 'EXPIRED'
+          : isApproved
+            ? 'APPROVED'
+            : 'PENDING';
+      const sourceRegister = Array.isArray(p.sourceRegister)
+        ? (p.sourceRegister as Array<{ ruleId?: string; url?: string; section?: string }>)
+            .filter((s) => s.ruleId && s.url && s.section)
+            .map((s) => ({ ruleId: String(s.ruleId), url: String(s.url), section: String(s.section) }))
+        : [];
+      const shareTerms = shareTermsByVersion.get(p.id);
+      const depositLimits = depositLimitsByVersion.get(p.id);
+      const history: Array<{
+        event: 'PROPOSED' | 'APPROVED' | 'REJECTED';
+        actor: string | null;
+        at: string;
+        branchId: string | null;
+        note: string | null;
+        historicalNote?: boolean;
+      }> = [];
+      const proposedLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_proposed');
+      history.push({
+        event: 'PROPOSED',
+        actor: policyUserMap.get(p.makerId) ?? p.makerId,
+        at: p.createdAt.toISOString(),
+        branchId: p.makerBranchId,
+        note: proposedLog ? null : 'Recorded from version creation timestamp (audit log predates WP27)',
+        historicalNote: !proposedLog,
+      });
+      if (p.approval) {
+        const approvedLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_approved');
+        history.push({
+          event: 'APPROVED',
+          actor: policyUserMap.get(p.approval.checkerId) ?? p.approval.checkerId,
+          at: p.approval.approvedAt.toISOString(),
+          branchId: p.approval.checkerBranchId,
+          note: approvedLog ? null : 'Recorded from approval table (audit log predates WP27)',
+          historicalNote: !approvedLog,
+        });
+      }
+      if (rejectionLog && rejection) {
+        history.push({
+          event: 'REJECTED',
+          actor: rejection.checker,
+          at: rejectionLog.createdAt.toISOString(),
+          branchId: null,
+          note: rejection.reason,
+        });
+      }
+      const availableDocuments: Array<{ kind: 'SOURCE' | 'TEMPLATE' | 'ENCRYPTED_EVIDENCE'; label: string; ref: string; hash?: string }> = [
+        ...sourceRegister.slice(0, 3).map((s) => ({
+          kind: 'SOURCE' as const,
+          label: `${s.ruleId}: ${s.section}`,
+          ref: s.url,
+        })),
+        ...parsedDocTemplates.filter((d) => d.status === 'APPROVED').map((d) => ({
+          kind: 'TEMPLATE' as const,
+          label: `${d.title} (v${d.version})`,
+          ref: d.templateCode,
+        })),
+        ...encryptedDocs
+          .filter((e) => e.subjectRef === p.versionCode || e.subjectRef === p.id)
+          .map((e) => ({
+            kind: 'ENCRYPTED_EVIDENCE' as const,
+            label: `${e.category} · ${e.revision}`,
+            ref: e.subjectRef,
+            hash: e.checksumSha256,
+          })),
+      ];
+
+      return {
+        id: p.id,
+        versionCode: p.versionCode,
+        legalEntityRef: p.legalEntityRef,
+        legalRegime: p.legalRegime,
+        evidenceHash: p.evidenceHash,
+        signedEvidenceHash: p.approval?.signedEvidenceHash ?? null,
+        appliesFrom: p.appliesFrom.toISOString().slice(0, 10),
+        appliesUntil: p.appliesUntil.toISOString().slice(0, 10),
+        createdAt: p.createdAt.toISOString().slice(0, 10),
+        status,
+        approved: isApproved,
+        expired: isExpired,
+        rejected: isRejected,
+        approvedAt: p.approval?.approvedAt ? p.approval.approvedAt.toISOString().slice(0, 10) : null,
+        makerId: p.makerId,
+        maker: policyUserMap.get(p.makerId) ?? null,
+        makerBranchId: p.makerBranchId,
+        checkerId: p.approval?.checkerId ?? null,
+        checker: p.approval?.checkerId ? (policyUserMap.get(p.approval.checkerId) ?? null) : null,
+        checkerBranchId: p.approval?.checkerBranchId ?? null,
+        rejection,
+        canApprove: reviewerRole === 'checker' && status === 'PENDING' && p.makerId !== actor.userId,
+        canReject: reviewerRole === 'checker' && status === 'PENDING' && p.makerId !== actor.userId,
+        sourceRegister,
+        configuredParameters: {
+          lendingTerms: p.lendingTerms.map((lt) => ({
+            id: lt.id,
+            collateralClass: lt.collateralClass,
+            maxLtvPct: lt.maxLtvPct.toFixed(2),
+            maxTenureMonths: lt.maxTenureMonths,
+            maxRateSpreadPct: lt.maxRateSpreadPct.toFixed(2),
+            memberExposureCap: lt.memberExposureCap.toFixed(2),
+            maxValuationAgeDays: lt.maxValuationAgeDays,
+            maxRescheduleShiftDays: lt.maxRescheduleShiftDays,
+            requireFirstNamedJointHolder: lt.requireFirstNamedJointHolder,
+            approved: Boolean(lt.approvedAt),
+          })),
+          depositLimits: depositLimits ? {
+            minimumFdMonths: depositLimits.minimumFdMonths,
+            minimumRdMonths: depositLimits.minimumRdMonths,
+            maximumMonths: depositLimits.maximumMonths,
+            maximumRate: depositLimits.maximumRate.toFixed(2),
+            maximumDepositLiability: depositLimits.maximumDepositLiability.toFixed(2),
+            approved: Boolean(depositLimits.approvedAt),
+          } : null,
+          shareTerms: shareTerms ? {
+            nominalValue: shareTerms.nominalValue.toFixed(2),
+            minimumFdShares: shareTerms.minimumFdShares,
+            minimumRdShares: shareTerms.minimumRdShares,
+            minimumAge: shareTerms.minimumAge,
+            approved: Boolean(shareTerms.approvedAt),
+          } : null,
+        },
+        availableDocuments,
+        approvalHistory: history,
+      };
+    }),
     policyDecisions,
     policyEvidence,
     statutoryInputs: statutoryInputs.map((s) => ({

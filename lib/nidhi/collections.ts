@@ -1211,6 +1211,7 @@ export async function reverseNidhiCollectionReceiptInTx(
     reason: string;
     decisionId?: string;
     reversalDecisions?: Record<string, string>;
+    settlementLineId?: string;
   },
 ) {
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
@@ -1225,6 +1226,13 @@ export async function reverseNidhiCollectionReceiptInTx(
   if (!receipt) throw new Error('NIDHI_COLLECTION_RECEIPT_NOT_FOUND');
   if (receipt.status === 'REVERSED') {
     throw new Error('NIDHI_COLLECTION_ALREADY_REVERSED');
+  }
+  const portalPayment = receipt.requestId.startsWith(MEMBER_PAYMENT_COLLECTION_PREFIX);
+  if (portalPayment && (!input.settlementLineId || receipt.items.length !== 1 || receipt.items[0].targetType !== 'loan')) {
+    throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+  }
+  if (!portalPayment && input.settlementLineId) {
+    throw new Error('NIDHI_COLLECTION_REVERSAL_NOT_PORTAL_PAYMENT');
   }
   if (receipt.paymentMode === 'cash') {
     await requireOpenTellerSessionInTx(tx, actor, input.businessDate);
@@ -1281,6 +1289,59 @@ export async function reverseNidhiCollectionReceiptInTx(
         decisionId: itemDecisionId,
         originalId: item.eventId,
       });
+      if (portalPayment) {
+        // Earlier portal collections matched bank evidence at receipt level.
+        // Match the return to the opposite leg of that same journal.
+        const original = await tx.nidhiFinancialEvent.findFirstOrThrow({
+          where: { ...scope, id: item.eventId },
+          select: { journalEntryId: true },
+        });
+        const credits = await tx.bankStatementLine.findMany({
+          where: {
+            matchedJournalLine: { entryId: original.journalEntryId },
+            postingDate: receipt.collectionDate,
+            credit: item.amount,
+            debit: 0,
+            status: 'matched',
+            statement: { bankAccount: scope },
+          },
+          select: {
+            statement: { select: { bankAccountId: true } },
+            matchedJournalLine: { select: { accountId: true, lineNo: true } },
+          },
+          take: 2,
+        });
+        const [credit] = credits;
+        if (credits.length !== 1 || !credit.matchedJournalLine) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+        const offsetLines = await tx.journalLine.findMany({
+          where: { entryId: rev.event.journalEntryId, accountId: credit.matchedJournalLine.accountId, debit: 0 },
+          select: { id: true, lineNo: true, credit: true },
+        });
+        const matchedLineNo = credit.matchedJournalLine.lineNo;
+        const returned = offsetLines.find((line) => line.lineNo === matchedLineNo);
+        const total = offsetLines.reduce((sum, line) => sum.plus(line.credit), new Prisma.Decimal(0));
+        if (!returned || !total.eq(item.amount)) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+        const date = sandboxLedgerBusinessDay(input.businessDate);
+        const returnLineMatches = {
+          matchedJournalLineId: null,
+          status: 'unmatched',
+          reference: input.sourceRef,
+          postingDate: date,
+          debit: item.amount,
+          credit: 0,
+          statement: {
+            bankAccountId: credit.statement.bankAccountId, statementFrom: { lte: date }, statementTo: { gte: date },
+            bankAccount: { ...scope, isActive: true },
+          },
+        };
+        const returns = await tx.bankStatementLine.findMany({ where: returnLineMatches, select: { id: true }, take: 2 });
+        if (returns.length !== 1 || returns[0].id !== input.settlementLineId) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+        const consumed = await tx.bankStatementLine.updateMany({
+          where: { ...returnLineMatches, id: input.settlementLineId },
+          data: { status: 'matched', matchedJournalLineId: returned.id, matchedAt: new Date(), matchedById: actor.userId },
+        });
+        if (consumed.count !== 1) throw new Error('NIDHI_LEDGER_BANK_EVIDENCE_REQUIRED');
+      }
       reversalEventIds.push(rev.event.id);
 
       const itemPrincipalPaise = parsePaise(item.principalAmt.toFixed(2), 'principalAmt');
@@ -1370,6 +1431,7 @@ export async function reverseNidhiCollectionReceiptInTx(
         receiptRef: receipt.receiptRef,
         reason: cleanReason,
         reversalEventIds,
+        ...(portalPayment && { settlementLineId: input.settlementLineId }),
       }),
     },
   });

@@ -13,7 +13,7 @@ import { recordCustomerPolicyDecision, submitCustomerPolicyEvidence, verifyCusto
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, rejectSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
 import {
   approveLoanClassificationOverride,
   approveOtsSettlement,
@@ -89,6 +89,12 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('approvePolicyVersion'),
     versionId: nidhiReference,
     signedHash: nidhiEvidenceHash,
+    reviewedConfirmed: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('rejectPolicyVersion'),
+    versionId: nidhiReference,
+    reason: z.string().trim().min(8).max(500),
   }).strict(),
   z.object({
     command: z.literal('recordPolicyDecision'),
@@ -448,6 +454,10 @@ export async function POST(request: Request) {
       const approval = await approveSandboxPolicyVersion(result.staff, input.versionId, input.signedHash);
       return withNoStore(ok({ versionId: approval.versionId, approvedAt: approval.approvedAt }));
     }
+    if (input.command === 'rejectPolicyVersion') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      return withNoStore(ok(await rejectSandboxPolicyVersion(result.staff, input.versionId, input.reason)));
+    }
     if (input.command === 'recordPolicyDecision') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
       const saved = await recordCustomerPolicyDecision(result.staff, input.evidenceId, input.target);
@@ -639,9 +649,9 @@ export async function POST(request: Request) {
     return withNoStore(ok({ id: approved.id, approvedAt: approved.approvedAt }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_GOVERNANCE_COMMAND_FAILED';
-    if (code === 'NIDHI_APPROVAL_ALREADY_DECIDED' || code === 'NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED') return withNoStore(fail(code, 409));
-    if (code === 'NIDHI_APPROVAL_REQUEST_NOT_FOUND') return withNoStore(fail(code, 404));
-    if (['NIDHI_SELF_APPROVAL_PROHIBITED', 'NIDHI_CHECKER_ROLE_REVOKED', 'NIDHI_POLICY_AUTHORITY_DENIED'].includes(code)) {
+    if (['NIDHI_APPROVAL_ALREADY_DECIDED', 'NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED', 'NIDHI_POLICY_ALREADY_APPROVED', 'NIDHI_POLICY_ALREADY_REJECTED', 'NIDHI_POLICY_INTERVAL_OVERLAP'].includes(code)) return withNoStore(fail(code, 409));
+    if (['NIDHI_APPROVAL_REQUEST_NOT_FOUND', 'NIDHI_POLICY_VERSION_NOT_FOUND'].includes(code)) return withNoStore(fail(code, 404));
+    if (['NIDHI_SELF_APPROVAL_PROHIBITED', 'NIDHI_POLICY_SELF_APPROVAL', 'NIDHI_CHECKER_ROLE_REVOKED', 'NIDHI_POLICY_AUTHORITY_DENIED'].includes(code)) {
       return withNoStore(fail(code, 403));
     }
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));

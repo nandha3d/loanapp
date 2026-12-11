@@ -1351,7 +1351,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       () => initiateMemberSandboxPayment(tenantId, 'unknown-member', paymentInput),
       /NIDHI_MEMBER_PAYMENT_TARGET_NOT_FOUND/,
     );
-    const digitalRes = await checkerPage.evaluate(
+    const confirmDigital = (bankLineId: string) => checkerPage.evaluate(
       async ({ branchId, memberProfileId, loanId, requestId, requestKey, collectionDate, upiReference, settlementLineId, decisionId }) => {
         const r = await fetch('/api/nidhi/collections', {
           method: 'POST',
@@ -1385,10 +1385,15 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         requestKey: upiReqKey,
         collectionDate: day,
         upiReference: upiRef,
-        settlementLineId: upiBankLine.id,
+        settlementLineId: bankLineId,
         decisionId: upiDec.id,
       },
     );
+    const missingSettlement = await confirmDigital('missing-portal-settlement');
+    assert.equal(missingSettlement.status, 400);
+    assert.equal((await initiateMemberSandboxPayment(tenantId, member.id, paymentInput)).receiptRef, null);
+    assert.equal(await prisma.nidhiCollectionReceipt.count({ where: { tenantId, appType, branchId: branch.id, requestId: attempts[0].requestId } }), 0);
+    const digitalRes = await confirmDigital(upiBankLine.id);
     assert.equal(digitalRes.status, 200, JSON.stringify(digitalRes.body));
     assert.equal(digitalRes.body.data.paymentMode, 'verified_upi');
     const confirmed = await initiateMemberSandboxPayment(tenantId, member.id, paymentInput);
@@ -1399,6 +1404,54 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     });
     assert.ok(matched.matchedJournalLineId);
     assert.equal(matched.status, 'matched');
+    const replay = await confirmDigital(upiBankLine.id);
+    assert.equal(replay.status, 200, JSON.stringify(replay.body));
+    assert.equal(replay.body.data.replayed, true);
+    assert.equal(replay.body.data.receiptRef, confirmed.receiptRef);
+
+    const digitalReceipt = await prisma.nidhiCollectionReceipt.findFirstOrThrow({
+      where: { tenantId, appType, branchId: branch.id, requestId: attempts[0].requestId },
+      include: { items: true },
+    });
+    const returnRef = `portal-return-${Date.now()}`;
+    const returnLine = await prisma.bankStatementLine.create({
+      data: {
+        statementId: matched.statementId, postingDate: matched.postingDate, debit: '1000.00', credit: '0.00',
+        reference: returnRef, description: 'Synthetic bank return', status: 'unmatched',
+      },
+    });
+    const reversalDecision = await recordSandboxPolicyDecision(makerActor, {
+      subjectRef: activeLoan.id,
+      decisionRef: nidhiReversalIntentRef(makerActor, {
+        sourceRef: returnRef, sequence: 1, businessDate: day, originalId: digitalReceipt.items[0].eventId,
+        settlementLineId: returnLine.id,
+      }),
+      command: 'correctFinancialEvent',
+      facts: {
+        tenantId, appType, branchId: branch.id, subjectId: activeLoan.id, command: 'correctFinancialEvent',
+        ref: activeLoan.id, policyVersionId: policyVer.id, observedAt: new Date(Date.now() - 1000),
+        validUntil: new Date(Date.now() + 3_600_000), existingObligation: true,
+        rules: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`N${String(i + 1).padStart(2, '0')}`, 'PASS' as const])),
+      },
+    });
+    const reverseDigital = () => checkerPage.evaluate(async ({ branchId, ...data }) => {
+      const r = await fetch('/api/nidhi/collections', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-branch-id': branchId },
+        body: JSON.stringify({ command: 'reverseCollection', reason: 'Synthetic bank return', ...data }),
+      });
+      return { status: r.status, body: await r.json() };
+    }, {
+      branchId: branch.id, receiptId: digitalReceipt.id, sourceRef: returnRef, businessDate: day,
+      decisionId: reversalDecision.id, settlementLineId: returnLine.id,
+    });
+    const reversedDigital = await reverseDigital();
+    assert.equal(reversedDigital.status, 200, JSON.stringify(reversedDigital.body));
+    assert.equal(reversedDigital.body.data.status, 'REVERSED');
+    assert.equal((await initiateMemberSandboxPayment(tenantId, member.id, paymentInput)).status, 'REVERSED');
+    assert.ok((await prisma.bankStatementLine.findUniqueOrThrow({ where: { id: returnLine.id } })).matchedJournalLineId);
+    assert.equal((await reverseDigital()).status, 400);
+    assert.equal(await prisma.nidhiFinancialEvent.count({ where: { tenantId, appType, branchId: branch.id, reversesEventId: digitalReceipt.items[0].eventId } }), 1);
 
     // Verify Checker gets HTTP 200 on all 9 Nidhi routes and sees Checker lending controls
     for (const cPath of ['/nidhi', '/nidhi/loans', '/nidhi/collections', '/nidhi/teller', '/nidhi/dividends', '/nidhi/operations', '/nidhi/policy', '/nidhi/staff', '/nidhi/activation']) {
@@ -1920,6 +1973,79 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     await customerPage.getByRole('button', { name: 'Export audit bundle' }).click();
     await customerPage.getByText(/SHA-256: [a-f0-9]{64}/).waitFor({ state: 'visible' });
     if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'wp26-governance-audit-ops.png'), animations: 'disabled' });
+
+    // WP27: Compliance UX, Policy & Decision Drawers, Rejection, Exports & Multi-Role Tab Coverage
+    await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_COMPLIANCE_PATH + '?branch=' + encodeURIComponent(branch.id) + '&lang=en');
+    assert.equal(await customerPage.locator('main h1').count(), 1, 'WP27: single h1 on compliance page');
+    for (const tabId of ['#tab-overview', '#tab-policies', '#tab-evidence', '#tab-statutory', '#tab-reports', '#tab-governanceOps']) {
+      await customerPage.locator(tabId).click();
+    }
+    await customerPage.locator('#tab-policies').click();
+    const approvedPolicyRow = customerPage.getByRole('row').filter({ hasText: 'Nidhi' }).first();
+    await approvedPolicyRow.getByRole('button', { name: getDictionarySync('en').nidhi.policyInspectBtn }).click();
+    const policyDrawer = customerPage.getByRole('dialog');
+    await policyDrawer.waitFor({ state: 'visible' });
+    await policyDrawer.getByText('N01').waitFor({ state: 'visible' });
+    await policyDrawer.getByText(getDictionarySync('en').nidhi.policyApprovalHistoryTitle).waitFor({ state: 'visible' });
+    if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'wp27-policy-details-drawer.png'), animations: 'disabled' });
+    await policyDrawer.getByRole('button', { name: getDictionarySync('en').nidhi.customerCloseBtn }).click();
+
+    const decisionInspectBtn = customerPage.locator('section[aria-labelledby="customer-policy-decisions-title"]')
+      .getByRole('button', { name: getDictionarySync('en').nidhi.policyInspectBtn }).first();
+    if (await decisionInspectBtn.count() > 0) {
+      await decisionInspectBtn.click();
+      const decisionDrawer = customerPage.getByRole('dialog');
+      await decisionDrawer.waitFor({ state: 'visible' });
+      await decisionDrawer.getByText(getDictionarySync('en').nidhi.policyRuleOutcomesTitle).waitFor({ state: 'visible' });
+      if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'wp27-decision-details-drawer.png'), animations: 'disabled' });
+      await decisionDrawer.getByRole('button', { name: getDictionarySync('en').nidhi.customerCloseBtn }).click();
+    }
+
+    // Authorized CSV exports for checker
+    const pvExportRes = await customerContext.request.get(`${governanceUrl}?report=POLICY_VERSIONS_REGISTER&asOf=${day}&branchId=${encodeURIComponent(branch.id)}`);
+    assert.equal(pvExportRes.status(), 200);
+    assert.match(await pvExportRes.text(), /versionCode/);
+    const pdExportRes = await customerContext.request.get(`${governanceUrl}?report=POLICY_DECISIONS_REGISTER&asOf=${day}&branchId=${encodeURIComponent(branch.id)}`);
+    assert.equal(pdExportRes.status(), 200);
+    assert.match(await pdExportRes.text(), /decisionRef/);
+
+    // Propose & reject a pending policy version (maker proposes, checker reviews & rejects with recorded reason)
+    const wp27RejectCode = `WP27-REJ-${Date.now()}`;
+    const proposeRejRes = await makerContext.request.post(governanceUrl, {
+      headers: { origin: customerOrigin, 'x-branch-id': branch.id },
+      data: {
+        command: 'proposePolicyVersion',
+        versionCode: wp27RejectCode,
+        legalEntityRef: 'e2e-nidhi-entity',
+        legalRegime: 'NIDHI_RULES_2014',
+        evidenceHash: 'e'.repeat(64),
+        appliesFrom: '2029-01-01',
+        appliesUntil: '2029-12-31',
+        sourceRegister: [{ ruleId: 'N01', url: 'https://www.mca.gov.in/nidhi-rules', section: 'Rule 4' }],
+      },
+    });
+    assert.equal(proposeRejRes.status(), 200, await proposeRejRes.text());
+    await customerPage.reload({ waitUntil: 'networkidle' });
+    await customerPage.locator('#tab-policies').click();
+    const pendingRow = customerPage.getByRole('row').filter({ hasText: wp27RejectCode });
+    await pendingRow.getByRole('button', { name: getDictionarySync('en').nidhi.policyInspectBtn }).click();
+    const pendingDrawer = customerPage.getByRole('dialog');
+    await pendingDrawer.waitFor({ state: 'visible' });
+    const approvePolicyBtn = pendingDrawer.getByRole('button', { name: getDictionarySync('en').nidhi.customerApprovePolicyVersionBtn });
+    assert.equal(await approvePolicyBtn.isDisabled(), true, 'Approve button must stay disabled until review checkbox is ticked');
+    await pendingDrawer.getByPlaceholder(getDictionarySync('en').nidhi.policyRejectReasonLabel).fill('Missing updated Rule 14 reserve annexure.');
+    const [rejRes] = await Promise.all([
+      customerPage.waitForResponse((res) => res.url() === governanceUrl && res.request().method() === 'POST'),
+      pendingDrawer.getByRole('button', { name: getDictionarySync('en').nidhi.policyRejectBtn }).click(),
+    ]);
+    assert.equal(rejRes.status(), 200);
+    await pendingDrawer.getByRole('button', { name: getDictionarySync('en').nidhi.customerCloseBtn }).click();
+    // Unauthorized: maker cannot reject or approve policy version
+    const unauthReject = await makerContext.request.post(governanceUrl, {
+      headers: { origin: customerOrigin, 'x-branch-id': branch.id },
+      data: { command: 'rejectPolicyVersion', versionId: (await proposeRejRes.json()).data.id, reason: 'Maker unauthorized reject attempt' },
+    });
+    assert.equal(unauthReject.status(), 403);
 
     await gotoStable(customerPage, customerOrigin + NIDHI_CUSTOMER_LENDING_PATH + '?branch=' + encodeURIComponent(branch.id));
     await customerPage.getByRole('heading', { name: 'Loan Rescheduling & Schedule History' }).waitFor({ state: 'visible' });
@@ -3194,7 +3320,10 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         const [cookie] = (await hosted.cookies()).filter(({ name }) => name === MEMBER_COOKIE_NAME);
         assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === 'Lax');
         assert.equal((await hosted.request.get(api + '?memberId=wrong-member')).status(), 404);
-        await memberPage.getByText(portalCopy.memberPaymentSettled, { exact: false }).waitFor();
+        await memberPage.getByRole('listitem')
+          .filter({ hasText: digitalReceipt.receiptRef })
+          .filter({ hasText: portalCopy.memberPaymentReversed })
+          .waitFor();
         const loanStatementUrl = api + '?' + new URLSearchParams({ statement: 'loan', accountId: activeLoan.id });
         if (demoMode === 'read_only') {
           assert.equal((await hosted.request.get(loanStatementUrl)).status(), 404);
@@ -3209,12 +3338,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         assert.equal(statementDownload.suggestedFilename(), 'nidhi-account-statement.csv');
         const statementCsv = await readFile(await statementDownload.path(), 'utf8');
         assert.match(statementCsv, /DEMO \/ NOT FOR FINANCIAL USE/);
-        const repayment = await prisma.nidhiCollectionReceipt.findFirstOrThrow({
-          where: { tenantId, appType, branchId: branch.id, memberProfileId: member.id, status: 'POSTED',
-            items: { some: { targetType: 'loan', targetId: activeLoan.id } } },
-          select: { receiptRef: true },
-        });
-        assert.ok(statementCsv.includes(`"${repayment.receiptRef}","COLLECTION",`));
+        assert.ok(statementCsv.includes(`"${digitalReceipt.receiptRef}","COLLECTION","1000.00","REVERSED"`));
         const statementResponse = await hosted.request.get(loanStatementUrl);
         assert.match(statementResponse.headers()['cache-control'], /private, no-store/);
         assert.equal((await hosted.request.get(loanStatementUrl + '&memberId=wrong-member')).status(), 404);

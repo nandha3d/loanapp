@@ -601,4 +601,23 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
     assert.equal(afterRedact.aadharNumber, null);
     assert.equal(afterRedact.pan, null);
   });
+
+  await t.test('AC-DOC-003-02: a newly approved template preserves the previously issued rendering', async () => {
+    const templateCode = 'RECEIPT_V1';
+    const variables = { receiptRef: 'receipt-original', amount: '10000.00' };
+    const original = await renderApprovedDocumentTemplate(makerActor, { templateCode, version: 1, variables });
+    await proposeDocumentTemplate(makerActor, {
+      templateCode, version: 2, channel: 'PDF_RECEIPT', locale: 'en',
+      bodyTemplate: 'Revised receipt {{receiptRef}}. Total {{amount}}.',
+      disclosuresIncluded: true,
+    });
+    await assert.rejects(
+      renderApprovedDocumentTemplate(makerActor, { templateCode, version: 2, variables }),
+      /NIDHI_TEMPLATE_NOT_APPROVED/,
+    );
+    await approveDocumentTemplate(checkerActor, { templateCode, version: 2 });
+    const revised = await renderApprovedDocumentTemplate(makerActor, { templateCode, version: 2, variables });
+    assert.notEqual(revised.contentHash, original.contentHash);
+    assert.deepEqual(await renderApprovedDocumentTemplate(makerActor, { templateCode, version: 1, variables }), original);
+  });
 });

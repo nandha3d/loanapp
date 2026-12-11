@@ -1245,50 +1245,223 @@ export async function listCustomerPolicyDecisions(
       ...(commands && commands.length > 0 ? { command: { in: commands } } : {}),
     },
     orderBy: [{ evaluatedAt: 'desc' }, { id: 'desc' }],
-    take: 60,
+    take: 100,
     select: {
       id: true,
+      actorId: true,
       decisionRef: true,
       command: true,
       subjectRef: true,
       evaluatedAt: true,
       evaluation: true,
-      financialEvent: { select: { id: true } },
+      financialEvent: {
+        select: {
+          id: true,
+          kind: true,
+          sourceRef: true,
+          sequence: true,
+          businessDate: true,
+        },
+      },
     },
   });
 
-  return rows.map((row) => {
-    const evalObj = (row.evaluation ?? {}) as {
-      status?: string;
+  type EvalShape = {
+    status?: string;
+    reason?: string;
+    policyVersionId?: string | null;
+    factsRef?: string | null;
+    rules?: string[];
+    facts?: {
+      ref?: string;
+      policyVersionId?: string;
+      observedAt?: string;
+      validUntil?: string;
+      existingObligation?: boolean;
+      rules?: Record<string, 'PASS' | 'FAIL' | 'UNRESOLVED'>;
+    } | null;
+    customerEvidence?: {
+      evidenceId?: string;
+      evidenceRef?: string;
+      evidenceHash?: string;
       reason?: string;
-      factsRef?: string | null;
-      facts?: { validUntil?: string };
-      customerEvidence?: {
-        receipt?: { requestKey: string; valueDate: string; amount: string };
-        payoutOutcome?: { result: 'UNKNOWN' | 'FAILED'; observedOn: string; evidenceHash: string };
-        bankSplit?: { phase: 'approval' | 'ledger'; bankLineId: string; attemptIds: string[] };
-        correction?: {
-          phase: string; phases: string[]; quoteHash: string; input: NidhiAccrualCorrectionInput;
-        };
-        unclaimed?: {
-          phase: 'claimant' | 'posting'; settlementId: string; businessDate: string;
-          claimantEvidenceHash: string; settlementLineId?: string;
-        };
-        settlement?: Extract<CustomerDecisionTarget, { kind: 'approveSettlement' | 'settlementLiability' | 'maturityPayout' }>;
-        splitReturn?: { eventId: string; businessDate: string; settlementLineId: string };
-        teller?: Extract<CustomerDecisionTarget, { kind: 'dayClose' | 'dayReopen' }>;
+      validUntil?: string;
+      receipt?: { requestKey: string; valueDate: string; amount: string };
+      payoutOutcome?: { result: 'UNKNOWN' | 'FAILED'; observedOn: string; evidenceHash: string };
+      bankSplit?: { phase: 'approval' | 'ledger'; bankLineId: string; attemptIds: string[] };
+      correction?: {
+        phase: string; phases: string[]; quoteHash: string; input: NidhiAccrualCorrectionInput;
       };
+      unclaimed?: {
+        phase: 'claimant' | 'posting'; settlementId: string; businessDate: string;
+        claimantEvidenceHash: string; settlementLineId?: string;
+      };
+      settlement?: Extract<CustomerDecisionTarget, { kind: 'approveSettlement' | 'settlementLiability' | 'maturityPayout' }>;
+      splitReturn?: { eventId: string; businessDate: string; settlementLineId: string };
+      teller?: Extract<CustomerDecisionTarget, { kind: 'dayClose' | 'dayReopen' }>;
     };
+  };
+
+  const parsedEvals = rows.map((row) => (row.evaluation ?? {}) as EvalShape);
+  const policyVersionIds = Array.from(new Set(
+    parsedEvals.flatMap((e) => [e.policyVersionId, e.facts?.policyVersionId].filter((v): v is string => Boolean(v))),
+  ));
+  const actorIds = Array.from(new Set(rows.map((r) => r.actorId).filter(Boolean)));
+  const subjectRefs = Array.from(new Set(rows.map((r) => r.subjectRef).filter(Boolean)));
+  const evidenceRefs = Array.from(new Set(
+    parsedEvals.flatMap((e) => [e.factsRef, e.customerEvidence?.evidenceRef].filter((v): v is string => Boolean(v))),
+  ));
+
+  const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+  const [policyVersions, users, members, deposits, loans, evidenceRows] = await Promise.all([
+    policyVersionIds.length > 0 ? prisma.nidhiPolicyVersion.findMany({
+      where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: { in: policyVersionIds } },
+      select: { id: true, versionCode: true, legalEntityRef: true, legalRegime: true },
+    }) : [],
+    actorIds.length > 0 ? prisma.user.findMany({
+      where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: { in: actorIds } },
+      select: { id: true, username: true },
+    }) : [],
+    subjectRefs.length > 0 ? prisma.nidhiMemberProfile.findMany({
+      where: {
+        ...scope,
+        OR: [{ id: { in: subjectRefs } }, { memberNumber: { in: subjectRefs } }, { customerId: { in: subjectRefs } }],
+      },
+      select: { id: true, memberNumber: true, customerId: true, customer: { select: { name: true } } },
+    }) : [],
+    subjectRefs.length > 0 ? prisma.nidhiDepositAccount.findMany({
+      where: {
+        ...scope,
+        OR: [{ id: { in: subjectRefs } }, { accountNumber: { in: subjectRefs } }],
+      },
+      select: { id: true, accountNumber: true, kind: true },
+    }) : [],
+    subjectRefs.length > 0 ? prisma.loan.findMany({
+      where: {
+        ...scope,
+        OR: [{ id: { in: subjectRefs } }, { loanCode: { in: subjectRefs } }],
+      },
+      select: { id: true, loanCode: true, customer: { select: { name: true } } },
+    }) : [],
+    evidenceRefs.length > 0 ? prisma.nidhiPolicyDecision.findMany({
+      where: { ...scope, decisionRef: { startsWith: 'evidence-' } },
+      orderBy: { evaluatedAt: 'desc' },
+      take: 100,
+      select: { id: true, actorId: true, evaluatedAt: true, evaluation: true },
+    }) : [],
+  ]);
+
+  const evidenceIds = evidenceRows.map((ev) => ev.id);
+  const reviewRefs = evidenceIds.map((id) => evidenceDecisionRef('review', [id]));
+  const evidenceReviews = reviewRefs.length > 0 ? await prisma.nidhiPolicyDecision.findMany({
+    where: { ...scope, decisionRef: { in: reviewRefs } },
+    select: { decisionRef: true, actorId: true, evaluatedAt: true, evaluation: true },
+  }) : [];
+  const reviewerUserIds = Array.from(new Set(evidenceReviews.map((r) => r.actorId).filter(Boolean)));
+  const reviewerUsers = reviewerUserIds.length > 0 ? await prisma.user.findMany({
+    where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: { in: reviewerUserIds } },
+    select: { id: true, username: true },
+  }) : [];
+
+  const versionMap = new Map(policyVersions.map((pv) => [pv.id, pv]));
+  const userMap = new Map([...users, ...reviewerUsers].map((u) => [u.id, u.username]));
+  const reviewByRef = new Map(evidenceReviews.map((r) => [r.decisionRef, r]));
+  const evidenceByRef = new Map<string, {
+    id: string;
+    evidenceRef: string;
+    evidenceHash: string;
+    reason: string;
+    verifiedBy: string | null;
+    verifiedAt: string | null;
+    expiresAt: string | null;
+  }>();
+  for (const ev of evidenceRows) {
+    const parsed = z.object({ customerEvidence: storedEvidence }).safeParse(ev.evaluation);
+    if (!parsed.success) continue;
+    const rev = reviewByRef.get(evidenceDecisionRef('review', [ev.id]));
+    const revParsed = rev
+      ? z.object({ customerEvidence: z.object({ review: z.enum(['VERIFIED', 'REJECTED']) }) }).safeParse(rev.evaluation)
+      : null;
+    evidenceByRef.set(parsed.data.customerEvidence.evidenceRef, {
+      id: ev.id,
+      evidenceRef: parsed.data.customerEvidence.evidenceRef,
+      evidenceHash: parsed.data.customerEvidence.evidenceHash,
+      reason: parsed.data.customerEvidence.reason,
+      verifiedBy: revParsed?.success ? (userMap.get(rev!.actorId) ?? rev!.actorId) : null,
+      verifiedAt: revParsed?.success ? rev!.evaluatedAt.toISOString() : null,
+      expiresAt: parsed.data.customerEvidence.validUntil,
+    });
+  }
+
+  const subjectLookup = new Map<string, { label: string; module: string }>();
+  for (const m of members) {
+    const label = `${m.memberNumber} · ${m.customer.name}`;
+    subjectLookup.set(m.id, { label, module: 'members' });
+    subjectLookup.set(m.memberNumber, { label, module: 'members' });
+    subjectLookup.set(m.customerId, { label, module: 'members' });
+  }
+  for (const d of deposits) {
+    const label = `${d.accountNumber} (${d.kind})`;
+    subjectLookup.set(d.id, { label, module: 'deposits' });
+    subjectLookup.set(d.accountNumber, { label, module: 'deposits' });
+  }
+  for (const l of loans) {
+    const label = `${l.loanCode} · ${l.customer.name}`;
+    subjectLookup.set(l.id, { label, module: 'lending' });
+    subjectLookup.set(l.loanCode, { label, module: 'lending' });
+  }
+
+  const commandModuleFallback = (cmd: string): string | null => {
+    if (['admitMember', 'verifyNominees', 'exitMembership'].includes(cmd)) return 'members';
+    if (['approveShareTerms', 'allotShares', 'transferShares', 'payDividend'].includes(cmd)) return 'shares';
+    if (['approveDepositLimits', 'publishDepositProduct', 'openDeposit', 'acceptDeposit', 'collectFieldDeposit', 'renewDeposit', 'closeDeposit', 'payInterest'].includes(cmd)) return 'deposits';
+    if (['sanctionSecuredLoan', 'fundSecuredLoan', 'recoverLoan'].includes(cmd)) return 'lending';
+    if (['repayLoan', 'collectMixedReceipt'].includes(cmd)) return 'collections';
+    if (['transferBranchCash', 'correctFinancialEvent'].includes(cmd)) return 'accounting';
+    return null;
+  };
+
+  return rows.map((row, idx) => {
+    const evalObj = parsedEvals[idx] ?? {};
+    const linkedVersionId = evalObj.policyVersionId ?? evalObj.facts?.policyVersionId ?? null;
+    const linkedVersion = linkedVersionId ? versionMap.get(linkedVersionId) ?? null : null;
+    const expiresAt = evalObj.facts?.validUntil ?? evalObj.customerEvidence?.validUntil ?? null;
+    const isExpired = Boolean(expiresAt && new Date(expiresAt) <= new Date());
+    const resolvedSubject = subjectLookup.get(row.subjectRef);
+    const evLookupKey = evalObj.factsRef ?? evalObj.customerEvidence?.evidenceRef ?? null;
+    const matchedEvidence = evLookupKey ? evidenceByRef.get(evLookupKey) ?? null : null;
+    const ruleOutcomes = evalObj.facts?.rules ?? {};
+    const evaluatedRules = Array.isArray(evalObj.rules) ? evalObj.rules : Object.keys(ruleOutcomes);
+
     return {
       id: row.id,
       decisionRef: row.decisionRef,
       command: row.command,
       subjectRef: row.subjectRef,
-      status: evalObj.status === 'ALLOW' && evalObj.facts?.validUntil &&
-        new Date(evalObj.facts.validUntil) <= new Date() ? 'EXPIRED' : evalObj.status ?? 'UNKNOWN',
+      subjectLabel: resolvedSubject?.label ?? row.subjectRef,
+      subjectModule: resolvedSubject?.module ?? commandModuleFallback(row.command),
+      status: evalObj.status === 'ALLOW' && isExpired ? 'EXPIRED' : evalObj.status ?? 'UNKNOWN',
       reason: evalObj.reason ?? null,
       factsRef: evalObj.factsRef ?? null,
+      policyVersionId: linkedVersionId,
+      policyVersionCode: linkedVersion?.versionCode ?? null,
+      legalEntityRef: linkedVersion?.legalEntityRef ?? null,
+      legalRegime: linkedVersion?.legalRegime ?? null,
+      ruleOutcomes,
+      evaluatedRules,
+      maker: userMap.get(row.actorId) ?? null,
+      checker: matchedEvidence?.verifiedBy ?? null,
+      verifiedEvidence: matchedEvidence,
+      expiresAt,
+      isExpired,
       consumed: Boolean(row.financialEvent),
+      financialEvent: row.financialEvent ? {
+        id: row.financialEvent.id,
+        kind: row.financialEvent.kind,
+        sourceRef: row.financialEvent.sourceRef,
+        sequence: row.financialEvent.sequence,
+        businessDate: row.financialEvent.businessDate.toISOString().slice(0, 10),
+      } : null,
       evaluatedAt: row.evaluatedAt.toISOString(),
       receipt: evalObj.customerEvidence?.receipt ?? null,
       payoutOutcome: evalObj.customerEvidence?.payoutOutcome ?? null,

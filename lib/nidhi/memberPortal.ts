@@ -216,7 +216,7 @@ export async function submitMemberGrievanceWithEvidence(
   evidence?: { content: Buffer; mimeType: string },
 ) {
   const parsed = memberGrievanceSchema.parse(input);
-  const prepared = evidence ? prepareEncryptedEvidence(evidence.content, evidence.mimeType) : null;
+  const prepared = evidence ? await prepareEncryptedEvidence(evidence.content, evidence.mimeType) : null;
   const member = await prisma.nidhiMemberProfile.findFirst({
     where: { ...activePortalMemberScope(tenantId), id: memberProfileId },
     select: { id: true, branchId: true },

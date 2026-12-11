@@ -34,17 +34,17 @@ export function proposeNidhiNominees(
   return storeNomineeRevision(actor, memberProfileId, input);
 }
 
-export function proposeNidhiNomineesWithProof(
+export async function proposeNidhiNomineesWithProof(
   actor: NidhiPolicyActor, input: z.input<typeof nomineeProofProposalSchema>, content: Buffer, mimeType: string,
 ) {
   const { memberProfileId, ...revision } = nomineeProofProposalSchema.parse(input);
-  const proof = prepareNomineeProof(content, mimeType);
+  const proof = await prepareNomineeProof(content, mimeType);
   return storeNomineeRevision(actor, memberProfileId, { ...revision, evidenceHash: proof.checksumSha256 }, proof);
 }
 
 function storeNomineeRevision(
   actor: NidhiPolicyActor, memberProfileId: string, input: z.input<typeof revisionSchema>,
-  proof?: ReturnType<typeof prepareNomineeProof>,
+  proof?: Awaited<ReturnType<typeof prepareNomineeProof>>,
 ) {
   const { tenantId, appType, branchId, userId: makerId } = actor;
   const { revision, effectiveFrom, evidenceHash, nominees } = revisionSchema.parse(input);
