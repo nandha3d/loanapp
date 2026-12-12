@@ -16,6 +16,10 @@ import {
   computeSyntheticFixtureDigest,
   isRepeatedHexPlaceholder,
 } from '../lib/nidhi/syntheticFixtureRepair';
+import {
+  isLegacyKycMissingEvidence,
+  validateKycDocumentFormat,
+} from '../lib/nidhi/membership/kycRules';
 import { summarizeWorkflowChecks, type WorkflowComplianceCheck } from '../lib/nidhi/workflowCompliance';
 import { canonicalJsonHash } from '../lib/nidhi/workflowOrchestrator';
 import { SCOPED_MODELS } from '../lib/scope';
@@ -167,4 +171,28 @@ test('WP28: all 6 locales define WP28 workflow and compliance keys', () => {
       assert.ok(typeof loc.nidhi[key] === 'string' && loc.nidhi[key].length > 0, `Missing ${key}`);
     }
   }
+});
+
+test('KYC: rejects arbitrary document numbers, expired documents, and flags legacy missing evidence', () => {
+  assert.throws(
+    () => validateKycDocumentFormat({ documentType: 'PAN', documentNumber: '1234' }),
+    /NIDHI_KYC_DOC_FORMAT_INVALID/,
+  );
+  assert.throws(
+    () => validateKycDocumentFormat({ documentType: 'AADHAAR', documentNumber: 'ABC' }),
+    /NIDHI_KYC_DOC_FORMAT_INVALID/,
+  );
+  assert.throws(
+    () => validateKycDocumentFormat({
+      documentType: 'PASSPORT',
+      documentNumber: 'A1234567',
+      expiryDate: '2020-01-01',
+      asOfDate: '2026-12-12',
+    }),
+    /NIDHI_KYC_DOC_EXPIRED/,
+  );
+  const pan = validateKycDocumentFormat({ documentType: 'PAN', documentNumber: 'abcde1234f' });
+  assert.equal(pan.normalizedNumber, 'ABCDE1234F');
+  assert.equal(isLegacyKycMissingEvidence('verified', 0), true);
+  assert.equal(isLegacyKycMissingEvidence('verified', 1), false);
 });

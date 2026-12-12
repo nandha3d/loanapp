@@ -209,7 +209,7 @@ export default function CustomerMembersClient({
       if (!res.ok) throw new Error(proof ? copy.customerNomineeProofUploadFailed : json?.error || copy.readError);
       onSuccess?.(json?.data);
       if (payload.command !== 'getMemberDetail') {
-        setNotice({ error: false, message: copy.dividendSaved });
+        setNotice({ error: false, message: copy.customerReviewSaved });
         router.refresh();
       }
     } catch (err) {
@@ -485,11 +485,13 @@ export default function CustomerMembersClient({
       {activeTab === 'candidates' && (
         <CustomerMembersKycPanel
           copy={copy}
+          activeBranchId={activeBranchId}
           businessDate={businessDate}
           reviewerRole={reviewerRole}
           busy={busy || !ready}
           candidateCustomers={candidateCustomers}
           sendMemberCommand={sendMemberCommand}
+          onContinueMembership={() => setNewMemberOpen(true)}
         />
       )}
 
