@@ -68,6 +68,10 @@ const commandSchema = z.discriminatedUnion('command', [
     aadharLast4: z.string().trim().regex(/^\d{4}$/).optional(),
     dateOfBirth: z.iso.date(),
     applicantType: z.string().trim().min(2).max(40),
+    address: z.string().trim().max(255).optional(),
+    city: z.string().trim().max(100).optional(),
+    state: z.string().trim().max(100).optional(),
+    pincode: z.string().trim().max(12).optional(),
   }).strict(),
   z.object({
     command: z.literal('screenMemberDuplicates'),
@@ -86,7 +90,7 @@ const commandSchema = z.discriminatedUnion('command', [
     documentType: z.string().trim().min(2).max(40),
     documentNumber: z.string().trim().min(4).max(40),
     expiryDate: z.iso.date().optional(),
-    status: z.enum(['verified', 'rejected']),
+    status: z.enum(['verified', 'returned', 'rejected']),
     remarks: z.string().trim().min(3).max(300),
   }).strict(),
 ]);
@@ -368,6 +372,7 @@ export async function POST(request: Request) {
     return withNoStore(ok({ id: exit.id, status: exit.status }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_MEMBER_COMMAND_FAILED';
-    return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
+    const status = code === 'NIDHI_SELF_APPROVAL_PROHIBITED' ? 403 : code.startsWith('NIDHI_') ? 400 : 500;
+    return withNoStore(fail(code, status));
   }
 }

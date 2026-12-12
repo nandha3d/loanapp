@@ -1,13 +1,32 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { InlineNotice, StatusBadge } from '@/components/nidhi/ui';
+import EvidenceUploader, { type UploadedWorkflowArtifact } from '@/components/nidhi/workflow/EvidenceUploader';
 import type { en } from '@/i18n/en';
+import { NIDHI_CUSTOMER_MEMBERS_API_PATH } from '@/lib/nidhi/edition';
+
+type KycEvidenceItem = {
+  id: string;
+  revision: string;
+  mimeType: string;
+  sizeBytes: number;
+  checksumSha256: string;
+  createdAt: string;
+};
 
 type CandidateCustomer = {
   id: string;
   customerCode: string;
   name: string;
   kycStatus: string;
+  panMasked?: string | null;
+  aadharMasked?: string | null;
+  dateOfBirth?: string | null;
+  address?: string | null;
+  kycEvidenceCount?: number;
+  kycNeedsEvidenceReview?: boolean;
+  kycEvidenceItems?: KycEvidenceItem[];
 };
 
 type DuplicateCandidate = {
@@ -23,28 +42,40 @@ type DuplicateCandidate = {
 
 export default function CustomerMembersKycPanel({
   copy,
+  activeBranchId,
   businessDate,
   reviewerRole,
   busy,
   candidateCustomers,
   sendMemberCommand,
+  onContinueMembership,
 }: {
   copy: typeof en.nidhi;
+  activeBranchId: string;
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
   busy: boolean;
   candidateCustomers: CandidateCustomer[];
   sendMemberCommand: (payload: Record<string, unknown>, onSuccess?: (data: unknown) => void) => Promise<void>;
+  onContinueMembership?: (customerId: string) => void;
 }) {
   const [dupResult, setDupResult] = useState<{ customerId: string; candidates: DuplicateCandidate[] } | null>(null);
-  const [selectedDupCustId, setSelectedDupCustId] = useState(candidateCustomers[0]?.id ?? '');
+  const [selectedCustId, setSelectedCustId] = useState(candidateCustomers[0]?.id ?? '');
+  const [uploadedArtifacts, setUploadedArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
+
+  const selectedCandidate = candidateCustomers.find((c) => c.id === selectedCustId) ?? candidateCustomers[0] ?? null;
+  const effectiveEvidenceCount = (selectedCandidate?.kycEvidenceCount ?? 0) + uploadedArtifacts.length;
 
   function handleCreateCandidate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
-    const pan = String(fd.get('pan') ?? '').trim();
+    const pan = String(fd.get('pan') ?? '').trim().toUpperCase();
     const aadharLast4 = String(fd.get('aadharLast4') ?? '').trim();
+    const address = String(fd.get('address') ?? '').trim();
+    const city = String(fd.get('city') ?? '').trim();
+    const state = String(fd.get('state') ?? '').trim();
+    const pincode = String(fd.get('pincode') ?? '').trim();
     void sendMemberCommand(
       {
         command: 'createCandidateCustomer',
@@ -54,8 +85,16 @@ export default function CustomerMembersKycPanel({
         ...(aadharLast4 ? { aadharLast4 } : {}),
         dateOfBirth: String(fd.get('dateOfBirth') ?? ''),
         applicantType: String(fd.get('applicantType') ?? 'individual'),
+        ...(address ? { address } : {}),
+        ...(city ? { city } : {}),
+        ...(state ? { state } : {}),
+        ...(pincode ? { pincode } : {}),
       },
-      () => form.reset(),
+      (created) => {
+        form.reset();
+        const createdId = (created as { id?: string } | undefined)?.id;
+        if (createdId) setSelectedCustId(createdId);
+      },
     );
   }
 
@@ -80,44 +119,88 @@ export default function CustomerMembersKycPanel({
 
   return (
     <div className="workspace-stack">
+      <div className="workspace-panel" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        <StatusBadge status={candidateCustomers.length > 0 ? 'APPROVED' : 'PENDING'} label="1. Candidate & Address" />
+        <StatusBadge status={effectiveEvidenceCount > 0 ? 'APPROVED' : 'PENDING'} label="2. KYC Document Upload" />
+        <StatusBadge status={dupResult ? 'APPROVED' : 'PENDING'} label="3. Duplicate Screen" />
+        <StatusBadge
+          status={selectedCandidate?.kycStatus === 'verified' ? 'APPROVED' : 'PENDING'}
+          label="4. Independent KYC Review"
+        />
+        <StatusBadge status="PENDING" label="5. Membership Application" />
+      </div>
+
       <div className="workspace-grid-2">
         <section className="card workspace-panel" aria-labelledby="mem-candidate-create-title">
           <div className="card-header">
             <h2 id="mem-candidate-create-title">{copy.customerCreateCandidateBtn}</h2>
           </div>
           {reviewerRole === 'maker' ? (
-            <form className="workspace-form-grid" onSubmit={handleCreateCandidate}>
-              <label className="workspace-field">
-                <span>{copy.fullNameLabel}</span>
-                <input name="name" className="form-control" minLength={2} maxLength={120} required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.phoneLabel}</span>
-                <input name="phone" className="form-control" pattern="[0-9]{10,15}" required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerApplicantTypeLabel}</span>
-                <select name="applicantType" className="form-control" defaultValue="individual">
-                  <option value="individual">individual</option>
-                  <option value="corporate">corporate (blocked)</option>
-                </select>
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerDobLabel}</span>
-                <input name="dateOfBirth" type="date" className="form-control" max={businessDate} required />
-              </label>
-              <label className="workspace-field">
-                <span>PAN</span>
-                <input name="pan" className="form-control" maxLength={16} />
-              </label>
-              <label className="workspace-field">
-                <span>Aadhaar Last 4</span>
-                <input name="aadharLast4" className="form-control" pattern="[0-9]{4}" maxLength={4} />
-              </label>
-              <div className="workspace-form-actions">
-                <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerCreateCandidateBtn}</button>
-              </div>
-            </form>
+            <div className="workspace-stack">
+              <form className="workspace-form-grid" onSubmit={handleCreateCandidate}>
+                <label className="workspace-field">
+                  <span>{copy.fullNameLabel}</span>
+                  <input name="name" className="form-control" minLength={2} maxLength={120} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.phoneLabel}</span>
+                  <input name="phone" className="form-control" pattern="[0-9]{10,15}" required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerApplicantTypeLabel}</span>
+                  <select name="applicantType" className="form-control" defaultValue="individual">
+                    <option value="individual">individual</option>
+                    <option value="corporate">corporate (blocked)</option>
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerDobLabel}</span>
+                  <input name="dateOfBirth" type="date" className="form-control" max={businessDate} required />
+                </label>
+                <label className="workspace-field">
+                  <span>PAN</span>
+                  <input name="pan" className="form-control" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" maxLength={10} />
+                </label>
+                <label className="workspace-field">
+                  <span>Aadhaar Last 4</span>
+                  <input name="aadharLast4" className="form-control" pattern="[0-9]{4}" maxLength={4} />
+                </label>
+                <label className="workspace-field workspace-field--full">
+                  <span>Address</span>
+                  <input name="address" className="form-control" maxLength={255} />
+                </label>
+                <label className="workspace-field">
+                  <span>City</span>
+                  <input name="city" className="form-control" maxLength={100} />
+                </label>
+                <label className="workspace-field">
+                  <span>State</span>
+                  <input name="state" className="form-control" maxLength={100} />
+                </label>
+                <label className="workspace-field">
+                  <span>Pincode</span>
+                  <input name="pincode" className="form-control" pattern="[0-9]{6}" maxLength={6} />
+                </label>
+                <div className="workspace-form-actions">
+                  <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerCreateCandidateBtn}</button>
+                </div>
+              </form>
+
+              {selectedCandidate && (
+                <div className="workspace-panel" style={{ display: 'grid', gap: '0.5rem' }}>
+                  <strong>{copy.wp28UploadEvidenceLabel} ({selectedCandidate.name})</strong>
+                  <EvidenceUploader
+                    copy={copy}
+                    activeBranchId={activeBranchId}
+                    category="KYC"
+                    subjectRef={selectedCandidate.id}
+                    disabled={busy}
+                    artifacts={uploadedArtifacts}
+                    onUploaded={(art) => setUploadedArtifacts((prev) => [...prev, art])}
+                  />
+                </div>
+              )}
+            </div>
           ) : (
             <p className="workspace-muted">{copy.customerMakerRequiredNote}</p>
           )}
@@ -127,41 +210,114 @@ export default function CustomerMembersKycPanel({
           <div className="card-header">
             <h2 id="mem-kyc-review-title">{copy.kycVerified}</h2>
           </div>
-          {reviewerRole === 'checker' && candidateCustomers.length > 0 ? (
-            <form className="workspace-form-grid" onSubmit={handleKycReview}>
-              <label className="workspace-field">
-                <span>{copy.customerSelectCustomerLabel}</span>
-                <select name="customerId" className="form-control" required defaultValue={candidateCustomers[0]?.id ?? ''}>
-                  {candidateCustomers.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name} ({c.customerCode}) &middot; {c.kycStatus}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerDocTypeLabel}</span>
-                <input name="documentType" className="form-control" defaultValue="PAN_AADHAAR" minLength={2} maxLength={40} required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerDocNumberLabel}</span>
-                <input name="documentNumber" className="form-control" minLength={4} maxLength={40} required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.statusLabel}</span>
-                <select name="status" className="form-control" defaultValue="verified">
-                  <option value="verified">{copy.customerVerifyKycBtn}</option>
-                  <option value="rejected">{copy.customerRejectKycBtn}</option>
-                </select>
-              </label>
-              <label className="workspace-field workspace-field--full">
-                <span>{copy.remarksLabel}</span>
-                <input name="remarks" className="form-control" minLength={3} maxLength={300} required />
-              </label>
-              <div className="workspace-form-actions">
-                <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerVerifyKycBtn}</button>
-              </div>
-            </form>
+          {candidateCustomers.length === 0 ? (
+            <p className="workspace-muted">{copy.customerNoCandidateCustomers}</p>
+          ) : reviewerRole === 'checker' ? (
+            <div className="workspace-stack">
+              {selectedCandidate && (
+                <div className="workspace-panel" style={{ display: 'grid', gap: '0.35rem' }}>
+                  <div><strong>{selectedCandidate.name}</strong> ({selectedCandidate.customerCode})</div>
+                  <div className="workspace-cell-secondary">
+                    PAN: {selectedCandidate.panMasked ?? '-'} &middot; Aadhaar: {selectedCandidate.aadharMasked ?? '-'} &middot; DOB: {selectedCandidate.dateOfBirth ?? '-'}
+                  </div>
+                  {selectedCandidate.address && (
+                    <div className="workspace-cell-secondary">{selectedCandidate.address}</div>
+                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <StatusBadge
+                      status={effectiveEvidenceCount > 0 ? 'APPROVED' : 'PENDING'}
+                      label={`${effectiveEvidenceCount} KYC file(s)`}
+                    />
+                    {(selectedCandidate.kycEvidenceItems ?? []).map((ev) => (
+                      <a
+                        key={ev.id}
+                        href={`${NIDHI_CUSTOMER_MEMBERS_API_PATH}?evidenceCategory=KYC&subjectRef=${encodeURIComponent(selectedCandidate.id)}&revision=${encodeURIComponent(ev.revision)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-secondary btn-sm"
+                      >
+                        {ev.mimeType} ({Math.ceil(ev.sizeBytes / 1024)} KB)
+                      </a>
+                    ))}
+                  </div>
+                  {effectiveEvidenceCount === 0 && (
+                    <InlineNotice tone="danger" message="Maker must upload KYC supporting document before verification." />
+                  )}
+                </div>
+              )}
+
+              <form className="workspace-form-grid" onSubmit={handleKycReview}>
+                <label className="workspace-field">
+                  <span>{copy.customerSelectCustomerLabel}</span>
+                  <select
+                    name="customerId"
+                    className="form-control"
+                    required
+                    value={selectedCustId}
+                    onChange={(e) => setSelectedCustId(e.target.value)}
+                  >
+                    {candidateCustomers.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name} ({c.customerCode}) &middot; {c.kycStatus}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerDocTypeLabel}</span>
+                  <select name="documentType" className="form-control" defaultValue="PAN">
+                    <option value="PAN">PAN</option>
+                    <option value="AADHAAR">AADHAAR</option>
+                    <option value="PASSPORT">PASSPORT</option>
+                    <option value="DRIVING_LICENSE">DRIVING_LICENSE</option>
+                    <option value="VOTER_ID">VOTER_ID</option>
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerDocNumberLabel}</span>
+                  <input name="documentNumber" className="form-control" minLength={4} maxLength={40} required />
+                </label>
+                <label className="workspace-field">
+                  <span>Expiry Date (if applicable)</span>
+                  <input name="expiryDate" type="date" className="form-control" />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.statusLabel}</span>
+                  <select name="status" className="form-control" defaultValue="verified">
+                    <option value="verified">{copy.customerVerifyKycBtn}</option>
+                    <option value="returned">{copy.wp28ReturnToMakerBtn}</option>
+                    <option value="rejected">{copy.customerRejectKycBtn}</option>
+                  </select>
+                </label>
+                <label className="workspace-field workspace-field--full">
+                  <span>{copy.remarksLabel}</span>
+                  <input name="remarks" className="form-control" minLength={3} maxLength={300} required />
+                </label>
+                <div className="workspace-form-actions">
+                  <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerVerifyKycBtn}</button>
+                  {selectedCandidate?.kycStatus === 'verified' && !selectedCandidate.kycNeedsEvidenceReview && onContinueMembership && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => onContinueMembership(selectedCandidate.id)}
+                    >
+                      Continue Membership &rarr;
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
           ) : (
-            <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
+            <div className="workspace-stack">
+              <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
+              {selectedCandidate?.kycStatus === 'verified' && !selectedCandidate.kycNeedsEvidenceReview && onContinueMembership && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => onContinueMembership(selectedCandidate.id)}
+                >
+                  Continue Membership &rarr;
+                </button>
+              )}
+            </div>
           )}
         </section>
       </div>
@@ -172,7 +328,7 @@ export default function CustomerMembersKycPanel({
         </div>
         {candidateCustomers.length > 0 && (
           <div className="workspace-inline-form">
-            <select className="form-control" value={selectedDupCustId} onChange={(e) => setSelectedDupCustId(e.target.value)}>
+            <select className="form-control" value={selectedCustId} onChange={(e) => setSelectedCustId(e.target.value)}>
               {candidateCustomers.map((c) => (
                 <option key={c.id} value={c.id}>{c.name} ({c.customerCode})</option>
               ))}
@@ -180,10 +336,10 @@ export default function CustomerMembersKycPanel({
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={busy || !selectedDupCustId}
+              disabled={busy || !selectedCustId}
               onClick={() =>
                 void sendMemberCommand(
-                  { command: 'screenMemberDuplicates', customerId: selectedDupCustId },
+                  { command: 'screenMemberDuplicates', customerId: selectedCustId },
                   (val) => setDupResult(val as { customerId: string; candidates: DuplicateCandidate[] }),
                 )
               }

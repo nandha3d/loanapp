@@ -5,6 +5,7 @@ import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/
 import { effectiveAccrualsByCutoff } from '@/lib/nidhi/deposits/accrual';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { findMemberDuplicateCandidates } from '@/lib/nidhi/membership/duplicateMatch';
+import { isLegacyKycMissingEvidence, validateKycDocumentFormat } from '@/lib/nidhi/membership/kycRules';
 
 export type CustomerScopeActor = {
   tenantId: string;
@@ -91,14 +92,19 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
         customerCode: true,
         name: true,
         kycStatus: true,
+        pan: true,
+        aadharNumber: true,
+        aadhaarDob: true,
+        address: true,
       },
     }),
   ]);
 
   const memberIds = members.map((m) => m.id);
   const customerIds = members.map((m) => m.customer.id);
+  const allKycCustomerIds = Array.from(new Set([...customerIds, ...candidateCustomers.map((c) => c.id)]));
 
-  const [shareTotals, transfersIn, transfersOut, loanCounts, policyDecisions, nominees] = await Promise.all([
+  const [shareTotals, transfersIn, transfersOut, loanCounts, policyDecisions, nominees, kycEvidenceRows] = await Promise.all([
     memberIds.length > 0
       ? prisma.nidhiShareTransaction.groupBy({
           by: ['memberProfileId'],
@@ -154,7 +160,30 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
           },
         })
       : Promise.resolve([]),
+    allKycCustomerIds.length > 0
+      ? prisma.nidhiEncryptedEvidence.findMany({
+          where: { ...scope, category: 'KYC', subjectRef: { in: allKycCustomerIds } },
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            subjectRef: true,
+            revision: true,
+            mimeType: true,
+            sizeBytes: true,
+            checksumSha256: true,
+            uploadedById: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const kycEvidenceByCustomer = new Map<string, typeof kycEvidenceRows>();
+  for (const ev of kycEvidenceRows) {
+    const list = kycEvidenceByCustomer.get(ev.subjectRef) ?? [];
+    list.push(ev);
+    kycEvidenceByCustomer.set(ev.subjectRef, list);
+  }
 
   const shareMap = new Map<string, number>();
   for (const s of shareTotals) shareMap.set(s.memberProfileId, s._sum.shareCount ?? 0);
@@ -172,7 +201,6 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
           minimumAge: shareTerms.minimumAge,
         }
       : null,
-    candidateCustomers,
     policyDecisions,
     nominees: nominees.map((n) => ({
       id: n.id,
@@ -185,22 +213,50 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
       effectiveFrom: n.effectiveFrom.toISOString().slice(0, 10),
       verified: Boolean(n.verifiedAt),
     })),
-    members: members.map((m) => ({
-      id: m.id,
-      memberNumber: m.memberNumber,
-      membershipStatus: m.membershipStatus,
-      dateOfBirth: m.dateOfBirth.toISOString().slice(0, 10),
-      joinedAt: m.joinedAt ? m.joinedAt.toISOString().slice(0, 10) : null,
-      customerId: m.customer.id,
-      customerCode: m.customer.customerCode,
-      name: m.customer.name,
-      maskedPhone: maskTail(m.customer.phone, 4),
-      kycStatus: m.customer.kycStatus,
-      nomineeCount: m._count.nominees,
-      depositCount: m._count.deposits,
-      loanCount: loanMap.get(m.customer.id) ?? 0,
-      shareCount: shareMap.get(m.id) ?? 0,
-    })),
+    members: members.map((m) => {
+      const evList = kycEvidenceByCustomer.get(m.customer.id) ?? [];
+      return {
+        id: m.id,
+        memberNumber: m.memberNumber,
+        membershipStatus: m.membershipStatus,
+        dateOfBirth: m.dateOfBirth.toISOString().slice(0, 10),
+        joinedAt: m.joinedAt ? m.joinedAt.toISOString().slice(0, 10) : null,
+        customerId: m.customer.id,
+        customerCode: m.customer.customerCode,
+        name: m.customer.name,
+        maskedPhone: maskTail(m.customer.phone, 4),
+        kycStatus: m.customer.kycStatus,
+        kycEvidenceCount: evList.length,
+        kycNeedsEvidenceReview: isLegacyKycMissingEvidence(m.customer.kycStatus, evList.length),
+        nomineeCount: m._count.nominees,
+        depositCount: m._count.deposits,
+        loanCount: loanMap.get(m.customer.id) ?? 0,
+        shareCount: shareMap.get(m.id) ?? 0,
+      };
+    }),
+    candidateCustomers: candidateCustomers.map((c) => {
+      const evList = kycEvidenceByCustomer.get(c.id) ?? [];
+      return {
+        id: c.id,
+        customerCode: c.customerCode,
+        name: c.name,
+        kycStatus: c.kycStatus,
+        panMasked: c.pan ? maskTail(c.pan, 4) : null,
+        aadharMasked: c.aadharNumber ? maskTail(c.aadharNumber, 4) : null,
+        dateOfBirth: c.aadhaarDob ?? null,
+        address: c.address ?? null,
+        kycEvidenceCount: evList.length,
+        kycNeedsEvidenceReview: isLegacyKycMissingEvidence(c.kycStatus, evList.length),
+        kycEvidenceItems: evList.map((e) => ({
+          id: e.id,
+          revision: e.revision,
+          mimeType: e.mimeType,
+          sizeBytes: e.sizeBytes,
+          checksumSha256: e.checksumSha256,
+          createdAt: e.createdAt.toISOString(),
+        })),
+      };
+    }),
   };
 }
 
@@ -349,6 +405,10 @@ export async function createNidhiCandidateCustomer(
     aadharLast4?: string;
     dateOfBirth: string;
     applicantType: string;
+    address?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
   },
 ) {
   if (input.applicantType !== 'individual') {
@@ -356,7 +416,15 @@ export async function createNidhiCandidateCustomer(
   }
   const customerCode = `CIF-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 900 + 100)}`;
   const panClean = input.pan?.trim().toUpperCase() || null;
+  if (panClean) {
+    validateKycDocumentFormat({ documentType: 'PAN', documentNumber: panClean });
+  }
   const aadharClean = input.aadharLast4?.trim() ? `XXXX-XXXX-${input.aadharLast4.trim().slice(-4)}` : null;
+
+  const fullAddress = [input.address, input.city, input.state, input.pincode]
+    .map((s) => s?.trim())
+    .filter(Boolean)
+    .join(', ') || null;
 
   return prisma.$transaction(async (tx) => {
     const created = await tx.customer.create({
@@ -370,6 +438,7 @@ export async function createNidhiCandidateCustomer(
         pan: panClean,
         aadharNumber: aadharClean,
         aadhaarDob: input.dateOfBirth,
+        address: fullAddress,
         kycStatus: 'pending',
         status: 'active',
       },
@@ -491,15 +560,47 @@ export async function reviewMemberKyc(
     documentType: string;
     documentNumber: string;
     expiryDate?: string;
-    status: 'verified' | 'rejected';
+    status: 'verified' | 'returned' | 'rejected';
     remarks: string;
   },
 ) {
-  const customer = await prisma.customer.findFirst({
-    where: { id: input.customerId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, deletedAt: null },
-    select: { id: true, kycStatus: true },
-  });
+  const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+  const [customer, kycEvidence] = await Promise.all([
+    prisma.customer.findFirst({
+      where: { id: input.customerId, ...scope, deletedAt: null },
+      select: { id: true, kycStatus: true, pan: true, aadharNumber: true },
+    }),
+    prisma.nidhiEncryptedEvidence.findMany({
+      where: { ...scope, category: 'KYC', subjectRef: input.customerId },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, uploadedById: true, checksumSha256: true },
+    }),
+  ]);
   if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND');
+
+  if (input.status === 'verified') {
+    if (kycEvidence.length === 0) {
+      throw new Error('NIDHI_KYC_EVIDENCE_REQUIRED');
+    }
+    if (kycEvidence.some((e) => e.uploadedById === actor.userId)) {
+      throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    }
+    const { normalizedType, normalizedNumber } = validateKycDocumentFormat({
+      documentType: input.documentType,
+      documentNumber: input.documentNumber,
+      expiryDate: input.expiryDate,
+    });
+    if (normalizedType === 'PAN' && customer.pan && customer.pan.toUpperCase() !== normalizedNumber) {
+      throw new Error('NIDHI_KYC_DOC_MISMATCH');
+    }
+    if (
+      (normalizedType === 'AADHAAR' || normalizedType === 'AADHAAR_LAST4') &&
+      customer.aadharNumber &&
+      customer.aadharNumber.slice(-4) !== normalizedNumber.slice(-4)
+    ) {
+      throw new Error('NIDHI_KYC_DOC_MISMATCH');
+    }
+  }
 
   const maskedDoc = maskTail(input.documentNumber, 4);
   const now = new Date();
@@ -509,14 +610,14 @@ export async function reviewMemberKyc(
       data: input.status === 'verified'
         ? {
             kycStatus: 'verified',
-            kycMethod: input.documentType.trim(),
+            kycMethod: input.documentType.trim().toUpperCase(),
             kycVerifiedAt: now,
             kycVerifiedById: actor.userId,
             kycRejectedReason: null,
           }
         : {
-            kycStatus: 'rejected',
-            kycMethod: input.documentType.trim(),
+            kycStatus: input.status,
+            kycMethod: input.documentType.trim().toUpperCase(),
             kycVerifiedAt: null,
             kycVerifiedById: null,
             kycRejectedReason: input.remarks.trim(),
@@ -531,9 +632,10 @@ export async function reviewMemberKyc(
         entityId: customer.id,
         oldValue: customer.kycStatus,
         newValue: JSON.stringify({
-          documentType: input.documentType.trim(),
+          documentType: input.documentType.trim().toUpperCase(),
           maskedDoc,
           expiryDate: input.expiryDate ?? null,
+          evidenceIds: kycEvidence.map((e) => e.id),
           remarks: input.remarks.trim(),
           reviewerId: actor.userId,
         }),
