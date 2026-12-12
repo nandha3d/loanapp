@@ -176,7 +176,7 @@ export default function EmbeddedComplianceSubmitter({
     setBusy(true);
     setNotice(null);
     try {
-      const subjectLabel = `${title} · ${preview?.intent.subjectRef ?? targetKind}`;
+      const subjectLabel = [title, memberName || businessRef].filter(Boolean).join(' · ').slice(0, 191);
       const res = await fetch(NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-branch-id': activeBranchId },
@@ -242,7 +242,7 @@ export default function EmbeddedComplianceSubmitter({
               copy={copy}
               activeBranchId={activeBranchId}
               category={inferCategory(targetKind)}
-              subjectRef={preview?.intent.subjectRef ?? targetKind}
+              subjectRef={preview?.intent.subjectRef ?? String(target?.memberProfileId ?? 'draft-evidence')}
               requestId={activeRequest?.id}
               disabled={busy || !target}
               artifacts={artifacts}

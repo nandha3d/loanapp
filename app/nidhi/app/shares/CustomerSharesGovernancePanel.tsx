@@ -1,5 +1,7 @@
 'use client';
 
+import { formRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useState } from 'react';
 import { StatusBadge } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
@@ -243,7 +245,7 @@ export default function CustomerSharesGovernancePanel({
                 memberProfileId: String(fd.get('memberProfileId') ?? ''),
                 ...(mode === 'TRANSMISSION' && toMemberId ? { toMemberId } : {}),
                 shares: Number(fd.get('shares') ?? 1),
-                requestKey: String(fd.get('requestKey') ?? '').trim(),
+                requestKey: formRequestKey(e.currentTarget),
                 businessDate: String(fd.get('businessDate') ?? businessDate),
                 legalApprovalRef: String(fd.get('legalApprovalRef') ?? '').trim(),
                 reason: String(fd.get('reason') ?? '').trim(),
@@ -288,10 +290,6 @@ export default function CustomerSharesGovernancePanel({
             <label className="workspace-field">
               <span>{copy.shares}</span>
               <input name="shares" type="number" min={1} className="form-control" required />
-            </label>
-            <label className="workspace-field">
-              <span>{copy.opsRequestRef}</span>
-              <input name="requestKey" className="form-control" required />
             </label>
             <label className="workspace-field">
               <span>{copy.opsValueDate}</span>

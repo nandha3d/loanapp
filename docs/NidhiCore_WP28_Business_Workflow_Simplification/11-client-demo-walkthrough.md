@@ -4,6 +4,14 @@ Use only approved named sandbox accounts and synthetic data on `DEPLOYMENT_EDITI
 
 > **What changed in WP28 Corrective:** Ordinary staff never copy or select policy `decisionId` values, compute or paste SHA-256 `evidenceHash` strings, select internal rule codes (`N01`–`N13` codes), or click a separate **"Finalize Compliance & Unlock Action"** button. Compliance checks (`N01`–`N13` explained in plain language across all 6 locales) run automatically on the business screen, supporting evidence is uploaded directly inside the form (`EvidenceUploader`), and Checker review in **Approvals & Exceptions** automatically prepares the authorized canonical action.
 
+### Finding and completing work
+
+In **Approvals & Exceptions**, search by member name or business reference. Search covers every page in the current branch. Use **Previous** and **Next** to move through results. **Returned to Me** contains requests you made. Read the return reason before correcting the request.
+
+The workspace generates request keys. Enter business details and attach the supporting file. For a fixed deposit, wait for opening approval, then select the matching bank line and fund the account after funding authorization. For a recurring deposit, the checker uses the approved installment details. If more than one authorization matches, resolve the ambiguity before posting.
+
+In **Compliance & Reports**, open **Policies**, inspect the decision, and press Escape to return to the same control. Authorized reviewers can expand technical details to check references.
+
 | Step | Account | Screen & Action | Expected Result |
 |---|---|---|---|
 | 1 | Admin | **Company & Staff (`/nidhi/app/company`)**: Select branch and verify company operating status, branch limits, staff financial grants (`maker` / `checker` / `teller` separated from app roles), and approved products. | Current approved policy version and canonical governance setup shown automatically from server context; zero manual policy re-entry needed per transaction. |

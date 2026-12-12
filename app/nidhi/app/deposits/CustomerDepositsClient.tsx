@@ -1,5 +1,7 @@
 'use client';
 
+import { formRequestKey, useWorkflowRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
@@ -168,7 +170,7 @@ export default function CustomerDepositsClient({
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [quote, setQuote] = useState<QuoteResult>();
   const [decisionAccountId, setDecisionAccountId] = useState(data.accounts[0]?.id ?? '');
-  const [rdKey, setRdKey] = useState('');
+  const rdKey = useWorkflowRequestKey();
   const [rdDate, setRdDate] = useState(businessDate);
   const [rdAmount, setRdAmount] = useState('');
   const [rdQuote, setRdQuote] = useState<{ key: string; data: RecurringQuote } | null>(null);
@@ -283,7 +285,7 @@ export default function CustomerDepositsClient({
     await sendDepositCommand(
       {
         command: 'applyDeposit',
-        requestKey: String(fd.get('requestKey') ?? '').trim(),
+        requestKey: formRequestKey(form),
         memberId: String(fd.get('memberId') ?? ''),
         productCode: quote.productCode,
         openedOn: quote.quote.openedOn,
@@ -429,10 +431,6 @@ export default function CustomerDepositsClient({
                   <span>{copy.customerInstallmentOrPrincipalLabel}</span>
                   <input name="amount" className="form-control" defaultValue={quote.quote.plannedPrincipal} required />
                 </label>
-                <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input name="requestKey" className="form-control" required minLength={4} maxLength={64} />
-                </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                     {copy.customerApplyDepositTitle}
@@ -540,20 +538,11 @@ export default function CustomerDepositsClient({
                               void sendDepositCommand({
                                 command: 'postRdReceipt',
                                 accountId: a.id,
-                                requestKey: String(fd.get('requestKey') ?? latestRdReceipt?.requestKey ?? '').trim(),
                                 valueDate: String(fd.get('valueDate') ?? latestRdReceipt?.valueDate ?? businessDate),
                                 amount: String(fd.get('amount') ?? latestRdReceipt?.amount ?? a.contractedAmount).trim(),
                               });
                             }}
                           >
-                            <input
-                              name="requestKey"
-                              className="form-control"
-                              aria-label={copy.opsRequestRef}
-                              defaultValue={latestRdReceipt?.requestKey ?? ''}
-                              placeholder={copy.opsRequestRef}
-                              required
-                            />
                             <input
                               name="valueDate"
                               type="date"
@@ -603,10 +592,6 @@ export default function CustomerDepositsClient({
             </label>
             {selectedAccount?.kind === 'RD' && ['funding_pending', 'active'].includes(selectedAccount.status) && (
               <>
-                <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input name="rdKey" className="form-control" value={rdKey} onChange={(e) => setRdKey(e.target.value)} />
-                </label>
                 <label className="workspace-field">
                   <span>{copy.opsValueDate}</span>
                   <input name="rdDate" type="date" className="form-control" value={rdDate} onChange={(e) => setRdDate(e.target.value)} />
@@ -679,7 +664,7 @@ export default function CustomerDepositsClient({
                   activeBranchId={activeBranchId}
                   reviewerRole={reviewerRole}
                   targetKind="postRdReceipt"
-                  businessRef={`${selectedAccount.accountNumber} · ${rdTarget.requestKey}`}
+                  businessRef={selectedAccount.accountNumber}
                   memberName={selectedAccount.memberName}
                   amount={rdTarget.amount}
                   target={rdTarget}
@@ -919,7 +904,7 @@ export default function CustomerDepositsClient({
                 void sendDepositCommand({
                   command: 'quoteSettlement',
                   accountId: String(fd.get('accountId') ?? ''),
-                  requestKey: String(fd.get('requestKey') ?? '').trim(),
+                  requestKey: formRequestKey(e.currentTarget),
                   settlementType: settlementTypeSelection,
                   requestedDate: String(fd.get('requestedDate') ?? businessDate),
                   businessDate: String(fd.get('businessDate') ?? businessDate),
@@ -977,10 +962,6 @@ export default function CustomerDepositsClient({
                   </label>
                 </>
               )}
-              <label className="workspace-field">
-                <span>{copy.opsRequestRef}</span>
-                <input name="requestKey" className="form-control" required />
-              </label>
               <label className="workspace-field">
                 <span>{copy.opsValueDate}</span>
                 <input name="requestedDate" type="date" className="form-control" defaultValue={businessDate} required />

@@ -1,5 +1,7 @@
 'use client';
 
+import { formRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { InlineNotice, MetricStrip, PageHeader, type MetricItem } from '@/components/nidhi/ui';
@@ -114,31 +116,35 @@ export default function MemberPortalClient({
 
   async function handleRequest(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    await postMember(
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const saved = await postMember(
       {
         command: 'submitServiceRequest',
-        requestId: String(fd.get('requestId') ?? '').trim(),
+        requestId: formRequestKey(form),
         kind: String(fd.get('kind') ?? 'STATEMENT_COPY'),
         details: String(fd.get('details') ?? '').trim(),
       },
       copy.memberServiceRequestAction,
     );
+    if (saved) form.reset();
   }
 
   async function handleGrievance(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    await postMember(
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const saved = await postMember(
       {
         command: 'submitGrievance',
-        caseId: String(fd.get('caseId') ?? '').trim(),
+        caseId: formRequestKey(form),
         category: String(fd.get('category') ?? 'SERVICE'),
         description: String(fd.get('description') ?? '').trim(),
         consentGiven: true,
       },
       copy.memberGrievanceAction,
     );
+    if (saved) form.reset();
   }
 
   return (
@@ -212,10 +218,6 @@ export default function MemberPortalClient({
           </div>
           <form method="post" className="workspace-form-grid" onSubmit={handleRequest}>
             <label className="workspace-field">
-              <span>Request Ref</span>
-              <input name="requestId" className="form-control" required placeholder="REQ-MEM-01" />
-            </label>
-            <label className="workspace-field">
               <span>Type</span>
               <select name="kind" className="form-control" defaultValue="STATEMENT_COPY">
                 <option value="STATEMENT_COPY">STATEMENT_COPY</option>
@@ -234,10 +236,6 @@ export default function MemberPortalClient({
           </form>
 
           <form method="post" className="workspace-form-grid" onSubmit={handleGrievance}>
-            <label className="workspace-field">
-              <span>Case Ref</span>
-              <input name="caseId" className="form-control" required placeholder="GRV-MEM-01" />
-            </label>
             <label className="workspace-field">
               <span>Category</span>
               <select name="category" className="form-control" defaultValue="SERVICE">

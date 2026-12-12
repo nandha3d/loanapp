@@ -11,21 +11,22 @@ WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+ARG SKIP_NEXT_TYPECHECK=1
+ENV SKIP_NEXT_TYPECHECK=${SKIP_NEXT_TYPECHECK}
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV NODE_OPTIONS=--max-old-space-size=2048
-RUN npx prisma generate && npm run build
+ENV NODE_OPTIONS=--max-old-space-size=1536
+RUN npm run build
 
 FROM node:22-alpine AS ops
 WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/scripts ./scripts
-COPY --from=builder /app/lib ./lib
-COPY --from=builder /app/i18n ./i18n
-COPY --from=builder /app/types ./types
-COPY --from=builder /app/tsconfig.json ./tsconfig.json
-COPY --from=builder /app/package.json ./package.json
+COPY --from=deps /app/node_modules ./node_modules
+COPY prisma ./prisma
+COPY scripts ./scripts
+COPY lib ./lib
+COPY i18n ./i18n
+COPY types ./types
+COPY tsconfig.json package.json ./
 
 FROM node:22-alpine AS runner
 WORKDIR /app

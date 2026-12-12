@@ -67,7 +67,7 @@ import {
 } from '@/lib/nidhi/deposits/settlement';
 import { deceasedClaimSpecialRuleSchema } from '@/lib/nidhi/membership/shareClaimsRules';
 import { depositKind, depositMonths, depositRate, depositTerms } from '@/lib/nidhi/deposits/terms';
-import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { approvedRequestKey, markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -128,7 +128,7 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('postRdReceipt'),
     accountId: nidhiReference,
-    requestKey: nidhiReference,
+    requestKey: nidhiReference.optional(),
     valueDate: z.iso.date(),
     amount: nidhiMoney,
     decisionId: nidhiReference.optional(),
@@ -535,8 +535,10 @@ export async function POST(request: Request) {
         workflowRequestId,
         operationKind: 'postRdReceipt',
         subjectRef: rest.accountId,
+        expectedTarget: { requestKey: rest.requestKey, valueDate: rest.valueDate },
       });
-      const contribution = await postNidhiRecurringReceipt(actor, matrix, { ...rest, mode: 'BRANCH_CASH' }, decisionId);
+      const requestKey = await approvedRequestKey(actor, decisionId, rest.requestKey);
+      const contribution = await postNidhiRecurringReceipt(actor, matrix, { ...rest, requestKey, mode: 'BRANCH_CASH' }, decisionId);
       await markWorkflowExecuted(actor, {
         requestId: workflowRequestId,
         policyDecisionId: decisionId,

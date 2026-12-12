@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkflowRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
@@ -161,7 +163,7 @@ export default function CustomerMembersClient({
   const [nomineeReviewMemberId, setNomineeReviewMemberId] = useState('');
   const [nomineeReviewRevision, setNomineeReviewRevision] = useState(nominees[0]?.revision ?? '');
   const [exitMemberId, setExitMemberId] = useState(members.find((m) => m.membershipStatus === 'approved')?.id ?? '');
-  const [exitKey, setExitKey] = useState('');
+  const exitKey = useWorkflowRequestKey();
   const [exitType, setExitType] = useState<'VOLUNTARY_EXIT' | 'DECEASED_TRANSMISSION'>('VOLUNTARY_EXIT');
   const [admitDrawerMember, setAdmitDrawerMember] = useState<MemberRow | null>(null);
 
@@ -305,7 +307,6 @@ export default function CustomerMembersClient({
     await sendMemberCommand({
       command: 'executeMemberExit',
       memberProfileId: String(fd.get('memberProfileId') ?? ''),
-      requestKey: String(fd.get('requestKey') ?? '').trim(),
       exitType: String(fd.get('exitType') ?? 'VOLUNTARY_EXIT'),
     });
   }
@@ -629,15 +630,6 @@ export default function CustomerMembersClient({
                   </select>
                 </label>
                 <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input
-                    name="requestKey"
-                    className="form-control"
-                    value={exitKey}
-                    onChange={(e) => setExitKey(e.target.value)}
-                  />
-                </label>
-                <label className="workspace-field">
                   <span>{copy.customerRequestTypeLabel}</span>
                   <select
                     name="exitType"
@@ -657,7 +649,10 @@ export default function CustomerMembersClient({
                   language={language}
                   reviewerRole={reviewerRole}
                   title={copy.customerMemberExitTitle}
+                  key={exitMemberId + ':' + exitType}
                   targetKind="exitMembership"
+                  evidenceHashField="evidenceHash"
+                  businessRef={members.find((m) => m.id === exitMemberId)?.memberNumber}
                   memberName={members.find((m) => m.id === exitMemberId)?.name}
                   target={{
                     kind: 'exitMembership',
@@ -680,10 +675,6 @@ export default function CustomerMembersClient({
                     <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
                   ))}
                 </select>
-              </label>
-              <label className="workspace-field">
-                <span>{copy.opsRequestRef}</span>
-                <input name="requestKey" className="form-control" required />
               </label>
               <label className="workspace-field">
                 <span>{copy.customerRequestTypeLabel}</span>

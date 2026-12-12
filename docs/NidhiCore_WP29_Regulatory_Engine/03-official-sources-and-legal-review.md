@@ -1,0 +1,41 @@
+# Regulatory documents, amendments and legal review procedure
+
+**Reference research date: 12 December 2026.** No archived original bytes or document checksums are supplied by this package. The [source inventory](registers/regulatory-source-inventory.csv) is a retrieval and review queue, not a verified production library.
+
+Use Section 406 of the Companies Act and Nidhi Rules 2014 as amended. Never present a 2022 amendment as replacing the full principal text. The 2024 Gazette note lists the principal 2014 rules and amendments 2019, 114(E) 2020, 2022 and 2023. A separately indexed 81(E) 2020 forms amendment also needs reconciliation. Do not infer that omission makes it irrelevant. Search the Gazette and MCA from 2024 through the actual release date; the 2026 public advisory is not itself a new set of rules. An RBI 2026 draft was located; a draft is not a binding effective direction. Verify whether final directions have been issued.
+
+| Source ID | Instrument | Reference / retrieval status |
+| --- | --- | --- |
+| SRC-ACT | Companies Act 2013 s.406 and relevant Act provisions, Act 18 of 2013 | [https://www.indiacode.nic.in/handle/123456789/2114](https://www.indiacode.nic.in/handle/123456789/2114) — Official landing record; acquire exact current and historical section text |
+| SRC-2014 | Nidhi Rules 2014, G.S.R. 258(E) | [https://thc.nic.in/Central%20Governmental%20Rules/Nidhi%20Rules%2C2014.pdf](https://thc.nic.in/Central%20Governmental%20Rules/Nidhi%20Rules%2C2014.pdf) — Government-hosted collection; isolate principal notification and record exact pages |
+| SRC-2019 | Nidhi Amendment Rules 2019, G.S.R. 467(E) | [https://www.mca.gov.in/Ministry/pdf/NidhiRules_01072019.pdf](https://www.mca.gov.in/Ministry/pdf/NidhiRules_01072019.pdf) — Official indexed PDF; retrieve and verify bytes/pages |
+| SRC-2020A | Nidhi Amendment Rules 2020 (forms), G.S.R. 81(E) | [https://www.mca.gov.in/Ministry/pdf/Rules2_04022020.pdf](https://www.mca.gov.in/Ministry/pdf/Rules2_04022020.pdf) — Official indexed form amendment; reconcile with later Gazette amendment note |
+| SRC-2020B | Nidhi Second Amendment Rules 2020, G.S.R. 114(E) | [https://egazette.gov.in/](https://egazette.gov.in/) — Discovery portal only; find exact notification, do not publish this as source document |
+| SRC-2022 | Nidhi Amendment Rules 2022, G.S.R. 301(E); Gazette 235215 | [https://www.mca.gov.in/bin/dms/getdocument?mds=LTZyclKMNK0LX6JwM%252BaPeA%253D%253D&type=open](https://www.mca.gov.in/bin/dms/getdocument?mds=LTZyclKMNK0LX6JwM%252BaPeA%253D%253D&type=open) — Official PDF text retrieved; screenshot request unsuccessful; English text starts page 7 (1-based) |
+| SRC-2023 | Nidhi Amendment Rules 2023 (forms), G.S.R. 35(E) | [https://egazette.gov.in/WriteReadData/2023/242165.pdf](https://egazette.gov.in/WriteReadData/2023/242165.pdf) — Exact link located via ICSI; retrieval failed here; retry through official search |
+| SRC-2024 | Nidhi Amendment Rules 2024, G.S.R. 413(E); Gazette 255487 | [https://egazette.gov.in/WriteReadData/2024/255487.pdf](https://egazette.gov.in/WriteReadData/2024/255487.pdf) — Official PDF opened; English page 2 visually verified; changes Rule 4(5) |
+| SRC-RBI | RBI NBFC Acceptance of Public Deposits Directions 2025, Current reference under Nidhi Rule 13(5) | [https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12958](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12958) — Official indexed directions; verify applicable rate and revisions; not whole NBFC regime |
+| SRC-RBI-FAQ | RBI FAQ on NBFCs, Explanatory, not operative rule | [https://www.rbi.org.in/scripts/FAQView.aspx?Id=92](https://www.rbi.org.in/scripts/FAQView.aspx?Id=92) — Official FAQ search result indicates 12.5%; confirm operative direction before activation |
+| SRC-2026-ADV | MCA public advisory, PIB PRID 2314436 | [https://www.pib.gov.in/PressReleasePage.aspx?PRID=2314436&lang=1&reg=48](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2314436&lang=1&reg=48) — Official indexed advisory, not amendment; use for disclosure/verification awareness |
+| SRC-READ | Consolidated Nidhi Rules through 2022, Secondary reading aid | [https://www.legitquest.com/act/nidhi-rules-2014/9bbb](https://www.legitquest.com/act/nidhi-rules-2014/9bbb) — Accessible consolidated reading; do not publish as sole legal authority |
+| SRC-2023-LEAD | ICSI syllabus supplement, Secondary locator for 2023/2024 | [https://www.icsi.edu/media/webmodules/Academics/SBILL_Supplement_Dec_2025.pdf](https://www.icsi.edu/media/webmodules/Academics/SBILL_Supplement_Dec_2025.pdf) — Locator only, not controlling authority |
+
+## Document ingestion contract
+
+1. Product compliance curator retrieves exact official notification via official Gazette/MCA/India Code/RBI. Capture title, issuer, notification number, language, notification/publication/commencement dates, exact URL, final URL, HTTP status, retrievedAt, content type, byte length, SHA-256 computed over archived bytes, pages and verified text excerpts. Keep original bilingual PDF where available. Verify actual title and page content; HTTP 200 alone is insufficient.
+2. Restrict retrieval to approved hosts and validated paths; no arbitrary server-side URL fetch. Block private IPs, redirects to unsafe targets, credential leakage, HTML login/error pages, executable content, oversized files and invalid MIME. Store immutable content-addressed object; scan and verify integrity. A portal homepage is only a discovery link.
+3. Reviewer ties every clause to exact source ID, page/paragraph, effective date and amendment relation. Store a concise paraphrase plus citation and reviewer decision. Distinguish law, guidance, draft, company rule, manual evidence requirement. Keep bilingual meaning reviewed; do not rely on machine translation as authoritative legal text.
+4. Professional interpretation approval records actual authorized reviewer, role, scope, date and signed review document; technical publication requires independent approval. Never fabricate approval or signature from a digest. Reviewer requests for clarification stay open.
+5. Publish immutable revision bundle with checksum, handler manifest and applicability tests. Later amendments append, supersede prospectively or correct with explicit legal basis; do not edit past decisions. Monitor link health and subsequent notifications; a source unavailable online remains viewable if archive verified. Missing primary source blocks production activation.
+
+## Open interpretation decisions (must be signed off)
+
+- Exact legal applicability for pre-2014, 2014–2019, 2019–2022 and post-2022 incorporations, deemed approval, naming, declaration and commencement conditions. Determine whether exceptions, orders or extensions apply. Do not infer declaration solely from an application or elapsed deadline.
+- Rule 15(2) textual thresholds at exactly ₹2/20/50 crore; define approved interpretation, aggregation basis and profit history for companies with fewer than three financial years. Fail closed for unresolved new loans.
+- Rule 14 working-day calendar, balance population, rounding and approved temporary-withdrawal conditions. Rule 11 liability definition and audited NOF reconciliation. Do not use current month as historical reference.
+- Rule 13 savings benchmark, current external FD/RD rate limit, month-boundaries, premature closure and death claims. RBI FAQ gives a research lead (12.5%) only; activate the reviewed effective directive, not a permanent literal.
+- Rule 15(4) property portfolio exclusion, other securities pledge/maturity, Rule 20 classification boundary, reschedule cure, provisioning, jewel income cutoff and legal recovery. Confirm application to offered security types.
+- Rule 6 field collections, member-only circulation, locker exception and prohibited incentives/borrow-to-lend. No field collection or new unsupported business activated without review.
+- Rule 18 dividend basis and Act conditions; statutory forms current schema, dates, extension orders, signatures, retention, privacy and tax requirements. Mark these additional obligations separately.
+
+These decisions are mandatory external dependencies. Do not mark them passed from synthetic tests or use this file as legal certification.

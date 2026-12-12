@@ -953,7 +953,6 @@ export async function resolveDecisionIdForOperation(
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       orderBy: { updatedAt: 'desc' },
-      take: 10,
       select: { id: true, policyDecisionId: true, payloadJson: true },
     });
     const exactMatches: string[] = [];
@@ -974,6 +973,32 @@ export async function resolveDecisionIdForOperation(
     }
   }
   throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+}
+
+// Recover the maker's key only after resolving a unique scoped authorization.
+// Explicit keys remain supported for existing clients and idempotent replays.
+export async function approvedRequestKey(actor: NidhiPolicyActor, decisionId: string, supplied?: string) {
+  if (supplied) return supplied;
+  return (await approvedRequestDetails(actor, decisionId)).requestKey;
+}
+
+export async function approvedRequestDetails(actor: NidhiPolicyActor, decisionId: string) {
+  const request = await prisma.nidhiWorkflowRequest.findFirst({
+    where: {
+      tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId,
+      policyDecisionId: decisionId, stage: 'AUTHORIZED',
+    },
+    select: { payloadJson: true },
+  });
+  const payload = request?.payloadJson;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+      typeof payload.requestKey !== 'string' || !payload.requestKey) {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  }
+  return {
+    requestKey: payload.requestKey,
+    evidenceHash: typeof payload.evidenceHash === 'string' ? payload.evidenceHash : undefined,
+  };
 }
 
 export async function markWorkflowExecuted(
@@ -1051,35 +1076,44 @@ export async function getUnifiedApprovalsInbox(
   filters: {
     tab?: string;
     search?: string;
-    branchId?: string;
+    reviewer: 'maker' | 'checker' | null;
+    labels?: Record<string, unknown>;
     operationKind?: string;
     page?: number;
     pageSize?: number;
-  } = {},
+  },
 ) {
   const scope = {
     tenantId: actor.tenantId,
     appType: NIDHI_APP_TYPE,
-    branchId: filters.branchId ?? actor.branchId,
+    branchId: actor.branchId,
   };
-  const page = Math.max(1, filters.page ?? 1);
-  const pageSize = Math.min(50, Math.max(1, filters.pageSize ?? 20));
+  const requestedPage = Number.isSafeInteger(filters.page) ? Math.max(1, filters.page ?? 1) : 1;
+  const pageSize = Math.min(50, Math.max(1, Math.floor(filters.pageSize ?? 20)));
   const q = filters.search?.trim().toLowerCase() ?? '';
 
   const [workflows, approvals] = await Promise.all([
-    prisma.nidhiWorkflowRequest.findMany({
-      where: scope,
-      orderBy: [{ updatedAt: 'desc' }],
-      take: 200,
+    !filters.reviewer ? [] : prisma.nidhiWorkflowRequest.findMany({
+      where: { ...scope, ...(filters.reviewer === 'maker' ? {
+        OR: [{ makerId: actor.userId }, { assignedToId: actor.userId }],
+      } : {}) },
+      select: {
+        id: true, operationKind: true, businessRef: true, subjectLabel: true, memberName: true,
+        amount: true, currency: true, stage: true, executionStatus: true, revision: true,
+        makerId: true, checkerId: true, assignedToId: true, returnReason: true, reviewNotes: true,
+        remediationPath: true, expiresAt: true, createdAt: true, updatedAt: true,
+      },
     }),
-    prisma.approvalRequest.findMany({
+    !filters.reviewer ? [] : prisma.approvalRequest.findMany({
       where: {
         tenantId: actor.tenantId,
         appType: NIDHI_APP_TYPE,
         requestedBy: { branchId: scope.branchId },
+        ...(filters.reviewer === 'maker' ? {
+          OR: [{ requestedById: actor.userId }, { nidhiAssigneeId: actor.userId, status: 'pending' }],
+        } : {}),
       },
       orderBy: [{ createdAt: 'desc' }],
-      take: 100,
       include: {
         requestedBy: { select: { id: true, name: true, username: true } },
         reviewedBy: { select: { id: true, name: true, username: true } },
@@ -1104,7 +1138,7 @@ export async function getUnifiedApprovalsInbox(
       : Promise.resolve([]),
     loanEntityIds.length
       ? prisma.loan.findMany({
-          where: { id: { in: loanEntityIds }, tenantId: actor.tenantId },
+          where: { id: { in: loanEntityIds }, ...scope },
           select: { id: true, loanCode: true, customer: { select: { name: true } } },
         })
       : Promise.resolve([]),
@@ -1167,9 +1201,9 @@ export async function getUnifiedApprovalsInbox(
         checkerName: resolvedChecker,
         checkerUnknown: Boolean(w.checkerId && !resolvedChecker),
         assignedToName: w.assignedToId ? (userNameById.get(w.assignedToId) ?? null) : null,
-        canReview: ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId,
+        canReview: filters.reviewer === 'checker' && ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId,
         canFinalize: false,
-        canExecute: w.stage === 'AUTHORIZED',
+        canExecute: filters.reviewer === 'checker' && w.stage === 'AUTHORIZED',
         returnReason: w.returnReason,
         reviewNotes: w.reviewNotes,
         remediationPath: w.remediationPath ?? WORKSPACE_ROUTE_BY_TARGET[w.operationKind] ?? '/nidhi/app/approvals',
@@ -1201,7 +1235,7 @@ export async function getUnifiedApprovalsInbox(
         checkerName: a.reviewedBy ? (a.reviewedBy.name || a.reviewedBy.username) : null,
         checkerUnknown: false,
         assignedToName: a.nidhiAssigneeId ? (userNameById.get(a.nidhiAssigneeId) ?? null) : null,
-        canReview: a.status === 'pending' && a.requestedById !== actor.userId && a.nidhiAssigneeId !== actor.userId,
+        canReview: filters.reviewer === 'checker' && a.status === 'pending' && a.requestedById !== actor.userId && a.nidhiAssigneeId !== actor.userId,
         canFinalize: false,
         canExecute: false,
         returnReason: a.reason,
@@ -1214,45 +1248,50 @@ export async function getUnifiedApprovalsInbox(
     }),
   ];
 
-  const filtered = rows.filter((r) => {
+  rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+  const isReturned = (r: InboxRow) => r.stage === 'RETURNED' && r.makerId === actor.userId;
+  const isException = (r: InboxRow) => r.operationKind.toLowerCase().includes('exception') ||
+    ['EXPIRED', 'FAILED', 'STALE', 'QUARANTINED'].includes(r.stage) || r.executionStatus === 'FAILED';
+  const matching = rows.filter((r) => {
     if (filters.operationKind && r.operationKind !== filters.operationKind) return false;
-    if (filters.tab === 'MY_TASKS') {
-      if (r.makerId !== actor.userId && !r.canReview) return false;
-    } else if (filters.tab === 'AWAITING_REVIEW') {
-      if (!['SUBMITTED', 'IN_REVIEW', 'PENDING'].includes(r.stage)) return false;
-    } else if (filters.tab === 'RETURNED') {
-      if (r.stage !== 'RETURNED' || r.makerId !== actor.userId) return false;
-    } else if (filters.tab === 'AUTHORIZED') {
-      if (!['READY_TO_FINALIZE', 'AUTHORIZED'].includes(r.stage)) return false;
-    } else if (filters.tab === 'COMPLETED') {
-      if (!['EXECUTED', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(r.stage)) return false;
-    } else if (filters.tab === 'EXCEPTIONS') {
-      if (!r.operationKind.includes('exception')) return false;
-    }
     if (!q) return true;
     return (
       r.businessRef.toLowerCase().includes(q) ||
       r.subjectLabel.toLowerCase().includes(q) ||
       (r.memberName?.toLowerCase().includes(q) ?? false) ||
       (r.makerName?.toLowerCase().includes(q) ?? false) ||
-      r.operationKind.toLowerCase().includes(q)
+      String(filters.labels?.[r.operationTitleKey] ?? r.operationKind).toLowerCase().includes(q)
     );
   });
 
+  const filtered = matching.filter((r) => {
+    switch (filters.tab) {
+      case 'MY_TASKS': return isReturned(r) || (r.stage === 'DRAFT' && r.makerId === actor.userId) || r.canExecute;
+      case 'AWAITING_REVIEW': return r.canReview;
+      case 'RETURNED': return isReturned(r);
+      case 'AUTHORIZED': return r.canExecute;
+      case 'COMPLETED': return ['EXECUTED', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(r.stage);
+      case 'EXCEPTIONS': return isException(r);
+      default: return true;
+    }
+  });
   const total = filtered.length;
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
   const start = (page - 1) * pageSize;
   return {
     total,
     page,
     pageSize,
     items: filtered.slice(start, start + pageSize),
+    previousPage: page > 1 ? page - 1 : null,
+    nextPage: start + pageSize < total ? page + 1 : null,
     counts: {
-      all: rows.length,
-      awaitingReview: rows.filter((r) => ['SUBMITTED', 'IN_REVIEW', 'PENDING'].includes(r.stage)).length,
-      returned: rows.filter((r) => r.stage === 'RETURNED').length,
-      authorized: rows.filter((r) => ['READY_TO_FINALIZE', 'AUTHORIZED'].includes(r.stage)).length,
-      completed: rows.filter((r) => ['EXECUTED', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(r.stage)).length,
-      exceptions: rows.filter((r) => r.operationKind.includes('exception')).length,
+      all: matching.length,
+      awaitingReview: matching.filter((r) => r.canReview).length,
+      returned: matching.filter(isReturned).length,
+      authorized: matching.filter((r) => r.canExecute).length,
+      completed: matching.filter((r) => ['EXECUTED', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(r.stage)).length,
+      exceptions: matching.filter(isException).length,
     },
   };
 }

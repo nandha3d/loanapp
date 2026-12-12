@@ -1,5 +1,7 @@
 # WP28 Corrective Defect & Remediation Register
 
+> **12 December 2026 follow-up.** The WP28 results below describe an earlier build. See the [current correction checks](WP28_CORRECTIVE_RECHECK.md) and [criterion references](WP28_ASSERTION_CROSSWALK.csv) for the working tree based on `50efd137`. Full release sign-off remains open.
+
 **Date:** 2026-12-12
 **Branch:** `integration/nidhi-v4-customer-product`
 **Baseline Commit:** `3898a8db` (plus verified local WP28 corrective working tree changes)

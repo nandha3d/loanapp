@@ -5,7 +5,7 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerSharesData } from '@/lib/nidhi/customerMembers';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { approvedRequestKey, markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { createNidhiDividendPayoutBatch } from '@/lib/nidhi/membership/dividendPayouts';
 import { approveNidhiShareTerms, proposeNidhiShareTerms } from '@/lib/nidhi/membership/members';
@@ -75,7 +75,7 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('executeShareTransfer'),
-    requestKey: nidhiReference,
+    requestKey: nidhiReference.optional(),
     fromMemberId: nidhiReference,
     toMemberId: nidhiReference,
     shares: nidhiCount,
@@ -365,14 +365,15 @@ export async function POST(request: Request) {
         workflowRequestId,
         operationKind: 'transferShares',
         subjectRef: rest.fromMemberId,
-        expectedTarget: { requestKey: rest.requestKey },
+        expectedTarget: { requestKey: rest.requestKey, toMemberId: rest.toMemberId, shares: rest.shares },
       });
-      const transfer = await executeNidhiShareTransfer(actor, { ...rest, decisionId });
+      const requestKey = await approvedRequestKey(actor, decisionId, rest.requestKey);
+      const transfer = await executeNidhiShareTransfer(actor, { ...rest, requestKey, decisionId });
       await markWorkflowExecuted(actor, {
         requestId: workflowRequestId,
         policyDecisionId: decisionId,
         operationKind: 'transferShares',
-        subjectRef: rest.requestKey,
+        subjectRef: rest.fromMemberId,
       });
       return withNoStore(ok({ id: transfer.id, status: transfer.status }));
     }

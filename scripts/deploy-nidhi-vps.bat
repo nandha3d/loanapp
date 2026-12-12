@@ -19,14 +19,14 @@ if errorlevel 1 (
 )
 
 echo [2/4] Pulling latest %BRANCH% and building Docker images on %VPS_HOST%...
-ssh -o BatchMode=yes -o ConnectTimeout=15 %VPS_HOST% "set -e; cd %REMOTE_DIR%; git fetch origin %BRANCH%; git checkout %BRANCH%; git reset --hard origin/%BRANCH%; docker compose --project-name nidhicore-demo --env-file .env.hosted-demo -f docker-compose.vps-nginx.yml --profile ops build app ops"
+ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=20 %VPS_HOST% "set -e; cd %REMOTE_DIR%; git fetch origin %BRANCH%; git checkout %BRANCH%; git reset --hard origin/%BRANCH%; docker compose --project-name nidhicore-demo --env-file .env.hosted-demo -f docker-compose.vps-nginx.yml --profile ops build app ops"
 if errorlevel 1 (
   echo ERROR: Remote build failed.
   exit /b 1
 )
 
 echo [3/4] Starting DB, seeding synthetic demo dataset, and restarting app...
-ssh -o BatchMode=yes -o ConnectTimeout=15 %VPS_HOST% "set -e; cd %REMOTE_DIR%; dc() { docker compose --project-name nidhicore-demo --env-file .env.hosted-demo -f docker-compose.vps-nginx.yml \"$@\"; }; dc up -d --wait db; dc --profile ops run --rm -T -e NIDHI_DEMO_MODE=interactive ops npm run nidhi:seed-hosted-demo; dc up -d --wait app"
+ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=20 %VPS_HOST% "set -e; cd %REMOTE_DIR%; dc() { docker compose --project-name nidhicore-demo --env-file .env.hosted-demo -f docker-compose.vps-nginx.yml \"$@\"; }; dc up -d --wait db; dc --profile ops run --rm -T -e NIDHI_DEMO_MODE=interactive ops npm run nidhi:seed-hosted-demo; dc up -d --wait app"
 if errorlevel 1 (
   echo ERROR: Remote seed or app startup failed.
   exit /b 1

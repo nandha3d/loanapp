@@ -43,13 +43,14 @@ export function getNidhiCustomerReportDate(value: unknown, businessDate: string)
   return date.success && date.data <= businessDate ? date.data : null;
 }
 
-export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor, reviewer: 'maker' | 'checker' | null) {
+export async function getNidhiCustomerApprovalsData(actor: GovernanceScopeActor, reviewer: 'maker' | 'checker' | null, pageIds?: string[]) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const [queues, requests] = await Promise.all([
     getNidhiOperationalQueueCounts(scope),
     !reviewer ? [] : prisma.approvalRequest.findMany({
       where: {
         ...nidhiReviewRequestScope(scope),
+        ...(pageIds ? { id: { in: pageIds } } : {}),
         ...(reviewer === 'maker' ? {
           OR: [{ requestedById: actor.userId }, { nidhiAssigneeId: actor.userId, status: 'pending' }],
         } : {}),

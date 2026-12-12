@@ -15,7 +15,7 @@ import { approveNidhiMembership, readNidhiKycEvidence, submitNidhiMembership, up
 import { nomineeProofProposalSchema, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
 import { readNomineeProof } from '@/lib/nidhi/membership/nomineeProof';
 import { executeNidhiMemberExit } from '@/lib/nidhi/membership/shareLifecycle';
-import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { approvedRequestDetails, markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { NIDHI_EVIDENCE_MAX_BYTES } from '@/lib/nidhi/regulatoryDocRules';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -49,7 +49,7 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('executeMemberExit'),
     memberProfileId: nidhiReference,
-    requestKey: nidhiReference,
+    requestKey: nidhiReference.optional(),
     exitType: z.enum(['VOLUNTARY_EXIT', 'DECEASED_TRANSMISSION']),
     claimantName: z.string().trim().min(2).max(191).optional(),
     claimantRelation: z.string().trim().min(2).max(64).optional(),
@@ -343,18 +343,22 @@ export async function POST(request: Request) {
     }
     const { command: _cmd, evidenceArtifactId, workflowRequestId, evidenceHash: rawHash, decisionId: rawDecisionId, ...exitRest } = input;
     void _cmd;
-    const evidenceHash = await resolveServerEvidenceHash(result.staff, {
-      evidenceHash: rawHash,
-      evidenceArtifactId,
-      fallbackPayload: exitRest,
-    });
     const decisionId = await resolveDecisionIdForOperation(result.staff, {
       decisionId: rawDecisionId,
       workflowRequestId,
       operationKind: 'exitMembership',
       subjectRef: exitRest.memberProfileId,
+      expectedTarget: { requestKey: exitRest.requestKey, exitType: exitRest.exitType },
     });
-    const exit = await executeNidhiMemberExit(result.staff, { ...exitRest, evidenceHash, decisionId });
+    const { requestKey, evidenceHash: reviewedHash } = exitRest.requestKey
+      ? { requestKey: exitRest.requestKey, evidenceHash: rawHash }
+      : await approvedRequestDetails(result.staff, decisionId);
+    const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+      evidenceHash: rawHash ?? reviewedHash,
+      evidenceArtifactId,
+      fallbackPayload: { ...exitRest, requestKey },
+    });
+    const exit = await executeNidhiMemberExit(result.staff, { ...exitRest, requestKey, evidenceHash, decisionId });
     await markWorkflowExecuted(result.staff, {
       requestId: workflowRequestId,
       policyDecisionId: decisionId,

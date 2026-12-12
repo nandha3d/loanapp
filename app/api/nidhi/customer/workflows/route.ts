@@ -160,6 +160,7 @@ export async function GET(request: Request) {
   }
 
   const inbox = await getUnifiedApprovalsInbox(ready.staff, {
+    reviewer: ready.workspace.financialAuthority.reviewer,
     tab: url.searchParams.get('tab') ?? undefined,
     search: url.searchParams.get('search') ?? undefined,
     operationKind: url.searchParams.get('operationKind') ?? undefined,
