@@ -960,7 +960,27 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
 
       // WP28-AC-01-05-02: the checker reuses the reviewed proof and key.
       // Existing funded deposits must still block the exit in the domain service.
-      const membersUrl = origin + NIDHI_CUSTOMER_MEMBERS_PATH + '?branch=' + branch.id + '&lang=en';
+      // Give the active-obligation check a company above the WP29 member floor.
+      // These historical sandbox fixtures establish only the population prerequisite.
+      const activeMemberCount = await prisma.nidhiMemberProfile.count({
+        where: { tenantId, appType, membershipStatus: 'approved' },
+      });
+      const additionalMembers = Array.from({ length: Math.max(0, 201 - activeMemberCount) }, (_, index) => ({
+        customerId: 'wp28-exit-population-cif-' + index,
+        memberNumber: 'wp28-exit-population-member-' + index,
+      }));
+      await prisma.$transaction(async (tx) => {
+        await tx.customer.createMany({ data: additionalMembers.map((row) => ({
+          id: row.customerId, tenantId, appType, branchId: branch.id, customerCode: row.customerId,
+          name: 'Synthetic historical member for exit floor test', phone: '9999' + row.customerId.split('-').at(-1)!.padStart(6, '0'),
+        })) });
+        await tx.nidhiMemberProfile.createMany({ data: additionalMembers.map((row) => ({
+          ...row, tenantId, appType, branchId: branch.id, membershipStatus: 'approved',
+          dateOfBirth: new Date('1990-01-01T00:00:00.000Z'), joinedAt: date, makerId: maker.id, checkerId: checker1.id,
+          evidenceHash: computeSyntheticFixtureDigest('WP28-EXIT-HISTORICAL-POPULATION', { member: row.memberNumber }),
+        })) });
+      });
+      const membersUrl = origin + NIDHI_CUSTOMER_MEMBERS_PATH + '?branch=' + branch.id + '&lang=en&q=' + encodeURIComponent(member.memberNumber);
       await gotoStable(makerSession.page, membersUrl);
       await makerSession.page.waitForLoadState('load');
       await makerSession.page.locator('#tab-governance').click();
