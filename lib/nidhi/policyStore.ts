@@ -18,6 +18,9 @@ const sourceRegister = z.array(z.object({
   ruleId,
   url: z.string().url().refine((value) => value.startsWith('https://')),
   section: z.string().trim().min(1).max(191),
+  title: z.string().trim().min(1).max(191).optional(),
+  statuteRef: z.string().trim().min(1).max(191).optional(),
+  reviewStatus: z.enum(['OFFICIAL_PORTAL', 'SYNTHETIC_TRAINING_FIXTURE']).optional(),
 }).strict()).min(1).refine((sources) => new Set(sources.map((source) => source.ruleId)).size === sources.length);
 const proposal = z.object({
   versionCode: reference,

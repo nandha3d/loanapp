@@ -15,7 +15,7 @@ import { approveNidhiMembership, readNidhiKycEvidence, submitNidhiMembership, up
 import { nomineeProofProposalSchema, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
 import { readNomineeProof } from '@/lib/nidhi/membership/nomineeProof';
 import { executeNidhiMemberExit } from '@/lib/nidhi/membership/shareLifecycle';
-import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { NIDHI_EVIDENCE_MAX_BYTES } from '@/lib/nidhi/regulatoryDocRules';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -305,6 +305,12 @@ export async function POST(request: Request) {
         subjectRef: input.memberId,
       });
       const approved = await approveNidhiMembership(result.staff, input.memberId, decisionId);
+      await markWorkflowExecuted(result.staff, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'admitMember',
+        subjectRef: input.memberId,
+      });
       return withNoStore(ok({ id: approved.id, memberNumber: approved.memberNumber, membershipStatus: approved.membershipStatus }));
     }
     if (input.command === 'verifyNominees') {
@@ -315,6 +321,12 @@ export async function POST(request: Request) {
         subjectRef: input.memberProfileId,
       });
       const rows = await verifyNidhiNominees(result.staff, input.memberProfileId, input.revision, decisionId);
+      await markWorkflowExecuted(result.staff, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'verifyNominees',
+        subjectRef: input.memberProfileId,
+      });
       return withNoStore(ok({ revision: input.revision, verifiedCount: rows.length }));
     }
     if (input.command === 'createCandidateCustomer') {
@@ -343,6 +355,12 @@ export async function POST(request: Request) {
       subjectRef: exitRest.memberProfileId,
     });
     const exit = await executeNidhiMemberExit(result.staff, { ...exitRest, evidenceHash, decisionId });
+    await markWorkflowExecuted(result.staff, {
+      requestId: workflowRequestId,
+      policyDecisionId: decisionId,
+      operationKind: 'exitMembership',
+      subjectRef: exitRest.memberProfileId,
+    });
     return withNoStore(ok({ id: exit.id, status: exit.status }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_MEMBER_COMMAND_FAILED';

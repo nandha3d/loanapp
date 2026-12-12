@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import {
   Drawer,
   InlineNotice,
@@ -160,14 +160,13 @@ export default function CustomerDepositsClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<'accounts' | 'maturity' | 'lifecycle' | 'products' | 'accruals' | 'policy'>('accounts');
+  const [activeTab, setActiveTab] = useState<'accounts' | 'maturity' | 'lifecycle' | 'products' | 'accruals'>('accounts');
   const [openDepositDrawer, setOpenDepositDrawer] = useState(false);
   const [kindFilter, setKindFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [quote, setQuote] = useState<QuoteResult>();
-  const [decisionKind, setDecisionKind] = useState<DepositDecisionKind>('openDeposit');
   const [decisionAccountId, setDecisionAccountId] = useState(data.accounts[0]?.id ?? '');
   const [rdKey, setRdKey] = useState('');
   const [rdDate, setRdDate] = useState(businessDate);
@@ -176,17 +175,16 @@ export default function CustomerDepositsClient({
   const [maturities, setMaturities] = useState<MaturityPage | null>(null);
   const [claimSettlementId, setClaimSettlementId] = useState('');
   const [claimBankLineId, setClaimBankLineId] = useState('');
-  const [claimHash, setClaimHash] = useState('');
   const rdTarget = { accountId: decisionAccountId, requestKey: rdKey.trim(), valueDate: rdDate, amount: rdAmount.trim() };
   const rdQuoteKey = JSON.stringify([activeBranchId, data.activePolicyVersionId, rdTarget]);
   const currentRdQuote = rdQuote?.key === rdQuoteKey ? rdQuote.data : null;
   const [revEventId, setRevEventId] = useState(data.contributions[0]?.eventId ?? '');
   const [revSourceRef, setRevSourceRef] = useState('dep-rev-01');
   const [decisionSettlementId, setDecisionSettlementId] = useState(data.settlements[0]?.id ?? '');
+  const [settlementPhase, setSettlementPhase] = useState<'approveSettlement' | 'settlementLiability' | 'maturityPayout'>('approveSettlement');
   const [settlementPostingKind, setSettlementPostingKind] = useState<'matured' | 'unclaimed' | 'renewal_transfer'>('matured');
   const [renewProductCode, setRenewProductCode] = useState(data.products.find((p) => p.kind === 'FD')?.productCode ?? '');
   const [renewTenure, setRenewTenure] = useState('12');
-  const [renewEvidenceHash, setRenewEvidenceHash] = useState('');
   const [settlementTypeSelection, setSettlementTypeSelection] = useState<'MATURITY' | 'PREMATURE_CLOSURE' | 'RENEWAL' | 'DECEASED_CLAIM'>('MATURITY');
 
   const numbers = new Intl.NumberFormat(language);
@@ -219,9 +217,8 @@ export default function CustomerDepositsClient({
   );
   const unclaimed = data.settlements.filter((settlement) => settlement.status === 'UNCLAIMED');
   const claimBankLine = debitBankLines.find((line) => line.id === claimBankLineId);
-  const isRenewalDecision = (decisionKind === 'approveSettlement' &&
-    data.settlements.find((record) => record.id === decisionSettlementId)?.settlementType === 'RENEWAL') ||
-    (decisionKind === 'settlementLiability' && settlementPostingKind === 'renewal_transfer');
+  const selectedAccount = data.accounts.find((a) => a.id === decisionAccountId) ?? data.accounts[0] ?? null;
+  const selectedSettlement = data.settlements.find((s) => s.id === decisionSettlementId) ?? data.settlements[0] ?? null;
   const claimPairs = activeDecisions.flatMap((claimant) => {
     const claim = claimant.unclaimed;
     if (claim?.phase !== 'claimant' || !claim.settlementLineId) return [];
@@ -293,7 +290,6 @@ export default function CustomerDepositsClient({
         tenureMonths: quote.quote.tenureMonths,
         amount: String(fd.get('amount') ?? ''),
         quoteHash: quote.quoteHash,
-        evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
       },
       { resetForm: form },
     );
@@ -350,7 +346,6 @@ export default function CustomerDepositsClient({
           { id: 'lifecycle', label: copy.customerFdCertificatesTitle, count: data.fdCertificates.length, icon: 'workspace_premium' },
           { id: 'products', label: copy.customerApprovedProducts, count: data.products.length, icon: 'inventory_2' },
           { id: 'accruals', label: copy.accrualCorrections, count: data.corrections.length, icon: 'tune' },
-          { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
         ]}
       />
 
@@ -452,208 +447,8 @@ export default function CustomerDepositsClient({
         </div>
       </Drawer>
 
-      {activeTab === 'policy' && reviewerRole === 'maker' && (
-        <section className="card workspace-panel" aria-labelledby="customer-deposits-policy-decision-title">
-          <div className="card-header">
-            <h2 id="customer-deposits-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
-          </div>
-          <div className="workspace-form-grid">
-            <label className="workspace-field">
-              <span>{copy.customerCommandLabel}</span>
-              <select
-                name="depositDecisionKind"
-                className="form-control"
-                value={decisionKind}
-                disabled={!ready}
-                onChange={(e) => setDecisionKind(e.target.value as DepositDecisionKind)}
-              >
-                <option value="openDeposit">openDeposit</option>
-                <option value="fundFixedDeposit">fundFixedDeposit</option>
-                <option value="postRdReceipt">postRdReceipt</option>
-                <option value="reverseEvent">reverseEvent</option>
-                <option value="approveSettlement">approveSettlement</option>
-                <option value="settlementLiability">settlementLiability</option>
-                <option value="maturityPayout">maturityPayout</option>
-              </select>
-            </label>
-            {(decisionKind === 'openDeposit' || decisionKind === 'fundFixedDeposit' || decisionKind === 'postRdReceipt') && (
-              <label className="workspace-field">
-                <span>{copy.opsAccountId}</span>
-                <select name="decisionAccountId" className="form-control" value={decisionAccountId} onChange={(e) => setDecisionAccountId(e.target.value)}>
-                  <option value="">{copy.customerNone}</option>
-                  {data.accounts.filter((account) => decisionKind !== 'postRdReceipt' || (
-                    account.kind === 'RD' && ['funding_pending', 'active'].includes(account.status)
-                  )).map((a) => (
-                    <option key={a.id} value={a.id}>{a.accountNumber} ({a.kind} &middot; {a.status})</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {decisionKind === 'postRdReceipt' && (
-              <>
-                <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input name="rdKey" className="form-control" value={rdKey} onChange={(e) => setRdKey(e.target.value)} />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.opsValueDate}</span>
-                  <input name="rdDate" type="date" className="form-control" value={rdDate} onChange={(e) => setRdDate(e.target.value)} />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerCollectionAmountLabel}</span>
-                  <input name="rdAmount" className="form-control" value={rdAmount} onChange={(e) => setRdAmount(e.target.value)} />
-                </label>
-                <div className="workspace-form-actions">
-                  <button type="button" className="btn btn-secondary"
-                    disabled={busy || !ready || !rdTarget.accountId || !rdTarget.requestKey || !rdTarget.valueDate || !rdTarget.amount}
-                    onClick={() => void sendDepositCommand({ command: 'quoteRdReceipt', ...rdTarget }, {
-                      onData: (value) => setRdQuote({ key: rdQuoteKey, data: value as RecurringQuote }),
-                    })}>
-                    {copy.customerCollectionQuoteTitle}
-                  </button>
-                </div>
-                {currentRdQuote && (
-                  <dl className="workspace-kv-list workspace-field--full" role="status">
-                    <div><dt>{copy.customerCollectionAmountLabel}</dt><dd>{currentRdQuote.draft.components.principal}</dd></div>
-                    {currentRdQuote.allocation.map((item) => (
-                      <div key={item.installmentId}>
-                        <dt>{numbers.format(item.sequence)} · {item.dueDate}</dt><dd>{item.amount}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </>
-            )}
-            {decisionKind === 'reverseEvent' && (
-              <>
-                <label className="workspace-field">
-                  <span>{copy.customerContributionEventLabel}</span>
-                  <select name="revEventId" className="form-control" value={revEventId} onChange={(e) => setRevEventId(e.target.value)}>
-                    <option value="">{copy.customerNone}</option>
-                    {data.contributions.map((c) => (
-                      <option key={c.id} value={c.eventId}>{c.accountNumber} &middot; {c.amount} ({c.valueDate})</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input name="revSourceRef" className="form-control" value={revSourceRef} onChange={(e) => setRevSourceRef(e.target.value)} />
-                </label>
-              </>
-            )}
-            {(decisionKind === 'approveSettlement' || decisionKind === 'settlementLiability' || decisionKind === 'maturityPayout') && (
-              <>
-                <label className="workspace-field">
-                  <span>{copy.settlements}</span>
-                  <select name="decisionSettlementId" className="form-control" value={decisionSettlementId} onChange={(e) => setDecisionSettlementId(e.target.value)}>
-                    <option value="">{copy.customerNone}</option>
-                    {data.settlements.map((s) => (
-                      <option key={s.id} value={s.id}>{s.accountNumber} ({s.settlementType} &middot; {s.status})</option>
-                    ))}
-                  </select>
-                </label>
-                {decisionKind === 'settlementLiability' && (
-                  <label className="workspace-field">
-                    <span>{copy.customerPostingKindLabel}</span>
-                    <select
-                      name="settlementPostingKind"
-                      className="form-control"
-                      value={settlementPostingKind}
-                      onChange={(e) => setSettlementPostingKind(e.target.value as 'matured' | 'unclaimed' | 'renewal_transfer')}
-                    >
-                      <option value="matured">matured</option>
-                      <option value="unclaimed">unclaimed</option>
-                      <option value="renewal_transfer">renewal_transfer</option>
-                    </select>
-                  </label>
-                )}
-                {decisionKind === 'approveSettlement' && (
-                  <>
-                    <label className="workspace-field">
-                      <span>{copy.customerDepositProductLabel}</span>
-                      <select name="renewProductCode" className="form-control" value={renewProductCode} onChange={(e) => setRenewProductCode(e.target.value)}>
-                        <option value="">{copy.customerNone}</option>
-                        {data.products.filter((p) => p.kind === 'FD').map((p) => (
-                          <option key={p.versionId} value={p.productCode}>{p.productCode}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.tenureMonths}</span>
-                      <input name="renewTenure" type="number" className="form-control" value={renewTenure} onChange={(e) => setRenewTenure(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.fileChecksum}</span>
-                      <input name="renewEvidenceHash" className="form-control" value={renewEvidenceHash} maxLength={64}
-                        onChange={(event) => setRenewEvidenceHash(event.target.value)} />
-                    </label>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-          <div className="workspace-subtable">
-            <CustomerPolicyDecisionPanel
-              key={decisionKind}
-              copy={copy}
-              activeBranchId={activeBranchId}
-              reviewerRole={reviewerRole}
-              title={copy.customerRecordDecisionBtn}
-              targetKind={decisionKind}
-              rules={
-                decisionKind === 'openDeposit' || decisionKind === 'fundFixedDeposit'
-                  ? ['N01', 'N02', 'N03', 'N04', 'N05', 'N07', 'N13']
-                  : decisionKind === 'postRdReceipt'
-                    ? ['N01', 'N02', 'N04', 'N07', 'N13']
-                    : decisionKind === 'reverseEvent'
-                      ? ['N13']
-                      : isRenewalDecision ? ['N01', 'N02', 'N03', 'N04', 'N05', 'N07', 'N13'] : ['N06', 'N13']
-              }
-              existingObligationRequired={
-                !isRenewalDecision && (decisionKind === 'reverseEvent' ||
-                decisionKind === 'approveSettlement' ||
-                decisionKind === 'settlementLiability' ||
-                decisionKind === 'maturityPayout')
-              }
-              buildTarget={() => {
-                if (decisionKind === 'openDeposit' || decisionKind === 'fundFixedDeposit') {
-                  return decisionAccountId ? { accountId: decisionAccountId } : null;
-                }
-                if (decisionKind === 'postRdReceipt') {
-                  return currentRdQuote ? rdTarget : null;
-                }
-                if (decisionKind === 'reverseEvent') {
-                  return revEventId
-                    ? { originalEventId: revEventId, sourceRef: revSourceRef.trim(), sequence: 1, businessDate }
-                    : null;
-                }
-                if (!decisionSettlementId) return null;
-                if (decisionKind === 'approveSettlement') {
-                  const sel = data.settlements.find((s) => s.id === decisionSettlementId);
-                  if (sel?.settlementType === 'RENEWAL') {
-                    if (!/^[a-f0-9]{64}$/i.test(renewEvidenceHash)) return null;
-                    return {
-                      settlementId: decisionSettlementId,
-                      businessDate: sel.businessDate,
-                      newProductCode: renewProductCode,
-                      tenureMonths: Number(renewTenure),
-                      newEvidenceHash: renewEvidenceHash,
-                    };
-                  }
-                  return { settlementId: decisionSettlementId };
-                }
-                if (decisionKind === 'settlementLiability') {
-                  return { settlementId: decisionSettlementId, businessDate, postingKind: settlementPostingKind };
-                }
-                return { settlementId: decisionSettlementId, businessDate };
-              }}
-              onRecorded={() => router.refresh()}
-            />
-          </div>
-        </section>
-      )}
-
       {activeTab === 'accounts' && (
+      <div className="workspace-stack">
       <section className="card workspace-panel" aria-labelledby="customer-deposit-accounts-title">
         <div className="card-header">
           <h2 id="customer-deposit-accounts-title">{copy.customerDepositAccountsTitle}</h2>
@@ -691,8 +486,8 @@ export default function CustomerDepositsClient({
               {filteredAccounts.length === 0 ? (
                 <tr><td colSpan={reviewerRole === 'checker' ? 9 : 8}>{copy.noDeposits}</td></tr>
               ) : filteredAccounts.map((a) => {
-                const openDecisions = activeDecisions.filter((d) => d.command === 'openDeposit' && d.subjectRef === a.id);
                 const rdDecisions = activeDecisions.filter((d) => d.command === 'acceptDeposit' && d.subjectRef === a.id);
+                const latestRdReceipt = rdDecisions[0]?.receipt;
                 return (
                   <tr key={a.id}>
                     <td>{a.accountNumber}</td>
@@ -710,14 +505,9 @@ export default function CustomerDepositsClient({
                             className="workspace-inline-form"
                             onSubmit={(e) => {
                               e.preventDefault();
-                              const decisionId = String(new FormData(e.currentTarget).get('decisionId') ?? '');
-                              void sendDepositCommand({ command: 'approveDeposit', accountId: a.id, decisionId });
+                              void sendDepositCommand({ command: 'approveDeposit', accountId: a.id });
                             }}
                           >
-                            <select name="decisionId" className="form-control" required defaultValue={openDecisions[0]?.id ?? ''}>
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {openDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
-                            </select>
                             <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.approveButton}</button>
                           </form>
                         )}
@@ -730,15 +520,10 @@ export default function CustomerDepositsClient({
                               void sendDepositCommand({
                                 command: 'fundFixedDeposit',
                                 accountId: a.id,
-                                decisionId: String(fd.get('decisionId') ?? ''),
                                 settlementLineId: String(fd.get('settlementLineId') ?? ''),
                               });
                             }}
                           >
-                            <select name="decisionId" className="form-control" required defaultValue={openDecisions[0]?.id ?? ''}>
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {openDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
-                            </select>
                             <select name="settlementLineId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerBankLineLabel}</option>
                               {creditBankLines.map((l) => <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>)}
@@ -752,33 +537,38 @@ export default function CustomerDepositsClient({
                             onSubmit={(e) => {
                               e.preventDefault();
                               const fd = new FormData(e.currentTarget);
-                              const decisionId = String(fd.get('decisionId') ?? '');
-                              const receipt = rdDecisions.find((decision) => decision.id === decisionId)?.receipt;
                               void sendDepositCommand({
                                 command: 'postRdReceipt',
                                 accountId: a.id,
-                                requestKey: receipt?.requestKey ?? String(fd.get('requestKey') ?? '').trim(),
-                                valueDate: receipt?.valueDate ?? String(fd.get('valueDate') ?? businessDate),
-                                amount: receipt?.amount ?? String(fd.get('amount') ?? a.contractedAmount).trim(),
-                                decisionId,
+                                requestKey: String(fd.get('requestKey') ?? latestRdReceipt?.requestKey ?? '').trim(),
+                                valueDate: String(fd.get('valueDate') ?? latestRdReceipt?.valueDate ?? businessDate),
+                                amount: String(fd.get('amount') ?? latestRdReceipt?.amount ?? a.contractedAmount).trim(),
                               });
                             }}
                           >
-                            {rdDecisions.some((decision) => !decision.receipt) && (
-                              <>
-                                <input name="requestKey" className="form-control" aria-label={copy.opsRequestRef} />
-                                <input name="valueDate" type="date" className="form-control" aria-label={copy.opsValueDate} defaultValue={businessDate} />
-                                <input name="amount" className="form-control" aria-label={copy.customerCollectionAmountLabel} defaultValue={a.contractedAmount} />
-                              </>
-                            )}
-                            <select name="decisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {rdDecisions.map((d) => (
-                                <option key={d.id} value={d.id}>
-                                  {d.receipt ? `${d.receipt.requestKey} · ${d.receipt.valueDate} · ${d.receipt.amount}` : d.id.slice(0, 12)}
-                                </option>
-                              ))}
-                            </select>
+                            <input
+                              name="requestKey"
+                              className="form-control"
+                              aria-label={copy.opsRequestRef}
+                              defaultValue={latestRdReceipt?.requestKey ?? ''}
+                              placeholder={copy.opsRequestRef}
+                              required
+                            />
+                            <input
+                              name="valueDate"
+                              type="date"
+                              className="form-control"
+                              aria-label={copy.opsValueDate}
+                              defaultValue={latestRdReceipt?.valueDate ?? businessDate}
+                              required
+                            />
+                            <input
+                              name="amount"
+                              className="form-control"
+                              aria-label={copy.customerCollectionAmountLabel}
+                              defaultValue={latestRdReceipt?.amount ?? a.contractedAmount}
+                              required
+                            />
                             <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerPostRdReceiptBtn}</button>
                           </form>
                         )}
@@ -791,11 +581,122 @@ export default function CustomerDepositsClient({
           </table>
         </div>
       </section>
+
+      {reviewerRole === 'maker' && data.accounts.length > 0 && (
+        <section className="card workspace-panel" aria-labelledby="customer-deposit-maker-submit-title">
+          <div className="card-header">
+            <h3 id="customer-deposit-maker-submit-title">{copy.wp28SubmitForReviewBtn}</h3>
+          </div>
+          <div className="workspace-form-grid">
+            <label className="workspace-field">
+              <span>{copy.opsAccountId}</span>
+              <select
+                name="decisionAccountId"
+                className="form-control"
+                value={selectedAccount?.id ?? ''}
+                onChange={(e) => setDecisionAccountId(e.target.value)}
+              >
+                {data.accounts.map((a) => (
+                  <option key={a.id} value={a.id}>{a.accountNumber} ({a.kind} &middot; {a.status})</option>
+                ))}
+              </select>
+            </label>
+            {selectedAccount?.kind === 'RD' && ['funding_pending', 'active'].includes(selectedAccount.status) && (
+              <>
+                <label className="workspace-field">
+                  <span>{copy.opsRequestRef}</span>
+                  <input name="rdKey" className="form-control" value={rdKey} onChange={(e) => setRdKey(e.target.value)} />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.opsValueDate}</span>
+                  <input name="rdDate" type="date" className="form-control" value={rdDate} onChange={(e) => setRdDate(e.target.value)} />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerCollectionAmountLabel}</span>
+                  <input name="rdAmount" className="form-control" value={rdAmount} onChange={(e) => setRdAmount(e.target.value)} />
+                </label>
+                <div className="workspace-form-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy || !ready || !rdTarget.accountId || !rdTarget.requestKey || !rdTarget.valueDate || !rdTarget.amount}
+                    onClick={() => void sendDepositCommand({ command: 'quoteRdReceipt', ...rdTarget }, {
+                      onData: (value) => setRdQuote({ key: rdQuoteKey, data: value as RecurringQuote }),
+                    })}
+                  >
+                    {copy.customerCollectionQuoteTitle}
+                  </button>
+                </div>
+                {currentRdQuote && (
+                  <dl className="workspace-kv-list workspace-field--full" role="status">
+                    <div><dt>{copy.customerCollectionAmountLabel}</dt><dd>{currentRdQuote.draft.components.principal}</dd></div>
+                    {currentRdQuote.allocation.map((item) => (
+                      <div key={item.installmentId}>
+                        <dt>{numbers.format(item.sequence)} &middot; {item.dueDate}</dt><dd>{item.amount}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </>
+            )}
+          </div>
+          {selectedAccount && (
+            <div className="workspace-subtable">
+              {selectedAccount.status === 'approval_pending' && (
+                <EmbeddedComplianceSubmitter
+                  copy={copy}
+                  language={language}
+                  activeBranchId={activeBranchId}
+                  reviewerRole={reviewerRole}
+                  targetKind="openDeposit"
+                  businessRef={selectedAccount.accountNumber}
+                  memberName={selectedAccount.memberName}
+                  amount={selectedAccount.contractedAmount}
+                  target={{ accountId: selectedAccount.id }}
+                  title={copy.approveButton}
+                  onRecorded={() => router.refresh()}
+                />
+              )}
+              {selectedAccount.status === 'funding_pending' && selectedAccount.kind === 'FD' && (
+                <EmbeddedComplianceSubmitter
+                  copy={copy}
+                  language={language}
+                  activeBranchId={activeBranchId}
+                  reviewerRole={reviewerRole}
+                  targetKind="fundFixedDeposit"
+                  businessRef={selectedAccount.accountNumber}
+                  memberName={selectedAccount.memberName}
+                  amount={selectedAccount.contractedAmount}
+                  target={{ accountId: selectedAccount.id }}
+                  title={copy.customerFundDepositBtn}
+                  onRecorded={() => router.refresh()}
+                />
+              )}
+              {selectedAccount.kind === 'RD' && ['funding_pending', 'active'].includes(selectedAccount.status) && currentRdQuote && (
+                <EmbeddedComplianceSubmitter
+                  copy={copy}
+                  language={language}
+                  activeBranchId={activeBranchId}
+                  reviewerRole={reviewerRole}
+                  targetKind="postRdReceipt"
+                  businessRef={`${selectedAccount.accountNumber} · ${rdTarget.requestKey}`}
+                  memberName={selectedAccount.memberName}
+                  amount={rdTarget.amount}
+                  target={rdTarget}
+                  title={copy.customerPostRdReceiptBtn}
+                  onRecorded={() => router.refresh()}
+                />
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      </div>
       )}
 
-      {activeTab === 'products' && reviewerRole && <CustomerDepositProducts copy={copy} data={data} branchId={activeBranchId}
+      {activeTab === 'products' && reviewerRole && <CustomerDepositProducts copy={copy} language={language} data={data} branchId={activeBranchId}
         reviewer={reviewerRole} busy={busy || !ready} send={sendDepositCommand} />}
-      {activeTab === 'accruals' && reviewerRole && <CustomerAccrualCorrections key={activeBranchId} copy={copy} activeBranchId={activeBranchId}
+      {activeTab === 'accruals' && reviewerRole && <CustomerAccrualCorrections key={activeBranchId} copy={copy} language={language} activeBranchId={activeBranchId}
         reviewer={reviewerRole} businessDate={businessDate} accounts={data.accounts} contributions={data.contributions}
         decisions={data.policyDecisions} busy={busy || !ready} send={sendDepositCommand} />}
       {activeTab === 'maturity' && reviewerRole && unclaimed.length > 0 && (
@@ -803,7 +704,7 @@ export default function CustomerDepositsClient({
           <div className="card-header"><h2 id="customer-unclaimed-maturity">{copy.customerUnclaimedMaturity}</h2></div>
           <p className="workspace-muted">{copy.customerUnclaimedOriginalDepositor}</p>
           {reviewerRole === 'maker' ? (
-            <>
+            <div className="workspace-stack">
               <div className="workspace-form-grid">
                 <label className="workspace-field"><span>{copy.opsAccountId}</span>
                   <select className="form-control" value={claimSettlementId} onChange={(event) => setClaimSettlementId(event.target.value)}>
@@ -817,23 +718,30 @@ export default function CustomerDepositsClient({
                     {debitBankLines.map((line) => <option key={line.id} value={line.id}>{line.reference} · {line.postingDate} · {line.amount}</option>)}
                   </select>
                 </label>
-                <label className="workspace-field"><span>{copy.customerClaimDocumentHash}</span>
-                  <input className="form-control" value={claimHash} onChange={(event) => setClaimHash(event.target.value)} maxLength={64} />
-                </label>
               </div>
               {(['unclaimedClaim', 'maturityPayout'] as const).map((kind) => (
-                <CustomerPolicyDecisionPanel key={kind} copy={copy} activeBranchId={activeBranchId}
-                  reviewerRole={reviewerRole} targetKind={kind} rules={['N06', 'N13']} existingObligationRequired
+                <EmbeddedComplianceSubmitter
+                  key={kind}
+                  copy={copy}
+                  language={language}
+                  activeBranchId={activeBranchId}
+                  reviewerRole={reviewerRole}
+                  targetKind={kind}
+                  evidenceHashField="claimantEvidenceHash"
+                  businessRef={claimSettlementId || undefined}
                   title={kind === 'unclaimedClaim' ? copy.customerClaimEvidenceApproval : copy.customerPayoutMaturityBtn}
-                  buildTarget={() => {
-                    if (!claimBankLine || !claimSettlementId || !/^[a-f0-9]{64}$/i.test(claimHash)) return null;
-                    return {
-                      settlementId: claimSettlementId, businessDate: claimBankLine.postingDate, claimantEvidenceHash: claimHash,
-                      ...(kind === 'unclaimedClaim' ? { settlementLineId: claimBankLine.id } : { unclaimed: true }),
-                    };
-                  }} />
+                  target={
+                    claimBankLine && claimSettlementId
+                      ? {
+                          settlementId: claimSettlementId,
+                          businessDate: claimBankLine.postingDate,
+                          ...(kind === 'unclaimedClaim' ? { settlementLineId: claimBankLine.id } : { unclaimed: true }),
+                        }
+                      : null
+                  }
+                />
               ))}
-            </>
+            </div>
           ) : claimPairs.length === 0 ? <p className="workspace-muted">{copy.customerNoPolicyDecisions}</p> :
             claimPairs.map(({ claimant, claim, record, posting, line }) => (
               <div className="workspace-row-actions" key={claimant.id}>
@@ -942,16 +850,11 @@ export default function CustomerDepositsClient({
                                 originalEventId: c.eventId,
                                 sourceRef: String(fd.get('sourceRef') ?? '').trim(),
                                 businessDate: String(fd.get('businessDate') ?? businessDate),
-                                decisionId: String(fd.get('decisionId') ?? ''),
                               });
                             }}
                           >
                             <input name="sourceRef" className="form-control" defaultValue={`dep-rev-${c.id.slice(0, 8)}`} required />
                             <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                            <select name="decisionId" className="form-control" required defaultValue={revDecisions[0]?.id ?? ''}>
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {revDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
-                            </select>
                             <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
                               {copy.reverseCollectionBtn}
                             </button>
@@ -964,6 +867,37 @@ export default function CustomerDepositsClient({
               </tbody>
             </table>
           </div>
+          {reviewerRole === 'maker' && data.contributions.length > 0 && (
+            <div className="workspace-subtable workspace-stack">
+              <div className="workspace-form-grid">
+                <label className="workspace-field">
+                  <span>{copy.customerContributionEventLabel}</span>
+                  <select name="revEventId" className="form-control" value={revEventId} onChange={(e) => setRevEventId(e.target.value)}>
+                    {data.contributions.map((c) => (
+                      <option key={c.id} value={c.eventId}>{c.accountNumber} &middot; {c.amount} ({c.valueDate})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.opsRequestRef}</span>
+                  <input name="revSourceRef" className="form-control" value={revSourceRef} onChange={(e) => setRevSourceRef(e.target.value)} />
+                </label>
+              </div>
+              {revEventId && (
+                <EmbeddedComplianceSubmitter
+                  copy={copy}
+                  language={language}
+                  activeBranchId={activeBranchId}
+                  reviewerRole={reviewerRole}
+                  targetKind="reverseEvent"
+                  businessRef={revSourceRef.trim()}
+                  target={{ originalEventId: revEventId, sourceRef: revSourceRef.trim(), sequence: 1, businessDate }}
+                  title={copy.reverseCollectionBtn}
+                  onRecorded={() => router.refresh()}
+                />
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -989,7 +923,6 @@ export default function CustomerDepositsClient({
                   settlementType: settlementTypeSelection,
                   requestedDate: String(fd.get('requestedDate') ?? businessDate),
                   businessDate: String(fd.get('businessDate') ?? businessDate),
-                  evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                   policyVersionId: data.activePolicyVersionId,
                   ...(settlementTypeSelection === 'DECEASED_CLAIM' && claimantName ? { claimantName } : {}),
                   ...(settlementTypeSelection === 'DECEASED_CLAIM' && claimantRelation ? { claimantRelation } : {}),
@@ -1091,14 +1024,7 @@ export default function CustomerDepositsClient({
                 const closeDecisions = activeDecisions.filter((d) => d.command === 'closeDeposit' && d.subjectRef === s.accountId);
                 const renewDecisions = activeDecisions.filter((d) => d.command === 'renewDeposit' && d.subjectRef === s.accountId);
                 const terms = [...closeDecisions, ...renewDecisions].filter((entry) => entry.settlement?.kind === 'approveSettlement' && entry.settlement.settlementId === s.id);
-                const liability = closeDecisions.filter((entry) => entry.settlement?.kind === 'settlementLiability' &&
-                  entry.settlement.settlementId === s.id && entry.settlement.postingKind === 'matured');
-                const unclaimedMovement = closeDecisions.filter((entry) => entry.settlement?.kind === 'settlementLiability' &&
-                  entry.settlement.settlementId === s.id && entry.settlement.postingKind === 'unclaimed');
-                const transfers = renewDecisions.filter((entry) => entry.settlement?.kind === 'settlementLiability' &&
-                  entry.settlement.settlementId === s.id && entry.settlement.postingKind === 'renewal_transfer');
-                const payout = closeDecisions.filter((entry) => entry.settlement?.kind === 'maturityPayout' &&
-                  entry.settlement.settlementId === s.id && !entry.settlement.unclaimed);
+                const firstRenewal = terms.find((d) => d.settlement?.kind === 'approveSettlement')?.settlement;
                 return (
                   <tr key={s.id}>
                     <td>{s.accountNumber}</td>
@@ -1113,30 +1039,20 @@ export default function CustomerDepositsClient({
                             onSubmit={(e) => {
                               e.preventDefault();
                               const fd = new FormData(e.currentTarget);
-                              const unclaimedDecisionId = String(fd.get('unclaimedDecisionId') ?? '');
+                              const payoutMode = String(fd.get('payoutMode') ?? 'matured');
                               void sendDepositCommand({
                                 command: 'executeSettlement',
                                 settlementId: s.id,
                                 expectedQuoteHash: s.quoteHash,
                                 businessDate: s.businessDate,
-                                approvalDecisionId: String(fd.get('approvalDecisionId') ?? ''),
-                                decisionId: String(fd.get('decisionId') ?? ''),
-                                ...(unclaimedDecisionId ? { unclaimed: true, unclaimedDecisionId } : {}),
+                                ...(payoutMode === 'unclaimed' ? { unclaimed: true } : {}),
                               });
                             }}
                           >
-                            <select name="approvalDecisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerTermsDecisionLabel}</option>
-                              {terms.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
-                            </select>
-                            <select name="decisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerPostingDecisionLabel}</option>
-                              {liability.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
-                            </select>
-                            {s.settlementType === 'MATURITY' && unclaimedMovement.length > 0 && (
-                              <select name="unclaimedDecisionId" className="form-control" defaultValue="" aria-label={copy.customerUnclaimedMaturity}>
-                                <option value="">{copy.customerPayoutMaturityBtn}</option>
-                                {unclaimedMovement.map((d) => <option key={d.id} value={d.id}>{copy.customerUnclaimedMaturity} · {d.evaluatedAt.slice(0, 16)}</option>)}
+                            {s.settlementType === 'MATURITY' && (
+                              <select name="payoutMode" className="form-control" defaultValue="matured" aria-label={copy.customerPostingKindLabel}>
+                                <option value="matured">{copy.customerPayoutMaturityBtn}</option>
+                                <option value="unclaimed">{copy.customerUnclaimedMaturity}</option>
                               </select>
                             )}
                             <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerExecuteSettlementBtn}</button>
@@ -1148,38 +1064,36 @@ export default function CustomerDepositsClient({
                             onSubmit={(e) => {
                               e.preventDefault();
                               const fd = new FormData(e.currentTarget);
-                              const approvalDecisionId = String(fd.get('approvalDecisionId') ?? '');
-                              const renewal = terms.find((decision) => decision.id === approvalDecisionId)?.settlement;
-                              if (renewal?.kind !== 'approveSettlement' || !renewal.newProductCode ||
-                                  !renewal.tenureMonths || !renewal.newEvidenceHash) return;
+                              const renewalSettlement = firstRenewal?.kind === 'approveSettlement' ? firstRenewal : null;
                               void sendDepositCommand({
                                 command: 'renewDeposit',
                                 settlementId: s.id,
                                 expectedQuoteHash: s.quoteHash,
                                 businessDate: s.businessDate,
-                                newProductCode: renewal.newProductCode,
-                                tenureMonths: renewal.tenureMonths,
-                                newEvidenceHash: renewal.newEvidenceHash,
-                                approvalDecisionId,
-                                liabilityDecisionId: String(fd.get('liabilityDecisionId') ?? ''),
-                                renewalDecisionId: String(fd.get('renewalDecisionId') ?? ''),
+                                newProductCode: String(fd.get('newProductCode') ?? renewalSettlement?.newProductCode ?? renewProductCode),
+                                tenureMonths: Number(fd.get('tenureMonths') ?? renewalSettlement?.tenureMonths ?? renewTenure),
+                                ...(renewalSettlement?.newEvidenceHash ? { newEvidenceHash: renewalSettlement.newEvidenceHash } : {}),
                               });
                             }}
                           >
-                            <select name="approvalDecisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {terms.map((d) => d.settlement?.kind === 'approveSettlement' && (
-                                <option key={d.id} value={d.id}>{d.settlement.newProductCode} · {d.settlement.tenureMonths}</option>
+                            <select
+                              name="newProductCode"
+                              className="form-control"
+                              defaultValue={firstRenewal?.kind === 'approveSettlement' && firstRenewal.newProductCode ? firstRenewal.newProductCode : renewProductCode}
+                              required
+                            >
+                              {data.products.filter((p) => p.kind === 'FD').map((p) => (
+                                <option key={p.versionId} value={p.productCode}>{p.productCode}</option>
                               ))}
                             </select>
-                            <select name="liabilityDecisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerPostingDecisionLabel}</option>
-                              {liability.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
-                            </select>
-                            <select name="renewalDecisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerRenewDepositBtn}</option>
-                              {transfers.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
-                            </select>
+                            <input
+                              name="tenureMonths"
+                              type="number"
+                              min={1}
+                              className="form-control"
+                              defaultValue={firstRenewal?.kind === 'approveSettlement' && firstRenewal.tenureMonths ? firstRenewal.tenureMonths : renewTenure}
+                              required
+                            />
                             <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerRenewDepositBtn}</button>
                           </form>
                         )}
@@ -1193,16 +1107,11 @@ export default function CustomerDepositsClient({
                                 command: 'settleMaturityPayout',
                                 settlementId: s.id,
                                 businessDate: String(fd.get('businessDate') ?? businessDate),
-                                decisionId: String(fd.get('decisionId') ?? ''),
                                 settlementLineId: String(fd.get('settlementLineId') ?? ''),
                               });
                             }}
                           >
                             <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                            <select name="decisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {payout.map((d) => <option key={d.id} value={d.id}>{d.evaluatedAt.slice(0, 16)}</option>)}
-                            </select>
                             <select name="settlementLineId" className="form-control" required defaultValue="">
                               <option value="" disabled>{copy.customerBankLineLabel}</option>
                               {debitBankLines.map((l) => <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>)}
@@ -1218,6 +1127,93 @@ export default function CustomerDepositsClient({
             </tbody>
           </table>
         </div>
+        {reviewerRole === 'maker' && data.settlements.length > 0 && (
+          <div className="workspace-subtable workspace-stack">
+            <div className="workspace-form-grid">
+              <label className="workspace-field">
+                <span>{copy.settlements}</span>
+                <select name="decisionSettlementId" className="form-control" value={selectedSettlement?.id ?? ''} onChange={(e) => setDecisionSettlementId(e.target.value)}>
+                  {data.settlements.map((s) => (
+                    <option key={s.id} value={s.id}>{s.accountNumber} ({s.settlementType} &middot; {s.status})</option>
+                  ))}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPhaseLabel}</span>
+                <select
+                  name="settlementPhase"
+                  className="form-control"
+                  value={settlementPhase}
+                  onChange={(e) => setSettlementPhase(e.target.value as typeof settlementPhase)}
+                >
+                  <option value="approveSettlement">{copy.customerExecuteSettlementBtn}</option>
+                  <option value="settlementLiability">{copy.customerPostingKindLabel}</option>
+                  <option value="maturityPayout">{copy.customerPayoutMaturityBtn}</option>
+                </select>
+              </label>
+              {settlementPhase === 'settlementLiability' && (
+                <label className="workspace-field">
+                  <span>{copy.customerPostingKindLabel}</span>
+                  <select
+                    name="settlementPostingKind"
+                    className="form-control"
+                    value={settlementPostingKind}
+                    onChange={(e) => setSettlementPostingKind(e.target.value as 'matured' | 'unclaimed' | 'renewal_transfer')}
+                  >
+                    <option value="matured">matured</option>
+                    <option value="unclaimed">unclaimed</option>
+                    <option value="renewal_transfer">renewal_transfer</option>
+                  </select>
+                </label>
+              )}
+              {settlementPhase === 'approveSettlement' && selectedSettlement?.settlementType === 'RENEWAL' && (
+                <>
+                  <label className="workspace-field">
+                    <span>{copy.customerDepositProductLabel}</span>
+                    <select name="renewProductCode" className="form-control" value={renewProductCode} onChange={(e) => setRenewProductCode(e.target.value)}>
+                      <option value="">{copy.customerNone}</option>
+                      {data.products.filter((p) => p.kind === 'FD').map((p) => (
+                        <option key={p.versionId} value={p.productCode}>{p.productCode}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.tenureMonths}</span>
+                    <input name="renewTenure" type="number" className="form-control" value={renewTenure} onChange={(e) => setRenewTenure(e.target.value)} />
+                  </label>
+                </>
+              )}
+            </div>
+            {selectedSettlement && (
+              <EmbeddedComplianceSubmitter
+                copy={copy}
+                language={language}
+                activeBranchId={activeBranchId}
+                reviewerRole={reviewerRole}
+                targetKind={settlementPhase}
+                evidenceHashField={settlementPhase === 'approveSettlement' && selectedSettlement.settlementType === 'RENEWAL' ? 'newEvidenceHash' : undefined}
+                businessRef={selectedSettlement.accountNumber}
+                amount={selectedSettlement.netPayable}
+                title={copy.settlements}
+                target={
+                  settlementPhase === 'approveSettlement'
+                    ? selectedSettlement.settlementType === 'RENEWAL'
+                      ? {
+                          settlementId: selectedSettlement.id,
+                          businessDate: selectedSettlement.businessDate,
+                          newProductCode: renewProductCode,
+                          tenureMonths: Number(renewTenure),
+                        }
+                      : { settlementId: selectedSettlement.id }
+                    : settlementPhase === 'settlementLiability'
+                      ? { settlementId: selectedSettlement.id, businessDate, postingKind: settlementPostingKind }
+                      : { settlementId: selectedSettlement.id, businessDate }
+                }
+                onRecorded={() => router.refresh()}
+              />
+            )}
+          </div>
+        )}
       </section>
       )}
 

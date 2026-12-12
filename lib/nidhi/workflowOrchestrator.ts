@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import {
+  issueVerifiedWorkflowDecision,
   recordCustomerPolicyDecision,
   resolveIntentForTarget,
   submitCustomerPolicyEvidence,
@@ -174,9 +175,9 @@ export async function previewWorkflow(
     compliance,
     activeRequest: existing
       ? {
-          ...existing,
-          expiresAt: existing.expiresAt?.toISOString() ?? null,
-        }
+        ...existing,
+        expiresAt: existing.expiresAt?.toISOString() ?? null,
+      }
       : null,
   };
 }
@@ -228,18 +229,18 @@ export async function attachWorkflowEvidence(
     const id = 'id' in row && typeof row.id === 'string'
       ? row.id
       : (
-          await tx.nidhiEncryptedEvidence.findFirst({
-            where: {
-              tenantId: actor.tenantId,
-              appType: NIDHI_APP_TYPE,
-              branchId: actor.branchId,
-              category,
-              subjectRef: input.subjectRef,
-              revision,
-            },
-            select: { id: true },
-          })
-        )?.id ?? revision;
+        await tx.nidhiEncryptedEvidence.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: actor.branchId,
+            category,
+            subjectRef: input.subjectRef,
+            revision,
+          },
+          select: { id: true },
+        })
+      )?.id ?? revision;
 
     if (input.requestId) {
       const reqRow = await tx.nidhiWorkflowRequest.findFirst({
@@ -334,12 +335,22 @@ export async function submitWorkflowRequest(
     evidenceArtifactIds: evidenceIds,
   });
 
-  if (compliance.summary.hardBlocked) {
+  if (compliance.summary.hardBlocked || compliance.summary.stale > 0) {
+    throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
+  }
+  if (compliance.summary.missingEvidence > 0) {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  }
+  if (!compliance.summary.overallReady) {
     throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
   }
 
   // Derive canonical server-side evidenceHash from uploaded encrypted artifacts or canonical payload digest
-  let evidenceRef = `WF-${target.kind}-${intent.subjectRef}`.slice(0, 128);
+  const toEvidenceRef = (raw: string) => {
+    const normalized = raw.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-').replace(/^[^a-z0-9]+/, '');
+    return (normalized || 'wf-evidence').slice(0, 128);
+  };
+  let evidenceRef = toEvidenceRef(`wf-${target.kind}-${intent.subjectRef}`);
   let evidenceHash = payloadHash;
   if (evidenceIds.length > 0) {
     const artifacts = await prisma.nidhiEncryptedEvidence.findMany({
@@ -350,7 +361,7 @@ export async function submitWorkflowRequest(
     if (artifacts.length !== evidenceIds.length) {
       throw new Error('NIDHI_WORKFLOW_EVIDENCE_NOT_FOUND');
     }
-    evidenceRef = `EVID-${artifacts[0].id}`.slice(0, 128);
+    evidenceRef = toEvidenceRef(`evid-${artifacts[0].id}`);
     evidenceHash = artifacts.length === 1
       ? artifacts[0].checksumSha256
       : canonicalJsonHash(artifacts.map((a) => a.checksumSha256));
@@ -375,72 +386,80 @@ export async function submitWorkflowRequest(
     const existing = input.requestId
       ? await tx.nidhiWorkflowRequest.findFirst({ where: { id: input.requestId, ...scope } })
       : await tx.nidhiWorkflowRequest.findFirst({
-          where: {
-            ...scope,
-            operationKind: target.kind,
-            subjectRef: intent.subjectRef,
-            stage: { in: ['DRAFT', 'RETURNED'] },
-          },
-          orderBy: { updatedAt: 'desc' },
-        });
+        where: {
+          ...scope,
+          operationKind: target.kind,
+          subjectRef: intent.subjectRef,
+          stage: { in: ['DRAFT', 'RETURNED'] },
+        },
+        orderBy: { updatedAt: 'desc' },
+      });
 
     const nextRevision = existing ? existing.revision + 1 : 1;
-    const record = existing
-      ? await tx.nidhiWorkflowRequest.update({
-          where: { id: existing.id },
-          data: {
-            businessRef,
-            subjectLabel: input.subjectLabel.slice(0, 191),
-            memberName: input.memberName?.slice(0, 191) ?? existing.memberName,
-            amount: numericAmount,
-            stage: 'SUBMITTED',
-            revision: nextRevision,
-            idempotencyKey: input.idempotencyKey ?? existing.idempotencyKey,
-            payloadHash,
-            payloadJson: input.target as Prisma.InputJsonValue,
-            checksJson: compliance.checks as unknown as Prisma.InputJsonValue,
-            quoteJson: (input.quoteSnapshot ?? null) as Prisma.InputJsonValue,
-            policyVersionId: compliance.policyVersionId,
-            evidenceArtifactIds: evidenceIds as Prisma.InputJsonValue,
-            policyEvidenceId: policyProposal.id,
-            policyReviewId: null,
-            policyDecisionId: null,
-            checkerId: null,
-            returnReason: null,
-            reviewNotes: null,
-            remediationPath: WORKSPACE_ROUTE_BY_TARGET[target.kind] ?? '/nidhi/app/approvals',
-            expiresAt: new Date(policyProposal.expiresAt),
-            submittedAt: new Date(),
-            reviewedAt: null,
-          },
-        })
-      : await tx.nidhiWorkflowRequest.create({
-          data: {
-            ...scope,
-            operationKind: target.kind,
-            businessRef,
-            subjectRef: intent.subjectRef,
-            subjectLabel: input.subjectLabel.slice(0, 191),
-            memberName: input.memberName?.slice(0, 191) ?? null,
-            amount: numericAmount,
-            stage: 'SUBMITTED',
-            executionStatus: 'NOT_STARTED',
-            revision: 1,
-            idempotencyKey: input.idempotencyKey ?? null,
-            payloadHash,
-            payloadJson: input.target as Prisma.InputJsonValue,
-            checksJson: compliance.checks as unknown as Prisma.InputJsonValue,
-            quoteJson: (input.quoteSnapshot ?? null) as Prisma.InputJsonValue,
-            policyVersionId: compliance.policyVersionId,
-            evidenceArtifactIds: evidenceIds as Prisma.InputJsonValue,
-            policyEvidenceId: policyProposal.id,
-            makerId: actor.userId,
-            remediationPath: WORKSPACE_ROUTE_BY_TARGET[target.kind] ?? '/nidhi/app/approvals',
-            correlationId,
-            expiresAt: new Date(policyProposal.expiresAt),
-            submittedAt: new Date(),
-          },
-        });
+    let record;
+    if (existing) {
+      if (!['DRAFT', 'RETURNED'].includes(existing.stage)) {
+        throw new Error('NIDHI_WORKFLOW_INVALID_STAGE');
+      }
+      const cas = await tx.nidhiWorkflowRequest.updateMany({
+        where: { id: existing.id, ...scope, revision: existing.revision, stage: { in: ['DRAFT', 'RETURNED'] } },
+        data: {
+          businessRef,
+          subjectLabel: input.subjectLabel.slice(0, 191),
+          memberName: input.memberName?.slice(0, 191) ?? existing.memberName,
+          amount: numericAmount,
+          stage: 'SUBMITTED',
+          revision: nextRevision,
+          idempotencyKey: input.idempotencyKey ?? existing.idempotencyKey,
+          payloadHash,
+          payloadJson: input.target as Prisma.InputJsonValue,
+          checksJson: compliance.checks as unknown as Prisma.InputJsonValue,
+          quoteJson: (input.quoteSnapshot ?? null) as Prisma.InputJsonValue,
+          policyVersionId: compliance.policyVersionId,
+          evidenceArtifactIds: evidenceIds as Prisma.InputJsonValue,
+          policyEvidenceId: policyProposal.id,
+          policyReviewId: null,
+          policyDecisionId: null,
+          checkerId: null,
+          returnReason: null,
+          reviewNotes: null,
+          remediationPath: WORKSPACE_ROUTE_BY_TARGET[target.kind] ?? '/nidhi/app/approvals',
+          expiresAt: new Date(policyProposal.expiresAt),
+          submittedAt: new Date(),
+          reviewedAt: null,
+        },
+      });
+      if (cas.count !== 1) throw new Error('NIDHI_WORKFLOW_REVISION_CONFLICT');
+      record = await tx.nidhiWorkflowRequest.findFirstOrThrow({ where: { id: existing.id, ...scope } });
+    } else {
+      record = await tx.nidhiWorkflowRequest.create({
+        data: {
+          ...scope,
+          operationKind: target.kind,
+          businessRef,
+          subjectRef: intent.subjectRef,
+          subjectLabel: input.subjectLabel.slice(0, 191),
+          memberName: input.memberName?.slice(0, 191) ?? null,
+          amount: numericAmount,
+          stage: 'SUBMITTED',
+          executionStatus: 'NOT_STARTED',
+          revision: 1,
+          idempotencyKey: input.idempotencyKey ?? null,
+          payloadHash,
+          payloadJson: input.target as Prisma.InputJsonValue,
+          checksJson: compliance.checks as unknown as Prisma.InputJsonValue,
+          quoteJson: (input.quoteSnapshot ?? null) as Prisma.InputJsonValue,
+          policyVersionId: compliance.policyVersionId,
+          evidenceArtifactIds: evidenceIds as Prisma.InputJsonValue,
+          policyEvidenceId: policyProposal.id,
+          makerId: actor.userId,
+          remediationPath: WORKSPACE_ROUTE_BY_TARGET[target.kind] ?? '/nidhi/app/approvals',
+          correlationId,
+          expiresAt: new Date(policyProposal.expiresAt),
+          submittedAt: new Date(),
+        },
+      });
+    }
 
     await tx.nidhiWorkflowRevision.create({
       data: {
@@ -492,7 +511,8 @@ export async function submitWorkflowRequest(
 
 /**
  * Independent Checker review of a submitted workflow request.
- * Enforces separation of duties (checkerId !== makerId) and optimistic revision check.
+ * Enforces separation of duties (checkerId !== makerId), atomic revision lock,
+ * live compliance validation, and automatic ALLOW-only stage authorization on APPROVE.
  */
 export async function reviewWorkflowRequest(
   actor: NidhiPolicyActor,
@@ -510,6 +530,9 @@ export async function reviewWorkflowRequest(
     appType: NIDHI_APP_TYPE,
     branchId: actor.branchId,
   };
+  const notes = input.notes.trim();
+  if (notes.length < 8) throw new Error('NIDHI_REVIEW_NOTES_REQUIRED');
+
   const request = await prisma.nidhiWorkflowRequest.findFirst({
     where: { id: input.requestId, ...scope },
   });
@@ -519,38 +542,90 @@ export async function reviewWorkflowRequest(
   if (!['SUBMITTED', 'IN_REVIEW'].includes(request.stage)) {
     throw new Error('NIDHI_WORKFLOW_INVALID_STAGE');
   }
-
-  const notes = input.notes.trim();
-  if (notes.length < 8) throw new Error('NIDHI_REVIEW_NOTES_REQUIRED');
+  if (request.expiresAt && request.expiresAt <= new Date() && input.action === 'APPROVE') {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_STALE');
+  }
 
   let reviewResult: { id: string; review: 'VERIFIED' | 'REJECTED' } | null = null;
-  if (request.policyEvidenceId) {
+  let authorizedDecision: { id: string; evaluationStatus: string; evaluatedAt: string } | null = null;
+
+  if (input.action === 'APPROVE') {
+    if (!request.policyEvidenceId) {
+      throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+    }
+    const evidenceIds = Array.isArray(request.evidenceArtifactIds)
+      ? request.evidenceArtifactIds.map(String)
+      : [];
+    const targetPayload = (request.payloadJson ?? {}) as Record<string, unknown>;
+    const liveIntent = await resolveIntentForTarget(actor, targetPayload as CustomerDecisionTarget);
+    const liveCompliance = await evaluateWorkflowCompliance(actor, {
+      command: liveIntent.command,
+      subjectRef: liveIntent.subjectRef,
+      targetKind: request.operationKind,
+      targetPayload,
+      evidenceArtifactIds: evidenceIds,
+    });
+    if (!liveCompliance.summary.overallReady) {
+      throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
+    }
     reviewResult = await verifyCustomerPolicyEvidence(
       actor,
       request.policyEvidenceId,
-      input.action === 'APPROVE' ? 'VERIFIED' : 'REJECTED',
+      'VERIFIED',
+      notes,
+    );
+    const decision = await issueVerifiedWorkflowDecision(
+      actor,
+      request.policyEvidenceId,
+      targetPayload,
+      request.makerId,
+    );
+    if (decision.evaluationStatus !== 'ALLOW') {
+      throw new Error('NIDHI_WORKFLOW_POLICY_DENIED');
+    }
+    authorizedDecision = decision;
+  } else if (request.policyEvidenceId) {
+    reviewResult = await verifyCustomerPolicyEvidence(
+      actor,
+      request.policyEvidenceId,
+      'REJECTED',
       notes,
     );
   }
 
   const nextStage: WorkflowStage =
     input.action === 'APPROVE'
-      ? 'READY_TO_FINALIZE'
+      ? 'AUTHORIZED'
       : input.action === 'RETURN'
         ? 'RETURNED'
         : 'REJECTED';
+  const nextRevision = request.revision + 1;
 
   const updated = await prisma.$transaction(async (tx) => {
-    const row = await tx.nidhiWorkflowRequest.update({
-      where: { id: request.id },
+    const cas = await tx.nidhiWorkflowRequest.updateMany({
+      where: {
+        id: request.id,
+        ...scope,
+        revision: input.expectedRevision,
+        stage: { in: ['SUBMITTED', 'IN_REVIEW'] },
+      },
       data: {
         stage: nextStage,
+        revision: nextRevision,
         checkerId: actor.userId,
         policyReviewId: reviewResult?.id ?? request.policyReviewId,
+        policyDecisionId: authorizedDecision?.id ?? request.policyDecisionId,
         returnReason: input.action === 'RETURN' ? notes : null,
         reviewNotes: notes,
         reviewedAt: new Date(),
       },
+    });
+    if (cas.count !== 1) {
+      throw new Error('NIDHI_WORKFLOW_REVISION_CONFLICT');
+    }
+
+    const row = await tx.nidhiWorkflowRequest.findFirstOrThrow({
+      where: { id: request.id, ...scope },
     });
 
     await tx.nidhiWorkflowRevision.create({
@@ -565,6 +640,8 @@ export async function reviewWorkflowRequest(
         snapshotJson: {
           action: input.action,
           policyReviewId: reviewResult?.id ?? null,
+          policyDecisionId: authorizedDecision?.id ?? null,
+          evaluationStatus: authorizedDecision?.evaluationStatus ?? null,
         },
         notes: notes.slice(0, 500),
       },
@@ -581,6 +658,7 @@ export async function reviewWorkflowRequest(
           revision: row.revision,
           stage: nextStage,
           policyReviewId: reviewResult?.id ?? null,
+          policyDecisionId: authorizedDecision?.id ?? null,
         }),
       },
     });
@@ -593,12 +671,41 @@ export async function reviewWorkflowRequest(
     stage: updated.stage,
     revision: updated.revision,
     policyReviewId: updated.policyReviewId,
+    policyDecisionId: updated.policyDecisionId,
   };
 }
 
+async function assertDecisionValidAndAllow(
+  scope: { tenantId: string; appType: string; branchId: string },
+  decisionId: string,
+  expectedCommand?: string,
+  expectedSubjectRef?: string,
+  allowConsumedFinancialEvent = false,
+) {
+  const decision = await prisma.nidhiPolicyDecision.findFirst({
+    where: { id: decisionId, ...scope },
+    include: { financialEvent: { select: { id: true } } },
+  });
+  if (!decision) throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  if (decision.financialEvent && !allowConsumedFinancialEvent) throw new Error('NIDHI_WORKFLOW_INVALID_STAGE');
+  const evaluation = (decision.evaluation ?? {}) as { status?: string; facts?: { validUntil?: string } };
+  if (evaluation.status !== 'ALLOW') throw new Error('NIDHI_WORKFLOW_POLICY_DENIED');
+  const validUntil = evaluation.facts?.validUntil;
+  if (validUntil && new Date(validUntil) <= new Date()) {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_STALE');
+  }
+  if (expectedCommand && decision.command !== expectedCommand) {
+    throw new Error('NIDHI_WORKFLOW_COMMAND_MISMATCH');
+  }
+  if (expectedSubjectRef && decision.subjectRef !== expectedSubjectRef) {
+    throw new Error('NIDHI_WORKFLOW_SUBJECT_MISMATCH');
+  }
+  return decision;
+}
+
 /**
- * Finalizes the Maker-owned policy decision internally from a Checker-verified workflow request,
- * eliminating manual copying of evidenceId and decisionId.
+ * Legacy compatibility verification helper for already-AUTHORIZED workflows or legacy READY_TO_FINALIZE items.
+ * Refuses to mark AUTHORIZED unless decision evaluation status is strictly ALLOW.
  */
 export async function finalizeWorkflowDecision(
   actor: NidhiPolicyActor,
@@ -614,11 +721,13 @@ export async function finalizeWorkflowDecision(
   });
   if (!request) throw new Error('NIDHI_WORKFLOW_NOT_FOUND');
 
-  if (request.policyDecisionId) {
+  if (request.stage === 'AUTHORIZED' && request.policyDecisionId) {
+    await assertDecisionValidAndAllow(scope, request.policyDecisionId);
     return {
       requestId: request.id,
       decisionId: request.policyDecisionId,
       stage: request.stage,
+      evaluationStatus: 'ALLOW',
     };
   }
 
@@ -631,15 +740,21 @@ export async function finalizeWorkflowDecision(
     request.policyEvidenceId,
     request.payloadJson as Record<string, unknown>,
   );
+  if (decision.evaluationStatus !== 'ALLOW') {
+    throw new Error('NIDHI_WORKFLOW_POLICY_DENIED');
+  }
 
   const updated = await prisma.$transaction(async (tx) => {
-    const row = await tx.nidhiWorkflowRequest.update({
-      where: { id: request.id },
+    const cas = await tx.nidhiWorkflowRequest.updateMany({
+      where: { id: request.id, ...scope, stage: 'READY_TO_FINALIZE', revision: request.revision },
       data: {
         stage: 'AUTHORIZED',
+        revision: request.revision + 1,
         policyDecisionId: decision.id,
       },
     });
+    if (cas.count !== 1) throw new Error('NIDHI_WORKFLOW_REVISION_CONFLICT');
+    const row = await tx.nidhiWorkflowRequest.findFirstOrThrow({ where: { id: request.id, ...scope } });
     await tx.nidhiWorkflowRevision.create({
       data: {
         requestId: row.id,
@@ -667,7 +782,7 @@ export async function finalizeWorkflowDecision(
 }
 
 /**
- * Resolves a valid `policyDecisionId` either from an explicit ID or from an authorized NidhiWorkflowRequest.
+ * Resolves a valid `policyDecisionId` either from an explicit verified ID or from an AUTHORIZED NidhiWorkflowRequest.
  */
 export async function resolveOrFinalizeDecisionId(
   actor: NidhiPolicyActor,
@@ -676,14 +791,10 @@ export async function resolveOrFinalizeDecisionId(
     workflowRequestId?: string;
   },
 ): Promise<string> {
-  if (input.policyDecisionId?.trim()) {
-    return input.policyDecisionId.trim();
-  }
-  if (input.workflowRequestId?.trim()) {
-    const finalized = await finalizeWorkflowDecision(actor, { requestId: input.workflowRequestId.trim() });
-    return finalized.decisionId;
-  }
-  throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  return resolveDecisionIdForOperation(actor, {
+    decisionId: input.policyDecisionId,
+    workflowRequestId: input.workflowRequestId,
+  });
 }
 
 /**
@@ -717,9 +828,44 @@ export async function resolveServerEvidenceHash(
   return canonicalJsonHash(input.fallbackPayload);
 }
 
+const OPERATION_TITLE_KEY_MAP: Record<string, string> = {
+  admitMember: 'wp28OpAdmitMember',
+  verifyNominees: 'wp28OpVerifyNominees',
+  exitMembership: 'wp28OpExitMembership',
+  approveShareTerms: 'wp28OpApproveShareTerms',
+  shareSubscription: 'wp28OpShareSubscription',
+  shareAllotment: 'wp28OpShareAllotment',
+  transferShares: 'wp28OpTransferShares',
+  declareDividend: 'wp28OpDeclareDividend',
+  approveDepositLimits: 'wp28OpApproveDepositLimits',
+  publishDepositProduct: 'wp28OpPublishDepositProduct',
+  openDeposit: 'wp28OpOpenDeposit',
+  fundFixedDeposit: 'wp28OpFundFixedDeposit',
+  postRdReceipt: 'wp28OpPostRdReceipt',
+  accrualCorrection: 'wp28OpAccrualCorrection',
+  approveSettlement: 'wp28OpApproveSettlement',
+  settlementLiability: 'wp28OpSettlementLiability',
+  maturityPayout: 'wp28OpMaturityPayout',
+  unclaimedClaim: 'wp28OpUnclaimedClaim',
+  sanctionLoan: 'wp28OpSanctionLoan',
+  fundLoanApproval: 'wp28OpFundLoanApproval',
+  fundLoanLedger: 'wp28OpFundLoanLedger',
+  settleLoan: 'wp28OpSettleLoan',
+  collectionLoanRepayment: 'wp28OpCollectionLoanRepayment',
+  reverseEvent: 'wp28OpReverseEvent',
+  chequeClear: 'wp28OpChequeClear',
+  dayClose: 'wp28OpDayClose',
+  dayReopen: 'wp28OpDayReopen',
+  approvePayoutBatch: 'wp28OpApprovePayoutBatch',
+  confirmPayoutAttempt: 'wp28OpConfirmPayoutAttempt',
+  recordPayoutOutcome: 'wp28OpRecordPayoutOutcome',
+  bankSplitSettle: 'wp28OpBankSplitSettle',
+};
+
 /**
- * Resolves an unconsumed policy decision ID for a domain execution command from an explicit ID,
- * a linked workflow request, or the latest authorized workflow / unconsumed decision for the subject.
+ * Resolves an unconsumed, unexpired ALLOW policy decision ID strictly bound to the
+ * exact workflow request, operationKind, subjectRef, and (when supplied) canonical payload fields.
+ * Fails closed on missing, stale, rejected, consumed, mismatched, or ambiguous workflow matches.
  */
 export async function resolveDecisionIdForOperation(
   actor: NidhiPolicyActor,
@@ -728,35 +874,103 @@ export async function resolveDecisionIdForOperation(
     workflowRequestId?: string | null;
     operationKind?: string;
     subjectRef?: string;
+    expectedTarget?: Record<string, unknown>;
   },
 ): Promise<string> {
-  if (input.decisionId?.trim()) {
-    return input.decisionId.trim();
-  }
-  if (input.workflowRequestId?.trim()) {
-    const finalized = await finalizeWorkflowDecision(actor, { requestId: input.workflowRequestId.trim() });
-    return finalized.decisionId;
-  }
   const scope = {
     tenantId: actor.tenantId,
     appType: NIDHI_APP_TYPE,
     branchId: actor.branchId,
   };
-  if (input.operationKind && input.subjectRef) {
+  const now = new Date();
+
+  const matchesExpectedTarget = (storedPayload: unknown) => {
+    if (!input.expectedTarget) return true;
+    if (!storedPayload || typeof storedPayload !== 'object') return false;
+    const stored = storedPayload as Record<string, unknown>;
+    for (const [k, v] of Object.entries(input.expectedTarget)) {
+      if (v === undefined || v === null) continue;
+      if (String(stored[k] ?? '') !== String(v)) return false;
+    }
+    return true;
+  };
+
+  if (input.workflowRequestId?.trim()) {
     const wf = await prisma.nidhiWorkflowRequest.findFirst({
+      where: { id: input.workflowRequestId.trim(), ...scope },
+    });
+    if (!wf) throw new Error('NIDHI_WORKFLOW_NOT_FOUND');
+    const isFinancialReplay = wf.stage === 'EXECUTED' && Boolean(wf.financialEventId);
+    if ((wf.stage !== 'AUTHORIZED' && !isFinancialReplay) || !wf.policyDecisionId) {
+      throw new Error('NIDHI_WORKFLOW_INVALID_STAGE');
+    }
+    if (!isFinancialReplay && wf.expiresAt && wf.expiresAt <= now) {
+      throw new Error('NIDHI_CUSTOMER_EVIDENCE_STALE');
+    }
+    if (input.operationKind && wf.operationKind !== input.operationKind) {
+      throw new Error('NIDHI_WORKFLOW_COMMAND_MISMATCH');
+    }
+    if (input.subjectRef && wf.subjectRef !== input.subjectRef) {
+      throw new Error('NIDHI_WORKFLOW_SUBJECT_MISMATCH');
+    }
+    if (!matchesExpectedTarget(wf.payloadJson)) {
+      throw new Error('NIDHI_WORKFLOW_PAYLOAD_MISMATCH');
+    }
+    await assertDecisionValidAndAllow(scope, wf.policyDecisionId, undefined, undefined, isFinancialReplay);
+    return wf.policyDecisionId;
+  }
+
+  if (input.decisionId?.trim()) {
+    const rawId = input.decisionId.trim();
+    const linked = await prisma.nidhiWorkflowRequest.findFirst({
+      where: { ...scope, policyDecisionId: rawId },
+      select: { id: true, stage: true, financialEventId: true, operationKind: true, subjectRef: true, expiresAt: true, payloadJson: true },
+    });
+    const isFinancialReplay = Boolean(linked && linked.stage === 'EXECUTED' && linked.financialEventId);
+    if (linked) {
+      if (linked.stage !== 'AUTHORIZED' && !isFinancialReplay) throw new Error('NIDHI_WORKFLOW_INVALID_STAGE');
+      if (!isFinancialReplay && linked.expiresAt && linked.expiresAt <= now) throw new Error('NIDHI_CUSTOMER_EVIDENCE_STALE');
+      if (input.operationKind && linked.operationKind !== input.operationKind) throw new Error('NIDHI_WORKFLOW_COMMAND_MISMATCH');
+      if (input.subjectRef && linked.subjectRef !== input.subjectRef) throw new Error('NIDHI_WORKFLOW_SUBJECT_MISMATCH');
+      if (!matchesExpectedTarget(linked.payloadJson)) throw new Error('NIDHI_WORKFLOW_PAYLOAD_MISMATCH');
+    }
+    await assertDecisionValidAndAllow(scope, rawId, undefined, input.subjectRef, isFinancialReplay);
+    return rawId;
+  }
+
+  const hasExpectedTarget = Boolean(
+    input.expectedTarget &&
+      Object.values(input.expectedTarget).some((v) => v !== undefined && v !== null),
+  );
+  if (input.operationKind && (input.subjectRef || hasExpectedTarget)) {
+    const candidates = await prisma.nidhiWorkflowRequest.findMany({
       where: {
         ...scope,
         operationKind: input.operationKind,
-        subjectRef: input.subjectRef,
-        stage: { in: ['READY_TO_FINALIZE', 'AUTHORIZED'] },
+        ...(input.subjectRef ? { subjectRef: input.subjectRef } : {}),
+        stage: 'AUTHORIZED',
+        policyDecisionId: { not: null },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       orderBy: { updatedAt: 'desc' },
-      select: { id: true, policyDecisionId: true, stage: true },
+      take: 10,
+      select: { id: true, policyDecisionId: true, payloadJson: true },
     });
-    if (wf?.policyDecisionId) return wf.policyDecisionId;
-    if (wf && wf.stage === 'READY_TO_FINALIZE') {
-      const finalized = await finalizeWorkflowDecision(actor, { requestId: wf.id });
-      return finalized.decisionId;
+    const exactMatches: string[] = [];
+    for (const candidate of candidates) {
+      if (!candidate.policyDecisionId || !matchesExpectedTarget(candidate.payloadJson)) continue;
+      try {
+        await assertDecisionValidAndAllow(scope, candidate.policyDecisionId);
+        exactMatches.push(candidate.policyDecisionId);
+      } catch {
+        // Ignore stale or consumed candidate
+      }
+    }
+    if (exactMatches.length > 1) {
+      throw new Error('NIDHI_WORKFLOW_AMBIGUOUS');
+    }
+    if (exactMatches.length === 1) {
+      return exactMatches[0];
     }
   }
   throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
@@ -765,7 +979,10 @@ export async function resolveDecisionIdForOperation(
 export async function markWorkflowExecuted(
   actor: NidhiPolicyActor,
   input: {
-    requestId: string;
+    requestId?: string | null;
+    policyDecisionId?: string | null;
+    operationKind?: string | null;
+    subjectRef?: string | null;
     financialEventId?: string | null;
     executionStatus?: WorkflowExecutionStatus;
   },
@@ -775,21 +992,38 @@ export async function markWorkflowExecuted(
     appType: NIDHI_APP_TYPE,
     branchId: actor.branchId,
   };
-  const request = await prisma.nidhiWorkflowRequest.findFirst({
-    where: { id: input.requestId, ...scope },
-  });
+  const request = input.requestId?.trim()
+    ? await prisma.nidhiWorkflowRequest.findFirst({ where: { id: input.requestId.trim(), ...scope } })
+    : input.policyDecisionId?.trim()
+      ? await prisma.nidhiWorkflowRequest.findFirst({ where: { policyDecisionId: input.policyDecisionId.trim(), ...scope } })
+      : input.operationKind && input.subjectRef
+        ? await prisma.nidhiWorkflowRequest.findFirst({
+          where: {
+            ...scope,
+            operationKind: input.operationKind,
+            subjectRef: input.subjectRef,
+            stage: 'AUTHORIZED',
+          },
+          orderBy: { updatedAt: 'desc' },
+        })
+        : null;
   if (!request) return null;
+  if (request.stage === 'EXECUTED') return request;
 
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.nidhiWorkflowRequest.update({
-      where: { id: request.id },
+    const nextRevision = request.revision + 1;
+    const cas = await tx.nidhiWorkflowRequest.updateMany({
+      where: { id: request.id, ...scope, stage: { in: ['AUTHORIZED', 'EXECUTED'] } },
       data: {
         stage: 'EXECUTED',
+        revision: nextRevision,
         executionStatus: input.executionStatus ?? 'POSTED',
         financialEventId: input.financialEventId ?? request.financialEventId,
         executedAt: new Date(),
       },
     });
+    if (cas.count !== 1) return null;
+    const updated = await tx.nidhiWorkflowRequest.findFirstOrThrow({ where: { id: request.id, ...scope } });
     await tx.nidhiWorkflowRevision.create({
       data: {
         requestId: updated.id,
@@ -858,18 +1092,31 @@ export async function getUnifiedApprovalsInbox(
       workflows.flatMap((w) => [w.makerId, w.checkerId, w.assignedToId].filter((id): id is string => Boolean(id))),
     ),
   );
-  const users = userIds.length
-    ? await prisma.user.findMany({
-        where: { id: { in: userIds }, tenantId: actor.tenantId },
-        select: { id: true, name: true, username: true },
-      })
-    : [];
+  const loanEntityIds = Array.from(
+    new Set(approvals.filter((a) => a.entityType === 'loan').map((a) => a.entityId)),
+  );
+  const [users, loans] = await Promise.all([
+    userIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: userIds }, tenantId: actor.tenantId },
+          select: { id: true, name: true, username: true },
+        })
+      : Promise.resolve([]),
+    loanEntityIds.length
+      ? prisma.loan.findMany({
+          where: { id: { in: loanEntityIds }, tenantId: actor.tenantId },
+          select: { id: true, loanCode: true, customer: { select: { name: true } } },
+        })
+      : Promise.resolve([]),
+  ]);
   const userNameById = new Map(users.map((u) => [u.id, u.name || u.username]));
+  const loanById = new Map(loans.map((l) => [l.id, l]));
 
   type InboxRow = {
     source: 'WORKFLOW' | 'APPROVAL_REQUEST';
     id: string;
     operationKind: string;
+    operationTitleKey: string;
     businessRef: string;
     subjectLabel: string;
     memberName: string | null;
@@ -879,12 +1126,15 @@ export async function getUnifiedApprovalsInbox(
     executionStatus: string;
     revision: number;
     makerId: string;
-    makerName: string;
+    makerName: string | null;
+    makerUnknown: boolean;
     checkerId: string | null;
     checkerName: string | null;
+    checkerUnknown: boolean;
     assignedToName: string | null;
     canReview: boolean;
     canFinalize: boolean;
+    canExecute: boolean;
     returnReason: string | null;
     reviewNotes: string | null;
     remediationPath: string;
@@ -894,58 +1144,74 @@ export async function getUnifiedApprovalsInbox(
   };
 
   const rows: InboxRow[] = [
-    ...workflows.map((w) => ({
-      source: 'WORKFLOW' as const,
-      id: w.id,
-      operationKind: w.operationKind,
-      businessRef: w.businessRef,
-      subjectLabel: w.subjectLabel,
-      memberName: w.memberName,
-      amount: w.amount ? w.amount.toString() : null,
-      currency: w.currency,
-      stage: w.stage,
-      executionStatus: w.executionStatus,
-      revision: w.revision,
-      makerId: w.makerId,
-      makerName: userNameById.get(w.makerId) ?? w.makerId,
-      checkerId: w.checkerId,
-      checkerName: w.checkerId ? (userNameById.get(w.checkerId) ?? w.checkerId) : null,
-      assignedToName: w.assignedToId ? (userNameById.get(w.assignedToId) ?? w.assignedToId) : null,
-      canReview: ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId,
-      canFinalize: w.stage === 'READY_TO_FINALIZE' && w.makerId === actor.userId,
-      returnReason: w.returnReason,
-      reviewNotes: w.reviewNotes,
-      remediationPath: w.remediationPath ?? WORKSPACE_ROUTE_BY_TARGET[w.operationKind] ?? '/nidhi/app/approvals',
-      expiresAt: w.expiresAt?.toISOString() ?? null,
-      createdAt: w.createdAt.toISOString(),
-      updatedAt: w.updatedAt.toISOString(),
-    })),
-    ...approvals.map((a) => ({
-      source: 'APPROVAL_REQUEST' as const,
-      id: a.id,
-      operationKind: a.requestType,
-      businessRef: a.entityId,
-      subjectLabel: `${a.requestType} · ${a.entityId}`,
-      memberName: null,
-      amount: null,
-      currency: 'INR',
-      stage: a.status.toUpperCase(),
-      executionStatus: a.status === 'approved' ? 'POSTED' : 'NOT_STARTED',
-      revision: 1,
-      makerId: a.requestedById,
-      makerName: a.requestedBy.name || a.requestedBy.username,
-      checkerId: a.reviewedById,
-      checkerName: a.reviewedBy ? (a.reviewedBy.name || a.reviewedBy.username) : null,
-      assignedToName: a.nidhiAssigneeId ? (userNameById.get(a.nidhiAssigneeId) ?? a.nidhiAssigneeId) : null,
-      canReview: a.status === 'pending' && a.requestedById !== actor.userId && a.nidhiAssigneeId !== actor.userId,
-      canFinalize: false,
-      returnReason: a.reason,
-      reviewNotes: a.reviewNotes,
-      remediationPath: '/nidhi/app/approvals',
-      expiresAt: null,
-      createdAt: a.createdAt.toISOString(),
-      updatedAt: a.createdAt.toISOString(),
-    })),
+    ...workflows.map((w) => {
+      const resolvedMaker = userNameById.get(w.makerId) ?? null;
+      const resolvedChecker = w.checkerId ? (userNameById.get(w.checkerId) ?? null) : null;
+      return {
+        source: 'WORKFLOW' as const,
+        id: w.id,
+        operationKind: w.operationKind,
+        operationTitleKey: OPERATION_TITLE_KEY_MAP[w.operationKind] ?? 'wp28OpGeneric',
+        businessRef: w.businessRef,
+        subjectLabel: w.subjectLabel,
+        memberName: w.memberName,
+        amount: w.amount ? w.amount.toString() : null,
+        currency: w.currency,
+        stage: w.stage,
+        executionStatus: w.executionStatus,
+        revision: w.revision,
+        makerId: w.makerId,
+        makerName: resolvedMaker,
+        makerUnknown: !resolvedMaker,
+        checkerId: w.checkerId,
+        checkerName: resolvedChecker,
+        checkerUnknown: Boolean(w.checkerId && !resolvedChecker),
+        assignedToName: w.assignedToId ? (userNameById.get(w.assignedToId) ?? null) : null,
+        canReview: ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId,
+        canFinalize: false,
+        canExecute: w.stage === 'AUTHORIZED',
+        returnReason: w.returnReason,
+        reviewNotes: w.reviewNotes,
+        remediationPath: w.remediationPath ?? WORKSPACE_ROUTE_BY_TARGET[w.operationKind] ?? '/nidhi/app/approvals',
+        expiresAt: w.expiresAt?.toISOString() ?? null,
+        createdAt: w.createdAt.toISOString(),
+        updatedAt: w.updatedAt.toISOString(),
+      };
+    }),
+    ...approvals.map((a) => {
+      const loan = a.entityType === 'loan' ? loanById.get(a.entityId) : null;
+      const readableRef = loan?.loanCode ?? a.entityId;
+      return {
+        source: 'APPROVAL_REQUEST' as const,
+        id: a.id,
+        operationKind: a.requestType,
+        operationTitleKey: OPERATION_TITLE_KEY_MAP[a.requestType] ?? 'wp28OpGeneric',
+        businessRef: readableRef,
+        subjectLabel: a.reason ? `${readableRef} — ${a.reason.slice(0, 80)}` : readableRef,
+        memberName: loan?.customer.name ?? null,
+        amount: null,
+        currency: 'INR',
+        stage: a.status.toUpperCase(),
+        executionStatus: a.status === 'approved' ? 'POSTED' : 'NOT_STARTED',
+        revision: 1,
+        makerId: a.requestedById,
+        makerName: a.requestedBy.name || a.requestedBy.username,
+        makerUnknown: false,
+        checkerId: a.reviewedById,
+        checkerName: a.reviewedBy ? (a.reviewedBy.name || a.reviewedBy.username) : null,
+        checkerUnknown: false,
+        assignedToName: a.nidhiAssigneeId ? (userNameById.get(a.nidhiAssigneeId) ?? null) : null,
+        canReview: a.status === 'pending' && a.requestedById !== actor.userId && a.nidhiAssigneeId !== actor.userId,
+        canFinalize: false,
+        canExecute: false,
+        returnReason: a.reason,
+        reviewNotes: a.reviewNotes,
+        remediationPath: '/nidhi/app/approvals',
+        expiresAt: null,
+        createdAt: a.createdAt.toISOString(),
+        updatedAt: a.createdAt.toISOString(),
+      };
+    }),
   ];
 
   const filtered = rows.filter((r) => {
@@ -968,7 +1234,7 @@ export async function getUnifiedApprovalsInbox(
       r.businessRef.toLowerCase().includes(q) ||
       r.subjectLabel.toLowerCase().includes(q) ||
       (r.memberName?.toLowerCase().includes(q) ?? false) ||
-      r.makerName.toLowerCase().includes(q) ||
+      (r.makerName?.toLowerCase().includes(q) ?? false) ||
       r.operationKind.toLowerCase().includes(q)
     );
   });
@@ -1008,8 +1274,16 @@ export async function getWorkflowRequestDetail(actor: NidhiPolicyActor, requestI
   const evidenceIds = Array.isArray(request.evidenceArtifactIds)
     ? request.evidenceArtifactIds.map(String)
     : [];
-  const artifacts = evidenceIds.length
-    ? await prisma.nidhiEncryptedEvidence.findMany({
+  const actorIds = Array.from(
+    new Set([
+      request.makerId,
+      ...(request.checkerId ? [request.checkerId] : []),
+      ...request.revisions.map((r) => r.actorId),
+    ]),
+  );
+  const [artifacts, actors] = await Promise.all([
+    evidenceIds.length
+      ? prisma.nidhiEncryptedEvidence.findMany({
         where: { ...scope, id: { in: evidenceIds } },
         select: {
           id: true,
@@ -1023,10 +1297,23 @@ export async function getWorkflowRequestDetail(actor: NidhiPolicyActor, requestI
           createdAt: true,
         },
       })
-    : [];
+      : Promise.resolve([]),
+    actorIds.length
+      ? prisma.user.findMany({
+        where: { id: { in: actorIds }, tenantId: actor.tenantId },
+        select: { id: true, name: true, username: true },
+      })
+      : Promise.resolve([]),
+  ]);
+  const actorNameMap = new Map(actors.map((u) => [u.id, u.name || u.username]));
 
   return {
     ...request,
+    operationTitleKey: OPERATION_TITLE_KEY_MAP[request.operationKind] ?? 'wp28OpGeneric',
+    makerName: actorNameMap.get(request.makerId) ?? null,
+    makerUnknown: !actorNameMap.has(request.makerId),
+    checkerName: request.checkerId ? (actorNameMap.get(request.checkerId) ?? null) : null,
+    checkerUnknown: Boolean(request.checkerId && !actorNameMap.has(request.checkerId)),
     amount: request.amount?.toString() ?? null,
     expiresAt: request.expiresAt?.toISOString() ?? null,
     submittedAt: request.submittedAt?.toISOString() ?? null,
@@ -1036,6 +1323,8 @@ export async function getWorkflowRequestDetail(actor: NidhiPolicyActor, requestI
     updatedAt: request.updatedAt.toISOString(),
     revisions: request.revisions.map((r) => ({
       ...r,
+      actorName: actorNameMap.get(r.actorId) ?? null,
+      actorUnknown: !actorNameMap.has(r.actorId),
       createdAt: r.createdAt.toISOString(),
     })),
     artifacts: artifacts.map((a) => ({

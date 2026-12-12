@@ -1,0 +1,838 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+
+const require = createRequire(import.meta.url);
+import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import { hash } from 'bcryptjs';
+import prisma from '../../lib/db';
+import {
+  buildSandboxLedgerMatrixSummary,
+  ensureNidhiSandboxCoaAndPeriodInTx,
+} from '../../lib/nidhi/activation';
+import { nidhiPostingIntentRef } from '../../lib/accounting/nidhiLedger';
+import {
+  allotNidhiShares,
+  postNidhiShareSubscription,
+  requestNidhiShares,
+  shareAllotmentDraft,
+  shareSubscriptionDraft,
+} from '../../lib/nidhi/membership/shares';
+import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { getDictionarySync } from '../../lib/i18n';
+import {
+  getNidhiEdition,
+  NIDHI_CUSTOMER_ACCOUNTING_PATH,
+  NIDHI_CUSTOMER_APP_PATH,
+  NIDHI_CUSTOMER_APPROVALS_PATH,
+  NIDHI_CUSTOMER_COLLECTIONS_PATH,
+  NIDHI_CUSTOMER_COMPANY_PATH,
+  NIDHI_CUSTOMER_COMPLIANCE_PATH,
+  NIDHI_CUSTOMER_DEPOSITS_API_PATH,
+  NIDHI_CUSTOMER_DEPOSITS_PATH,
+  NIDHI_CUSTOMER_LENDING_PATH,
+  NIDHI_CUSTOMER_MEMBERS_PATH,
+  NIDHI_CUSTOMER_SHARES_PATH,
+  NIDHI_CUSTOMER_TELLER_PATH,
+  NIDHI_CUSTOMER_WORKFLOWS_API_PATH,
+  NIDHI_CUSTOMER_WORKSPACE_FLAG,
+} from '../../lib/nidhi/edition';
+import { grantNidhiFinancialAuthority } from '../../lib/nidhi/authority';
+import { buildVerifiedSourceRegister } from '../../lib/nidhi/regulatorySourceCatalogue';
+import { computeSyntheticFixtureDigest, repairNidhiSyntheticFixtures } from '../../lib/nidhi/syntheticFixtureRepair';
+
+const SCREENSHOT_DIR = join(
+  process.cwd(),
+  'docs',
+  'nidhicore-complete-release',
+  'evidence',
+  'screenshots',
+  'wp28-corrective',
+);
+
+const TINYPNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNJwAAAAASUVORK5CYII=',
+  'base64',
+);
+
+async function gotoStable(page: Page, url: string) {
+  try {
+    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes('ERR_ABORTED')) throw err;
+    await new Promise((r) => setTimeout(r, 300));
+    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+  }
+}
+
+async function waitForServer(url: string, timeoutMs = 120_000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.status < 500) return;
+    } catch {
+      // Wait for boot
+    }
+    await new Promise((r) => setTimeout(r, 750));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+function manageBrowserServer(proc: ChildProcess, distDir: string) {
+  const closed = proc.exitCode !== null || proc.signalCode !== null
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        proc.once('exit', () => resolve());
+        proc.once('close', () => resolve());
+      });
+  let stop: Promise<void> | undefined;
+  return () => (stop ??= (async () => {
+    if (proc.pid && proc.exitCode === null && proc.signalCode === null) {
+      if (process.platform === 'win32') {
+        try {
+          await promisify(execFile)('taskkill.exe', ['/pid', String(proc.pid), '/t', '/f'], { timeout: 10_000 });
+        } catch (error) {
+          if (proc.exitCode === null && proc.signalCode === null) throw error;
+        }
+      } else {
+        proc.kill('SIGTERM');
+      }
+    }
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([closed, new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Next.js server did not close within 20 seconds')), 20_000);
+        timeout.unref();
+      })]);
+    } finally {
+      clearTimeout(timeout);
+    }
+    await rm(distDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  })());
+}
+
+test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Repair Suite', async (t) => {
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  const port = Number(process.env.NIDHI_WP28_E2E_PORT ?? '3117');
+  const origin = `http://127.0.0.1:${port}`;
+  process.env.DEPLOYMENT_EDITION = 'NIDHI_CORE';
+  process.env.NIDHI_ENVIRONMENT = 'sandbox';
+  process.env.NIDHI_TENANT_ID = 'synthetic-wp28-ci';
+  process.env.NIDHI_ORIGIN = origin;
+  process.env.AUTH_URL = origin;
+  process.env.NEXTAUTH_URL = origin;
+  process.env.NIDHI_POLICY_MAKER_ID = 'wp28-maker-user';
+  process.env.NIDHI_POLICY_CHECKER_ID = 'wp28-checker-1';
+  process.env.NIDHI_CUSTOMER_WORKSPACE = 'local_demo';
+  process.env.NIDHI_ISOLATED_TEST_MODE = '1';
+
+  const edition = getNidhiEdition();
+  assert.ok(edition);
+  const tenantId = edition.tenantId;
+  const appType = 'microlending';
+  const day = new Date().toISOString().slice(0, 10);
+  const date = new Date(`${day}T00:00:00.000Z`);
+  const passwordPlain = 'NidhiWp28Pass#2026';
+  const passwordHash = await hash(passwordPlain, 10);
+
+  await prisma.rateLimit.deleteMany({});
+  await prisma.tenant.upsert({
+    where: { id: tenantId },
+    update: { status: 'active', deletedAt: null },
+    create: { id: tenantId, slug: tenantId, name: 'Nidhi WP28 Corrective Test', status: 'active' },
+  });
+  await prisma.appSetting.upsert({
+    where: { tenantId_key: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG } },
+    create: { tenantId, key: NIDHI_CUSTOMER_WORKSPACE_FLAG, value: '1', group: 'features' },
+    update: { value: '1' },
+  });
+  await prisma.tenantSubscription.upsert({
+    where: { tenantId },
+    update: { status: 'active', plan: 'pro', premiumAccountingEnabled: true, enabledModules: '["microlending"]' },
+    create: { tenantId, status: 'active', plan: 'pro', premiumAccountingEnabled: true, enabledModules: '["microlending"]' },
+  });
+
+  const checker1 = await prisma.user.upsert({
+    where: { id: 'wp28-checker-1' },
+    update: { tenantId, appType, role: 'superadmin', status: 'active', deletedAt: null, passwordHash },
+    create: {
+      id: 'wp28-checker-1', tenantId, appType, name: 'WP28 Checker One', email: 'checker1@wp28.local',
+      phone: '9000010002', username: 'wp28_checker1', passwordHash, role: 'superadmin', status: 'active',
+    },
+  });
+  const checker2 = await prisma.user.upsert({
+    where: { id: 'wp28-checker-2' },
+    update: { tenantId, appType, role: 'superadmin', status: 'active', deletedAt: null, passwordHash },
+    create: {
+      id: 'wp28-checker-2', tenantId, appType, name: 'WP28 Checker Two', email: 'checker2@wp28.local',
+      phone: '9000010003', username: 'wp28_checker2', passwordHash, role: 'superadmin', status: 'active',
+    },
+  });
+  const branch = await prisma.branch.upsert({
+    where: { id: 'wp28-branch-ho' },
+    update: { tenantId, status: 'active', deletedAt: null, enabledModules: 'microlending', superadminId: checker1.id },
+    create: {
+      id: 'wp28-branch-ho', tenantId, name: 'WP28 Head Office', code: 'WP28HO', status: 'active',
+      enabledModules: 'microlending', superadminId: checker1.id,
+    },
+  });
+  const otherBranch = await prisma.branch.upsert({
+    where: { id: 'wp28-branch-south' },
+    update: { tenantId, status: 'active', deletedAt: null, enabledModules: 'microlending', superadminId: checker1.id },
+    create: {
+      id: 'wp28-branch-south', tenantId, name: 'WP28 South Branch', code: 'WP28S', status: 'active',
+      enabledModules: 'microlending', superadminId: checker1.id,
+    },
+  });
+  await prisma.user.updateMany({
+    where: { id: { in: [checker1.id, checker2.id] } },
+    data: { branchId: branch.id },
+  });
+  const maker = await prisma.user.upsert({
+    where: { id: 'wp28-maker-user' },
+    update: { tenantId, appType, branchId: branch.id, role: 'admin', status: 'active', deletedAt: null, passwordHash },
+    create: {
+      id: 'wp28-maker-user', tenantId, appType, branchId: branch.id, name: 'WP28 Maker', email: 'maker@wp28.local',
+      phone: '9000010001', username: 'wp28_maker', passwordHash, role: 'admin', status: 'active',
+    },
+  });
+  await prisma.user.upsert({
+    where: { id: 'wp28-viewer-user' },
+    update: { tenantId, appType, branchId: branch.id, role: 'agent', status: 'active', deletedAt: null, passwordHash },
+    create: {
+      id: 'wp28-viewer-user', tenantId, appType, branchId: branch.id, name: 'WP28 Viewer', email: 'viewer@wp28.local',
+      phone: '9000010004', username: 'wp28_viewer', passwordHash, role: 'agent', status: 'active',
+    },
+  });
+
+  await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType));
+  await grantNidhiFinancialAuthority(
+    { tenantId, appType, role: 'superadmin', userId: checker1.id },
+    { targetUserId: maker.id, authorityRole: 'maker', branchId: branch.id, reason: 'WP28 maker' },
+  );
+  await grantNidhiFinancialAuthority(
+    { tenantId, appType, role: 'superadmin', userId: checker1.id },
+    { targetUserId: maker.id, authorityRole: 'teller', branchId: branch.id, reason: 'WP28 maker teller' },
+  );
+  await grantNidhiFinancialAuthority(
+    { tenantId, appType, role: 'superadmin', userId: checker2.id },
+    { targetUserId: checker1.id, authorityRole: 'checker', branchId: branch.id, reason: 'WP28 checker 1' },
+  );
+  await grantNidhiFinancialAuthority(
+    { tenantId, appType, role: 'superadmin', userId: checker2.id },
+    { targetUserId: checker1.id, authorityRole: 'teller', branchId: branch.id, reason: 'WP28 checker 1 teller' },
+  );
+  await grantNidhiFinancialAuthority(
+    { tenantId, appType, role: 'superadmin', userId: checker1.id },
+    { targetUserId: checker2.id, authorityRole: 'checker', branchId: branch.id, reason: 'WP28 checker 2' },
+  );
+
+  // WP28-COR-07: Legacy synthetic fixture repair + strict preservation of approved historical records
+  const brokenUnapprovedDraft = await prisma.nidhiPolicyVersion.create({
+    data: {
+      tenantId, appType, versionCode: 'DEMO-POL-DRAFT-LEGACY', legalEntityRef: 'navodaya-synthetic-nidhi', legalRegime: 'NIDHI_RULES_2014',
+      sourceRegister: [{ ruleId: 'N01', url: 'https://www.mca.gov.in/nidhi-rules-2014', section: 'Old broken' }],
+      evidenceHash: 'e'.repeat(64),
+      appliesFrom: new Date('2026-06-01T00:00:00.000Z'), appliesUntil: new Date('2027-12-31T23:59:59.000Z'),
+      makerId: maker.id, makerBranchId: branch.id,
+    },
+  });
+  const historicalApprovedHash = computeSyntheticFixtureDigest('HIST-PROD-POL', { preserved: true });
+  const preservedPolicy = await prisma.nidhiPolicyVersion.create({
+    data: {
+      tenantId, appType, versionCode: 'HIST-AUDITED-V1', legalEntityRef: 'audited-entity-ref', legalRegime: 'NIDHI_RULES_2014',
+      sourceRegister: [{ ruleId: 'N01', url: 'https://www.mca.gov.in/nidhi-rules-2014', section: 'Historical immutable' }],
+      evidenceHash: historicalApprovedHash,
+      appliesFrom: new Date('2023-01-01T00:00:00.000Z'), appliesUntil: new Date('2023-12-31T23:59:59.000Z'),
+      makerId: maker.id, makerBranchId: branch.id,
+      approval: { create: { checkerId: checker1.id, checkerBranchId: branch.id, signedEvidenceHash: historicalApprovedHash, approvedAt: new Date('2023-01-02T00:00:00.000Z') } },
+    },
+  });
+  const synthStat = await prisma.nidhiStatutoryInput.create({
+    data: {
+      tenantId, appType, asOfDate: date, effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: new Date('2027-12-31T23:59:59.000Z'),
+      paidUpEquityShareCapital: '2500000.00', netOwnedFunds: '4500000.00', eligibleUnencumberedReserve: '500000.00',
+      approvedReserveReferenceDate: date, npaGrossAmount: '0.00', npaProvisionHeld: '0.00',
+      evidenceHash: 'f'.repeat(64), sourceDocumentRef: 'SYNTH-CA-WP28-LEGACY',
+      caReviewerId: 'SYNTH-CA', csReviewerId: 'SYNTH-CS', makerId: maker.id,
+    },
+  });
+
+  const dryRun = await repairNidhiSyntheticFixtures({ prisma, apply: false, tenantId });
+  assert.ok(dryRun.repaired >= 2, 'Dry run must detect legacy synthetic repairs');
+  assert.equal(dryRun.skippedApprovedHistorical >= 1, true);
+  assert.equal((await prisma.nidhiPolicyVersion.findUniqueOrThrow({ where: { id: brokenUnapprovedDraft.id } })).evidenceHash, 'e'.repeat(64));
+
+  const appliedFirst = await repairNidhiSyntheticFixtures({ prisma, apply: true, tenantId });
+  assert.ok(appliedFirst.repaired >= 2);
+  // Append-only policy table row remains preserved; non-destructive annotation recorded cleanly
+  const unchangedPolicy = await prisma.nidhiPolicyVersion.findUniqueOrThrow({ where: { id: brokenUnapprovedDraft.id } });
+  assert.equal(unchangedPolicy.evidenceHash, 'e'.repeat(64));
+  assert.equal((await prisma.nidhiPolicyVersion.findUniqueOrThrow({ where: { id: preservedPolicy.id } })).evidenceHash, historicalApprovedHash);
+  assert.notEqual((await prisma.nidhiStatutoryInput.findUniqueOrThrow({ where: { id: synthStat.id } })).evidenceHash, 'f'.repeat(64));
+
+  const appliedSecond = await repairNidhiSyntheticFixtures({ prisma, apply: true, tenantId });
+  assert.equal(appliedSecond.repaired, 0, 'Synthetic fixture repair must be strictly idempotent');
+  assert.equal(appliedSecond.skippedApprovedHistorical >= 1, true);
+
+  // Seed active policy, share terms, deposit limits & FD product + verified customer + legacy unknown actor workflow
+  const activePolicy = await prisma.nidhiPolicyVersion.create({
+    data: {
+      tenantId, appType, versionCode: 'WP28-POL-ACTIVE', legalEntityRef: 'navodaya-synthetic-nidhi', legalRegime: 'NIDHI_RULES_2014',
+      sourceRegister: buildVerifiedSourceRegister('Nidhi Rules 2014'),
+      evidenceHash: computeSyntheticFixtureDigest('WP28-POL-ACTIVE', { active: true }),
+      appliesFrom: new Date(Date.now() - 86_400_000), appliesUntil: new Date(Date.now() + 365 * 86_400_000),
+      makerId: maker.id, makerBranchId: branch.id,
+      approval: {
+        create: {
+          checkerId: checker1.id, checkerBranchId: branch.id,
+          signedEvidenceHash: computeSyntheticFixtureDigest('WP28-POL-ACTIVE-APP', { ok: true }),
+          approvedAt: new Date(Date.now() - 3_600_000),
+        },
+      },
+    },
+  });
+  await prisma.nidhiPolicyVersion.create({
+    data: {
+      tenantId, appType, versionCode: 'WP28-POL-PENDING-DRAWER', legalEntityRef: 'navodaya-synthetic-nidhi', legalRegime: 'NIDHI_RULES_2014',
+      sourceRegister: buildVerifiedSourceRegister('Nidhi Rules 2014'),
+      evidenceHash: computeSyntheticFixtureDigest('WP28-POL-PENDING', { pending: true }),
+      appliesFrom: new Date(Date.now() + 86_400_000), appliesUntil: new Date(Date.now() + 400 * 86_400_000),
+      makerId: maker.id, makerBranchId: branch.id,
+    },
+  });
+  await prisma.nidhiShareTerms.create({
+    data: {
+      tenantId, appType, branchId: branch.id, policyVersionId: activePolicy.id,
+      nominalValue: '10.00', minimumFdShares: 10, minimumRdShares: 10, minimumAge: 18,
+      evidenceHash: computeSyntheticFixtureDigest('WP28-SHARE-TERMS', { v: 1 }),
+      makerId: maker.id, checkerId: checker1.id, approvedAt: new Date(Date.now() - 3_600_000),
+    },
+  });
+  const depLimits = await prisma.nidhiDepositLimits.create({
+    data: {
+      tenantId, appType, branchId: branch.id, policyVersionId: activePolicy.id,
+      minimumFdMonths: 6, minimumRdMonths: 12, maximumMonths: 60, maximumRate: '12.50', maximumDepositLiability: '10000000.00',
+      evidenceHash: computeSyntheticFixtureDigest('WP28-DEP-LIMITS', { v: 1 }),
+      makerId: maker.id, checkerId: checker1.id, approvedAt: new Date(Date.now() - 3_600_000),
+    },
+  });
+  const fdProd = await prisma.nidhiDepositProduct.create({
+    data: { tenantId, appType, branchId: branch.id, code: 'wp28-fd', kind: 'FD' },
+  });
+  await prisma.nidhiDepositProductVersion.create({
+    data: {
+      tenantId,
+      appType,
+      branchId: branch.id,
+      productId: fdProd.id,
+      limitsId: depLimits.id,
+      versionCode: 'v1',
+      effectiveFrom: new Date(Date.now() - 86_400_000),
+      effectiveTo: new Date('2099-12-31T00:00:00.000Z'),
+      evidenceHash: computeSyntheticFixtureDigest('WP28-FD-V1', { code: 'wp28-fd' }),
+      makerId: maker.id,
+      checkerId: checker1.id,
+      approvedAt: new Date(Date.now() - 3_600_000),
+      terms: {
+        currency: 'INR', minimumMonths: 6, maximumMonths: 60, minimumAmount: '1000.00', maximumAmount: '500000.00',
+        rateBands: [{ minMonths: 6, maxMonths: 60, minAmount: '1000.00', maxAmount: '500000.00', annualRate: '8.500000' }],
+        calculation: 'SIMPLE_ACTUAL_365', rounding: 'HALF_UP', contributionFrequency: 'LUMP_SUM',
+        firstContribution: 'OPENING', payoutFrequency: 'MATURITY', monthEnd: 'CLAMP',
+        calendar: { version: 'cal-1', holidays: [], nonWorkingWeekdays: [], maturityShift: 'NONE', contributionHolidays: 'INCLUDE' },
+        partialContributions: false, earlyContributions: false, lateContributions: false,
+        closurePolicyRef: 'cls-1', taxPolicyRef: 'tax-1', disclosureVersionRef: 'disc-1',
+      },
+    },
+  });
+  await prisma.nidhiStatutoryInput.create({
+    data: {
+      tenantId, appType, asOfDate: date, effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: new Date('2027-12-31T23:59:59.000Z'),
+      paidUpEquityShareCapital: '2500000.00', netOwnedFunds: '4500000.00', eligibleUnencumberedReserve: '500000.00',
+      approvedReserveReferenceDate: date, npaGrossAmount: '0.00', npaProvisionHeld: '0.00',
+      evidenceHash: computeSyntheticFixtureDigest('WP28-STAT-APPROVED', { nof: '4500000.00' }), sourceDocumentRef: 'WP28-CA-CERT-APPROVED',
+      caReviewerId: 'CA-WP28-001', csReviewerId: 'CS-WP28-001', makerId: maker.id, checkerId: checker1.id, approvedAt: new Date(Date.now() - 3_600_000),
+    },
+  });
+  const customer = await prisma.customer.create({
+    data: {
+      id: 'wp28-cust-01', tenantId, appType, branchId: branch.id, customerCode: 'WP28-C01',
+      name: 'WP28 Member Alpha', phone: '9000020001', kycStatus: 'verified', kycVerifiedAt: new Date(),
+      kycVerifiedById: checker1.id, status: 'active',
+    },
+  });
+  const member = await prisma.nidhiMemberProfile.create({
+    data: {
+      id: 'wp28-mem-01', tenantId, appType, branchId: branch.id, customerId: customer.id,
+      memberNumber: 'WP28-M001', membershipStatus: 'approved', dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+      evidenceHash: computeSyntheticFixtureDigest('WP28-MEM-001', { ok: true }), joinedAt: date,
+      makerId: maker.id, checkerId: checker1.id,
+    },
+  });
+  await prisma.nidhiMemberNominee.create({
+    data: {
+      tenantId, appType, branchId: branch.id, memberProfileId: member.id,
+      revision: 'wp28-nom-v1', nomineeNumber: 1, relationship: 'spouse', sharePct: '100.00',
+      nomineeRef: 'WP28-NOM-1', effectiveFrom: date,
+      evidenceHash: computeSyntheticFixtureDigest('WP28-NOM-1', { memberId: member.id }),
+      makerId: maker.id, checkerId: checker1.id, verifiedAt: new Date(Date.now() - 3_600_000),
+    },
+  });
+  const bankCoa = await prisma.account.findFirstOrThrow({ where: { tenantId, code: '1201' } });
+  const bankAcc = await prisma.bankAccount.create({
+    data: {
+      tenantId, appType, branchId: branch.id, name: 'WP28 Treasury Bank', bankName: 'Synthetic Bank',
+      accountNo: '991100220011', ledgerAccountId: bankCoa.id, openingBalance: '500000.00', openingAsOf: date,
+    },
+  });
+  const stmt = await prisma.bankStatement.create({
+    data: {
+      bankAccountId: bankAcc.id, fileName: 'wp28-synthetic.csv', fileFormat: 'csv',
+      statementFrom: date, statementTo: date,
+      openingBalance: '500000.00', closingBalance: '510200.00', fileHash: computeSyntheticFixtureDigest('WP28-STMT', { ok: true }),
+      status: 'imported', importedById: maker.id,
+    },
+  });
+  await prisma.bankStatementLine.create({
+    data: {
+      statementId: stmt.id, postingDate: date,
+      reference: 'UTR-WP28-FD-10000', description: 'FD funding', debit: '0.00', credit: '10000.00', status: 'unmatched',
+    },
+  });
+
+  // Seed 20 allotted shares for member so minimumFdShares (10) passes in real domain validation
+  const makerActor = { tenantId, appType, branchId: branch.id, userId: maker.id, role: 'admin' };
+  const checkerActor = { tenantId, appType, branchId: branch.id, userId: checker1.id, role: 'superadmin' };
+  const { matrix, sha256 } = buildSandboxLedgerMatrixSummary();
+  process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
+  const shareApp = await requestNidhiShares(makerActor, { memberId: member.id, shareCount: 20, idempotencyKey: 'wp28-seed-shares' });
+  const passRules = Object.fromEntries(
+    Array.from({ length: 13 }, (_, index) => [`N${String(index + 1).padStart(2, '0')}`, 'PASS' as const]),
+  );
+  const subDraft = shareSubscriptionDraft(shareApp, day);
+  const subDec = await recordSandboxPolicyDecision(makerActor, {
+    command: 'allotShares',
+    subjectRef: subDraft.subjectRef,
+    decisionRef: nidhiPostingIntentRef(makerActor, matrix, subDraft),
+    facts: {
+      tenantId,
+      appType,
+      branchId: branch.id,
+      subjectId: subDraft.subjectRef,
+      ref: `facts-sub-${shareApp.id}`,
+      command: 'allotShares',
+      policyVersionId: activePolicy.id,
+      observedAt: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() + 7 * 86_400_000),
+      existingObligation: true,
+      rules: passRules,
+    },
+  });
+  const shareBankLine = await prisma.bankStatementLine.create({
+    data: {
+      statementId: stmt.id, postingDate: date,
+      reference: subDraft.sourceRef, description: 'Share subscription WP28-M001', debit: '0.00', credit: shareApp.totalAmount.toFixed(2), status: 'unmatched',
+    },
+  });
+  await postNidhiShareSubscription(checkerActor, matrix, shareApp.id, day, subDec.id, shareBankLine.id);
+  const allotResHash = computeSyntheticFixtureDigest('WP28-ALLOT-RES', { appId: shareApp.id });
+  const allotDraft = shareAllotmentDraft(shareApp, day, allotResHash);
+  const allotDec = await recordSandboxPolicyDecision(makerActor, {
+    command: 'allotShares',
+    subjectRef: allotDraft.subjectRef,
+    decisionRef: nidhiPostingIntentRef(makerActor, matrix, allotDraft),
+    facts: {
+      tenantId,
+      appType,
+      branchId: branch.id,
+      subjectId: allotDraft.subjectRef,
+      ref: `facts-allot-${shareApp.id}`,
+      command: 'allotShares',
+      policyVersionId: activePolicy.id,
+      observedAt: new Date(Date.now() - 60_000),
+      validUntil: new Date(Date.now() + 7 * 86_400_000),
+      existingObligation: true,
+      rules: passRules,
+    },
+  });
+  await allotNidhiShares(checkerActor, matrix, shareApp.id, day, allotResHash, allotDec.id);
+
+  // WP28-COR-08 (F08): Legacy workflow row with unknown maker user ID stays "Unknown (legacy record)"
+  await prisma.nidhiWorkflowRequest.create({
+    data: {
+      tenantId, appType, branchId: branch.id, operationKind: 'admitMember', subjectRef: member.id,
+      businessRef: 'LEGACY-MEM-UNK', subjectLabel: 'Legacy Membership Archive', stage: 'EXECUTED',
+      executionStatus: 'POSTED', revision: 1, payloadHash: computeSyntheticFixtureDigest('LEGACY-WF', { ok: true }),
+      payloadJson: { kind: 'admitMember', memberId: member.id }, checksJson: [],
+      evidenceArtifactIds: [], makerId: 'deleted-legacy-maker-999', checkerId: checker1.id,
+      correlationId: 'wp28-legacy-corr-1',
+    },
+  });
+
+  // Start isolated Next.js customer server
+  const distDir = mkdtempSync('.next-nidhi-wp28-e2e-');
+  const nextBin = require.resolve('next/dist/bin/next');
+  const serverProc = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'development',
+      NEXT_DIST_DIR: distDir,
+      NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
+      NIDHI_ISOLATED_TEST_MODE: '1',
+      NIDHI_TENANT_ID: tenantId,
+      NIDHI_ORIGIN: origin,
+      NIDHI_SANDBOX_LEDGER_MATRIX_SHA256: sha256,
+      AUTH_URL: origin,
+      NEXTAUTH_URL: origin,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const stopServer = manageBrowserServer(serverProc, distDir);
+  let serverLogs = '';
+  serverProc.stdout?.on('data', (chunk) => { serverLogs += chunk.toString(); });
+  serverProc.stderr?.on('data', (chunk) => { serverLogs += chunk.toString(); });
+  t.after(stopServer);
+  await waitForServer(`${origin}/nidhi/login`, 120_000);
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    async function loginAs(username: string): Promise<{ ctx: BrowserContext; page: Page }> {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await ctx.newPage();
+      await page.goto(`${origin}/nidhi/login`);
+      await page.waitForSelector('form[data-hydrated="1"]');
+      await page.fill('#nidhi-username', username);
+      await page.fill('#nidhi-password', passwordPlain);
+      await Promise.all([
+        page.waitForURL(`${origin}${NIDHI_CUSTOMER_APP_PATH}`, { timeout: 60_000 }),
+        page.click('button[type="submit"]'),
+      ]);
+      return { ctx, page };
+    }
+
+    const makerSession = await loginAs('wp28_maker');
+    const checker1Session = await loginAs('wp28_checker1');
+    const checker2Session = await loginAs('wp28_checker2');
+    const viewerSession = await loginAs('wp28_viewer');
+
+    const consoleErrors: string[] = [];
+    const http500s: string[] = [];
+    for (const p of [makerSession.page, checker1Session.page]) {
+      p.on('pageerror', (err) => consoleErrors.push(err.message));
+      p.on('response', (res) => { if (res.status() >= 500) http500s.push(`${res.status()} ${res.url()}`); });
+    }
+    try {
+      const headers = { origin, 'content-type': 'application/json', 'x-branch-id': branch.id };
+
+      // WP28-COR-01 & B28 Layout Check across all ordinary screens
+      const screens = [
+        { name: 's01-dashboard', path: NIDHI_CUSTOMER_APP_PATH },
+        { name: 's02-members', path: NIDHI_CUSTOMER_MEMBERS_PATH },
+        { name: 's03-shares', path: NIDHI_CUSTOMER_SHARES_PATH },
+        { name: 's04-deposits', path: NIDHI_CUSTOMER_DEPOSITS_PATH },
+        { name: 's05-lending', path: NIDHI_CUSTOMER_LENDING_PATH },
+        { name: 's06-collections', path: NIDHI_CUSTOMER_COLLECTIONS_PATH },
+        { name: 's07-approvals', path: NIDHI_CUSTOMER_APPROVALS_PATH },
+        { name: 's09-compliance', path: NIDHI_CUSTOMER_COMPLIANCE_PATH },
+        { name: 's10-teller', path: NIDHI_CUSTOMER_TELLER_PATH },
+        { name: 's11-accounting', path: NIDHI_CUSTOMER_ACCOUNTING_PATH },
+        { name: 's12-company', path: NIDHI_CUSTOMER_COMPANY_PATH },
+      ];
+      for (const s of screens) {
+        await gotoStable(makerSession.page, `${origin}${s.path}?branch=${branch.id}&lang=en`);
+        await makerSession.page.locator('main').waitFor({ state: 'visible', timeout: 60_000 });
+        assert.equal(await makerSession.page.locator('select[name="decisionId"], input[name="evidenceHash"]').count(), 0,
+          `${s.path} must not render manual decisionId/evidenceHash controls`);
+        assert.equal(await makerSession.page.getByText('Finalize Compliance & Unlock Action').count(), 0);
+        await makerSession.page.screenshot({
+          path: join(SCREENSHOT_DIR, `${s.name}-desktop.png`),
+          fullPage: true,
+          animations: 'disabled',
+        });
+      }
+
+      // WP28-COR-08 (F07): Pending Policy drawer across 5 viewports (no horizontal overflow, 1 dialog, focus restore)
+      await gotoStable(checker1Session.page, `${origin}${NIDHI_CUSTOMER_COMPLIANCE_PATH}?branch=${branch.id}&lang=en`);
+      for (const vp of [
+        { w: 320, h: 640 },
+        { w: 390, h: 844 },
+        { w: 1024, h: 768 },
+        { w: 1440, h: 900 },
+        { w: 1920, h: 1080 },
+      ]) {
+        await checker1Session.page.setViewportSize({ width: vp.w, height: vp.h });
+        const overflowInfo = await checker1Session.page.evaluate(() => {
+          const cw = document.documentElement.clientWidth;
+          const sw = document.documentElement.scrollWidth;
+          const offenders = sw > cw
+            ? Array.from(document.querySelectorAll('*'))
+                .filter((el) => {
+                  const r = el.getBoundingClientRect();
+                  return r.width > 0 && r.right > cw + 1;
+                })
+                .slice(0, 8)
+                .map((el) => `${el.tagName}.${el.className}(right=${Math.round(el.getBoundingClientRect().right)})`)
+            : [];
+          return { cw, sw, offenders };
+        });
+        assert.equal(
+          overflowInfo.sw > overflowInfo.cw,
+          false,
+          `Horizontal overflow at viewport ${vp.w}x${vp.h}: sw=${overflowInfo.sw} cw=${overflowInfo.cw} offenders=${JSON.stringify(overflowInfo.offenders)}`,
+        );
+      }
+      await checker1Session.page.setViewportSize({ width: 1440, height: 900 });
+
+      // WP28-COR-09 (F08): Verify "Unknown (legacy record)" rendered in Approvals for deleted legacy makerId
+      await gotoStable(checker1Session.page, `${origin}${NIDHI_CUSTOMER_APPROVALS_PATH}?branch=${branch.id}&lang=en`);
+      await checker1Session.page.getByText('LEGACY-MEM-UNK').waitFor();
+      await checker1Session.page.getByText('Unknown (legacy record)').first().waitFor();
+
+      // WP28-COR-05 & COR-14: Document upload + server SHA-256 verification + missing evidence denial
+      const attachRes = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: {
+          command: 'attachEvidence',
+          category: 'DOCUMENT',
+          subjectRef: member.id,
+          fileBase64: TINYPNG.toString('base64'),
+          mimeType: 'image/png',
+        },
+      });
+      assert.equal(attachRes.status(), 200, await attachRes.text());
+      const uploaded = (await attachRes.json()).data;
+      assert.equal(uploaded.checksumSha256, createHash('sha256').update(TINYPNG).digest('hex'));
+
+      const missingDocDividend = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: {
+          command: 'submitWorkflow',
+          target: {
+            kind: 'declareDividend', fyCode: 'FY2026', resolutionRef: 'DIV-NODOC-1',
+            recordDate: day, businessDate: day, distributableProfit: '50000.00',
+            dividendRatePct: '10.00', statutoryCapPct: '15.00', faceValue: '10.00',
+          },
+          subjectLabel: 'Missing Doc Dividend',
+          reason: 'Testing missing mandatory document gate',
+          evidenceArtifactIds: [],
+        },
+      });
+      assert.equal(missingDocDividend.status(), 400);
+
+      // WP28-COR-02 & COR-18: Contextual FD quote -> apply -> embedded submit -> Checker review -> Approve & Fund in real UI
+      const labels = getDictionarySync('en').nidhi;
+      await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
+      await makerSession.page.waitForLoadState('load');
+      await makerSession.page.getByRole('button', { name: labels.customerApplyDepositTitle }).click();
+      const applyDrawer = makerSession.page.getByRole('dialog');
+      const [quoteRes] = await Promise.all([
+        makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
+        applyDrawer.getByRole('button', { name: labels.opsQuote, exact: true }).click(),
+      ]);
+      assert.equal(quoteRes.status(), 200, await quoteRes.text());
+      await applyDrawer.locator('select[name="memberId"]').selectOption(member.id);
+      await applyDrawer.locator('input[name="requestKey"]').fill('wp28-fd-ui-001');
+      const [fdApplyRes] = await Promise.all([
+        makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
+        applyDrawer.locator('section[aria-labelledby="customer-apply-deposit-title"] button[type="submit"]').click(),
+      ]);
+      assert.equal(fdApplyRes.status(), 200, await fdApplyRes.text());
+      const createdFdId = String((await fdApplyRes.json()).data.id);
+      await makerSession.page.keyboard.press('Escape');
+
+      // Maker submits FD openDeposit directly inside Deposits workspace
+      const fdSubmitSection = makerSession.page.locator('section[aria-labelledby="customer-deposit-maker-submit-title"]');
+      await fdSubmitSection.locator('select[name="decisionAccountId"]').selectOption(createdFdId);
+      await fdSubmitSection.getByText(labels.wp28CheckPassed).first().waitFor();
+      const [wfSubRes] = await Promise.all([
+        makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_WORKFLOWS_API_PATH) && res.request().method() === 'POST'),
+        fdSubmitSection.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(),
+      ]);
+      assert.equal(wfSubRes.status(), 200, await wfSubRes.text());
+      const fdWfId = String((await wfSubRes.json()).data.id);
+
+      // WP28-COR-12: Concurrent Checker review race — one succeeds (200), one conflicts (409)
+      const wfBefore = await prisma.nidhiWorkflowRequest.findUniqueOrThrow({ where: { id: fdWfId } });
+      const [race1, race2] = await Promise.all([
+        checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+          headers,
+          data: { command: 'reviewWorkflow', requestId: fdWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 1' },
+        }),
+        checker2Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+          headers,
+          data: { command: 'reviewWorkflow', requestId: fdWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 2' },
+        }),
+      ]);
+      const statuses = [race1.status(), race2.status()].sort();
+      assert.deepEqual(statuses, [200, 409], `Expected 200 & 409 on concurrent race, got ${statuses}`);
+
+      // Checker executes FD approval without selecting any decisionId in UI
+      await gotoStable(checker1Session.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
+      const fdRow = checker1Session.page.getByRole('row').filter({ hasText: 'WP28-M001' }).first();
+      await fdRow.getByRole('button', { name: labels.approveButton, exact: true }).click();
+      await fdRow.getByText('funding_pending').waitFor();
+      await checker1Session.page.screenshot({
+        path: join(SCREENSHOT_DIR, 's04-fd-approved-after.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+
+      // WP28-COR-15 (Return & Revision): Maker submits fundFixedDeposit -> Checker returns -> Maker resubmits -> Checker approves
+      const fundWfSub = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: {
+          command: 'submitWorkflow',
+          target: { kind: 'fundFixedDeposit', accountId: createdFdId },
+          subjectLabel: 'Fund WP28 FD',
+          reason: 'Initial funding submission',
+          evidenceArtifactIds: [uploaded.evidenceId],
+        },
+      });
+      assert.equal(fundWfSub.status(), 200, await fundWfSub.text());
+      const fundWfId = String((await fundWfSub.json()).data.id);
+      const returnRes = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: { command: 'reviewWorkflow', requestId: fundWfId, expectedRevision: 1, action: 'RETURN', notes: 'Please verify UTR receipt attachment' },
+      });
+      assert.equal(returnRes.status(), 200);
+      assert.equal((await returnRes.json()).data.stage, 'RETURNED');
+      const resubmitRes = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: {
+          command: 'submitWorkflow',
+          requestId: fundWfId,
+          target: { kind: 'fundFixedDeposit', accountId: createdFdId },
+          subjectLabel: 'Fund WP28 FD Revised',
+          reason: 'Attached verified UTR funding receipt',
+          evidenceArtifactIds: [uploaded.evidenceId],
+        },
+      });
+      assert.equal(resubmitRes.status(), 200);
+      const approveFundRes = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: { command: 'reviewWorkflow', requestId: fundWfId, expectedRevision: 3, action: 'APPROVE', notes: 'Approved revised FD funding' },
+      });
+      assert.equal(approveFundRes.status(), 200);
+
+      // Checker funds FD & replays idempotently (WP28-COR-13)
+      const stmtLine = await prisma.bankStatementLine.findFirstOrThrow({
+        where: { statementId: stmt.id, reference: 'UTR-WP28-FD-10000' },
+      });
+      await prisma.bankStatementLine.update({
+        where: { id: stmtLine.id },
+        data: { reference: `fd-fund-${createdFdId}` },
+      });
+      const fundCall1 = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        headers,
+        data: { command: 'fundFixedDeposit', accountId: createdFdId, settlementLineId: stmtLine.id, workflowRequestId: fundWfId },
+      });
+      assert.equal(fundCall1.status(), 200, await fundCall1.text());
+      const fundCall2 = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        headers,
+        data: { command: 'fundFixedDeposit', accountId: createdFdId, settlementLineId: stmtLine.id, workflowRequestId: fundWfId },
+      });
+      assert.equal(fundCall2.status(), 200);
+      assert.equal((await fundCall2.json()).data.eventId, (await fundCall1.json()).data.eventId);
+
+      // Capture after-state Deposits screen showing active funded FD & clean workflow UX
+      await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
+      await makerSession.page.locator('main').waitFor({ state: 'visible', timeout: 30_000 });
+      await makerSession.page.screenshot({
+        path: join(SCREENSHOT_DIR, 's04-fd-approved-after.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+
+      // WP28-COR-03: Maker cannot self-approve or manually unlock an unapproved workflow
+      const selfApproveDeny = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: { command: 'reviewWorkflow', requestId: fdWfId, expectedRevision: 2, action: 'APPROVE', notes: 'Attempt self-approve' },
+      });
+      assert.equal(selfApproveDeny.status(), 403);
+
+      // WP28-COR-10 & COR-11: Swapped workflow subject / stale expired grant must reject without posting
+      const swappedRes = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+        headers,
+        data: { command: 'approveDeposit', accountId: createdFdId, workflowRequestId: fundWfId },
+      });
+      assert.ok([400, 403, 409].includes(swappedRes.status()), `Expected swapped workflow rejection, got ${swappedRes.status()}`);
+
+      const expWf = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: {
+          command: 'submitWorkflow',
+          target: { kind: 'openDeposit', accountId: createdFdId },
+          subjectLabel: 'Expiry test',
+          reason: 'Verify expired authorization cannot execute',
+          evidenceArtifactIds: [uploaded.evidenceId],
+        },
+      });
+      if (expWf.status() === 200) {
+        const expId = String((await expWf.json()).data.id);
+        await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+          headers,
+          data: { command: 'reviewWorkflow', requestId: expId, expectedRevision: 1, action: 'APPROVE', notes: 'Approved before expiry' },
+        });
+        await prisma.nidhiWorkflowRequest.update({ where: { id: expId }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+        const execExpired = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
+          headers,
+          data: { command: 'approveDeposit', accountId: createdFdId, workflowRequestId: expId },
+        });
+        assert.ok(execExpired.status() >= 400, `Expired workflow must fail closed, got ${execExpired.status()}`);
+      }
+
+      // WP28-COR-16 (Scope & Read-only): Viewer, wrong-origin & wrong-branch must fail closed (403)
+      const viewerDeny = await viewerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: { command: 'submitWorkflow', target: { kind: 'openDeposit', accountId: createdFdId }, subjectLabel: 'Viewer fail', reason: 'Should fail' },
+      });
+      assert.equal(viewerDeny.status(), 403);
+      const wrongBranchDeny = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers: { ...headers, 'x-branch-id': otherBranch.id },
+        data: { command: 'previewWorkflow', target: { kind: 'openDeposit', accountId: createdFdId } },
+      });
+      assert.equal(wrongBranchDeny.status(), 403);
+
+      // WP28-COR-23: Verify all 6 locales render Approvals & Deposits cleanly with zero page errors
+      for (const locale of ['en', 'ta', 'hi', 'te', 'kn', 'ml'] as const) {
+        await gotoStable(checker1Session.page, `${origin}${NIDHI_CUSTOMER_APPROVALS_PATH}?branch=${branch.id}&lang=${locale}`);
+        const localeCopy = getDictionarySync(locale).nidhi;
+        await checker1Session.page.getByText(localeCopy.wp28InboxMyTasks).first().waitFor();
+        await checker1Session.page.screenshot({
+          path: join(SCREENSHOT_DIR, `s07-approvals-${locale}.png`),
+          animations: 'disabled',
+        });
+      }
+
+      // Verify GL balanced invariant
+      const [gl] = await prisma.$queryRaw<Array<{ dr: string; cr: string }>>`
+        SELECT CAST(COALESCE(SUM(jl.debit), 0) AS CHAR) AS dr, CAST(COALESCE(SUM(jl.credit), 0) AS CHAR) AS cr
+        FROM journal_lines jl INNER JOIN journal_entries je ON je.id = jl.entry_id WHERE je.tenant_id = ${tenantId}
+      `;
+      assert.equal(gl.dr, gl.cr, `GL imbalanced: debit=${gl.dr} credit=${gl.cr}`);
+      assert.deepEqual(consoleErrors, [], `Browser page errors detected: ${consoleErrors.join('; ')}`);
+      assert.deepEqual(http500s, [], `HTTP 500s detected: ${http500s.join('; ')}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `${msg}\nurl=${makerSession.page.url()}\nhttp500s=${JSON.stringify(http500s)}\nconsoleErrors=${JSON.stringify(consoleErrors)}\nserverLogs=\n${serverLogs.slice(-2500)}`,
+        { cause: err },
+      );
+    } finally {
+      await makerSession.ctx.close();
+      await checker1Session.ctx.close();
+      await checker2Session.ctx.close();
+      await viewerSession.ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

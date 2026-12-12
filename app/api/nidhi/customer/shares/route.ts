@@ -5,7 +5,7 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerSharesData } from '@/lib/nidhi/customerMembers';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { createNidhiDividendPayoutBatch } from '@/lib/nidhi/membership/dividendPayouts';
 import { approveNidhiShareTerms, proposeNidhiShareTerms } from '@/lib/nidhi/membership/members';
@@ -126,6 +126,7 @@ const commandSchema = z.discriminatedUnion('command', [
     evidenceHash: nidhiEvidenceHash.optional(),
     evidenceArtifactId: nidhiReference.optional(),
     decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference.optional(),
   }).strict(),
   z.object({
@@ -141,6 +142,7 @@ const commandSchema = z.discriminatedUnion('command', [
     legalApprovalRef: nidhiReference,
     reason: z.string().trim().min(3).max(255),
     decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference.optional(),
     allotmentDecisionId: nidhiReference.optional(),
     subscriptionDecisionId: nidhiReference.optional(),
@@ -275,6 +277,12 @@ export async function POST(request: Request) {
         subjectRef: input.termsId,
       });
       const terms = await approveNidhiShareTerms(actor, input.termsId, decisionId);
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'approveShareTerms',
+        subjectRef: input.termsId,
+      });
       return withNoStore(ok({ id: terms.id, approvedAt: terms.approvedAt }));
     }
     if (input.command === 'requestShares') {
@@ -292,7 +300,7 @@ export async function POST(request: Request) {
         decisionId: input.decisionId,
         workflowRequestId: input.workflowRequestId,
         operationKind: 'shareSubscription',
-        subjectRef: input.applicationId,
+        expectedTarget: { applicationId: input.applicationId },
       });
       const event = await postNidhiShareSubscription(
         actor,
@@ -302,6 +310,13 @@ export async function POST(request: Request) {
         decisionId,
         input.settlementLineId,
       );
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'shareSubscription',
+        subjectRef: input.applicationId,
+        financialEventId: event.id,
+      });
       return withNoStore(ok({ eventId: event.id }));
     }
     if (input.command === 'allotShares') {
@@ -314,7 +329,7 @@ export async function POST(request: Request) {
         decisionId: input.decisionId,
         workflowRequestId: input.workflowRequestId,
         operationKind: 'shareAllotment',
-        subjectRef: input.applicationId,
+        expectedTarget: { applicationId: input.applicationId },
       });
       const allotment = await allotNidhiShares(
         actor,
@@ -324,6 +339,12 @@ export async function POST(request: Request) {
         resolutionHash,
         decisionId,
       );
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'shareAllotment',
+        subjectRef: input.applicationId,
+      });
       return withNoStore(ok({
         id: allotment.id,
         certificateNo: allotment.certificateNo,
@@ -343,9 +364,16 @@ export async function POST(request: Request) {
         decisionId: rawDecisionId,
         workflowRequestId,
         operationKind: 'transferShares',
-        subjectRef: rest.requestKey,
+        subjectRef: rest.fromMemberId,
+        expectedTarget: { requestKey: rest.requestKey },
       });
       const transfer = await executeNidhiShareTransfer(actor, { ...rest, decisionId });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'transferShares',
+        subjectRef: rest.requestKey,
+      });
       return withNoStore(ok({ id: transfer.id, status: transfer.status }));
     }
     if (input.command === 'declareDividend') {
@@ -360,6 +388,12 @@ export async function POST(request: Request) {
       });
       const termsDecisionId = rawTermsDec?.trim() || decisionId;
       const decl = await declareNidhiDividend(actor, matrix, { ...rest, evidenceHash, termsDecisionId, decisionId });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'declareDividend',
+        subjectRef: rest.resolutionRef,
+      });
       return withNoStore(ok({ id: decl.id, status: decl.status, totalGross: decl.totalGross.toFixed(2) }));
     }
     if (input.command === 'quoteDividend') {

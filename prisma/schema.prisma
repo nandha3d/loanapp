@@ -4787,7 +4787,7 @@ model NidhiWorkflowRequest {
   amount              Decimal?  @db.Decimal(18, 2)
   currency            String    @default("INR") @db.VarChar(8)
   stage               String    @default("DRAFT") @db.VarChar(32)
-  executionStatus     String    @default("NOT_STARTED") @db.VarChar(32)
+  executionStatus     String    @default("NOT_STARTED") @map("execution_status") @db.VarChar(32)
   revision            Int       @default(1)
   idempotencyKey      String?   @map("idempotency_key") @db.VarChar(128)
   payloadHash         String    @map("payload_hash") @db.Char(64)

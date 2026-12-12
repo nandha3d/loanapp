@@ -1123,37 +1123,21 @@ export async function verifyCustomerPolicyEvidence(
   return { id: saved.id, review };
 }
 
-export async function recordCustomerPolicyDecision(actor: NidhiPolicyActor, evidenceId: string, rawTarget: unknown) {
-  await prisma.$transaction((tx) => assertSandboxPolicyAuthority(tx, actor, 'make'));
-  const { row, evidence, scope, policy, intent } = await loadCustomerEvidence(actor, evidenceId);
-  if (row.actorId !== actor.userId ||
-      JSON.stringify(targetSchema.parse(rawTarget)) !== JSON.stringify(evidence.target)) {
-    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
-  }
-  const attestation = await prisma.nidhiPolicyDecision.findFirst({
-    where: { ...scope, decisionRef: evidenceDecisionRef('review', [row.id]), subjectRef: row.subjectRef, command: row.command },
-  });
-  const review = z.object({
-    customerEvidence: z.object({ purpose: z.literal('customer_evidence_review'), evidenceId: z.literal(row.id),
-      review: z.literal('VERIFIED'), policyVersionId: z.literal(policy.id) }),
-  }).safeParse(attestation?.evaluation);
-  if (!review.success || !attestation || attestation.actorId === actor.userId) {
-    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
-  }
-  await prisma.$transaction(async (tx) => {
-    const verifier = await tx.user.findFirst({
-      where: { id: attestation.actorId, tenantId: scope.tenantId, appType: scope.appType, status: 'active', deletedAt: null },
-      select: { role: true },
-    });
-    if (!verifier) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
-    await assertSandboxPolicyAuthority(tx, { ...scope, role: verifier.role, userId: attestation.actorId }, 'check');
-  });
-  const saved = await recordSandboxPolicyDecision(actor, {
+async function persistCustomerFinancialPolicyDecision(
+  makerActor: NidhiPolicyActor,
+  row: { id: string; actorId: string; command: string; subjectRef: string },
+  evidence: z.infer<typeof storedEvidence>,
+  scope: { tenantId: string; appType: string; branchId: string },
+  policy: { id: string; versionCode: string },
+  intent: Awaited<ReturnType<typeof resolveIntentForTarget>>,
+  attestation: { id: string; actorId: string; evaluatedAt: Date },
+) {
+  const saved = await recordSandboxPolicyDecision(makerActor, {
     ...intent,
     facts: {
       ...scope, subjectId: intent.subjectRef, ref: attestation.id, command: intent.command,
       policyVersionId: policy.id, observedAt: attestation.evaluatedAt, validUntil: new Date(evidence.validUntil),
-      existingObligation: await readVerifiedObligation(actor, evidence.target, intent.command, intent.subjectRef),
+      existingObligation: await readVerifiedObligation(makerActor, evidence.target, intent.command, intent.subjectRef),
       rules: evidence.ruleOutcomes as NidhiPolicyFacts['rules'],
     },
     customerEvidence: {
@@ -1195,6 +1179,74 @@ export async function recordCustomerPolicyDecision(actor: NidhiPolicyActor, evid
     rules: evaluation.rules ?? [], factsRef: attestation.id, policyVersion: policy.versionCode,
     evaluatedAt: saved.evaluatedAt.toISOString(),
   };
+}
+
+async function verifyAttestedEvidence(
+  scope: { tenantId: string; appType: string; branchId: string },
+  row: { id: string; actorId: string; command: string; subjectRef: string },
+  policyId: string,
+  disallowActorId: string,
+) {
+  const attestation = await prisma.nidhiPolicyDecision.findFirst({
+    where: { ...scope, decisionRef: evidenceDecisionRef('review', [row.id]), subjectRef: row.subjectRef, command: row.command },
+  });
+  const review = z.object({
+    customerEvidence: z.object({ purpose: z.literal('customer_evidence_review'), evidenceId: z.literal(row.id),
+      review: z.literal('VERIFIED'), policyVersionId: z.literal(policyId) }),
+  }).safeParse(attestation?.evaluation);
+  if (!review.success || !attestation || attestation.actorId === disallowActorId) {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  }
+  await prisma.$transaction(async (tx) => {
+    const verifier = await tx.user.findFirst({
+      where: { id: attestation.actorId, tenantId: scope.tenantId, appType: scope.appType, status: 'active', deletedAt: null },
+      select: { role: true },
+    });
+    if (!verifier) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    await assertSandboxPolicyAuthority(tx, { ...scope, role: verifier.role, userId: attestation.actorId }, 'check');
+  });
+  return attestation;
+}
+
+export async function recordCustomerPolicyDecision(actor: NidhiPolicyActor, evidenceId: string, rawTarget: unknown) {
+  await prisma.$transaction((tx) => assertSandboxPolicyAuthority(tx, actor, 'make'));
+  const { row, evidence, scope, policy, intent } = await loadCustomerEvidence(actor, evidenceId);
+  if (row.actorId !== actor.userId ||
+      JSON.stringify(targetSchema.parse(rawTarget)) !== JSON.stringify(evidence.target)) {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  }
+  const attestation = await verifyAttestedEvidence(scope, row, policy.id, actor.userId);
+  return persistCustomerFinancialPolicyDecision(actor, row, evidence, scope, policy, intent, attestation);
+}
+
+/**
+ * Service-owned automatic authorization called strictly after independent Checker verification.
+ * Preserves original Maker attribution from the DB evidence record and separate Checker attestation.
+ */
+export async function issueVerifiedWorkflowDecision(
+  checkerActor: NidhiPolicyActor,
+  evidenceId: string,
+  rawTarget: unknown,
+  expectedMakerId: string,
+) {
+  await prisma.$transaction((tx) => assertSandboxPolicyAuthority(tx, checkerActor, 'check'));
+  const { row, evidence, scope, policy, intent } = await loadCustomerEvidence(checkerActor, evidenceId);
+  if (row.actorId !== expectedMakerId) throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  if (row.actorId === checkerActor.userId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+  if (JSON.stringify(targetSchema.parse(rawTarget)) !== JSON.stringify(evidence.target)) {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  }
+  const attestation = await verifyAttestedEvidence(scope, row, policy.id, row.actorId);
+  if (attestation.actorId !== checkerActor.userId) {
+    throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
+  }
+  const makerUser = await prisma.user.findFirst({
+    where: { id: row.actorId, tenantId: scope.tenantId, appType: scope.appType, status: 'active', deletedAt: null },
+    select: { role: true },
+  });
+  if (!makerUser) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+  const makerActor: NidhiPolicyActor = { ...scope, userId: row.actorId, role: makerUser.role };
+  return persistCustomerFinancialPolicyDecision(makerActor, row, evidence, scope, policy, intent, attestation);
 }
 
 export async function listCustomerPolicyEvidence(actor: NidhiPolicyActor, reviewer: 'maker' | 'checker' | null) {

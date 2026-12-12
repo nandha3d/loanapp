@@ -17,6 +17,7 @@ import {
   recordOfflineCollectionException,
   resolveOfflineCollectionException,
 } from '@/lib/nidhi/tellerCustodyOps';
+import { markWorkflowExecuted, resolveDecisionIdForOperation } from '@/lib/nidhi/workflowOrchestrator';
 
 const collectionChildSchema = z
   .object({
@@ -26,7 +27,8 @@ const collectionChildSchema = z
     amount: nidhiMoney,
     principalAmt: nidhiMoney.optional(),
     interestAmt: nidhiMoney.optional(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   })
   .strict();
 
@@ -70,6 +72,7 @@ const commandSchema = z.discriminatedUnion('command', [
     businessDate: z.iso.date(),
     reason: z.string().trim().min(2).max(255),
     decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     reversalDecisions: z.record(nidhiReference, nidhiReference).optional(),
     settlementLineId: nidhiReference.optional(),
   }).strict(),
@@ -192,34 +195,48 @@ export async function POST(request: Request) {
         })),
       }));
     }
-    if (input.command === 'postCashCollection') {
+    if (input.command === 'postCashCollection' || input.command === 'confirmDigitalCollection') {
       const { matrix } = buildSandboxLedgerMatrixSummary();
+      const resolvedChildren = await Promise.all(
+        input.children.map(async (child) => ({
+          ...child,
+          decisionId: await resolveDecisionIdForOperation(actor, {
+            decisionId: child.decisionId,
+            workflowRequestId: child.workflowRequestId,
+            operationKind: child.targetType === 'loan' ? 'collectionLoanRepayment' : 'postRdReceipt',
+            subjectRef: child.targetId,
+          }),
+        })),
+      );
       const posted = await prisma.$transaction(
         (tx) =>
-          postNidhiUnifiedBranchCashCollectionInTx(tx, actor, matrix, {
-            memberProfileId: input.memberProfileId,
-            requestId: input.requestId,
-            collectionDate: input.collectionDate,
-            children: input.children,
-          }),
+          input.command === 'postCashCollection'
+            ? postNidhiUnifiedBranchCashCollectionInTx(tx, actor, matrix, {
+                memberProfileId: input.memberProfileId,
+                requestId: input.requestId,
+                collectionDate: input.collectionDate,
+                children: resolvedChildren,
+              })
+            : confirmNidhiDigitalCollectionInTx(tx, actor, matrix, {
+                memberProfileId: input.memberProfileId,
+                requestId: input.requestId,
+                collectionDate: input.collectionDate,
+                paymentMode: input.paymentMode,
+                upiReference: input.upiReference,
+                settlementLineId: input.settlementLineId,
+                children: resolvedChildren,
+              }),
         { isolationLevel: 'RepeatableRead' },
       );
-      return withNoStore(ok(posted));
-    }
-    if (input.command === 'confirmDigitalCollection') {
-      const { matrix } = buildSandboxLedgerMatrixSummary();
-      const posted = await prisma.$transaction(
-        (tx) =>
-          confirmNidhiDigitalCollectionInTx(tx, actor, matrix, {
-            memberProfileId: input.memberProfileId,
-            requestId: input.requestId,
-            collectionDate: input.collectionDate,
-            paymentMode: input.paymentMode,
-            upiReference: input.upiReference,
-            settlementLineId: input.settlementLineId,
-            children: input.children,
+      await Promise.all(
+        resolvedChildren.map((c) =>
+          markWorkflowExecuted(actor, {
+            requestId: c.workflowRequestId,
+            policyDecisionId: c.decisionId,
+            operationKind: c.targetType === 'loan' ? 'collectionLoanRepayment' : 'postRdReceipt',
+            subjectRef: c.targetId,
           }),
-        { isolationLevel: 'RepeatableRead' },
+        ),
       );
       return withNoStore(ok(posted));
     }
@@ -234,6 +251,23 @@ export async function POST(request: Request) {
       const { command: _cmd, ...rest } = input;
       return withNoStore(ok(await resolveOfflineCollectionException(actor, rest)));
     }
+    const receipt = await prisma.nidhiCollectionReceipt.findFirst({
+      where: { id: input.receiptId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId },
+      include: { items: true },
+    });
+    const resolvedReversalDecisions = { ...(input.reversalDecisions ?? {}) };
+    if (receipt && Object.keys(resolvedReversalDecisions).length === 0) {
+      for (const item of receipt.items) {
+        if (!item.eventId) continue;
+        resolvedReversalDecisions[item.eventId] = await resolveDecisionIdForOperation(actor, {
+          decisionId: input.decisionId,
+          workflowRequestId: input.workflowRequestId,
+          operationKind: 'reverseEvent',
+          expectedTarget: { originalEventId: item.eventId },
+        });
+      }
+    }
+    const primaryDecisionId = input.decisionId ?? Object.values(resolvedReversalDecisions)[0];
     const reversed = await prisma.$transaction(
       (tx) =>
         reverseNidhiCollectionReceiptInTx(tx, actor, {
@@ -241,12 +275,17 @@ export async function POST(request: Request) {
           sourceRef: input.sourceRef,
           businessDate: input.businessDate,
           reason: input.reason,
-          decisionId: input.decisionId,
-          reversalDecisions: input.reversalDecisions,
+          decisionId: primaryDecisionId,
+          reversalDecisions: Object.keys(resolvedReversalDecisions).length > 0 ? resolvedReversalDecisions : undefined,
           settlementLineId: input.settlementLineId,
         }),
       { isolationLevel: 'RepeatableRead' },
     );
+    await markWorkflowExecuted(actor, {
+      requestId: input.workflowRequestId,
+      policyDecisionId: primaryDecisionId,
+      operationKind: 'reverseEvent',
+    });
     return withNoStore(ok(reversed));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_COLLECTION_COMMAND_FAILED';

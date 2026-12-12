@@ -5,7 +5,7 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerTellerData } from '@/lib/nidhi/customerCollectionsTeller';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { resolveDecisionIdForOperation } from '@/lib/nidhi/workflowOrchestrator';
+import { markWorkflowExecuted, resolveDecisionIdForOperation } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   approveNidhiCashVarianceAndCloseInTx,
@@ -160,12 +160,18 @@ export async function POST(request: Request) {
         decisionId: input.closeDecisionId,
         workflowRequestId: input.workflowRequestId,
         operationKind: 'dayClose',
-        subjectRef: input.businessDate,
+        expectedTarget: { businessDate: input.businessDate },
       });
       const closed = await prisma.$transaction(
         (tx) => approveNidhiCashVarianceAndCloseInTx(tx, actor, { ...input, closeDecisionId }),
         { isolationLevel: 'RepeatableRead' },
       );
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: closeDecisionId,
+        operationKind: 'dayClose',
+        subjectRef: input.businessDate,
+      });
       return withNoStore(ok(closed));
     }
     if (input.command === 'proposeCashTransfer') {
@@ -181,12 +187,18 @@ export async function POST(request: Request) {
         decisionId: input.reopenDecisionId,
         workflowRequestId: input.workflowRequestId,
         operationKind: 'dayReopen',
-        subjectRef: input.businessDate,
+        expectedTarget: { businessDate: input.businessDate, reason: input.reason },
       });
       const reopened = await prisma.$transaction(
         (tx) => reopenNidhiBusinessDayInTx(tx, actor, { ...input, reopenDecisionId }),
         { isolationLevel: 'RepeatableRead' },
       );
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: reopenDecisionId,
+        operationKind: 'dayReopen',
+        subjectRef: input.businessDate,
+      });
       return withNoStore(ok(reopened));
     }
     if (input.command === 'receiveCheque') {
@@ -213,24 +225,38 @@ export async function POST(request: Request) {
         decisionId: rawDecisionId,
         workflowRequestId,
         operationKind: 'chequeClear',
-        subjectRef: rest.chequeId,
+        expectedTarget: { chequeId: rest.chequeId },
       });
       const settled = await prisma.$transaction(
         (tx) => settleNidhiChequeInstrumentInTx(tx, actor, matrix, { ...rest, decisionId }),
         { isolationLevel: 'RepeatableRead' },
       );
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'chequeClear',
+        subjectRef: rest.chequeId,
+      });
       return withNoStore(ok({ id: settled.cheque.id, status: settled.status, replayed: settled.replayed }));
     }
     const closeDecisionId = await resolveDecisionIdForOperation(actor, {
       decisionId: input.closeDecisionId,
       workflowRequestId: input.workflowRequestId,
       operationKind: 'dayClose',
-      subjectRef: input.businessDate,
+      expectedTarget: { businessDate: input.businessDate },
     });
     const closed = await prisma.$transaction(
       (tx) => executeNidhiBusinessDayCloseInTx(tx, actor, { ...input, closeDecisionId }),
       { isolationLevel: 'RepeatableRead' },
     );
+    if (closed.status === 'CLOSED') {
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: closeDecisionId,
+        operationKind: 'dayClose',
+        subjectRef: input.businessDate,
+      });
+    }
     return withNoStore(ok(closed));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_TELLER_COMMAND_FAILED';

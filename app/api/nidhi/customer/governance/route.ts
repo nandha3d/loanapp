@@ -67,15 +67,19 @@ import {
   statutoryFilingSchema,
 } from '@/lib/nidhi/regulatoryDocRules';
 import { resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { buildVerifiedSourceRegister } from '@/lib/nidhi/regulatorySourceCatalogue';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
+
+const policyVersionReference = z.string().trim().regex(/^[a-z0-9][a-z0-9_.-]{0,127}$/i);
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('proposePolicyVersion'),
-    versionCode: nidhiReference,
-    legalEntityRef: nidhiReference,
-    legalRegime: nidhiReference,
-    evidenceHash: nidhiEvidenceHash,
+    versionCode: policyVersionReference,
+    legalEntityRef: policyVersionReference,
+    legalRegime: policyVersionReference,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     appliesFrom: z.iso.date(),
     appliesUntil: z.iso.date(),
     sourceRegister: z.array(
@@ -83,13 +87,17 @@ const commandSchema = z.discriminatedUnion('command', [
         ruleId: z.string().regex(/^N(?:0[1-9]|1[0-3])$/),
         url: z.string().url().refine((value) => value.startsWith('https://')),
         section: z.string().trim().min(1).max(191),
+        title: z.string().trim().min(1).max(191).optional(),
+        statuteRef: z.string().trim().min(1).max(191).optional(),
+        reviewStatus: z.enum(['OFFICIAL_PORTAL', 'SYNTHETIC_TRAINING_FIXTURE']).optional(),
       }).strict(),
-    ).min(1),
+    ).min(1).optional(),
   }).strict(),
   z.object({
     command: z.literal('approvePolicyVersion'),
     versionId: nidhiReference,
-    signedHash: nidhiEvidenceHash,
+    signedHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     reviewedConfirmed: z.boolean().optional(),
   }).strict(),
   z.object({
@@ -143,7 +151,7 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('approveStatutoryInput'),
     statutoryInputId: nidhiReference,
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
   }).strict(),
   z.object({
     command: z.literal('classifyLoanAsset'),
@@ -181,7 +189,8 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('resolveComplianceException'),
     exceptionCode: z.string().trim().min(2).max(128),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     resolutionNote: z.string().trim().min(5).max(500),
   }).strict(),
   documentTemplateSchema.extend({ command: z.literal('proposeDocumentTemplate') }).strict(),
@@ -267,7 +276,8 @@ const commandSchema = z.discriminatedUnion('command', [
     incidentRef: nidhiReference,
     containmentAction: z.string().trim().min(3).max(300),
     resolutionNote: z.string().trim().min(5).max(500),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('proposeRegulatoryCatalogue'),
@@ -280,7 +290,7 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('approveRegulatoryCatalogue'),
     versionCode: nidhiReference,
-    expectedHash: nidhiEvidenceHash,
+    expectedHash: nidhiEvidenceHash.optional(),
   }).strict(),
   z.object({ command: z.literal('getStatutoryFilingCalendar') }).strict(),
   z.object({
@@ -441,20 +451,53 @@ export async function POST(request: Request) {
     const input = parsed.data;
     if (input.command === 'proposePolicyVersion') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const sourceRegister = input.sourceRegister ?? buildVerifiedSourceRegister(input.legalRegime).map((s) => ({
+        ruleId: s.ruleId,
+        url: s.url,
+        section: s.section,
+      }));
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: input.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: {
+          versionCode: input.versionCode,
+          legalEntityRef: input.legalEntityRef,
+          legalRegime: input.legalRegime,
+          appliesFrom: input.appliesFrom,
+          appliesUntil: input.appliesUntil,
+          sourceRegister,
+        },
+      });
       const version = await proposeSandboxPolicyVersion(result.staff, {
         versionCode: input.versionCode,
         legalEntityRef: input.legalEntityRef,
         legalRegime: input.legalRegime,
-        evidenceHash: input.evidenceHash,
+        evidenceHash,
         appliesFrom: new Date(`${input.appliesFrom}T00:00:00.000Z`),
         appliesUntil: new Date(`${input.appliesUntil}T23:59:59.000Z`),
-        sourceRegister: input.sourceRegister,
+        sourceRegister,
       });
       return withNoStore(ok({ id: version.id, versionCode: version.versionCode }));
     }
     if (input.command === 'approvePolicyVersion') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
-      const approval = await approveSandboxPolicyVersion(result.staff, input.versionId, input.signedHash);
+      let signedHash = input.signedHash;
+      if (!signedHash) {
+        if (input.evidenceArtifactId) {
+          signedHash = await resolveServerEvidenceHash(result.staff, {
+            evidenceArtifactId: input.evidenceArtifactId,
+            fallbackPayload: { versionId: input.versionId },
+          });
+        } else {
+          const ver = await prisma.nidhiPolicyVersion.findFirst({
+            where: { id: input.versionId, tenantId: result.staff.tenantId, appType: result.staff.appType },
+            select: { evidenceHash: true },
+          });
+          if (!ver) return withNoStore(fail('NIDHI_POLICY_VERSION_NOT_FOUND', 404));
+          signedHash = ver.evidenceHash;
+        }
+      }
+      const approval = await approveSandboxPolicyVersion(result.staff, input.versionId, signedHash);
       return withNoStore(ok({ versionId: approval.versionId, approvedAt: approval.approvedAt }));
     }
     if (input.command === 'rejectPolicyVersion') {
@@ -545,8 +588,14 @@ export async function POST(request: Request) {
     }
     if (input.command === 'resolveComplianceException') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
-      const { command: _cmd, ...rest } = input;
-      return withNoStore(ok(await resolveComplianceException(result.staff, rest)));
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: rawHash,
+        evidenceArtifactId,
+        fallbackPayload: rest,
+      });
+      return withNoStore(ok(await resolveComplianceException(result.staff, { ...rest, evidenceHash })));
     }
     if (input.command === 'proposeDocumentTemplate') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
@@ -622,7 +671,13 @@ export async function POST(request: Request) {
     }
     if (input.command === 'resolveSecurityIncident') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
-      return withNoStore(ok(await resolveSecurityIncident(result.staff, input)));
+      const { evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: rawHash,
+        evidenceArtifactId,
+        fallbackPayload: rest,
+      });
+      return withNoStore(ok(await resolveSecurityIncident(result.staff, { ...rest, evidenceHash })));
     }
     if (input.command === 'proposeRegulatoryCatalogue') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
@@ -632,7 +687,16 @@ export async function POST(request: Request) {
     }
     if (input.command === 'approveRegulatoryCatalogue') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
-      return withNoStore(ok(await approveRegulatoryCatalogue(result.staff, input.versionCode, input.expectedHash)));
+      let expectedHash = input.expectedHash;
+      if (!expectedHash) {
+        const setting = await prisma.appSetting.findFirst({
+          where: { tenantId: result.staff.tenantId, group: 'nidhi_reg_catalogue', key: { contains: input.versionCode } },
+          select: { value: true },
+        });
+        const parsedCat = setting?.value ? (JSON.parse(setting.value) as { evidenceHash?: string }) : {};
+        expectedHash = parsedCat.evidenceHash ?? '';
+      }
+      return withNoStore(ok(await approveRegulatoryCatalogue(result.staff, input.versionCode, expectedHash)));
     }
     if (input.command === 'getStatutoryFilingCalendar') {
       if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
@@ -651,7 +715,16 @@ export async function POST(request: Request) {
     if (!(await getNidhiCustomerReportAuthority(result.staff)).company) {
       return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
     }
-    const approved = await approveNidhiStatutoryInput(result.staff, input.statutoryInputId, input.evidenceHash);
+    let statutoryEvidenceHash = input.evidenceHash;
+    if (!statutoryEvidenceHash) {
+      const row = await prisma.nidhiStatutoryInput.findFirst({
+        where: { id: input.statutoryInputId, tenantId: result.staff.tenantId, appType: result.staff.appType },
+        select: { evidenceHash: true },
+      });
+      if (!row) return withNoStore(fail('NIDHI_STATUTORY_INPUT_NOT_FOUND', 404));
+      statutoryEvidenceHash = row.evidenceHash;
+    }
+    const approved = await approveNidhiStatutoryInput(result.staff, input.statutoryInputId, statutoryEvidenceHash);
     return withNoStore(ok({ id: approved.id, approvedAt: approved.approvedAt }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_GOVERNANCE_COMMAND_FAILED';

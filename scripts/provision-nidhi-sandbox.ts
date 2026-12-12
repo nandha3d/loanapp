@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hash } from 'bcryptjs';
 import { getNidhiEdition, NIDHI_APP_TYPE, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../lib/nidhi/edition';
-import { buildVerifiedSourceRegister, computeSyntheticFixtureDigest } from '../lib/nidhi/regulatorySourceCatalogue';
+import { buildVerifiedSourceRegister } from '../lib/nidhi/regulatorySourceCatalogue';
+import { computeSyntheticFixtureDigest } from '../lib/nidhi/syntheticFixtureRepair';
 import {
   buildSandboxLedgerMatrixSummary,
   ensureNidhiSandboxCoaAndPeriodInTx,

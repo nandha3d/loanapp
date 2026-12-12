@@ -488,7 +488,7 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
       nominees: [{ nomineeRef: 'wp25-nom-2', relationship: 'relative', sharePct: '100.00', minor: false }],
     };
     const storeProof = () => proposeNidhiNomineesWithProof(makerActor, proofProposal, proofBytes, 'image/png');
-    assert.throws(() => proposeNidhiNomineesWithProof(makerActor, proofProposal, proofBytes, 'application/pdf'),
+    await assert.rejects(proposeNidhiNomineesWithProof(makerActor, proofProposal, proofBytes, 'application/pdf'),
       /NIDHI_NOMINEE_PROOF_FORMAT_INVALID/);
     assert.equal(await prisma.nidhiNomineeProof.count({ where: { ...scope, memberProfileId: approvedMem.id } }), 0);
     const proofNominees = await storeProof();

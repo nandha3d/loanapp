@@ -4,7 +4,8 @@ import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '../lib/db';
 import { formatBusinessDate } from '../lib/businessTime';
-import { buildVerifiedSourceRegister, computeSyntheticFixtureDigest } from '../lib/nidhi/regulatorySourceCatalogue';
+import { buildVerifiedSourceRegister } from '../lib/nidhi/regulatorySourceCatalogue';
+import { computeSyntheticFixtureDigest, repairNidhiSyntheticFixtures } from '../lib/nidhi/syntheticFixtureRepair';
 import { nidhiPostingIntentRef } from '../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../lib/nidhi/activation';
 import { computeRule14ReferenceDate } from '../lib/nidhi/reports';
@@ -347,12 +348,8 @@ async function main() {
           versionCode: 'DEMO-POL-V0-EXPIRED',
           legalEntityRef: 'navodaya-synthetic-nidhi',
           legalRegime: 'NIDHI_RULES_2014',
-          sourceRegister: Array.from({ length: 13 }, (_, idx) => ({
-            ruleId: `N${String(idx + 1).padStart(2, '0')}`,
-            url: 'https://www.mca.gov.in/nidhi-rules-2014',
-            section: `Nidhi Rules 2014 — Rule N${String(idx + 1).padStart(2, '0')} (Historical)`,
-          })),
-          evidenceHash: 'e'.repeat(64),
+          sourceRegister: buildVerifiedSourceRegister('Nidhi Rules 2014 (Historical)'),
+          evidenceHash: computeSyntheticFixtureDigest('DEMO-POL-V0-EXPIRED', { versionCode: 'DEMO-POL-V0-EXPIRED', regime: 'NIDHI_RULES_2014' }),
           appliesFrom: new Date(Date.UTC(now.getUTCFullYear() - 2, 0, 1)),
           appliesUntil: new Date(Date.UTC(now.getUTCFullYear() - 1, 11, 31)),
           makerId: demoMaker.id,
@@ -361,7 +358,7 @@ async function main() {
             create: {
               checkerId: demoChecker.id,
               checkerBranchId: hoBranch.id,
-              signedEvidenceHash: 'e'.repeat(64),
+              signedEvidenceHash: computeSyntheticFixtureDigest('DEMO-POL-V0-EXPIRED-APPROVAL', { versionCode: 'DEMO-POL-V0-EXPIRED', checker: 'demo_checker' }),
               approvedAt: new Date(Date.UTC(now.getUTCFullYear() - 2, 0, 2)),
             },
           },
@@ -621,7 +618,7 @@ async function main() {
       minimumFdShares: 10,
       minimumRdShares: 10,
       minimumAge: 18,
-      evidenceHash: 'c'.repeat(64),
+      evidenceHash: computeSyntheticFixtureDigest('DEMO_SHARE_TERMS', { nominalValue: '10.00', minimumFdShares: 10, minimumRdShares: 10 }),
     });
   }
   if (!shareTerms.approvedAt) {
@@ -637,7 +634,7 @@ async function main() {
         memberNumber,
         applicantType: 'individual',
         dateOfBirth: '1990-05-15',
-        evidenceHash: 'd'.repeat(64),
+        evidenceHash: computeSyntheticFixtureDigest('DEMO_MEMBER_KYC', { memberNumber }),
       });
     }
     if (profileRow.membershipStatus !== 'approved') {
@@ -649,7 +646,7 @@ async function main() {
       const nominees = await proposeNidhiNominees(makerActor, profileRow.id, {
         revision: 'demo-nom-v1',
         effectiveFrom: today,
-        evidenceHash: 'e'.repeat(64),
+        evidenceHash: computeSyntheticFixtureDigest('DEMO_NOMINEE', { memberNumber, revision: 'demo-nom-v1' }),
         nominees: [{ nomineeRef: `nom-${memberNumber}`, relationship: 'spouse', sharePct: '100.00', minor: false }],
       });
       const dec = await ensureDecision('verifyNominees', profileRow.id, nomineeRevisionIntent(makerActor, profileRow.id, nominees));
@@ -665,7 +662,7 @@ async function main() {
     const existingAllotment = await prisma.nidhiShareAllotment.findUnique({ where: { applicationId: app.id } });
     let allotment = existingAllotment;
     if (!allotment) {
-      const resolution = 'f'.repeat(64);
+      const resolution = computeSyntheticFixtureDigest('DEMO_SHARE_ALLOTMENT_RES', { memberNumber, shareKey });
       const draft = shareAllotmentDraft(app, today, resolution);
       const dec = await ensureDecision('allotShares', draft.subjectRef, nidhiPostingIntentRef(makerActor, matrix, draft));
       allotment = await allotNidhiShares(checkerActor, matrix, app.id, today, resolution, dec.id);
@@ -692,7 +689,7 @@ async function main() {
       maximumMonths: 60,
       maximumRate: '12.50',
       maximumDepositLiability: '10000000.00',
-      evidenceHash: 'a'.repeat(64),
+      evidenceHash: computeSyntheticFixtureDigest('DEMO_DEPOSIT_LIMITS', { maximumDepositLiability: '10000000.00' }),
     });
   }
   if (!depLimits.approvedAt) {
@@ -738,7 +735,7 @@ async function main() {
       versionCode: `${code}-v1`,
       effectiveFrom: today,
       effectiveTo: '2099-12-31',
-      evidenceHash: 'b'.repeat(64),
+      evidenceHash: computeSyntheticFixtureDigest(`DEMO_DEP_PROD_${code}`, { code, kind }),
       terms: baseTerms,
     });
     const dec = await ensureDecision('publishDepositProduct', proposed.id, depositProductIntent(makerActor, proposed, code, kind));
@@ -762,7 +759,7 @@ async function main() {
       amount: '100000.00',
       tenureMonths: 12,
       quoteHash: q.quoteHash,
-      evidenceHash: 'c'.repeat(64),
+      evidenceHash: computeSyntheticFixtureDigest('DEMO_FD_APP', { requestKey: 'demo-fd-acc-001', amount: '100000.00' }),
     });
   }
   if (fdAccount.status === 'approval_pending') {
@@ -791,7 +788,7 @@ async function main() {
       amount: '2000.00',
       tenureMonths: 12,
       quoteHash: q.quoteHash,
-      evidenceHash: 'd'.repeat(64),
+      evidenceHash: computeSyntheticFixtureDigest('DEMO_RD_APP', { requestKey: 'demo-rd-acc-001', amount: '2000.00' }),
     });
   }
   if (rdAccount.status === 'approval_pending') {
@@ -922,7 +919,7 @@ async function main() {
         approvedReserveReferenceDate: new Date(`${rule14RefDate}T00:00:00.000Z`),
         npaGrossAmount: '0.00',
         npaProvisionHeld: '0.00',
-        evidenceHash: 'd'.repeat(64),
+        evidenceHash: computeSyntheticFixtureDigest('SYNTH-CA-CERT-DEMO-01', { ref: 'SYNTH-CA-CERT-DEMO-01', nof: '4500000.00' }),
         sourceDocumentRef: 'SYNTH-CA-CERT-DEMO-01',
         caReviewerId: 'SYNTH-CA-001',
         csReviewerId: 'SYNTH-CS-001',
@@ -949,7 +946,7 @@ async function main() {
         approvedReserveReferenceDate: new Date(`${rule14RefDate}T00:00:00.000Z`),
         npaGrossAmount: '0.00',
         npaProvisionHeld: '0.00',
-        evidenceHash: 'f'.repeat(64),
+        evidenceHash: computeSyntheticFixtureDigest('SYNTH-CA-CERT-DEMO-02-PENDING', { ref: 'SYNTH-CA-CERT-DEMO-02-PENDING', nof: '4750000.00' }),
         sourceDocumentRef: 'SYNTH-CA-CERT-DEMO-02-PENDING',
         caReviewerId: 'SYNTH-CA-002',
         csReviewerId: 'SYNTH-CS-002',
@@ -957,6 +954,8 @@ async function main() {
       },
     });
   }
+
+  const fixtureRepair = await repairNidhiSyntheticFixtures({ prisma, apply: true, tenantId });
 
   // Reconcile GL debits === credits invariant
   const [glTotals] = await prisma.$queryRaw<Array<{ dr: Prisma.Decimal | null; cr: Prisma.Decimal | null; lineCount: bigint }>>`
@@ -981,6 +980,7 @@ async function main() {
     totalDebit: dr.toFixed(2),
     totalCredit: cr.toFixed(2),
     journalLineCount: Number(glTotals?.lineCount ?? 0),
+    repairedSyntheticFixtures: fixtureRepair.repaired,
     productionExecutionDisabled: true,
     ...(printInitialPasswords && Object.keys(generatedCreds).length > 0 ? { initialPasswords: generatedCreds } : {}),
   }, null, 2));

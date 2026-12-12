@@ -50,7 +50,7 @@ import { getNidhiCustomerFinanceData, readNidhiCustomerAccountJournal } from '@/
 import { getNidhiCustomerReportAuthority, getNidhiCustomerReportDate } from '@/lib/nidhi/customerGovernance';
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   approveNidhiPayoutBatch,
@@ -89,7 +89,10 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('proposeWithholdingPolicy'),
-    policy: withholdingPolicyInputSchema,
+    policy: withholdingPolicyInputSchema.omit({ evidenceHash: true }).extend({
+      evidenceHash: nidhiEvidenceHash.optional(),
+    }),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveWithholdingPolicy'),
@@ -107,15 +110,17 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('approvePayoutBatch'),
     batchId: nidhiReference,
-    expectedPayloadHash: nidhiEvidenceHash,
-    decisionId: nidhiReference,
+    expectedPayloadHash: nidhiEvidenceHash.optional(),
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     payoutType: z.literal('DIVIDEND').optional(),
   }).strict(),
   z.object({
     command: z.literal('confirmPayoutAttempt'),
     attemptId: nidhiReference,
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
   }).strict(),
   z.object({
@@ -123,14 +128,17 @@ const commandSchema = z.discriminatedUnion('command', [
     attemptId: nidhiReference,
     result: z.enum(['UNKNOWN', 'FAILED']),
     observedOn: z.iso.date(),
-    evidenceHash: nidhiEvidenceHash,
-    decisionId: nidhiReference,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('recordPayoutReturn'),
     attemptId: nidhiReference,
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
     reason: z.string().trim().min(2).max(255),
   }).strict(),
@@ -149,15 +157,17 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('settleBankSplit'),
     bankLineId: nidhiReference,
     attemptIds: z.array(nidhiReference).min(2).max(500),
-    approvalDecisionId: nidhiReference,
-    decisionId: nidhiReference,
+    approvalDecisionId: nidhiReference.optional(),
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('returnBankSplit'),
     eventId: z.uuid(),
     businessDate: z.iso.date(),
     settlementLineId: nidhiReference,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('createCoaAccount'),
@@ -415,7 +425,12 @@ export async function POST(request: Request) {
       }));
     }
     if (input.command === 'proposeWithholdingPolicy') {
-      const policy = await proposeNidhiWithholdingPolicy(actor, input.policy);
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: input.policy.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: input.policy,
+      });
+      const policy = await proposeNidhiWithholdingPolicy(actor, { ...input.policy, evidenceHash });
       return withNoStore(ok({ id: policy.id, policyCode: policy.policyCode }));
     }
     if (input.command === 'approveWithholdingPolicy') {
@@ -436,35 +451,96 @@ export async function POST(request: Request) {
       return withNoStore(ok({ id: batch.id, batchKey: batch.batchKey, status: batch.status }));
     }
     if (input.command === 'approvePayoutBatch') {
+      const batchRow = !input.expectedPayloadHash
+        ? await prisma.nidhiPayoutBatch.findFirst({
+            where: { id: input.batchId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+            select: { payloadHash: true },
+          })
+        : null;
+      const expectedPayloadHash = input.expectedPayloadHash ?? batchRow?.payloadHash ?? '';
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: input.decisionId,
+        workflowRequestId: input.workflowRequestId,
+        operationKind: 'approvePayoutBatch',
+        subjectRef: input.batchId,
+      });
       const batch = await approveNidhiPayoutBatch(
         actor,
         input.batchId,
-        input.expectedPayloadHash,
-        input.decisionId,
+        expectedPayloadHash,
+        decisionId,
         input.payoutType,
       );
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'approvePayoutBatch',
+        subjectRef: input.batchId,
+      });
       return withNoStore(ok({ id: batch.id, status: batch.status }));
     }
     if (input.command === 'confirmPayoutAttempt') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, decisionId: rawDecisionId, ...rest } = input;
       void _cmd;
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'confirmPayoutAttempt',
+        expectedTarget: { attemptId: rest.attemptId },
+      });
       const attempt = await runNidhiLedgerTransaction((tx) =>
-        confirmNidhiPayoutAttemptInTx(tx, actor, matrix, rest),
+        confirmNidhiPayoutAttemptInTx(tx, actor, matrix, { ...rest, decisionId }),
       );
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'confirmPayoutAttempt',
+        subjectRef: rest.attemptId,
+        financialEventId: attempt.financialEventId,
+      });
       return withNoStore(ok({ id: attempt.id, status: attempt.status, eventId: attempt.financialEventId }));
     }
     if (input.command === 'recordPayoutOutcome') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, evidenceArtifactId, evidenceHash: rawHash, decisionId: rawDecisionId, ...rest } = input;
       void _cmd;
-      const outcome = await recordNidhiPayoutOutcome(actor, rest);
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: rawHash,
+        evidenceArtifactId,
+        fallbackPayload: rest,
+      });
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'recordPayoutOutcome',
+        subjectRef: rest.attemptId,
+      });
+      const outcome = await recordNidhiPayoutOutcome(actor, { ...rest, evidenceHash, decisionId });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'recordPayoutOutcome',
+        subjectRef: rest.attemptId,
+      });
       return withNoStore(ok({ id: outcome.id, result: outcome.result }));
     }
     if (input.command === 'recordPayoutReturn') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, decisionId: rawDecisionId, ...rest } = input;
       void _cmd;
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'reverseEvent',
+      });
       const attempt = await runNidhiLedgerTransaction((tx) =>
-        recordNidhiPayoutReturnInTx(tx, actor, rest),
+        recordNidhiPayoutReturnInTx(tx, actor, { ...rest, decisionId }),
       );
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'reverseEvent',
+        subjectRef: rest.attemptId,
+        financialEventId: attempt.reversalEventId,
+      });
       return withNoStore(ok({ id: attempt.id, status: attempt.status, reversalEventId: attempt.reversalEventId }));
     }
     if (input.command === 'createPayoutRetryBatch') {
@@ -479,9 +555,27 @@ export async function POST(request: Request) {
       })));
     }
     if (input.command === 'settleBankSplit') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, approvalDecisionId: rawApprovalDec, decisionId: rawDec, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await settleNidhiBankSplit(actor, matrix, rest)));
+      const approvalDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawApprovalDec,
+        workflowRequestId,
+        operationKind: 'bankSplitSettle',
+        expectedTarget: { bankLineId: rest.bankLineId },
+      });
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDec,
+        operationKind: 'bankSplitSettle',
+        expectedTarget: { bankLineId: rest.bankLineId },
+      });
+      const settled = await settleNidhiBankSplit(actor, matrix, { ...rest, approvalDecisionId, decisionId });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: approvalDecisionId,
+        operationKind: 'bankSplitSettle',
+        subjectRef: rest.bankLineId,
+      });
+      return withNoStore(ok(settled));
     }
     if (input.command === 'createCoaAccount') {
       const account = await createNidhiCoaAccount(actor, input.account);
@@ -571,9 +665,22 @@ export async function POST(request: Request) {
     if (input.command === 'approveReconClose') {
       return withNoStore(ok(await approveBankReconciliationClose(actor, input.reconId)));
     }
-    const { command: _cmd, ...returnRest } = input;
+    const { command: _cmd, workflowRequestId, decisionId: rawDecisionId, ...returnRest } = input;
     void _cmd;
-    return withNoStore(ok(await returnNidhiBankSplit(actor, returnRest)));
+    const decisionId = await resolveDecisionIdForOperation(actor, {
+      decisionId: rawDecisionId,
+      workflowRequestId,
+      operationKind: 'reverseEvent',
+      expectedTarget: { originalEventId: returnRest.eventId },
+    });
+    const returned = await returnNidhiBankSplit(actor, { ...returnRest, decisionId });
+    await markWorkflowExecuted(actor, {
+      requestId: workflowRequestId,
+      policyDecisionId: decisionId,
+      operationKind: 'reverseEvent',
+      subjectRef: returnRest.eventId,
+    });
+    return withNoStore(ok(returned));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_FINANCE_COMMAND_FAILED';
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));

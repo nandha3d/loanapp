@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerCollateralCustodyPanel from '@/components/nidhi/CustomerCollateralCustodyPanel';
-import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { CollateralCustodyRecord } from '@/lib/nidhi/collateralCustody';
 import {
   Drawer,
@@ -113,7 +113,7 @@ export default function CustomerLendingClient({
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [collateralFilter, setCollateralFilter] = useState('all');
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'portfolio' | 'pipeline' | 'custody' | 'terms' | 'policy'>('portfolio');
+  const [activeTab, setActiveTab] = useState<'portfolio' | 'pipeline' | 'custody' | 'terms'>('portfolio');
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
   const [selectedClass, setSelectedClass] = useState<'FD_LIEN' | 'GOLD' | 'PROPERTY'>('FD_LIEN');
@@ -121,7 +121,6 @@ export default function CustomerLendingClient({
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [quoteOutput, setQuoteOutput] = useState<Record<string, unknown> | null>(null);
 
-  const [decisionKind, setDecisionKind] = useState<LendingDecisionKind>('sanctionLoan');
   const [sLoanCode, setSLoanCode] = useState('');
   const [sCustomerId, setSCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
   const [sCollateralId, setSCollateralId] = useState(data.unencumberedFds[0]?.id ?? '');
@@ -136,6 +135,9 @@ export default function CustomerLendingClient({
   );
   const [dSourceRef, setDSourceRef] = useState('');
   const [dReleasedById, setDReleasedById] = useState(data.checkerUsers[0]?.id ?? '');
+  const [settleLoanId, setSettleLoanId] = useState(
+    data.loans.find((l) => l.status === 'active' || l.status === 'overdue')?.loanId ?? data.loans[0]?.loanId ?? '',
+  );
 
   const numbers = new Intl.NumberFormat(language);
 
@@ -157,10 +159,6 @@ export default function CustomerLendingClient({
     });
   }, [data.loans, collateralFilter, query]);
 
-  const activeDecisions = useMemo(
-    () => data.policyDecisions.filter((d) => !d.consumed && d.status === 'ALLOW'),
-    [data.policyDecisions],
-  );
   const debitBankLines = useMemo(
     () => data.bankLines.filter((l) => l.direction === 'DEBIT'),
     [data.bankLines],
@@ -296,7 +294,6 @@ export default function CustomerLendingClient({
           { id: 'pipeline', label: copy.customerSanctionLoanTitle, count: pendingLoans.length, icon: 'hourglass_top' },
           { id: 'custody', label: copy.collateralCustodyTab, count: data.collateralCustody.length, icon: 'inventory_2' },
           { id: 'terms', label: copy.lendingTermsTitle, count: data.terms.length, icon: 'verified_user' },
-          { id: 'policy', label: copy.customerPolicyDecisionSection, icon: 'policy' },
         ]}
       />
 
@@ -445,28 +442,14 @@ export default function CustomerLendingClient({
         </section>
       </Drawer>
 
-        {activeTab === 'policy' && reviewerRole === 'maker' && (
-          <section className="card workspace-panel" aria-labelledby="customer-lending-policy-decision-title">
+        {activeTab === 'pipeline' && (
+          <section className="card workspace-panel" aria-labelledby="customer-sanction-loan-title">
             <div className="card-header">
-              <h2 id="customer-lending-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
+              <h2 id="customer-sanction-loan-title">{copy.customerSanctionLoanTitle}</h2>
             </div>
-            <div className="workspace-form-grid">
-              <label className="workspace-field workspace-field--full">
-                <span>{copy.customerCommandLabel}</span>
-                <select
-                  name="lendingDecisionKind"
-                  className="form-control"
-                  value={decisionKind}
-                  onChange={(e) => setDecisionKind(e.target.value as LendingDecisionKind)}
-                >
-                  <option value="sanctionLoan">sanctionLoan</option>
-                  <option value="fundLoanApproval">fundLoanApproval</option>
-                  <option value="fundLoanLedger">fundLoanLedger</option>
-                  <option value="settleLoan">settleLoan</option>
-                </select>
-              </label>
-              {decisionKind === 'sanctionLoan' ? (
-                <>
+            {reviewerRole === 'maker' && data.activePolicyVersionId && data.terms.length > 0 && (
+              <div className="workspace-stack">
+                <div className="workspace-form-grid">
                   <label className="workspace-field">
                     <span>{copy.loanCode}</span>
                     <input name="sLoanCode" className="form-control" value={sLoanCode} onChange={(e) => setSLoanCode(e.target.value)} />
@@ -512,69 +495,18 @@ export default function CustomerLendingClient({
                     <span>{copy.opsValueDate}</span>
                     <input name="sStartDate" type="date" className="form-control" value={sStartDate} onChange={(e) => setSStartDate(e.target.value)} />
                   </label>
-                </>
-              ) : (
-                <>
-                  <label className="workspace-field">
-                    <span>{copy.loanCode}</span>
-                    <select name="dLoanId" className="form-control" value={dLoanId} onChange={(e) => setDLoanId(e.target.value)}>
-                      <option value="">{copy.customerNone}</option>
-                      {data.loans.map((l) => (
-                        <option key={l.id} value={l.loanId}>{l.loanCode} ({l.status})</option>
-                      ))}
-                    </select>
-                  </label>
-                  {decisionKind === 'fundLoanApproval' && (
-                    <label className="workspace-field">
-                      <span>{copy.settlementLineId}</span>
-                      <select name="dSettlementLineId" className="form-control" value={dSettlementLineId} onChange={(e) => setDSettlementLineId(e.target.value)}>
-                        <option value="">{copy.customerNone}</option>
-                        {debitBankLines.map((l) => (
-                          <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {decisionKind === 'fundLoanLedger' && (
-                    <label className="workspace-field">
-                      <span>{copy.opsRequestRef}</span>
-                      <input name="dSourceRef" className="form-control" value={dSourceRef} onChange={(e) => setDSourceRef(e.target.value)} />
-                    </label>
-                  )}
-                  {decisionKind === 'settleLoan' && (
-                    <label className="workspace-field">
-                      <span>{copy.customerCheckerUserLabel}</span>
-                      <select name="dReleasedById" className="form-control" value={dReleasedById} onChange={(e) => setDReleasedById(e.target.value)}>
-                        <option value="">{copy.customerNone}</option>
-                        {data.checkerUsers.map((u) => (
-                          <option key={u.id} value={u.id}>{u.username}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="workspace-subtable">
-              <CustomerPolicyDecisionPanel
-                key={decisionKind}
-                copy={copy}
-                activeBranchId={activeBranchId}
-                reviewerRole={reviewerRole}
-                title={copy.customerRecordDecisionBtn}
-                targetKind={decisionKind}
-                rules={
-                  decisionKind === 'sanctionLoan'
-                    ? ['N01', 'N02', 'N03', 'N08', 'N09', 'N10']
-                    : decisionKind === 'settleLoan'
-                      ? ['N09', 'N13']
-                      : ['N01', 'N02', 'N03', 'N08', 'N09', 'N10', 'N13']
-                }
-                existingObligationRequired={decisionKind === 'settleLoan'}
-                buildTarget={() => {
-                  if (decisionKind === 'sanctionLoan') {
-                    if (!sCustomerId || !sCollateralId || !sTermsId || !data.activePolicyVersionId) return null;
-                    return {
+                </div>
+                {sLoanCode.trim() && sCustomerId && sCollateralId && sTermsId && sPrincipal.trim() && sTenure.trim() && sRate.trim() && (
+                  <EmbeddedComplianceSubmitter
+                    copy={copy}
+                    language={language}
+                    activeBranchId={activeBranchId}
+                    reviewerRole={reviewerRole}
+                    targetKind="sanctionLoan"
+                    businessRef={sLoanCode.trim()}
+                    amount={sPrincipal.trim()}
+                    title={copy.customerSanctionLoanBtn}
+                    target={{
                       loanCode: sLoanCode.trim(),
                       customerId: sCustomerId,
                       collateralClass: 'FD_LIEN',
@@ -585,30 +517,13 @@ export default function CustomerLendingClient({
                       startDate: sStartDate,
                       lendingTermsId: sTermsId,
                       policyVersionId: data.activePolicyVersionId,
-                    };
-                  }
-                  if (!dLoanId) return null;
-                  if (decisionKind === 'fundLoanApproval') {
-                    return dSettlementLineId
-                      ? { loanId: dLoanId, settlementLineId: dSettlementLineId, businessDate }
-                      : null;
-                  }
-                  if (decisionKind === 'fundLoanLedger') {
-                    return { loanId: dLoanId, sourceRef: dSourceRef.trim(), sequence: 1, businessDate };
-                  }
-                  return dReleasedById ? { loanId: dLoanId, releasedById: dReleasedById } : null;
-                }}
-                onRecorded={() => router.refresh()}
-              />
-            </div>
-          </section>
-        )}
-        {activeTab === 'pipeline' && reviewerRole !== 'maker' && (
-          <section className="card workspace-panel" aria-labelledby="customer-sanction-loan-title">
-            <div className="card-header">
-              <h2 id="customer-sanction-loan-title">{copy.customerSanctionLoanTitle}</h2>
-            </div>
-            {reviewerRole === 'checker' && data.activePolicyVersionId && data.terms.length > 0 ? (
+                    }}
+                    onRecorded={() => router.refresh()}
+                  />
+                )}
+              </div>
+            )}
+            {reviewerRole === 'checker' && data.activePolicyVersionId && data.terms.length > 0 && (
               <form
                 className="workspace-form-grid"
                 onSubmit={(e) => {
@@ -626,7 +541,6 @@ export default function CustomerLendingClient({
                     startDate: String(fd.get('startDate') ?? businessDate),
                     lendingTermsId: String(fd.get('lendingTermsId') ?? ''),
                     policyVersionId: data.activePolicyVersionId,
-                    decisionId: String(fd.get('decisionId') ?? ''),
                   });
                 }}
               >
@@ -674,23 +588,12 @@ export default function CustomerLendingClient({
                   <span>{copy.opsValueDate}</span>
                   <input name="startDate" type="date" className="form-control" defaultValue={businessDate} required />
                 </label>
-                <label className="workspace-field workspace-field--full">
-                  <span>{copy.customerDecisionIdLabel}</span>
-                  <select name="decisionId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                    {activeDecisions.filter((d) => d.command === 'sanctionSecuredLoan').map((d) => (
-                      <option key={d.id} value={d.id}>{d.id} ({d.subjectRef})</option>
-                    ))}
-                  </select>
-                </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                     {copy.customerSanctionLoanBtn}
                   </button>
                 </div>
               </form>
-            ) : (
-              <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
             )}
           </section>
         )}
@@ -698,7 +601,7 @@ export default function CustomerLendingClient({
       {activeTab === 'pipeline' && (
       <section className="card workspace-panel" aria-labelledby="customer-checker-loans-title">
         <div className="card-header">
-          <h2 id="customer-checker-loans-title">{copy.customerCheckerActionsTitle}</h2>
+          <h2 id="customer-checker-loans-title">{copy.fundLoanBtn}</h2>
         </div>
         {reviewerRole === 'checker' ? (
           pendingLoans.length === 0 ? (
@@ -715,8 +618,6 @@ export default function CustomerLendingClient({
                   sourceRef: String(fd.get('sourceRef') ?? '').trim(),
                   sequence: Number(fd.get('sequence') ?? 1),
                   businessDate: String(fd.get('businessDate') ?? businessDate),
-                  fundingDecisionId: String(fd.get('fundingDecisionId') ?? '').trim(),
-                  ledgerDecisionId: String(fd.get('ledgerDecisionId') ?? '').trim(),
                   settlementLineId: String(fd.get('settlementLineId') ?? '').trim(),
                 });
               }}
@@ -742,24 +643,6 @@ export default function CustomerLendingClient({
                 <input name="businessDate" type="date" defaultValue={businessDate} className="form-control" required />
               </label>
               <label className="workspace-field">
-                <span>{copy.fundingDecisionId}</span>
-                <select name="fundingDecisionId" className="form-control" required defaultValue="">
-                  <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                  {activeDecisions.filter((d) => d.command === 'fundSecuredLoan').map((d) => (
-                    <option key={d.id} value={d.id}>{d.id} ({d.subjectRef.slice(0, 12)})</option>
-                  ))}
-                </select>
-              </label>
-              <label className="workspace-field">
-                <span>{copy.ledgerDecisionId}</span>
-                <select name="ledgerDecisionId" className="form-control" required defaultValue="">
-                  <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                  {activeDecisions.filter((d) => d.command === 'fundSecuredLoan').map((d) => (
-                    <option key={d.id} value={d.id}>{d.id} ({d.subjectRef.slice(0, 12)})</option>
-                  ))}
-                </select>
-              </label>
-              <label className="workspace-field">
                 <span>{copy.settlementLineId}</span>
                 <select name="settlementLineId" className="form-control" required defaultValue="">
                   <option value="" disabled>{copy.customerBankLineLabel}</option>
@@ -775,8 +658,61 @@ export default function CustomerLendingClient({
               </div>
             </form>
           )
+        ) : pendingLoans.length === 0 ? (
+          <p className="workspace-muted">{copy.customerNoLoans}</p>
         ) : (
-          <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
+          <div className="workspace-stack">
+            <div className="workspace-form-grid">
+              <label className="workspace-field">
+                <span>{copy.loanCode}</span>
+                <select name="dLoanId" className="form-control" value={dLoanId} onChange={(e) => setDLoanId(e.target.value)}>
+                  <option value="">{copy.customerNone}</option>
+                  {pendingLoans.map((l) => (
+                    <option key={l.id} value={l.loanId}>{l.loanCode} &middot; {l.principal}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.settlementLineId}</span>
+                <select name="dSettlementLineId" className="form-control" value={dSettlementLineId} onChange={(e) => setDSettlementLineId(e.target.value)}>
+                  <option value="">{copy.customerNone}</option>
+                  {debitBankLines.map((l) => (
+                    <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>
+                  ))}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.opsRequestRef}</span>
+                <input name="dSourceRef" className="form-control" value={dSourceRef} onChange={(e) => setDSourceRef(e.target.value)} />
+              </label>
+            </div>
+            {dLoanId && dSettlementLineId && (
+              <EmbeddedComplianceSubmitter
+                copy={copy}
+                language={language}
+                activeBranchId={activeBranchId}
+                reviewerRole={reviewerRole}
+                targetKind="fundLoanApproval"
+                businessRef={dLoanId}
+                title={copy.fundLoanBtn}
+                target={{ loanId: dLoanId, settlementLineId: dSettlementLineId, businessDate }}
+                onRecorded={() => router.refresh()}
+              />
+            )}
+            {dLoanId && dSourceRef.trim() && (
+              <EmbeddedComplianceSubmitter
+                copy={copy}
+                language={language}
+                activeBranchId={activeBranchId}
+                reviewerRole={reviewerRole}
+                targetKind="fundLoanLedger"
+                businessRef={dSourceRef.trim()}
+                title={copy.wp28OpFundLoanLedger}
+                target={{ loanId: dLoanId, sourceRef: dSourceRef.trim(), sequence: 1, businessDate }}
+                onRecorded={() => router.refresh()}
+              />
+            )}
+          </div>
         )}
       </section>
       )}
@@ -869,9 +805,7 @@ export default function CustomerLendingClient({
             <tbody>
               {filteredLoans.length === 0 ? (
                 <tr><td colSpan={reviewerRole === 'checker' ? 8 : 7}>{copy.customerNoLoans}</td></tr>
-              ) : filteredLoans.map((l) => {
-                const closeDecisions = activeDecisions.filter((d) => d.command === 'recoverLoan' && d.subjectRef === l.loanId);
-                return (
+              ) : filteredLoans.map((l) => (
                   <tr key={l.id}>
                     <td>{l.loanCode}</td>
                     <td>{l.memberNumber} &middot; {l.memberName}</td>
@@ -883,33 +817,60 @@ export default function CustomerLendingClient({
                     {reviewerRole === 'checker' && (
                       <td>
                         {(l.status === 'active' || l.status === 'overdue') ? (
-                          <form
-                            className="workspace-inline-form"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              const closureDecisionId = String(new FormData(e.currentTarget).get('closureDecisionId') ?? '');
-                              void postLending({ command: 'settleLoan', loanId: l.loanId, closureDecisionId });
-                            }}
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={busy || !ready}
+                            onClick={() => void postLending({ command: 'settleLoan', loanId: l.loanId })}
                           >
-                            <select name="closureDecisionId" className="form-control" required defaultValue={closeDecisions[0]?.id ?? ''}>
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {closeDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
-                            </select>
-                            <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
-                              {copy.customerSettleLoanBtn}
-                            </button>
-                          </form>
+                            {copy.customerSettleLoanBtn}
+                          </button>
                         ) : (
                           copy.customerNone
                         )}
                       </td>
                     )}
                   </tr>
-                );
-              })}
+                ))}
             </tbody>
           </table>
         </div>
+        {reviewerRole === 'maker' && data.loans.some((l) => l.status === 'active' || l.status === 'overdue') && (
+          <div className="workspace-subtable workspace-stack">
+            <div className="workspace-form-grid">
+              <label className="workspace-field">
+                <span>{copy.loanCode}</span>
+                <select name="settleLoanId" className="form-control" value={settleLoanId} onChange={(e) => setSettleLoanId(e.target.value)}>
+                  {data.loans.filter((l) => l.status === 'active' || l.status === 'overdue').map((l) => (
+                    <option key={l.id} value={l.loanId}>{l.loanCode} &middot; {l.memberName}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerCheckerUserLabel}</span>
+                <select name="dReleasedById" className="form-control" value={dReleasedById} onChange={(e) => setDReleasedById(e.target.value)}>
+                  <option value="">{copy.customerNone}</option>
+                  {data.checkerUsers.map((u) => (
+                    <option key={u.id} value={u.id}>{u.username}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {settleLoanId && dReleasedById && (
+              <EmbeddedComplianceSubmitter
+                copy={copy}
+                language={language}
+                activeBranchId={activeBranchId}
+                reviewerRole={reviewerRole}
+                targetKind="settleLoan"
+                businessRef={settleLoanId}
+                title={copy.customerSettleLoanBtn}
+                target={{ loanId: settleLoanId, releasedById: dReleasedById }}
+                onRecorded={() => router.refresh()}
+              />
+            )}
+          </div>
+        )}
       </section>
       )}
 

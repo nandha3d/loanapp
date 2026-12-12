@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { en } from '@/i18n/en';
 import type { NidhiAccrualCorrectionInput, NidhiAccrualCorrectionQuote } from '@/lib/nidhi/deposits/accrualCorrections';
 import type { getNidhiCustomerDepositsData } from '@/lib/nidhi/customerDeposits';
@@ -10,9 +10,10 @@ type Data = Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>;
 type Decision = Pick<Data['policyDecisions'][number], 'id' | 'status' | 'consumed' | 'correction'>;
 
 export default function CustomerAccrualCorrections({
-  copy, activeBranchId, reviewer, businessDate, accounts, contributions, decisions, busy, send,
+  copy, language = 'en', activeBranchId, reviewer, businessDate, accounts, contributions, decisions, busy, send,
 }: {
   copy: typeof en.nidhi;
+  language?: string;
   activeBranchId: string;
   reviewer: 'maker' | 'checker';
   businessDate: string;
@@ -109,16 +110,24 @@ export default function CustomerAccrualCorrections({
                 <div><dt>{copy.customerAccrualAdjustment}</dt><dd>{proposal.quote.netDelta}</dd></div>
               </dl>
               {(['correction', ...(proposal.quote.receiptDraft ? ['receipt'] : []),
-                ...(proposal.quote.reversalDraft ? ['reversal'] : []), ...(proposal.quote.adjustmentDraft ? ['adjustment'] : [])]).map((phase) => (
-                <CustomerPolicyDecisionPanel key={phase} copy={copy} activeBranchId={activeBranchId} reviewerRole={reviewer}
-                  title={phaseTitles[phase]} targetKind="accrualCorrection"
-                  rules={phase === 'receipt' ? ['N01', 'N02', 'N04', 'N07', 'N13'] : ['N13']}
-                  existingObligationRequired={phase !== 'receipt'} buildTarget={() => {
-                    const { mode: _mode, ...input } = proposal.input;
-                    void _mode;
-                    return { phase, ...input };
-                  }} />
-              ))}
+                ...(proposal.quote.reversalDraft ? ['reversal'] : []), ...(proposal.quote.adjustmentDraft ? ['adjustment'] : [])]).map((phase) => {
+                const { mode: _mode, ...inputWithoutMode } = proposal.input;
+                void _mode;
+                return (
+                  <EmbeddedComplianceSubmitter
+                    key={phase}
+                    copy={copy}
+                    language={language}
+                    activeBranchId={activeBranchId}
+                    reviewerRole={reviewer}
+                    targetKind="accrualCorrection"
+                    businessRef={proposal.input.requestKey}
+                    amount={proposal.quote.netDelta}
+                    target={{ phase, ...inputWithoutMode }}
+                    title={phaseTitles[phase]}
+                  />
+                );
+              })}
             </>
           )}
         </>

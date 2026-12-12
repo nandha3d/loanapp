@@ -11,10 +11,11 @@ import {
   isNidhiCustomerHttpRoute,
   NIDHI_CUSTOMER_WORKFLOWS_API_PATH,
 } from '../lib/nidhi/edition';
+import { buildVerifiedSourceRegister } from '../lib/nidhi/regulatorySourceCatalogue';
 import {
-  buildVerifiedSourceRegister,
   computeSyntheticFixtureDigest,
-} from '../lib/nidhi/regulatorySourceCatalogue';
+  isRepeatedHexPlaceholder,
+} from '../lib/nidhi/syntheticFixtureRepair';
 import { summarizeWorkflowChecks, type WorkflowComplianceCheck } from '../lib/nidhi/workflowCompliance';
 import { canonicalJsonHash } from '../lib/nidhi/workflowOrchestrator';
 import { SCOPED_MODELS } from '../lib/scope';
@@ -45,10 +46,15 @@ function makeCheck(
 }
 
 test('WP28: summarizeWorkflowChecks derives canonical ruleOutcomes and hard-block flags', () => {
-  const ready = summarizeWorkflowChecks([makeCheck('N01', 'PASSED'), makeCheck('N02', 'NEEDS_REVIEW')]);
+  const ready = summarizeWorkflowChecks([makeCheck('N01', 'PASSED'), makeCheck('N02', 'NOT_APPLICABLE')]);
   assert.equal(ready.hardBlocked, false);
   assert.equal(ready.overallReady, true);
-  assert.deepEqual(ready.ruleOutcomes, { N01: 'PASS', N02: 'UNRESOLVED' });
+  assert.deepEqual(ready.ruleOutcomes, { N01: 'PASS', N02: 'PASS' });
+
+  const unresolved = summarizeWorkflowChecks([makeCheck('N01', 'PASSED'), makeCheck('N02', 'NEEDS_REVIEW')]);
+  assert.equal(unresolved.hardBlocked, false);
+  assert.equal(unresolved.overallReady, false);
+  assert.deepEqual(unresolved.ruleOutcomes, { N01: 'PASS', N02: 'UNRESOLVED' });
 
   const blocked = summarizeWorkflowChecks([makeCheck('N01', 'FAILED'), makeCheck('N13', 'MISSING_EVIDENCE')]);
   assert.equal(blocked.hardBlocked, true);
@@ -78,28 +84,54 @@ test('WP28: regulatory source catalogue has valid official URLs and real fixture
   assert.notEqual(digest, 'c'.repeat(64));
 });
 
-test('WP28: ordinary customer workflow forms contain no manual evidenceHash inputs or placeholder hashes', () => {
+test('WP28-COR-01/F01-F05: ordinary customer workflow screens contain zero technical ID/hash/finalize controls or broken URLs', () => {
   const files = [
-    'components/nidhi/CustomerPolicyDecisionPanel.tsx',
+    'app/nidhi/app/approvals/CustomerApprovalsClient.tsx',
+    'app/nidhi/app/compliance/CustomerComplianceClient.tsx',
     'app/nidhi/app/members/CustomerMembersClient.tsx',
+    'app/nidhi/app/members/CustomerMembersKycPanel.tsx',
     'app/nidhi/app/shares/CustomerSharesClient.tsx',
     'app/nidhi/app/shares/CustomerSharesGovernancePanel.tsx',
     'app/nidhi/app/deposits/CustomerDepositProducts.tsx',
     'app/nidhi/app/deposits/CustomerDepositLifecyclePanel.tsx',
+    'app/nidhi/app/deposits/CustomerAccrualCorrections.tsx',
     'app/nidhi/app/deposits/CustomerDepositsClient.tsx',
     'app/nidhi/app/lending/CustomerLendingClient.tsx',
     'components/nidhi/CustomerCollateralCustodyPanel.tsx',
+    'app/nidhi/app/collections/CustomerCollectionsClient.tsx',
+    'app/nidhi/app/teller/CustomerTellerClient.tsx',
+    'app/nidhi/app/accounting/CustomerAccountingClient.tsx',
     'app/nidhi/app/accounting/CustomerManualVoucherPanel.tsx',
+    'app/nidhi/app/company/CustomerCompanyClient.tsx',
+    'app/nidhi/app/company/CustomerOrgGovernanceTab.tsx',
     'components/nidhi/CustomerBankGovernancePanel.tsx',
     'components/nidhi/CustomerGovernanceOpsPanel.tsx',
+    'components/nidhi/workflow/EmbeddedComplianceSubmitter.tsx',
+    'components/nidhi/workflow/ComplianceCheckPanel.tsx',
+    'components/nidhi/ui/EvidencePicker.tsx',
+  ];
+  const forbiddenPatterns = [
+    /CustomerPolicyDecisionPanel/,
+    /name="(decisionId|approvalDecisionId|unclaimedDecisionId|liabilityDecisionId|renewalDecisionId|claimantDecisionId|fundingDecisionId|ledgerDecisionId|closureDecisionId|closeDecisionId|reopenDecisionId|evidenceHash|ownershipEvidenceHash|ruleIds|resolutionHash)"/,
+    /wp28FinalizeUnlockBtn/,
+    /mca\.gov\.in\/nidhi-rules/,
+    /'[a-f]'\.repeat\(64\)/,
   ];
   for (const file of files) {
     const src = readFileSync(file, 'utf8');
-    assert.ok(!src.includes('name="evidenceHash"'), `${file} still has manual name="evidenceHash" input`);
-    assert.ok(!src.includes('name="ownershipEvidenceHash"'), `${file} still has manual ownershipEvidenceHash input`);
-    assert.ok(!src.includes("'a'.repeat(64)"), `${file} still has 'a'.repeat(64) placeholder`);
-    assert.ok(!src.includes("'b'.repeat(64)"), `${file} still has 'b'.repeat(64) placeholder`);
+    for (const pattern of forbiddenPatterns) {
+      assert.ok(!pattern.test(src), `${file} matched forbidden technical UI pattern ${pattern}`);
+    }
   }
+  const seedSrc = readFileSync('scripts/seed-nidhi-hosted-demo.ts', 'utf8');
+  assert.ok(!/'[a-f]'\.repeat\(64\)/.test(seedSrc), 'seed-nidhi-hosted-demo.ts must not contain repeated-letter placeholder hashes');
+  assert.ok(!/mca\.gov\.in\/nidhi-rules/.test(seedSrc), 'seed-nidhi-hosted-demo.ts must not contain broken MCA URL');
+});
+
+test('WP28-COR-07: placeholder repeated-letter hex detector identifies legacy synthetic digests', () => {
+  assert.equal(isRepeatedHexPlaceholder('a'.repeat(64)), true);
+  assert.equal(isRepeatedHexPlaceholder('f'.repeat(64)), true);
+  assert.equal(isRepeatedHexPlaceholder(computeSyntheticFixtureDigest('DEMO-POL-V1', { ok: true })), false);
 });
 
 test('WP28: workflow route and model are registered in edition allowlist and SCOPED_MODELS', () => {
@@ -118,6 +150,15 @@ test('WP28: all 6 locales define WP28 workflow and compliance keys', () => {
     'wp28InboxAwaitingReview',
     'wp28RuleN01',
     'wp28RuleN13',
+    'wp28UnknownLegacyActor',
+    'wp28CaCsUnavailableNotice',
+    'wp28RegSourceRegisterLabel',
+    'wp28ExecuteApprovedBtn',
+    'wp28OpenAttachedDocBtn',
+    'wp28ReturnReasonRequired',
+    'wp28OpSanctionLoan',
+    'wp28OpOpenDeposit',
+    'wp28OpAdmitMember',
   ] as const;
   const locales = [en, ta, hi, te, kn, ml];
   for (const loc of locales) {

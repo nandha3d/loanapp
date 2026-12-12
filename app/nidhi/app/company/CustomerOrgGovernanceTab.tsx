@@ -42,7 +42,6 @@ export default function CustomerOrgGovernanceTab({
               command: 'proposeOperatingStatus',
               nextStatus: String(fd.get('nextStatus') ?? 'SANDBOX'),
               effectiveDate: String(fd.get('effectiveDate') ?? ''),
-              evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
               reason: String(fd.get('reason') ?? '').trim(),
             }))
           }
@@ -59,10 +58,6 @@ export default function CustomerOrgGovernanceTab({
           <label className="workspace-field">
             <span>{copy.customerEffectiveFromLabel}</span>
             <input name="effectiveDate" type="date" className="form-control" required />
-          </label>
-          <label className="workspace-field">
-            <span>{copy.fileChecksum}</span>
-            <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
           </label>
           <label className="workspace-field">
             <span>{copy.remarksLabel}</span>
@@ -89,7 +84,6 @@ export default function CustomerOrgGovernanceTab({
                 state: String(fd.get('state') ?? '').trim(),
                 district: String(fd.get('district') ?? '').trim(),
                 address: String(fd.get('address') ?? '').trim(),
-                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
               }))
             }
           >
@@ -113,10 +107,6 @@ export default function CustomerOrgGovernanceTab({
               <span>{copy.customerAddressLabel}</span>
               <input name="address" className="form-control" minLength={5} maxLength={240} required />
             </label>
-            <label className="workspace-field workspace-field--full">
-              <span>{copy.fileChecksum}</span>
-              <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required />
-            </label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerProposePlannedBranchBtn}</button>
             </div>
@@ -138,7 +128,6 @@ export default function CustomerOrgGovernanceTab({
                         profitableThreeYears: true,
                         filingsCurrent: true,
                         hasPermission: true,
-                        evidenceHash: 'a'.repeat(64),
                       })
                     }
                   >

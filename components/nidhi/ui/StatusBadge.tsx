@@ -21,6 +21,17 @@ const STATUS_TONE_MAP: Record<string, { tone: StatusTone; icon: string }> = {
   SUSPENDED: { tone: 'danger', icon: 'pause_circle' },
   LOCKED: { tone: 'neutral', icon: 'lock' },
   DRAFT: { tone: 'neutral', icon: 'edit_note' },
+  SUBMITTED: { tone: 'warning', icon: 'send' },
+  IN_REVIEW: { tone: 'warning', icon: 'pending_actions' },
+  AUTHORIZED: { tone: 'primary', icon: 'verified' },
+  EXECUTED: { tone: 'success', icon: 'check_circle' },
+  EXPIRED: { tone: 'danger', icon: 'schedule' },
+  CANCELLED: { tone: 'neutral', icon: 'block' },
+  NOT_STARTED: { tone: 'neutral', icon: 'hourglass_empty' },
+  AWAITING_SETTLEMENT: { tone: 'warning', icon: 'schedule_send' },
+  COMPLIANT: { tone: 'success', icon: 'verified' },
+  NON_COMPLIANT: { tone: 'danger', icon: 'warning' },
+  UNKNOWN_LEGACY: { tone: 'neutral', icon: 'help_outline' },
   NONE: { tone: 'neutral', icon: 'remove_circle_outline' },
 };
 

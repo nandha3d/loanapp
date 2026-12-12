@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import {
   DataTable,
   DetailLayout,
@@ -158,11 +158,12 @@ export default function CustomerMembersClient({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [selectedDetail, setSelectedDetail] = useState<MemberDetail | null>(null);
-  const [decisionKind, setDecisionKind] = useState<'admitMember' | 'verifyNominees' | 'exitMembership'>('admitMember');
-  const [decisionMemberId, setDecisionMemberId] = useState(members[0]?.id ?? '');
-  const [decisionRevision, setDecisionRevision] = useState('');
+  const [nomineeReviewMemberId, setNomineeReviewMemberId] = useState('');
+  const [nomineeReviewRevision, setNomineeReviewRevision] = useState(nominees[0]?.revision ?? '');
+  const [exitMemberId, setExitMemberId] = useState(members.find((m) => m.membershipStatus === 'approved')?.id ?? '');
   const [exitKey, setExitKey] = useState('');
-  const [exitEvidenceHash, setExitEvidenceHash] = useState('');
+  const [exitType, setExitType] = useState<'VOLUNTARY_EXIT' | 'DECEASED_TRANSMISSION'>('VOLUNTARY_EXIT');
+  const [admitDrawerMember, setAdmitDrawerMember] = useState<MemberRow | null>(null);
 
   const numbers = new Intl.NumberFormat(language);
 
@@ -180,11 +181,7 @@ export default function CustomerMembersClient({
   }, [members, query, statusFilter]);
 
   const activeFilterCount = (query.trim() ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
-
-  const activeDecisions = useMemo(
-    () => policyDecisions.filter((d) => !d.consumed && d.status === 'ALLOW'),
-    [policyDecisions],
-  );
+  void policyDecisions;
 
   async function sendMemberCommand(payload: Record<string, unknown>, onSuccess?: (data: unknown) => void, proof?: File) {
     setBusy(true);
@@ -299,7 +296,6 @@ export default function CustomerMembersClient({
       command: 'verifyNominees',
       memberProfileId: String(fd.get('memberProfileId') ?? ''),
       revision: String(fd.get('revision') ?? '').trim(),
-      decisionId: String(fd.get('decisionId') ?? ''),
     });
   }
 
@@ -311,8 +307,6 @@ export default function CustomerMembersClient({
       memberProfileId: String(fd.get('memberProfileId') ?? ''),
       requestKey: String(fd.get('requestKey') ?? '').trim(),
       exitType: String(fd.get('exitType') ?? 'VOLUNTARY_EXIT'),
-      evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
-      decisionId: String(fd.get('decisionId') ?? ''),
     });
   }
 
@@ -374,49 +368,46 @@ export default function CustomerMembersClient({
     {
       key: 'actions',
       label: copy.customerActionsLabel,
-      render: (m) => {
-        const admitDecisions = activeDecisions.filter((d) => d.command === 'admitMember' && d.subjectRef === m.id);
-        return (
-          <div className="workspace-row-actions">
+      render: (m) => (
+        <div className="workspace-row-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={busy || !ready}
+            onClick={() =>
+              void sendMemberCommand(
+                { command: 'getMemberDetail', memberId: m.id },
+                (detail) => {
+                  setDetailTab('overview');
+                  setSelectedDetail(detail as MemberDetail);
+                },
+              )
+            }
+          >
+            {copy.customerViewDetailBtn}
+          </button>
+          {reviewerRole === 'maker' && m.membershipStatus === 'verification_pending' && (
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-primary btn-sm"
               disabled={busy || !ready}
-              onClick={() =>
-                void sendMemberCommand(
-                  { command: 'getMemberDetail', memberId: m.id },
-                  (detail) => {
-                    setDetailTab('overview');
-                    setSelectedDetail(detail as MemberDetail);
-                  },
-                )
-              }
+              onClick={() => setAdmitDrawerMember(m)}
             >
-              {copy.customerViewDetailBtn}
+              {copy.wp28SubmitForReviewBtn}
             </button>
-            {reviewerRole === 'checker' && m.membershipStatus === 'verification_pending' && (
-              <form
-                className="workspace-inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const decisionId = String(new FormData(e.currentTarget).get('decisionId') ?? '');
-                  void sendMemberCommand({ command: 'approveMembership', memberId: m.id, decisionId });
-                }}
-              >
-                <select name="decisionId" className="form-control" required defaultValue={admitDecisions[0]?.id ?? ''}>
-                  <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                  {admitDecisions.map((d) => (
-                    <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
-                  ))}
-                </select>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>
-                  {copy.approveButton}
-                </button>
-              </form>
-            )}
-          </div>
-        );
-      },
+          )}
+          {reviewerRole === 'checker' && m.membershipStatus === 'verification_pending' && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !ready}
+              onClick={() => void sendMemberCommand({ command: 'approveMembership', memberId: m.id })}
+            >
+              {copy.approveButton}
+            </button>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -445,7 +436,7 @@ export default function CustomerMembersClient({
           { id: 'directory', label: copy.members, count: members.length, icon: 'groups' },
           { id: 'candidates', label: copy.customerCandidateTab, count: candidateCustomers.length, icon: 'person_add' },
           { id: 'nominees', label: copy.customerNomineesTitle, count: nominees.length, icon: 'family_restroom' },
-          { id: 'governance', label: `${copy.customerPolicyDecisionSection} / ${copy.customerMemberExitTitle}`, icon: 'policy' },
+          { id: 'governance', label: copy.customerMemberExitTitle, icon: 'logout' },
         ]}
       />
 
@@ -507,57 +498,87 @@ export default function CustomerMembersClient({
             <h2 id="customer-nominees-title">{copy.customerNomineesTitle}</h2>
           </div>
           {reviewerRole === 'maker' && (
-            <form method="post" encType="multipart/form-data" className="workspace-form-grid" onSubmit={(e) => void submitNomineeProposal(e)}>
-              <label className="workspace-field">
-                <span>{copy.memberNumber}</span>
-                <select name="memberProfileId" className="form-control" required defaultValue="">
-                  <option value="" disabled>{copy.customerSelectMemberLabel}</option>
-                  {members.filter((m) => m.membershipStatus === 'approved').map((m) => (
-                    <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerNomineeRevisionLabel}</span>
-                <input name="revision" className="form-control" required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.opsValueDate}</span>
-                <input name="effectiveFrom" type="date" className="form-control" defaultValue={businessDate} required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerNomineeRefLabel}</span>
-                <input name="nomineeRef" className="form-control" required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerRelationshipLabel}</span>
-                <input name="relationship" className="form-control" required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerSharePctLabel}</span>
-                <input name="sharePct" className="form-control" required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerMinorFlagLabel}</span>
-                <select name="minor" className="form-control" defaultValue="false">
-                  <option value="false">{copy.customerNone}</option>
-                  <option value="true">{copy.customerStatusActive}</option>
-                </select>
-              </label>
-              <label className="workspace-field">
-                <span>{copy.customerGuardianRefLabel}</span>
-                <input name="guardianRef" className="form-control" />
-              </label>
-              <label className="workspace-field workspace-field--full">
-                <span>{copy.customerNomineeProofLabel}</span>
-                <input name="nomineeProof" type="file" className="form-control" accept="application/pdf,image/png,image/jpeg" required />
-              </label>
-              <div className="workspace-form-actions">
-                <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
-                  {copy.customerProposeNomineesBtn}
-                </button>
-              </div>
-            </form>
+            <div className="workspace-stack">
+              <form method="post" encType="multipart/form-data" className="workspace-form-grid" onSubmit={(e) => void submitNomineeProposal(e)}>
+                <label className="workspace-field">
+                  <span>{copy.memberNumber}</span>
+                  <select
+                    name="memberProfileId"
+                    className="form-control"
+                    required
+                    value={nomineeReviewMemberId}
+                    onChange={(e) => setNomineeReviewMemberId(e.target.value)}
+                  >
+                    <option value="" disabled>{copy.customerSelectMemberLabel}</option>
+                    {members.filter((m) => m.membershipStatus === 'approved').map((m) => (
+                      <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerNomineeRevisionLabel}</span>
+                  <input
+                    name="revision"
+                    className="form-control"
+                    required
+                    value={nomineeReviewRevision}
+                    onChange={(e) => setNomineeReviewRevision(e.target.value)}
+                  />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.opsValueDate}</span>
+                  <input name="effectiveFrom" type="date" className="form-control" defaultValue={businessDate} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerNomineeRefLabel}</span>
+                  <input name="nomineeRef" className="form-control" required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerRelationshipLabel}</span>
+                  <input name="relationship" className="form-control" required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerSharePctLabel}</span>
+                  <input name="sharePct" className="form-control" required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerMinorFlagLabel}</span>
+                  <select name="minor" className="form-control" defaultValue="false">
+                    <option value="false">{copy.customerNone}</option>
+                    <option value="true">{copy.customerStatusActive}</option>
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerGuardianRefLabel}</span>
+                  <input name="guardianRef" className="form-control" />
+                </label>
+                <label className="workspace-field workspace-field--full">
+                  <span>{copy.customerNomineeProofLabel}</span>
+                  <input name="nomineeProof" type="file" className="form-control" accept="application/pdf,image/png,image/jpeg" required />
+                </label>
+                <div className="workspace-form-actions">
+                  <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                    {copy.customerProposeNomineesBtn}
+                  </button>
+                </div>
+              </form>
+              {nomineeReviewMemberId && nomineeReviewRevision.trim() && (
+                <EmbeddedComplianceSubmitter
+                  copy={copy}
+                  activeBranchId={activeBranchId}
+                  language={language}
+                  reviewerRole={reviewerRole}
+                  title={copy.customerVerifyNomineesBtn}
+                  targetKind="verifyNominees"
+                  target={{
+                    kind: 'verifyNominees',
+                    memberProfileId: nomineeReviewMemberId,
+                    revision: nomineeReviewRevision.trim(),
+                  }}
+                  onRecorded={() => router.refresh()}
+                />
+              )}
+            </div>
           )}
           {reviewerRole === 'checker' && (
             <form className="workspace-form-grid" onSubmit={(e) => void submitVerifyNominees(e)}>
@@ -574,15 +595,6 @@ export default function CustomerMembersClient({
                 <span>{copy.customerNomineeRevisionLabel}</span>
                 <input name="revision" className="form-control" defaultValue={nominees[0]?.revision ?? ''} required />
               </label>
-              <label className="workspace-field workspace-field--full">
-                <span>{copy.customerDecisionIdLabel}</span>
-                <select name="decisionId" className="form-control" required defaultValue="">
-                  <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                  {activeDecisions.filter((d) => d.command === 'verifyNominees').map((d) => (
-                    <option key={d.id} value={d.id}>{d.id} ({d.subjectRef.slice(0, 12)})</option>
-                  ))}
-                </select>
-              </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                   {copy.customerVerifyNomineesBtn}
@@ -595,125 +607,22 @@ export default function CustomerMembersClient({
       )}
 
       {activeTab === 'governance' && (
-        <div className="workspace-grid-2">
+        <section className="card workspace-panel" aria-labelledby="customer-member-exit-title">
+          <div className="card-header">
+            <h2 id="customer-member-exit-title">{copy.customerMemberExitTitle}</h2>
+          </div>
           {reviewerRole === 'maker' && (
-            <section className="card workspace-panel" aria-labelledby="customer-member-policy-decision-title">
-              <div className="card-header">
-                <h2 id="customer-member-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
-              </div>
+            <div className="workspace-stack">
               <div className="workspace-form-grid">
                 <label className="workspace-field">
-                  <span>{copy.customerCommandLabel}</span>
-                  <select
-                    name="memberDecisionKind"
-                    className="form-control"
-                    value={decisionKind}
-                    disabled={!ready}
-                    onChange={(e) => setDecisionKind(e.target.value as 'admitMember' | 'verifyNominees' | 'exitMembership')}
-                  >
-                    <option value="admitMember">admitMember</option>
-                    <option value="verifyNominees">verifyNominees</option>
-                    <option value="exitMembership">exitMembership</option>
-                  </select>
-                </label>
-                <label className="workspace-field">
                   <span>{copy.memberNumber}</span>
                   <select
-                    name="memberDecisionTargetId"
+                    name="memberProfileId"
                     className="form-control"
-                    value={decisionMemberId}
-                    onChange={(e) => setDecisionMemberId(e.target.value)}
+                    value={exitMemberId}
+                    onChange={(e) => setExitMemberId(e.target.value)}
                   >
                     <option value="">{copy.customerSelectMemberLabel}</option>
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.memberNumber} &middot; {m.name} ({m.membershipStatus})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {decisionKind === 'verifyNominees' && (
-                  <label className="workspace-field workspace-field--full">
-                    <span>{copy.customerNomineeRevisionLabel}</span>
-                    <input
-                      name="memberDecisionRevision"
-                      className="form-control"
-                      value={decisionRevision}
-                      onChange={(e) => setDecisionRevision(e.target.value)}
-                    />
-                  </label>
-                )}
-                {decisionKind === 'exitMembership' && (
-                  <>
-                    <label className="workspace-field">
-                      <span>{copy.opsRequestRef}</span>
-                      <input
-                        name="memberExitKey"
-                        className="form-control"
-                        value={exitKey}
-                        onChange={(e) => setExitKey(e.target.value)}
-                      />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.approvalHash}</span>
-                      <input
-                        name="memberExitEvidenceHash"
-                        className="form-control"
-                        value={exitEvidenceHash}
-                        onChange={(e) => setExitEvidenceHash(e.target.value)}
-                      />
-                    </label>
-                  </>
-                )}
-              </div>
-              <div className="workspace-subtable">
-                <CustomerPolicyDecisionPanel
-                  key={decisionKind}
-                  copy={copy}
-                  activeBranchId={activeBranchId}
-                  reviewerRole={reviewerRole}
-                  title={copy.customerRecordDecisionBtn}
-                  targetKind={decisionKind}
-                  rules={
-                    decisionKind === 'admitMember'
-                      ? ['N02']
-                      : decisionKind === 'verifyNominees'
-                        ? ['N02', 'N13']
-                        : ['N02', 'N03', 'N13']
-                  }
-                  buildTarget={() => {
-                    if (!decisionMemberId) return null;
-                    if (decisionKind === 'admitMember') return { memberId: decisionMemberId };
-                    if (decisionKind === 'verifyNominees') {
-                      return decisionRevision.trim()
-                        ? { memberProfileId: decisionMemberId, revision: decisionRevision.trim() }
-                        : null;
-                    }
-                    return exitKey.trim() && exitEvidenceHash.trim()
-                      ? {
-                          memberProfileId: decisionMemberId,
-                          requestKey: exitKey.trim(),
-                          exitType: 'VOLUNTARY_EXIT',
-                          evidenceHash: exitEvidenceHash.trim(),
-                        }
-                      : null;
-                  }}
-                  onRecorded={() => router.refresh()}
-                />
-              </div>
-            </section>
-          )}
-
-          <section className="card workspace-panel" aria-labelledby="customer-member-exit-title">
-            <div className="card-header">
-              <h2 id="customer-member-exit-title">{copy.customerMemberExitTitle}</h2>
-            </div>
-            {reviewerRole === 'checker' ? (
-              <form className="workspace-form-grid" onSubmit={(e) => void submitMemberExit(e)}>
-                <label className="workspace-field">
-                  <span>{copy.memberNumber}</span>
-                  <select name="memberProfileId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerSelectMemberLabel}</option>
                     {members.filter((m) => m.membershipStatus === 'approved').map((m) => (
                       <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
                     ))}
@@ -721,34 +630,77 @@ export default function CustomerMembersClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.opsRequestRef}</span>
-                  <input name="requestKey" className="form-control" required />
+                  <input
+                    name="requestKey"
+                    className="form-control"
+                    value={exitKey}
+                    onChange={(e) => setExitKey(e.target.value)}
+                  />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerRequestTypeLabel}</span>
-                  <select name="exitType" className="form-control" defaultValue="VOLUNTARY_EXIT">
+                  <select
+                    name="exitType"
+                    className="form-control"
+                    value={exitType}
+                    onChange={(e) => setExitType(e.target.value as 'VOLUNTARY_EXIT' | 'DECEASED_TRANSMISSION')}
+                  >
                     <option value="VOLUNTARY_EXIT">VOLUNTARY_EXIT</option>
+                    <option value="DECEASED_TRANSMISSION">DECEASED_TRANSMISSION</option>
                   </select>
                 </label>
-                <label className="workspace-field">
-                  <span>{copy.customerDecisionIdLabel}</span>
-                  <select name="decisionId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {activeDecisions.filter((d) => d.command === 'exitMembership').map((d) => (
-                      <option key={d.id} value={d.id}>{d.id} ({d.subjectRef.slice(0, 12)})</option>
-                    ))}
-                  </select>
-                </label>
-                <div className="workspace-form-actions">
-                  <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
-                    {copy.customerExecuteMemberExitBtn}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
-            )}
-          </section>
-        </div>
+              </div>
+              {exitMemberId && exitKey.trim() && (
+                <EmbeddedComplianceSubmitter
+                  copy={copy}
+                  activeBranchId={activeBranchId}
+                  language={language}
+                  reviewerRole={reviewerRole}
+                  title={copy.customerMemberExitTitle}
+                  targetKind="exitMembership"
+                  memberName={members.find((m) => m.id === exitMemberId)?.name}
+                  target={{
+                    kind: 'exitMembership',
+                    memberProfileId: exitMemberId,
+                    requestKey: exitKey.trim(),
+                    exitType,
+                  }}
+                  onRecorded={() => router.refresh()}
+                />
+              )}
+            </div>
+          )}
+          {reviewerRole === 'checker' && (
+            <form className="workspace-form-grid" onSubmit={(e) => void submitMemberExit(e)}>
+              <label className="workspace-field">
+                <span>{copy.memberNumber}</span>
+                <select name="memberProfileId" className="form-control" required defaultValue="">
+                  <option value="" disabled>{copy.customerSelectMemberLabel}</option>
+                  {members.filter((m) => m.membershipStatus === 'approved').map((m) => (
+                    <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.opsRequestRef}</span>
+                <input name="requestKey" className="form-control" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerRequestTypeLabel}</span>
+                <select name="exitType" className="form-control" defaultValue="VOLUNTARY_EXIT">
+                  <option value="VOLUNTARY_EXIT">VOLUNTARY_EXIT</option>
+                  <option value="DECEASED_TRANSMISSION">DECEASED_TRANSMISSION</option>
+                </select>
+              </label>
+              <div className="workspace-form-actions">
+                <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                  {copy.customerExecuteMemberExitBtn}
+                </button>
+              </div>
+            </form>
+          )}
+          {!reviewerRole && <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>}
+        </section>
       )}
 
       <Drawer
@@ -931,6 +883,27 @@ export default function CustomerMembersClient({
               </div>
             )}
           </DetailLayout>
+        )}
+      </Drawer>
+      <Drawer
+        open={Boolean(admitDrawerMember)}
+        onClose={() => setAdmitDrawerMember(null)}
+        title={admitDrawerMember ? `${admitDrawerMember.memberNumber} · ${admitDrawerMember.name}` : copy.customerSubmitMemberBtn}
+        closeLabel={copy.uiClose}
+      >
+        {admitDrawerMember && (
+          <EmbeddedComplianceSubmitter
+            copy={copy}
+            activeBranchId={activeBranchId}
+            language={language}
+            reviewerRole={reviewerRole}
+            title={copy.wp28OpAdmitMember}
+            targetKind="admitMember"
+            memberName={admitDrawerMember.name}
+            businessRef={admitDrawerMember.memberNumber}
+            target={{ kind: 'admitMember', memberId: admitDrawerMember.id }}
+            onRecorded={() => router.refresh()}
+          />
         )}
       </Drawer>
     </div>

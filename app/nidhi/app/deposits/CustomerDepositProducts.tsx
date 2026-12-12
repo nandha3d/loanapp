@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { en } from '@/i18n/en';
 import type { getNidhiCustomerDepositsData } from '@/lib/nidhi/customerDeposits';
 
@@ -9,14 +9,13 @@ type Data = Awaited<ReturnType<typeof getNidhiCustomerDepositsData>>;
 type MasterData = Pick<
   Data,
   'limits' | 'productVersions' | 'activePolicyVersionId' | 'retiredDepositVersionIds' | 'loanSchemes' | 'pendingGovernance'
-> & {
-  policyDecisions: Pick<Data['policyDecisions'][number], 'id' | 'command' | 'subjectRef' | 'status' | 'consumed' | 'evaluatedAt'>[];
-};
+>;
 
 export default function CustomerDepositProducts({
-  copy, data, branchId, reviewer, busy, send,
+  copy, language = 'en', data, branchId, reviewer, busy, send,
 }: {
   copy: typeof en.nidhi;
+  language?: string;
   data: MasterData;
   branchId: string;
   reviewer: 'maker' | 'checker';
@@ -208,26 +207,27 @@ export default function CustomerDepositProducts({
             <dl className="workspace-kv-list">
               <div><dt>{copy.customerDepositTerms}</dt><dd>{record.summary}</dd></div>
               <div><dt>{copy.customerDepositBandRate}</dt><dd>{record.terms}</dd></div>
-              <div><dt>{copy.fileChecksum}</dt><dd><code>{record.evidenceHash}</code></dd></div>
             </dl>
             {!record.approved && reviewer === 'maker' && (
-              <CustomerPolicyDecisionPanel
-                copy={copy} activeBranchId={branchId} reviewerRole={reviewer} title={copy.customerPolicyDecisionSection}
-                targetKind={record.command} rules={record.rules} buildTarget={() => record.target}
+              <EmbeddedComplianceSubmitter
+                copy={copy}
+                language={language}
+                activeBranchId={branchId}
+                reviewerRole={reviewer}
+                targetKind={record.command}
+                businessRef={record.label}
+                target={record.target}
+                title={record.label}
               />
             )}
             {!record.approved && reviewer === 'checker' && (
-              <form className="workspace-inline-form" onSubmit={(event) => {
-                event.preventDefault();
-                const decisionId = String(new FormData(event.currentTarget).get('decisionId') ?? '');
-                void send({ command: record.command, ...record.target, decisionId });
-              }}>
-                <select name="decisionId" className="form-control" aria-label={copy.customerDecisionIdLabel} required defaultValue="">
-                  <option value="">{copy.customerNone}</option>
-                  {data.policyDecisions.filter((decision) => decision.command === record.command &&
-                    decision.subjectRef === record.id && decision.status === 'ALLOW' && !decision.consumed)
-                    .map((decision) => <option key={decision.id} value={decision.id}>{decision.evaluatedAt.slice(0, 16)}</option>)}
-                </select>
+              <form
+                className="workspace-inline-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void send({ command: record.command, ...record.target });
+                }}
+              >
                 <button type="submit" className="btn btn-primary" disabled={busy}>{copy.approveButton}</button>
               </form>
             )}

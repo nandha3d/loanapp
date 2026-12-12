@@ -45,7 +45,7 @@ type Props = {
     amount: string;
     bankLabel: string;
   }[];
-  policyDecisions: {
+  policyDecisions?: {
     id: string;
     command: string;
     subjectRef: string;
@@ -65,12 +65,10 @@ export default function CustomerSharesGovernancePanel({
   applications,
   approvedMembers,
   bankLines,
-  policyDecisions,
   sendShareCommand,
 }: Props) {
   const [txMode, setTxMode] = useState<'TRANSMISSION' | 'REDEMPTION'>('TRANSMISSION');
   const cancellableApps = applications.filter((a) => !a.allotment);
-  const activeDecisions = policyDecisions.filter((d) => !d.consumed && d.status === 'ALLOW');
   const debitBankLines = bankLines.filter((l) => l.direction === 'DEBIT');
 
   return (
@@ -174,14 +172,12 @@ export default function CustomerSharesGovernancePanel({
             onSubmit={(e) => {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
-              const decisionId = String(fd.get('decisionId') ?? '').trim();
               const settlementLineId = String(fd.get('settlementLineId') ?? '').trim();
               void sendShareCommand({
                 command: 'cancelOrRefundShareApplication',
                 applicationId: String(fd.get('applicationId') ?? ''),
                 businessDate: String(fd.get('businessDate') ?? businessDate),
                 reason: String(fd.get('reason') ?? '').trim(),
-                ...(decisionId ? { decisionId } : {}),
                 ...(settlementLineId ? { settlementLineId } : {}),
               });
             }}
@@ -205,32 +201,17 @@ export default function CustomerSharesGovernancePanel({
               <input name="reason" className="form-control" minLength={3} required />
             </label>
             {reviewerRole === 'checker' && (
-              <>
-                <label className="workspace-field">
-                  <span>{copy.customerPostingDecisionLabel}</span>
-                  <select name="decisionId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {activeDecisions
-                      .filter((d) => d.command === 'correctFinancialEvent')
-                      .map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.command} &middot; {d.subjectRef}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerBankLineLabel}</span>
-                  <select name="settlementLineId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {debitBankLines.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.postingDate} &middot; {l.reference} &middot; {l.amount}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
+              <label className="workspace-field">
+                <span>{copy.customerBankLineLabel}</span>
+                <select name="settlementLineId" className="form-control" defaultValue="">
+                  <option value="">{copy.customerNone}</option>
+                  {debitBankLines.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.postingDate} &middot; {l.reference} &middot; {l.amount}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
@@ -255,9 +236,6 @@ export default function CustomerSharesGovernancePanel({
               const fd = new FormData(e.currentTarget);
               const mode = String(fd.get('mode') ?? 'TRANSMISSION') as 'TRANSMISSION' | 'REDEMPTION';
               const toMemberId = String(fd.get('toMemberId') ?? '').trim();
-              const decisionId = String(fd.get('decisionId') ?? '').trim();
-              const allotmentDecisionId = String(fd.get('allotmentDecisionId') ?? '').trim();
-              const subscriptionDecisionId = String(fd.get('subscriptionDecisionId') ?? '').trim();
               const settlementLineId = String(fd.get('settlementLineId') ?? '').trim();
               void sendShareCommand({
                 command: 'executeShareTransmissionOrRedemption',
@@ -267,12 +245,8 @@ export default function CustomerSharesGovernancePanel({
                 shares: Number(fd.get('shares') ?? 1),
                 requestKey: String(fd.get('requestKey') ?? '').trim(),
                 businessDate: String(fd.get('businessDate') ?? businessDate),
-                evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                 legalApprovalRef: String(fd.get('legalApprovalRef') ?? '').trim(),
                 reason: String(fd.get('reason') ?? '').trim(),
-                ...(decisionId ? { decisionId } : {}),
-                ...(allotmentDecisionId ? { allotmentDecisionId } : {}),
-                ...(subscriptionDecisionId ? { subscriptionDecisionId } : {}),
                 ...(settlementLineId ? { settlementLineId } : {}),
               });
             }}
@@ -331,60 +305,18 @@ export default function CustomerSharesGovernancePanel({
               <span>{copy.customerVoucherReasonLabel}</span>
               <input name="reason" className="form-control" minLength={3} required />
             </label>
-            {txMode === 'TRANSMISSION' ? (
+            {txMode === 'REDEMPTION' && (
               <label className="workspace-field">
-                <span>{copy.customerPostingDecisionLabel}</span>
-                <select name="decisionId" className="form-control" defaultValue="">
+                <span>{copy.customerBankLineLabel}</span>
+                <select name="settlementLineId" className="form-control" defaultValue="">
                   <option value="">{copy.customerNone}</option>
-                  {activeDecisions
-                    .filter((d) => d.command === 'transferShares')
-                    .map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.command} &middot; {d.subjectRef}
-                      </option>
-                    ))}
+                  {debitBankLines.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.postingDate} &middot; {l.reference} &middot; {l.amount}
+                    </option>
+                  ))}
                 </select>
               </label>
-            ) : (
-              <>
-                <label className="workspace-field">
-                  <span>{copy.customerPostingDecisionLabel} (Allotment)</span>
-                  <select name="allotmentDecisionId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {activeDecisions
-                      .filter((d) => d.command === 'correctFinancialEvent')
-                      .map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.subjectRef} ({d.id.slice(0, 8)})
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerPostingDecisionLabel} (Subscription)</span>
-                  <select name="subscriptionDecisionId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {activeDecisions
-                      .filter((d) => d.command === 'correctFinancialEvent')
-                      .map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.subjectRef} ({d.id.slice(0, 8)})
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerBankLineLabel}</span>
-                  <select name="settlementLineId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {debitBankLines.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.postingDate} &middot; {l.reference} &middot; {l.amount}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
             )}
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

@@ -18,6 +18,7 @@ export type RecordedPolicyDecisionResult = {
   evaluationStatus: string;
   reason: string | null;
   policyVersion: string;
+  workflowRequestId?: string;
 };
 
 type PreviewResponse = {
@@ -25,7 +26,7 @@ type PreviewResponse = {
   compliance: {
     policyVersionCode: string | null;
     checks: WorkflowComplianceCheck[];
-    summary: { hardBlocked: boolean; overallReady: boolean };
+    summary: { hardBlocked: boolean; overallReady: boolean; missingEvidence?: number; stale?: number };
   };
   activeRequest: {
     id: string;
@@ -48,21 +49,48 @@ function inferCategory(targetKind: string): NidhiEvidenceCategory {
   return 'DOCUMENT';
 }
 
+function localizedStageLabel(copy: typeof en.nidhi, stage: string): string {
+  const map: Record<string, string> = {
+    DRAFT: copy.wp28StageDraft,
+    SUBMITTED: copy.wp28StageSubmitted,
+    IN_REVIEW: copy.wp28StageInReview,
+    RETURNED: copy.wp28StageReturned,
+    REJECTED: copy.wp28StageRejected,
+    AUTHORIZED: copy.wp28StageAuthorized,
+    EXECUTED: copy.wp28StageExecuted,
+    EXPIRED: copy.wp28StageExpired,
+    CANCELLED: copy.wp28StageCancelled,
+  };
+  return map[stage] ?? stage;
+}
+
 export default function EmbeddedComplianceSubmitter({
   copy,
   activeBranchId,
+  language,
   reviewerRole,
   title,
   targetKind,
   target,
+  memberName,
+  amount,
+  businessRef,
+  quoteSnapshot,
+  evidenceHashField,
   onRecorded,
 }: {
   copy: typeof en.nidhi;
   activeBranchId: string;
+  language?: string;
   reviewerRole: 'maker' | 'checker' | null;
   title: string;
   targetKind: string;
   target: Record<string, unknown> | null;
+  memberName?: string;
+  amount?: string | number | null;
+  businessRef?: string;
+  quoteSnapshot?: Record<string, unknown> | null;
+  evidenceHashField?: 'evidenceHash' | 'newEvidenceHash' | 'claimantEvidenceHash' | 'resolutionHash';
   onRecorded?: (decision: RecordedPolicyDecisionResult) => void;
 }) {
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
@@ -71,12 +99,25 @@ export default function EmbeddedComplianceSubmitter({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger' | 'info'; message: string } | null>(null);
 
-  const targetKey = useMemo(() => JSON.stringify([activeBranchId, targetKind, target]), [activeBranchId, targetKind, target]);
-  const artifactIds = useMemo(() => artifacts.map((a) => a.evidenceId), [artifacts]);
+  const primaryArtifactChecksum = artifacts[0]?.checksumSha256 ?? null;
+  const targetKey = useMemo(
+    () => JSON.stringify([activeBranchId, targetKind, target, evidenceHashField ?? null, primaryArtifactChecksum]),
+    [activeBranchId, targetKind, target, evidenceHashField, primaryArtifactChecksum],
+  );
+  const resolvedTarget = useMemo(() => {
+    if (!target) return null;
+    const base = typeof target.kind === 'string' ? target : { kind: targetKind, ...target };
+    if (evidenceHashField && primaryArtifactChecksum && !base[evidenceHashField]) {
+      return { ...base, [evidenceHashField]: primaryArtifactChecksum };
+    }
+    return base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKind, targetKey]);
+  const artifactIdsKey = artifacts.map((a) => a.evidenceId).join(',');
+  const artifactIds = useMemo(() => (artifactIdsKey ? artifactIdsKey.split(',') : []), [artifactIdsKey]);
 
   useEffect(() => {
-    if (!target || reviewerRole !== 'maker') {
-      setPreview(null);
+    if (!resolvedTarget || !reviewerRole) {
       return;
     }
     let cancelled = false;
@@ -87,7 +128,7 @@ export default function EmbeddedComplianceSubmitter({
           headers: { 'Content-Type': 'application/json', 'x-branch-id': activeBranchId },
           body: JSON.stringify({
             command: 'previewWorkflow',
-            target,
+            target: resolvedTarget,
             evidenceArtifactIds: artifactIds,
           }),
         });
@@ -104,6 +145,7 @@ export default function EmbeddedComplianceSubmitter({
               evaluationStatus: 'ALLOW',
               reason: null,
               policyVersion: data.compliance.policyVersionCode ?? '',
+              workflowRequestId: data.activeRequest.id,
             });
           }
         }
@@ -114,15 +156,20 @@ export default function EmbeddedComplianceSubmitter({
     return () => {
       cancelled = true;
     };
-  }, [targetKey, artifactIds.join(','), reviewerRole]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBranchId, targetKey, artifactIdsKey, reviewerRole]);
 
-  if (reviewerRole !== 'maker') return null;
+  if (!reviewerRole) return null;
 
-  const activeRequest = preview?.activeRequest ?? null;
+  const activePreview = resolvedTarget ? preview : null;
+  const activeRequest = activePreview?.activeRequest ?? null;
   const stage = activeRequest?.stage ?? 'DRAFT';
+  const isBlocked = Boolean(activePreview && (!activePreview.compliance.summary.overallReady || activePreview.compliance.summary.hardBlocked));
+  const approvalsQuery = new URLSearchParams({ branch: activeBranchId });
+  if (language) approvalsQuery.set('lang', language);
 
   async function handleSubmitForReview() {
-    if (!target) {
+    if (!resolvedTarget) {
       setNotice({ tone: 'danger', message: copy.customerPolicyTargetRequired });
       return;
     }
@@ -135,8 +182,12 @@ export default function EmbeddedComplianceSubmitter({
         headers: { 'Content-Type': 'application/json', 'x-branch-id': activeBranchId },
         body: JSON.stringify({
           command: 'submitWorkflow',
-          target,
+          target: resolvedTarget,
+          ...(businessRef ? { businessRef } : {}),
           subjectLabel,
+          ...(memberName ? { memberName } : {}),
+          ...(amount !== undefined && amount !== null ? { amount } : {}),
+          ...(quoteSnapshot ? { quoteSnapshot } : {}),
           reason: reason.trim() || subjectLabel,
           evidenceArtifactIds: artifactIds,
           requestId: activeRequest?.stage === 'RETURNED' ? activeRequest.id : undefined,
@@ -147,49 +198,13 @@ export default function EmbeddedComplianceSubmitter({
         throw new Error(json.error || copy.approvalError);
       }
       setNotice({ tone: 'success', message: copy.wp28AwaitingCheckerMsg });
-      // Refresh preview
       const refresh = await fetch(NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-branch-id': activeBranchId },
-        body: JSON.stringify({ command: 'previewWorkflow', target, evidenceArtifactIds: artifactIds }),
+        body: JSON.stringify({ command: 'previewWorkflow', target: resolvedTarget, evidenceArtifactIds: artifactIds }),
       });
       const refreshJson = await refresh.json();
       if (refresh.ok && refreshJson.data) setPreview(refreshJson.data);
-    } catch (err) {
-      setNotice({ tone: 'danger', message: err instanceof Error ? err.message : copy.approvalError });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleFinalize() {
-    if (!activeRequest) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await fetch(NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-branch-id': activeBranchId },
-        body: JSON.stringify({
-          command: 'finalizeWorkflowDecision',
-          requestId: activeRequest.id,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || copy.approvalError);
-      }
-      const decisionId = json.data.decisionId as string;
-      onRecorded?.({
-        id: decisionId,
-        decisionRef: preview?.intent.decisionRef ?? '',
-        command: preview?.intent.command ?? targetKind,
-        subjectRef: preview?.intent.subjectRef ?? '',
-        evaluationStatus: json.data.evaluationStatus ?? 'ALLOW',
-        reason: null,
-        policyVersion: preview?.compliance.policyVersionCode ?? '',
-      });
-      setNotice({ tone: 'success', message: copy.wp28AuthorizedMsg });
     } catch (err) {
       setNotice({ tone: 'danger', message: err instanceof Error ? err.message : copy.approvalError });
     } finally {
@@ -203,27 +218,22 @@ export default function EmbeddedComplianceSubmitter({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
           <h3 style={{ margin: 0 }}>{title}</h3>
           <StatusBadge
-            status={
-              stage === 'AUTHORIZED' || stage === 'EXECUTED'
-                ? 'APPROVED'
-                : stage === 'REJECTED'
-                  ? 'REJECTED'
-                  : 'PENDING'
-            }
-            label={stage}
+            status={stage}
+            label={localizedStageLabel(copy, stage)}
           />
         </div>
 
-        {preview && (
+        {activePreview && (
           <ComplianceCheckPanel
             copy={copy}
-            checks={preview.compliance.checks}
+            checks={activePreview.compliance.checks}
             activeBranchId={activeBranchId}
-            policyVersionCode={preview.compliance.policyVersionCode}
+            language={language}
+            policyVersionCode={activePreview.compliance.policyVersionCode}
           />
         )}
 
-        {(stage === 'DRAFT' || stage === 'RETURNED') && (
+        {reviewerRole === 'maker' && (stage === 'DRAFT' || stage === 'RETURNED') && (
           <>
             {activeRequest?.returnReason && (
               <InlineNotice tone="danger" message={`${copy.wp28ReturnedMsg} (${activeRequest.returnReason})`} />
@@ -253,7 +263,7 @@ export default function EmbeddedComplianceSubmitter({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busy || !target || Boolean(preview?.compliance.summary.hardBlocked)}
+                disabled={busy || !target || isBlocked}
                 onClick={() => void handleSubmitForReview()}
               >
                 {copy.wp28SubmitForReviewBtn}
@@ -266,28 +276,19 @@ export default function EmbeddedComplianceSubmitter({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
             <InlineNotice tone="info" message={copy.wp28AwaitingCheckerMsg} />
             <Link
-              href={`${NIDHI_CUSTOMER_APPROVALS_PATH}?branch=${encodeURIComponent(activeBranchId)}`}
+              href={`${NIDHI_CUSTOMER_APPROVALS_PATH}?${approvalsQuery.toString()}`}
               className="btn btn-secondary btn-sm"
             >
-              {copy.customerEvidenceQueue}
+              {copy.customerNavApprovals}
             </Link>
           </div>
         )}
 
-        {stage === 'READY_TO_FINALIZE' && (
-          <div style={{ display: 'grid', gap: '0.5rem' }}>
-            <InlineNotice tone="success" message={copy.wp28ReadyToFinalizeMsg} />
-            <div className="workspace-form-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => void handleFinalize()}
-              >
-                {copy.wp28FinalizeUnlockBtn}
-              </button>
-            </div>
-          </div>
+        {stage === 'REJECTED' && (
+          <InlineNotice
+            tone="danger"
+            message={`${copy.wp28RejectedMsg}${activeRequest?.reviewNotes ? ` (${activeRequest.reviewNotes})` : ''}`}
+          />
         )}
 
         {(stage === 'AUTHORIZED' || stage === 'EXECUTED') && (

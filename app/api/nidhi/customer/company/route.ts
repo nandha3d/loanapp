@@ -20,6 +20,7 @@ import {
   proposePlannedBranch,
   requestBranchClosure,
 } from '@/lib/nidhi/orgLifecycle';
+import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 
 const commandSchema = z.discriminatedUnion('command', [
   z.object({
@@ -49,7 +50,8 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('proposeOperatingStatus'),
     nextStatus: z.enum(['DRAFT', 'SANDBOX', 'ACTIVE_SANDBOX_SIM', 'SUSPENDED']),
     effectiveDate: z.iso.date(),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
     reason: z.string().trim().min(3).max(300),
   }).strict(),
   z.object({
@@ -63,7 +65,8 @@ const commandSchema = z.discriminatedUnion('command', [
     state: z.string().trim().min(2).max(80),
     district: z.string().trim().min(2).max(80),
     address: z.string().trim().min(5).max(240),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('activatePlannedBranch'),
@@ -71,7 +74,8 @@ const commandSchema = z.discriminatedUnion('command', [
     profitableThreeYears: z.boolean(),
     filingsCurrent: z.boolean(),
     hasPermission: z.boolean(),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('requestBranchClosure'),
@@ -79,7 +83,8 @@ const commandSchema = z.discriminatedUnion('command', [
     targetBranchId: nidhiReference,
     settlementPlan: z.string().trim().min(5).max(500),
     recoveryPlan: z.string().trim().min(5).max(500),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveBranchClosure'),
@@ -108,7 +113,8 @@ const commandSchema = z.discriminatedUnion('command', [
     sequence: z.number().int().min(1).max(10000),
     businessDate: z.iso.date(),
     amount: nidhiMoney,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('acknowledgeInterbranchTransferIn'),
@@ -117,7 +123,8 @@ const commandSchema = z.discriminatedUnion('command', [
     sequence: z.number().int().min(1).max(10000),
     businessDate: z.iso.date(),
     amount: nidhiMoney,
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
 ]);
 
@@ -174,19 +181,39 @@ export async function POST(request: Request) {
       return withNoStore(ok(await approveCompanyLegalRevision(result.staff, input.approvalId)));
     }
     if (input.command === 'proposeOperatingStatus') {
-      return withNoStore(ok(await proposeOperatingStatusChange(result.staff, input)));
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: input.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: { nextStatus: input.nextStatus, effectiveDate: input.effectiveDate, reason: input.reason },
+      });
+      return withNoStore(ok(await proposeOperatingStatusChange(result.staff, { ...input, evidenceHash })));
     }
     if (input.command === 'approveOperatingStatus') {
       return withNoStore(ok(await approveOperatingStatusChange(result.staff, input.approvalId)));
     }
     if (input.command === 'proposePlannedBranch') {
-      return withNoStore(ok(await proposePlannedBranch(result.staff, input)));
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: input.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: { name: input.name, code: input.code, state: input.state, district: input.district },
+      });
+      return withNoStore(ok(await proposePlannedBranch(result.staff, { ...input, evidenceHash })));
     }
     if (input.command === 'activatePlannedBranch') {
-      return withNoStore(ok(await activatePlannedBranch(result.staff, input.branchId, input)));
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: input.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: { branchId: input.branchId },
+      });
+      return withNoStore(ok(await activatePlannedBranch(result.staff, input.branchId, { ...input, evidenceHash })));
     }
     if (input.command === 'requestBranchClosure') {
-      return withNoStore(ok(await requestBranchClosure(result.staff, input.branchId, input)));
+      const evidenceHash = await resolveServerEvidenceHash(result.staff, {
+        evidenceHash: input.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: { branchId: input.branchId, targetBranchId: input.targetBranchId },
+      });
+      return withNoStore(ok(await requestBranchClosure(result.staff, input.branchId, { ...input, evidenceHash })));
     }
     if (input.command === 'approveBranchClosure') {
       return withNoStore(ok(await approveBranchClosure(result.staff, input.approvalId)));
@@ -200,16 +227,26 @@ export async function POST(request: Request) {
     if (input.command === 'approveBranchAuthority') {
       return withNoStore(ok(await approveNidhiBranchAuthority(result.staff, input.approvalId)));
     }
+    const decisionId = await resolveDecisionIdForOperation(result.staff, {
+      decisionId: input.decisionId,
+      workflowRequestId: input.workflowRequestId,
+      operationKind: 'bankSplitSettle',
+    });
     const { matrix } = buildSandboxLedgerMatrixSummary();
-    return withNoStore(ok(await postInterbranchTransfer(result.staff, matrix, {
+    const xfer = await postInterbranchTransfer(result.staff, matrix, {
       direction: input.command === 'postInterbranchTransferOut' ? 'out' : 'in',
       counterpartyBranchId: input.counterpartyBranchId,
       sourceRef: input.sourceRef,
       sequence: input.sequence,
       businessDate: input.businessDate,
       amount: input.amount,
-      decisionId: input.decisionId,
-    })));
+      decisionId,
+    });
+    await markWorkflowExecuted(result.staff, {
+      requestId: input.workflowRequestId,
+      policyDecisionId: decisionId,
+    });
+    return withNoStore(ok(xfer));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_COMPANY_COMMAND_FAILED';
     const status = code.endsWith('_NOT_FOUND') ? 404

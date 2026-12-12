@@ -9,11 +9,13 @@ export default function ComplianceCheckPanel({
   copy,
   checks,
   activeBranchId,
+  language,
   policyVersionCode,
 }: {
   copy: typeof en.nidhi;
   checks: WorkflowComplianceCheck[];
   activeBranchId: string;
+  language?: string;
   policyVersionCode?: string | null;
 }) {
   if (checks.length === 0) return null;
@@ -37,8 +39,10 @@ export default function ComplianceCheckPanel({
       </div>
       <div style={{ display: 'grid', gap: '0.5rem' }}>
         {checks.map((check) => {
-          const title = (copy as Record<string, unknown>)[check.titleKey] as string | undefined ?? check.ruleCode;
+          const title = (copy as Record<string, unknown>)[check.titleKey] as string | undefined ?? check.expected;
           const message = (copy as Record<string, unknown>)[check.messageKey] as string | undefined ?? check.observed;
+          const remediationQuery = new URLSearchParams({ branch: activeBranchId });
+          if (language) remediationQuery.set('lang', language);
           return (
             <div
               key={check.checkId}
@@ -59,10 +63,10 @@ export default function ComplianceCheckPanel({
                 <div className="workspace-cell-secondary">{check.observed}</div>
                 <details>
                   <summary className="workspace-cell-secondary" style={{ cursor: 'pointer', fontSize: '0.78rem' }}>
-                    {check.ruleCode} · {check.sourceType}
+                    {copy.wp28AdvancedTechnicalSummary}
                   </summary>
                   <div className="workspace-cell-secondary" style={{ fontSize: '0.78rem', marginTop: '0.2rem' }}>
-                    {check.expected} ({check.businessDate})
+                    {check.ruleCode} · {check.sourceType} · {check.expected} ({check.businessDate})
                   </div>
                 </details>
               </div>
@@ -70,7 +74,7 @@ export default function ComplianceCheckPanel({
                 <StatusBadge status={badgeTone[check.status]} label={message} />
                 {check.remediationPath && check.status !== 'PASSED' && (
                   <Link
-                    href={`${check.remediationPath}?branch=${encodeURIComponent(activeBranchId)}`}
+                    href={`${check.remediationPath}?${remediationQuery.toString()}`}
                     className="btn btn-secondary btn-sm"
                   >
                     {copy.wp28OpenWorkspaceBtn}

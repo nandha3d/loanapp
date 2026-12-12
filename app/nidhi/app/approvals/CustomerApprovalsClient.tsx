@@ -21,6 +21,42 @@ import type { WorkflowComplianceCheck } from '@/lib/nidhi/workflowCompliance';
 
 const subscribeToHydration = () => () => {};
 
+function localizedOpLabel(copy: typeof en.nidhi, titleKey: string | undefined, fallback: string): string {
+  if (titleKey && Object.hasOwn(copy, titleKey)) {
+    const val = (copy as Record<string, unknown>)[titleKey];
+    if (typeof val === 'string' && val.length > 0) return val;
+  }
+  return fallback;
+}
+
+function localizedStage(copy: typeof en.nidhi, stage: string): string {
+  const map: Record<string, string> = {
+    DRAFT: copy.wp28StageDraft,
+    SUBMITTED: copy.wp28StageSubmitted,
+    IN_REVIEW: copy.wp28StageInReview,
+    RETURNED: copy.wp28StageReturned,
+    REJECTED: copy.wp28StageRejected,
+    AUTHORIZED: copy.wp28StageAuthorized,
+    EXECUTED: copy.wp28StageExecuted,
+    EXPIRED: copy.wp28StageExpired,
+    CANCELLED: copy.wp28StageCancelled,
+    PENDING: copy.policyPending,
+    APPROVED: copy.customerReviewAcknowledged,
+  };
+  return map[stage] ?? stage;
+}
+
+function localizedExecution(copy: typeof en.nidhi, exec: string): string {
+  const map: Record<string, string> = {
+    NOT_STARTED: copy.wp28ExecNotStarted,
+    AWAITING_SETTLEMENT: copy.wp28ExecAwaitingSettlement,
+    POSTED: copy.wp28ExecPosted,
+    FAILED: copy.wp28ExecFailed,
+    REVERSED: copy.wp28ExecReversed,
+  };
+  return map[exec] ?? exec;
+}
+
 type ApprovalsData = {
   queues: {
     pendingApprovals: number;
@@ -51,6 +87,7 @@ type UnifiedInboxItem = {
   source: 'WORKFLOW' | 'APPROVAL_REQUEST';
   id: string;
   operationKind: string;
+  operationTitleKey?: string;
   businessRef: string;
   subjectLabel: string;
   memberName: string | null;
@@ -60,12 +97,15 @@ type UnifiedInboxItem = {
   executionStatus: string;
   revision: number;
   makerId: string;
-  makerName: string;
+  makerName: string | null;
+  makerUnknown?: boolean;
   checkerId: string | null;
   checkerName: string | null;
+  checkerUnknown?: boolean;
   assignedToName: string | null;
   canReview: boolean;
   canFinalize: boolean;
+  canExecute?: boolean;
   returnReason: string | null;
   reviewNotes: string | null;
   remediationPath: string;
@@ -87,13 +127,28 @@ type UnifiedInboxData = {
   };
 };
 
+type WorkflowArtifact = {
+  id: string;
+  category: string;
+  subjectRef: string;
+  revision: string;
+  mimeType: string;
+  sizeBytes: number;
+  checksumSha256: string;
+};
+
 type WorkflowDetail = {
   id: string;
   operationKind: string;
+  operationTitleKey?: string;
   businessRef: string;
   subjectLabel: string;
   memberName: string | null;
   amount: string | null;
+  makerName?: string | null;
+  makerUnknown?: boolean;
+  checkerName?: string | null;
+  checkerUnknown?: boolean;
   stage: string;
   executionStatus: string;
   revision: number;
@@ -101,7 +156,9 @@ type WorkflowDetail = {
   returnReason: string | null;
   reviewNotes: string | null;
   remediationPath: string | null;
+  expiresAt: string | null;
   revisions: WorkflowTimelineItem[];
+  artifacts?: WorkflowArtifact[];
 };
 
 type InboxTab = 'ALL' | 'MY_TASKS' | 'AWAITING_REVIEW' | 'RETURNED' | 'AUTHORIZED' | 'COMPLETED' | 'EXCEPTIONS';
@@ -141,17 +198,18 @@ export default function CustomerApprovalsClient({
       if (activeTab === 'AUTHORIZED' && !['READY_TO_FINALIZE', 'AUTHORIZED'].includes(r.stage)) return false;
       if (activeTab === 'COMPLETED' && !['EXECUTED', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(r.stage)) return false;
       if (activeTab === 'EXCEPTIONS' && !r.operationKind.includes('exception')) return false;
-      if (activeTab === 'MY_TASKS' && !r.canReview && !r.canFinalize && r.stage !== 'RETURNED') return false;
+      if (activeTab === 'MY_TASKS' && !r.canReview && !r.canExecute && r.stage !== 'RETURNED') return false;
       if (!q) return true;
+      const opText = localizedOpLabel(copy, r.operationTitleKey, r.operationKind).toLowerCase();
       return (
         r.businessRef.toLowerCase().includes(q) ||
         r.subjectLabel.toLowerCase().includes(q) ||
         (r.memberName?.toLowerCase().includes(q) ?? false) ||
-        r.makerName.toLowerCase().includes(q) ||
-        r.operationKind.toLowerCase().includes(q)
+        (r.makerName?.toLowerCase().includes(q) ?? false) ||
+        opText.includes(q)
       );
     });
-  }, [inboxItems, activeTab, query]);
+  }, [inboxItems, activeTab, query, copy]);
 
   async function openWorkflowDetail(item: UnifiedInboxItem) {
     if (item.source !== 'WORKFLOW') return;
@@ -302,35 +360,37 @@ export default function CustomerApprovalsClient({
                 <tr><td colSpan={7}>{copy.customerNoApprovalRequests}</td></tr>
               ) : filteredWorkflows.map((req) => {
                 const legacy = req.source === 'APPROVAL_REQUEST' ? legacyApprovalById.get(req.id) : undefined;
+                const opLabel = localizedOpLabel(copy, req.operationTitleKey, req.operationKind);
+                const makerDisplay = req.makerUnknown || !req.makerName ? copy.wp28UnknownLegacyActor : req.makerName;
+                const checkerDisplay = req.checkerUnknown ? copy.wp28UnknownLegacyActor : (req.checkerName ?? copy.customerNone);
+                const wsParams = new URLSearchParams({ branch: activeBranchId, lang: language });
+                if (req.source === 'WORKFLOW') wsParams.set('workflowRequestId', req.id);
                 return (
                   <tr key={`${req.source}-${req.id}`}>
                     <td>
-                      <div>{req.operationKind}</div>
+                      <div className="workspace-cell-primary">{opLabel}</div>
                       <div className="workspace-cell-secondary">v{req.revision}</div>
                     </td>
                     <td>
                       <div>{req.subjectLabel}</div>
                       <div className="workspace-cell-secondary">
-                        {req.businessRef}{req.amount ? ` · ₹${req.amount}` : ''}
+                        {[req.memberName, req.businessRef, req.amount ? `₹${req.amount}` : null].filter(Boolean).join(' · ')}
                       </div>
                     </td>
                     <td>
-                      <StatusBadge
-                        status={
-                          ['READY_TO_FINALIZE', 'AUTHORIZED', 'EXECUTED', 'APPROVED'].includes(req.stage)
-                            ? 'APPROVED'
-                            : ['REJECTED', 'RETURNED', 'EXPIRED'].includes(req.stage)
-                              ? 'REJECTED'
-                              : 'PENDING'
-                        }
-                        label={req.stage}
-                      />
+                      <div style={{ display: 'grid', gap: '0.25rem', justifyItems: 'start' }}>
+                        <StatusBadge
+                          status={req.stage}
+                          label={localizedStage(copy, req.stage)}
+                        />
+                        <span className="workspace-cell-secondary">{localizedExecution(copy, req.executionStatus)}</span>
+                      </div>
                     </td>
                     <td>
-                      {req.makerName}
+                      {makerDisplay}
                       {req.assignedToName && <div className="workspace-cell-secondary">{copy.customerAssignedToLabel} · {req.assignedToName}</div>}
                     </td>
-                    <td>{req.checkerName ?? copy.customerNone}</td>
+                    <td>{checkerDisplay}</td>
                     <td>{req.reviewNotes ?? req.returnReason ?? copy.customerNone}</td>
                     <td>
                       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -345,10 +405,10 @@ export default function CustomerApprovalsClient({
                               {copy.policyInspectBtn}
                             </button>
                             <Link
-                              href={`${req.remediationPath}?branch=${encodeURIComponent(activeBranchId)}`}
+                              href={`${req.remediationPath}?${wsParams.toString()}`}
                               className="btn btn-secondary btn-sm"
                             >
-                              {copy.wp28OpenWorkspaceBtn}
+                              {req.stage === 'AUTHORIZED' ? copy.wp28ExecuteApprovedBtn : copy.wp28OpenWorkspaceBtn}
                             </Link>
                           </>
                         )}
@@ -384,28 +444,72 @@ export default function CustomerApprovalsClient({
       <Drawer
         open={Boolean(selectedDetail)}
         onClose={() => setSelectedDetail(null)}
-        title={selectedDetail ? `${selectedDetail.subjectLabel} (${selectedDetail.businessRef})` : ''}
+        title={selectedDetail ? `${localizedOpLabel(copy, selectedDetail.operationTitleKey, selectedDetail.operationKind)} · ${selectedDetail.businessRef}` : ''}
+        subtitle={selectedDetail?.subjectLabel}
         closeLabel={copy.uiClose}
       >
         {selectedDetail && (
           <div className="workspace-stack">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <StatusBadge status={selectedDetail.stage} label={`${selectedDetail.stage} · v${selectedDetail.revision}`} />
+              <StatusBadge status={selectedDetail.stage} label={`${localizedStage(copy, selectedDetail.stage)} · v${selectedDetail.revision}`} />
               {selectedDetail.remediationPath && (
                 <Link
-                  href={`${selectedDetail.remediationPath}?branch=${encodeURIComponent(activeBranchId)}`}
+                  href={`${selectedDetail.remediationPath}?${new URLSearchParams({ branch: activeBranchId, lang: language, workflowRequestId: selectedDetail.id }).toString()}`}
                   className="btn btn-secondary btn-sm"
                 >
-                  {copy.wp28OpenWorkspaceBtn}
+                  {selectedDetail.stage === 'AUTHORIZED' ? copy.wp28ExecuteApprovedBtn : copy.wp28OpenWorkspaceBtn}
                 </Link>
               )}
             </div>
+
+            <dl className="nidhi-kv-grid">
+              <div className="nidhi-kv-item">
+                <dt>{copy.customerRequestedByLabel}</dt>
+                <dd>{selectedDetail.makerUnknown || !selectedDetail.makerName ? copy.wp28UnknownLegacyActor : selectedDetail.makerName}</dd>
+              </div>
+              <div className="nidhi-kv-item">
+                <dt>{copy.customerReviewedByLabel}</dt>
+                <dd>{selectedDetail.checkerUnknown ? copy.wp28UnknownLegacyActor : (selectedDetail.checkerName ?? copy.customerNone)}</dd>
+              </div>
+              {selectedDetail.memberName && (
+                <div className="nidhi-kv-item">
+                  <dt>{copy.members}</dt>
+                  <dd>{selectedDetail.memberName}</dd>
+                </div>
+              )}
+              {selectedDetail.amount && (
+                <div className="nidhi-kv-item">
+                  <dt>{copy.customerCollectionAmountLabel}</dt>
+                  <dd>₹{selectedDetail.amount}</dd>
+                </div>
+              )}
+            </dl>
 
             <ComplianceCheckPanel
               copy={copy}
               checks={selectedDetail.checksJson}
               activeBranchId={activeBranchId}
+              language={language}
             />
+
+            {selectedDetail.artifacts && selectedDetail.artifacts.length > 0 && (
+              <div className="workspace-panel" style={{ display: 'grid', gap: '0.5rem' }}>
+                <strong>{copy.wp28EvidenceAttachedLabel}</strong>
+                {selectedDetail.artifacts.map((art) => (
+                  <div key={art.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span>{art.category} · {(art.sizeBytes / 1024).toFixed(1)} KB</span>
+                    <a
+                      href={`${NIDHI_CUSTOMER_WORKFLOWS_API_PATH}?artifactId=${encodeURIComponent(art.id)}&branch=${encodeURIComponent(activeBranchId)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary btn-sm"
+                    >
+                      {copy.wp28OpenAttachedDocBtn}
+                    </a>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <WorkflowTimeline
               copy={copy}
@@ -415,6 +519,7 @@ export default function CustomerApprovalsClient({
 
             {reviewerRole === 'checker' && ['SUBMITTED', 'IN_REVIEW'].includes(selectedDetail.stage) && (
               <div className="workspace-panel" style={{ display: 'grid', gap: '0.65rem' }}>
+                <p className="workspace-cell-secondary">{copy.wp28ReturnReasonRequired}</p>
                 <label className="workspace-field">
                   <span>{copy.remarksLabel}</span>
                   <textarea

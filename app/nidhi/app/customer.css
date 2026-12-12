@@ -42,7 +42,12 @@
 @media (max-width: 480px) {
   .app-layout--workspace .workspace-preference:has(select[name="branch"]) { flex-basis: 100%; }
   .workspace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .workspace-metric { display: grid; justify-items: start; padding: var(--space-md); }
+  .workspace-metric { display: grid; justify-items: start; padding: var(--space-md); min-width: 0; }
+  .workspace-metric > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 360px) {
+  .workspace-metrics { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -89,6 +94,14 @@
 
 
 /* ===== NidhiCore V4.2 Enterprise UI System ===== */
+.nidhi-customer,
+.nidhi-customer .main-content,
+.nidhi-customer .page-content,
+.nidhi-customer [role="tabpanel"] {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .nidhi-customer :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
@@ -292,6 +305,8 @@
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
   gap: var(--space-xs);
   padding: var(--space-xs);
   background: var(--surface);
@@ -524,6 +539,7 @@
 /* Inline Notice & Empty State */
 .nidhi-notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-md);
@@ -532,13 +548,17 @@
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 0.875rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .nidhi-notice__body {
   display: flex;
   align-items: flex-start;
   gap: var(--space-sm);
+  flex: 1 1 12rem;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .nidhi-notice--info { background: var(--info-bg); border-color: color-mix(in srgb, var(--info) 28%, transparent); color: var(--text); }

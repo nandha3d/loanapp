@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 export type RegulatorySourceEntry = {
   ruleId: string;
   title: string;
@@ -39,14 +37,4 @@ export function buildVerifiedSourceRegister(regimeLabel = 'Nidhi Rules 2014 (as 
     section: `${regimeLabel} — ${meta.statuteRef}`,
     reviewStatus: 'OFFICIAL_PORTAL',
   }));
-}
-
-/**
- * Computes a real SHA-256 digest over actual serialized synthetic fixture bytes.
- * Replaces repeated-letter placeholder hashes ('aaaa...', 'bbbb...').
- */
-export function computeSyntheticFixtureDigest(label: string, payload: unknown): string {
-  return createHash('sha256')
-    .update(`NIDHI_SYNTHETIC_FIXTURE:${label}:${JSON.stringify(payload)}`)
-    .digest('hex');
 }

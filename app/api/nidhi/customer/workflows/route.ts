@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
+import prisma from '@/lib/db';
 import { nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
-import { NIDHI_EVIDENCE_CATEGORIES } from '@/lib/nidhi/evidenceStorage';
+import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { NIDHI_EVIDENCE_CATEGORIES, readEncryptedEvidence, type NidhiEvidenceCategory } from '@/lib/nidhi/evidenceStorage';
 import { NIDHI_EVIDENCE_MAX_BYTES } from '@/lib/nidhi/regulatoryDocRules';
 import {
   attachWorkflowEvidence,
@@ -56,17 +57,37 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
 ]);
 
+function withNoStore(res: Response) {
+  res.headers.set('Cache-Control', 'private, no-store');
+  return res;
+}
+
 function mapErrorStatus(code: string): number {
-  if (code === 'NIDHI_DEMO_READ_ONLY' || code === 'NIDHI_POLICY_AUTHORITY_DENIED' || code === 'NIDHI_SELF_APPROVAL_PROHIBITED') {
+  if (
+    code === 'NIDHI_DEMO_READ_ONLY' ||
+    code === 'NIDHI_POLICY_AUTHORITY_DENIED' ||
+    code === 'NIDHI_SELF_APPROVAL_PROHIBITED' ||
+    code === 'NIDHI_WORKFLOW_POLICY_DENIED' ||
+    code === 'NIDHI_POLICY_ORIGIN_DENIED'
+  ) {
     return 403;
   }
-  if (code === 'NIDHI_WORKFLOW_NOT_FOUND' || code === 'NIDHI_WORKFLOW_EVIDENCE_NOT_FOUND') {
+  if (
+    code === 'NIDHI_WORKFLOW_NOT_FOUND' ||
+    code === 'NIDHI_WORKFLOW_EVIDENCE_NOT_FOUND' ||
+    code === 'NIDHI_EVIDENCE_NOT_FOUND'
+  ) {
     return 404;
   }
   if (
     code === 'NIDHI_WORKFLOW_REVISION_CONFLICT' ||
     code === 'NIDHI_WORKFLOW_IDEMPOTENCY_CONFLICT' ||
     code === 'NIDHI_WORKFLOW_INVALID_STAGE' ||
+    code === 'NIDHI_WORKFLOW_AMBIGUOUS' ||
+    code === 'NIDHI_WORKFLOW_COMMAND_MISMATCH' ||
+    code === 'NIDHI_WORKFLOW_SUBJECT_MISMATCH' ||
+    code === 'NIDHI_WORKFLOW_PAYLOAD_MISMATCH' ||
+    code === 'NIDHI_POLICY_DECISION_REFERENCE_CONFLICT' ||
     code === 'NIDHI_EVIDENCE_REVISION_CONFLICT'
   ) {
     return 409;
@@ -85,18 +106,57 @@ function mapErrorStatus(code: string): number {
 }
 
 export async function GET(request: Request) {
-  if (!getNidhiCustomerProfile()) return fail('NOT_FOUND', 404);
+  if (!getNidhiCustomerProfile()) return withNoStore(fail('NOT_FOUND', 404));
   const url = new URL(request.url);
   const branchId = request.headers.get('x-branch-id') ?? url.searchParams.get('branch') ?? undefined;
   const ready = await getNidhiCustomerWorkspace(branchId);
-  if (ready.status === 'unavailable') return fail('NOT_FOUND', 404);
-  if (ready.status === 'denied') return fail('FORBIDDEN', 403);
+  if (ready.status === 'unavailable') return withNoStore(fail('NOT_FOUND', 404));
+  if (ready.status === 'denied') return withNoStore(fail('FORBIDDEN', 403));
+
+  const artifactId = url.searchParams.get('artifactId');
+  if (artifactId) {
+    if (!ready.workspace.financialAuthority.reviewer) {
+      return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    }
+    const cleanId = nidhiReference.safeParse(artifactId);
+    if (!cleanId.success) return withNoStore(fail('NIDHI_EVIDENCE_NOT_FOUND', 400));
+    const meta = await prisma.nidhiEncryptedEvidence.findFirst({
+      where: {
+        id: cleanId.data,
+        tenantId: ready.staff.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: ready.staff.branchId,
+      },
+      select: { category: true, subjectRef: true, revision: true },
+    });
+    if (!meta) return withNoStore(fail('NIDHI_EVIDENCE_NOT_FOUND', 404));
+    try {
+      const file = await readEncryptedEvidence(
+        ready.staff,
+        meta.category as NidhiEvidenceCategory,
+        meta.subjectRef,
+        meta.revision,
+      );
+      return withNoStore(
+        new Response(new Uint8Array(file.content), {
+          headers: {
+            'Content-Type': file.mimeType,
+            'Content-Disposition': `inline; filename="workflow-evidence.${file.extension}"`,
+            'X-Content-Type-Options': 'nosniff',
+          },
+        }),
+      );
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'NIDHI_EVIDENCE_READ_FAILED';
+      return withNoStore(fail(code, mapErrorStatus(code)));
+    }
+  }
 
   const requestId = url.searchParams.get('requestId');
   if (requestId) {
     const detail = await getWorkflowRequestDetail(ready.staff, requestId);
-    if (!detail) return fail('NIDHI_WORKFLOW_NOT_FOUND', 404);
-    return ok(detail);
+    if (!detail) return withNoStore(fail('NIDHI_WORKFLOW_NOT_FOUND', 404));
+    return withNoStore(ok(detail));
   }
 
   const inbox = await getUnifiedApprovalsInbox(ready.staff, {
@@ -106,19 +166,26 @@ export async function GET(request: Request) {
     page: Number(url.searchParams.get('page') ?? '1') || 1,
     pageSize: Number(url.searchParams.get('pageSize') ?? '20') || 20,
   });
-  return ok(inbox);
+  return withNoStore(ok(inbox));
 }
 
 export async function POST(request: Request) {
-  if (!getNidhiCustomerProfile()) return fail('NOT_FOUND', 404);
+  const profile = getNidhiCustomerProfile();
+  if (!profile) return withNoStore(fail('NOT_FOUND', 404));
+  if (
+    request.headers.get('origin') !== profile.origin ||
+    request.headers.get('content-type')?.split(';')[0] !== 'application/json'
+  ) {
+    return withNoStore(fail('NIDHI_POLICY_ORIGIN_DENIED', 403));
+  }
   const branchId = request.headers.get('x-branch-id') ?? undefined;
   const ready = await getNidhiCustomerWorkspace(branchId);
-  if (ready.status === 'unavailable') return fail('NOT_FOUND', 404);
-  if (ready.status === 'denied') return fail('FORBIDDEN', 403);
+  if (ready.status === 'unavailable') return withNoStore(fail('NOT_FOUND', 404));
+  if (ready.status === 'denied') return withNoStore(fail('FORBIDDEN', 403));
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return fail('INVALID_WORKFLOW_REQUEST', 400);
+    return withNoStore(fail('INVALID_WORKFLOW_REQUEST', 400));
   }
 
   try {
@@ -131,29 +198,29 @@ export async function POST(request: Request) {
           parsed.data.target,
           parsed.data.evidenceArtifactIds ?? [],
         );
-        return ok(preview);
+        return withNoStore(ok(preview));
       }
       case 'attachEvidence': {
         const saved = await attachWorkflowEvidence(ready.staff, parsed.data);
-        return ok(saved);
+        return withNoStore(ok(saved));
       }
       case 'submitWorkflow': {
         const submitted = await submitWorkflowRequest(ready.staff, parsed.data);
-        return ok(submitted);
+        return withNoStore(ok(submitted));
       }
       case 'reviewWorkflow': {
         const reviewed = await reviewWorkflowRequest(ready.staff, parsed.data);
-        return ok(reviewed);
+        return withNoStore(ok(reviewed));
       }
       case 'finalizeWorkflowDecision': {
         const finalized = await finalizeWorkflowDecision(ready.staff, {
           requestId: parsed.data.requestId,
         });
-        return ok(finalized);
+        return withNoStore(ok(finalized));
       }
     }
   } catch (err) {
     const code = err instanceof Error ? err.message : 'WORKFLOW_OPERATION_FAILED';
-    return fail(code, mapErrorStatus(code));
+    return withNoStore(fail(code, mapErrorStatus(code)));
   }
 }

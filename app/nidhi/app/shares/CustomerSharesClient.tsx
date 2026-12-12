@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import CustomerSharesGovernancePanel from './CustomerSharesGovernancePanel';
 import {
   DataTable,
@@ -164,19 +164,14 @@ export default function CustomerSharesClient({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [certPreview, setCertPreview] = useState<CertificatePreview | null>(null);
-  const [decisionKind, setDecisionKind] = useState<
-    'approveShareTerms' | 'shareSubscription' | 'shareAllotment' | 'transferShares' | 'declareDividend'
-  >('shareSubscription');
   const [selectedTermsId, setSelectedTermsId] = useState(data.pendingShareTerms[0]?.id ?? '');
   const [selectedAppId, setSelectedAppId] = useState(data.applications[0]?.id ?? '');
   const [decisionDate, setDecisionDate] = useState(businessDate);
-  const [resolutionHash, setResolutionHash] = useState('');
   const [transferKey, setTransferKey] = useState('');
   const [transferFromId, setTransferFromId] = useState(data.approvedMembers[0]?.id ?? '');
   const [transferToId, setTransferToId] = useState(data.approvedMembers[1]?.id ?? '');
   const [transferShares, setTransferShares] = useState('');
   const [transferReason, setTransferReason] = useState('');
-  const [divPhase, setDivPhase] = useState<'terms' | 'posting'>('terms');
   const [divFyCode, setDivFyCode] = useState('');
   const [divResolutionRef, setDivResolutionRef] = useState('');
   const [divRecordDate, setDivRecordDate] = useState(businessDate);
@@ -184,17 +179,17 @@ export default function CustomerSharesClient({
   const [divRatePct, setDivRatePct] = useState('');
   const [divCapPct, setDivCapPct] = useState('');
   const [divFaceValue, setDivFaceValue] = useState(data.shareTerms?.nominalValue ?? '');
-  const [divEvidenceHash, setDivEvidenceHash] = useState('');
 
   const numbers = new Intl.NumberFormat(language);
-  const activeDecisions = useMemo(
-    () => data.policyDecisions.filter((d) => !d.consumed && d.status === 'ALLOW'),
-    [data.policyDecisions],
-  );
   const creditBankLines = useMemo(
     () => data.bankLines.filter((l) => l.direction === 'CREDIT'),
     [data.bankLines],
   );
+  const selectedApp = useMemo(
+    () => data.applications.find((a) => a.id === selectedAppId) ?? data.applications[0] ?? null,
+    [data.applications, selectedAppId],
+  );
+  const pendingAppOperationKind = selectedApp?.funded ? 'shareAllotment' : 'shareSubscription';
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -304,7 +299,6 @@ export default function CustomerSharesClient({
           key: 'actions',
           label: copy.customerActionsLabel,
           render: (app: SharesData['applications'][number]) => {
-            const subDecisions = activeDecisions.filter((d) => d.command === 'allotShares' && d.subjectRef === app.memberProfileId.toLowerCase());
             if (!app.funded) {
               return (
                 <form
@@ -316,16 +310,11 @@ export default function CustomerSharesClient({
                       command: 'postShareSubscription',
                       applicationId: app.id,
                       businessDate: String(fd.get('businessDate') ?? businessDate),
-                      decisionId: String(fd.get('decisionId') ?? ''),
                       settlementLineId: String(fd.get('settlementLineId') ?? ''),
                     });
                   }}
                 >
                   <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                  <select name="decisionId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                    {subDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
-                  </select>
                   <select name="settlementLineId" className="form-control" required defaultValue="">
                     <option value="" disabled>{copy.customerBankLineLabel}</option>
                     {creditBankLines.map((l) => (
@@ -349,15 +338,10 @@ export default function CustomerSharesClient({
                       command: 'allotShares',
                       applicationId: app.id,
                       businessDate: String(fd.get('businessDate') ?? businessDate),
-                      ...(fd.get('decisionId') ? { decisionId: String(fd.get('decisionId')) } : {}),
                     });
                   }}
                 >
                   <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                  <select name="decisionId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerDecisionIdLabel} ({copy.customerNone})</option>
-                    {subDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
-                  </select>
                   <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>
                     {copy.customerAllotSharesBtn}
                   </button>
@@ -448,27 +432,83 @@ export default function CustomerSharesClient({
       />
 
       {activeTab === 'applications' && (
-        <section aria-labelledby="customer-share-applications-title">
-          <h2 id="customer-share-applications-title" className="sr-only">{copy.customerShareApplicationsTitle}</h2>
-          <DataTable
-            copy={copy}
-            rows={filteredApps}
-            columns={appColumns}
-            rowKey={(a) => a.id}
-            caption={copy.customerShareApplicationsTitle}
-            emptyTitle={copy.noShareLifecycle}
-            toolbar={
-              <FilterBar
-                copy={copy}
-                search={query}
-                onSearchChange={setQuery}
-                searchPlaceholder={copy.search}
-                activeFilterCount={query.trim() ? 1 : 0}
-                onClear={() => setQuery('')}
-              />
-            }
-          />
-        </section>
+        <div className="workspace-stack">
+          <section aria-labelledby="customer-share-applications-title">
+            <h2 id="customer-share-applications-title" className="sr-only">{copy.customerShareApplicationsTitle}</h2>
+            <DataTable
+              copy={copy}
+              rows={filteredApps}
+              columns={appColumns}
+              rowKey={(a) => a.id}
+              caption={copy.customerShareApplicationsTitle}
+              emptyTitle={copy.noShareLifecycle}
+              toolbar={
+                <FilterBar
+                  copy={copy}
+                  search={query}
+                  onSearchChange={setQuery}
+                  searchPlaceholder={copy.search}
+                  activeFilterCount={query.trim() ? 1 : 0}
+                  onClear={() => setQuery('')}
+                />
+              }
+            />
+          </section>
+          {reviewerRole === 'maker' && data.applications.some((a) => !a.allotment) && (
+            <section className="card workspace-panel" aria-labelledby="customer-share-app-submit-title">
+              <div className="card-header">
+                <h3 id="customer-share-app-submit-title">{copy.wp28SubmitForReviewBtn}</h3>
+              </div>
+              <div className="workspace-form-grid">
+                <label className="workspace-field">
+                  <span>{copy.customerShareApplicationsTitle}</span>
+                  <select
+                    name="selectedAppId"
+                    className="form-control"
+                    value={selectedApp?.id ?? ''}
+                    onChange={(e) => setSelectedAppId(e.target.value)}
+                  >
+                    {data.applications.filter((a) => !a.allotment).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.memberNumber} · {a.memberName} ({a.shareCount} / {a.totalAmount})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.opsValueDate}</span>
+                  <input
+                    name="shareDecisionDate"
+                    type="date"
+                    className="form-control"
+                    value={decisionDate}
+                    onChange={(e) => setDecisionDate(e.target.value)}
+                  />
+                </label>
+              </div>
+              {selectedApp && (
+                <div className="workspace-subtable">
+                  <EmbeddedComplianceSubmitter
+                    copy={copy}
+                    language={language}
+                    activeBranchId={activeBranchId}
+                    reviewerRole={reviewerRole}
+                    targetKind={pendingAppOperationKind}
+                    businessRef={selectedApp.memberNumber}
+                    memberName={selectedApp.memberName}
+                    amount={selectedApp.totalAmount}
+                    target={{
+                      applicationId: selectedApp.id,
+                      businessDate: decisionDate,
+                    }}
+                    title={selectedApp.funded ? copy.customerAllotSharesBtn : copy.customerPostSubscriptionBtn}
+                    onRecorded={() => router.refresh()}
+                  />
+                </div>
+              )}
+            </section>
+          )}
+        </div>
       )}
 
       {activeTab === 'holdings' && (
@@ -502,7 +542,6 @@ export default function CustomerSharesClient({
                     toMemberId: String(fd.get('toMemberId') ?? ''),
                     shares: Number(fd.get('shares') ?? 1),
                     reason: String(fd.get('reason') ?? '').trim(),
-                    decisionId: String(fd.get('decisionId') ?? ''),
                   }))
                 }
               >
@@ -532,15 +571,6 @@ export default function CustomerSharesClient({
                   <span>{copy.remarksLabel}</span>
                   <input name="reason" className="form-control" required />
                 </label>
-                <label className="workspace-field">
-                  <span>{copy.customerDecisionIdLabel}</span>
-                  <select name="decisionId" className="form-control" required defaultValue="">
-                    <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                    {activeDecisions.filter((d) => d.command === 'transferShares').map((d) => (
-                      <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
-                    ))}
-                  </select>
-                </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                     {copy.customerExecuteTransferBtn}
@@ -548,7 +578,54 @@ export default function CustomerSharesClient({
                 </div>
               </form>
             ) : (
-              <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
+              <div className="workspace-stack">
+                <div className="workspace-form-grid">
+                  <label className="workspace-field">
+                    <span>{copy.opsRequestRef}</span>
+                    <input name="xferKey" className="form-control" value={transferKey} onChange={(e) => setTransferKey(e.target.value)} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerFromMemberLabel}</span>
+                    <select name="xferFrom" className="form-control" value={transferFromId} onChange={(e) => setTransferFromId(e.target.value)}>
+                      {data.approvedMembers.map((m) => <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerToMemberLabel}</span>
+                    <select name="xferTo" className="form-control" value={transferToId} onChange={(e) => setTransferToId(e.target.value)}>
+                      {data.approvedMembers.map((m) => <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerShareCountLabel}</span>
+                    <input name="xferShares" type="number" min={1} className="form-control" value={transferShares} onChange={(e) => setTransferShares(e.target.value)} />
+                  </label>
+                  <label className="workspace-field workspace-field--full">
+                    <span>{copy.remarksLabel}</span>
+                    <input name="xferReason" className="form-control" value={transferReason} onChange={(e) => setTransferReason(e.target.value)} />
+                  </label>
+                </div>
+                {transferKey.trim() && transferFromId && transferToId && transferShares.trim() && (
+                  <EmbeddedComplianceSubmitter
+                    copy={copy}
+                    language={language}
+                    activeBranchId={activeBranchId}
+                    reviewerRole={reviewerRole}
+                    targetKind="transferShares"
+                    businessRef={transferKey.trim()}
+                    amount={transferShares}
+                    target={{
+                      requestKey: transferKey.trim(),
+                      fromMemberId: transferFromId,
+                      toMemberId: transferToId,
+                      shares: Number(transferShares),
+                      reason: transferReason.trim(),
+                    }}
+                    title={copy.customerShareTransferTitle}
+                    onRecorded={() => router.refresh()}
+                  />
+                )}
+              </div>
             )}
           </section>
           <DataTable
@@ -582,8 +659,6 @@ export default function CustomerSharesClient({
                     dividendRatePct: String(fd.get('dividendRatePct') ?? '').trim(),
                     statutoryCapPct: String(fd.get('statutoryCapPct') ?? '').trim(),
                     faceValue: String(fd.get('faceValue') ?? '').trim(),
-                    ...(fd.get('termsDecisionId') ? { termsDecisionId: String(fd.get('termsDecisionId')) } : {}),
-                    ...(fd.get('decisionId') ? { decisionId: String(fd.get('decisionId')) } : {}),
                   }))
                 }
               >
@@ -619,30 +694,69 @@ export default function CustomerSharesClient({
                   <span>{copy.customerShareNominalValue}</span>
                   <input name="faceValue" className="form-control" defaultValue={data.shareTerms?.nominalValue ?? ''} required />
                 </label>
-                <label className="workspace-field">
-                  <span>{copy.customerTermsDecisionLabel}</span>
-                  <select name="termsDecisionId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {activeDecisions.filter((d) => d.command === 'payDividend').map((d) => (
-                      <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerPostingDecisionLabel}</span>
-                  <select name="decisionId" className="form-control" defaultValue="">
-                    <option value="">{copy.customerNone}</option>
-                    {activeDecisions.filter((d) => d.command === 'payDividend').map((d) => (
-                      <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
-                    ))}
-                  </select>
-                </label>
                 <div className="workspace-form-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                     {copy.customerDeclareDividendBtn}
                   </button>
                 </div>
               </form>
+            )}
+            {reviewerRole === 'maker' && (
+              <div className="workspace-stack">
+                <div className="workspace-form-grid">
+                  <label className="workspace-field">
+                    <span>{copy.customerFyCodeLabel}</span>
+                    <input name="divFyCode" className="form-control" value={divFyCode} onChange={(e) => setDivFyCode(e.target.value)} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.opsRequestRef}</span>
+                    <input name="divResolutionRef" className="form-control" value={divResolutionRef} onChange={(e) => setDivResolutionRef(e.target.value)} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.opsValueDate}</span>
+                    <input name="divRecordDate" type="date" className="form-control" value={divRecordDate} onChange={(e) => setDivRecordDate(e.target.value)} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerDistributableProfitLabel}</span>
+                    <input name="divProfit" className="form-control" value={divProfit} onChange={(e) => setDivProfit(e.target.value)} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerDividendRatePctLabel}</span>
+                    <input name="divRatePct" className="form-control" value={divRatePct} onChange={(e) => setDivRatePct(e.target.value)} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerStatutoryCapPctLabel}</span>
+                    <input name="divCapPct" className="form-control" value={divCapPct} onChange={(e) => setDivCapPct(e.target.value)} />
+                  </label>
+                  <label className="workspace-field">
+                    <span>{copy.customerShareNominalValue}</span>
+                    <input name="divFaceValue" className="form-control" value={divFaceValue} onChange={(e) => setDivFaceValue(e.target.value)} />
+                  </label>
+                </div>
+                {divFyCode.trim() && divResolutionRef.trim() && divProfit.trim() && (
+                  <EmbeddedComplianceSubmitter
+                    copy={copy}
+                    language={language}
+                    activeBranchId={activeBranchId}
+                    reviewerRole={reviewerRole}
+                    targetKind="declareDividend"
+                    businessRef={divResolutionRef.trim()}
+                    amount={divProfit.trim()}
+                    target={{
+                      fyCode: divFyCode.trim(),
+                      resolutionRef: divResolutionRef.trim(),
+                      recordDate: divRecordDate,
+                      businessDate: decisionDate,
+                      distributableProfit: divProfit.trim(),
+                      dividendRatePct: divRatePct.trim(),
+                      statutoryCapPct: divCapPct.trim(),
+                      faceValue: divFaceValue.trim(),
+                    }}
+                    title={copy.customerDeclareDividendBtn}
+                    onRecorded={() => router.refresh()}
+                  />
+                )}
+              </div>
             )}
             {reviewerRole === 'maker' && data.dividends.length > 0 && (
               <form
@@ -655,7 +769,6 @@ export default function CustomerSharesClient({
                     batchKey: String(fd.get('batchKey') ?? '').trim(),
                     businessDate: String(fd.get('businessDate') ?? businessDate),
                     taxAmount: String(fd.get('taxAmount') ?? '').trim(),
-                    evidenceHash: String(fd.get('evidenceHash') ?? '').trim(),
                   }))
                 }
               >
@@ -717,7 +830,6 @@ export default function CustomerSharesClient({
           applications={data.applications}
           approvedMembers={data.approvedMembers}
           bankLines={data.bankLines}
-          policyDecisions={data.policyDecisions}
           sendShareCommand={sendShareCommand}
         />
       )}
@@ -788,16 +900,9 @@ export default function CustomerSharesClient({
                             className="workspace-inline-form"
                             onSubmit={(e) => {
                               e.preventDefault();
-                              const decisionId = String(new FormData(e.currentTarget).get('decisionId') ?? '');
-                              void sendShareCommand({ command: 'approveShareTerms', termsId: term.id, decisionId });
+                              void sendShareCommand({ command: 'approveShareTerms', termsId: term.id });
                             }}
                           >
-                            <select name="decisionId" className="form-control" required defaultValue="">
-                              <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                              {activeDecisions.filter((d) => d.command === 'approveShareTerms' && d.subjectRef === term.id).map((d) => (
-                                <option key={d.id} value={d.id}>{d.id.slice(0, 14)}</option>
-                              ))}
-                            </select>
                             <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>
                               {copy.approveButton}
                             </button>
@@ -811,193 +916,42 @@ export default function CustomerSharesClient({
             )}
           </section>
 
-          {reviewerRole === 'maker' && (
-            <section className="card workspace-panel" aria-labelledby="customer-shares-policy-decision-title">
+          {reviewerRole === 'maker' && data.pendingShareTerms.length > 0 && (
+            <section className="card workspace-panel" aria-labelledby="customer-share-terms-submit-title">
               <div className="card-header">
-                <h2 id="customer-shares-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
+                <h2 id="customer-share-terms-submit-title">{copy.wp28SubmitForReviewBtn}</h2>
               </div>
               <div className="workspace-form-grid">
-                <label className="workspace-field">
-                  <span>{copy.customerCommandLabel}</span>
+                <label className="workspace-field workspace-field--full">
+                  <span>{copy.customerShareTermsTitle}</span>
                   <select
-                    name="shareDecisionKind"
+                    name="selectedTermsId"
                     className="form-control"
-                    value={decisionKind}
-                    disabled={!ready}
-                    onChange={(e) =>
-                      setDecisionKind(
-                        e.target.value as
-                          | 'approveShareTerms'
-                          | 'shareSubscription'
-                          | 'shareAllotment'
-                          | 'transferShares'
-                          | 'declareDividend',
-                      )
-                    }
+                    value={selectedTermsId}
+                    onChange={(e) => setSelectedTermsId(e.target.value)}
                   >
-                    <option value="approveShareTerms">approveShareTerms</option>
-                    <option value="shareSubscription">shareSubscription</option>
-                    <option value="shareAllotment">shareAllotment</option>
-                    <option value="transferShares">transferShares</option>
-                    <option value="declareDividend">declareDividend</option>
+                    <option value="">{copy.customerNone}</option>
+                    {data.pendingShareTerms.map((t) => (
+                      <option key={t.id} value={t.id}>{t.nominalValue} ({t.minimumFdShares}/{t.minimumRdShares})</option>
+                    ))}
                   </select>
                 </label>
-                {decisionKind === 'approveShareTerms' && (
-                  <label className="workspace-field">
-                    <span>{copy.customerShareTermsTitle}</span>
-                    <select name="selectedTermsId" className="form-control" value={selectedTermsId} onChange={(e) => setSelectedTermsId(e.target.value)}>
-                      <option value="">{copy.customerNone}</option>
-                      {data.pendingShareTerms.map((t) => (
-                        <option key={t.id} value={t.id}>{t.id.slice(0, 12)} ({t.nominalValue})</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {(decisionKind === 'shareSubscription' || decisionKind === 'shareAllotment') && (
-                  <>
-                    <label className="workspace-field">
-                      <span>{copy.customerShareApplicationsTitle}</span>
-                      <select name="selectedAppId" className="form-control" value={selectedAppId} onChange={(e) => setSelectedAppId(e.target.value)}>
-                        <option value="">{copy.customerNone}</option>
-                        {data.applications.map((a) => (
-                          <option key={a.id} value={a.id}>{a.memberNumber} ({a.shareCount} / {a.totalAmount})</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.opsValueDate}</span>
-                      <input name="shareDecisionDate" type="date" className="form-control" value={decisionDate} onChange={(e) => setDecisionDate(e.target.value)} />
-                    </label>
-                    {decisionKind === 'shareAllotment' && (
-                      <label className="workspace-field workspace-field--full">
-                        <span>{copy.customerResolutionHashLabel}</span>
-                        <input name="shareResolutionHash" className="form-control" value={resolutionHash} onChange={(e) => setResolutionHash(e.target.value)} />
-                      </label>
-                    )}
-                  </>
-                )}
-                {decisionKind === 'transferShares' && (
-                  <>
-                    <label className="workspace-field">
-                      <span>{copy.opsRequestRef}</span>
-                      <input name="xferKey" className="form-control" value={transferKey} onChange={(e) => setTransferKey(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerFromMemberLabel}</span>
-                      <select name="xferFrom" className="form-control" value={transferFromId} onChange={(e) => setTransferFromId(e.target.value)}>
-                        {data.approvedMembers.map((m) => <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerToMemberLabel}</span>
-                      <select name="xferTo" className="form-control" value={transferToId} onChange={(e) => setTransferToId(e.target.value)}>
-                        {data.approvedMembers.map((m) => <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerShareCountLabel}</span>
-                      <input name="xferShares" type="number" min={1} className="form-control" value={transferShares} onChange={(e) => setTransferShares(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.remarksLabel}</span>
-                      <input name="xferReason" className="form-control" value={transferReason} onChange={(e) => setTransferReason(e.target.value)} />
-                    </label>
-                  </>
-                )}
-                {decisionKind === 'declareDividend' && (
-                  <>
-                    <label className="workspace-field">
-                      <span>{copy.customerPhaseLabel}</span>
-                      <select name="divPhase" className="form-control" value={divPhase} onChange={(e) => setDivPhase(e.target.value as 'terms' | 'posting')}>
-                        <option value="terms">terms</option>
-                        <option value="posting">posting</option>
-                      </select>
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerFyCodeLabel}</span>
-                      <input name="divFyCode" className="form-control" value={divFyCode} onChange={(e) => setDivFyCode(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.opsRequestRef}</span>
-                      <input name="divResolutionRef" className="form-control" value={divResolutionRef} onChange={(e) => setDivResolutionRef(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.opsValueDate}</span>
-                      <input name="divRecordDate" type="date" className="form-control" value={divRecordDate} onChange={(e) => setDivRecordDate(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerDistributableProfitLabel}</span>
-                      <input name="divProfit" className="form-control" value={divProfit} onChange={(e) => setDivProfit(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerDividendRatePctLabel}</span>
-                      <input name="divRatePct" className="form-control" value={divRatePct} onChange={(e) => setDivRatePct(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerStatutoryCapPctLabel}</span>
-                      <input name="divCapPct" className="form-control" value={divCapPct} onChange={(e) => setDivCapPct(e.target.value)} />
-                    </label>
-                    <label className="workspace-field">
-                      <span>{copy.customerShareNominalValue}</span>
-                      <input name="divFaceValue" className="form-control" value={divFaceValue} onChange={(e) => setDivFaceValue(e.target.value)} />
-                    </label>
-                    <label className="workspace-field workspace-field--full">
-                      <span>{copy.approvalHash}</span>
-                      <input name="divEvidenceHash" className="form-control" value={divEvidenceHash} onChange={(e) => setDivEvidenceHash(e.target.value)} />
-                    </label>
-                  </>
-                )}
               </div>
-              <div className="workspace-subtable">
-                <CustomerPolicyDecisionPanel
-                  key={decisionKind}
-                  copy={copy}
-                  activeBranchId={activeBranchId}
-                  reviewerRole={reviewerRole}
-                  title={copy.customerRecordDecisionBtn}
-                  targetKind={decisionKind}
-                  rules={decisionKind === 'declareDividend' ? ['N12', 'N13'] : ['N02', 'N03']}
-                  buildTarget={() => {
-                    if (decisionKind === 'approveShareTerms') {
-                      return selectedTermsId ? { termsId: selectedTermsId } : null;
-                    }
-                    if (decisionKind === 'shareSubscription') {
-                      return selectedAppId ? { applicationId: selectedAppId, businessDate: decisionDate } : null;
-                    }
-                    if (decisionKind === 'shareAllotment') {
-                      return selectedAppId && resolutionHash.trim()
-                        ? { applicationId: selectedAppId, businessDate: decisionDate, resolutionHash: resolutionHash.trim() }
-                        : null;
-                    }
-                    if (decisionKind === 'transferShares') {
-                      return transferFromId && transferToId && transferKey.trim() && transferShares.trim()
-                        ? {
-                            requestKey: transferKey.trim(),
-                            fromMemberId: transferFromId,
-                            toMemberId: transferToId,
-                            shares: Number(transferShares),
-                            reason: transferReason.trim(),
-                          }
-                        : null;
-                    }
-                    return divFyCode.trim() && divResolutionRef.trim() && divProfit.trim() && divEvidenceHash.trim()
-                      ? {
-                          phase: divPhase,
-                          fyCode: divFyCode.trim(),
-                          resolutionRef: divResolutionRef.trim(),
-                          recordDate: divRecordDate,
-                          businessDate: decisionDate,
-                          distributableProfit: divProfit.trim(),
-                          dividendRatePct: divRatePct.trim(),
-                          statutoryCapPct: divCapPct.trim(),
-                          faceValue: divFaceValue.trim(),
-                          evidenceHash: divEvidenceHash.trim(),
-                        }
-                      : null;
-                  }}
-                  onRecorded={() => router.refresh()}
-                />
-              </div>
+              {selectedTermsId && (
+                <div className="workspace-subtable">
+                  <EmbeddedComplianceSubmitter
+                    copy={copy}
+                    language={language}
+                    activeBranchId={activeBranchId}
+                    reviewerRole={reviewerRole}
+                    targetKind="approveShareTerms"
+                    businessRef={selectedTermsId}
+                    target={{ termsId: selectedTermsId }}
+                    title={copy.customerShareTermsTitle}
+                    onRecorded={() => router.refresh()}
+                  />
+                </div>
+              )}
             </section>
           )}
         </div>

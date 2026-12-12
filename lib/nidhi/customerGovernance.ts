@@ -191,13 +191,15 @@ export async function getNidhiCustomerComplianceData(
   const policyUserIds = Array.from(new Set([
     ...policyVersions.map((p) => p.makerId),
     ...policyVersions.map((p) => p.approval?.checkerId).filter((v): v is string => Boolean(v)),
+    ...statutoryInputs.map((s) => s.makerId),
+    ...statutoryInputs.map((s) => s.checkerId).filter((v): v is string => Boolean(v)),
     ...policyAuditLogs.map((l) => l.userId).filter((v): v is string => Boolean(v)),
   ]));
   const policyUsers = policyUserIds.length > 0 ? await prisma.user.findMany({
     where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: { in: policyUserIds } },
-    select: { id: true, username: true },
+    select: { id: true, name: true, username: true },
   }) : [];
-  const policyUserMap = new Map(policyUsers.map((u) => [u.id, u.username]));
+  const policyUserMap = new Map(policyUsers.map((u) => [u.id, u.name || u.username]));
   const shareTermsByVersion = new Map(shareTermsList.map((s) => [s.policyVersionId, s]));
   const depositLimitsByVersion = new Map(depositLimitsList.map((d) => [d.policyVersionId, d]));
   const parsedDocTemplates = docTemplates.flatMap((row) => {
@@ -301,23 +303,33 @@ export async function getNidhiCustomerComplianceData(
         historicalNote?: boolean;
       }> = [];
       const proposedLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_proposed');
+      const resolvedMaker = policyUserMap.get(p.makerId) ?? null;
       history.push({
         event: 'PROPOSED',
-        actor: policyUserMap.get(p.makerId) ?? p.makerId,
+        actor: resolvedMaker,
         at: p.createdAt.toISOString(),
         branchId: p.makerBranchId,
-        note: proposedLog ? null : 'Recorded from version creation timestamp (audit log predates WP27)',
-        historicalNote: !proposedLog,
+        note: !resolvedMaker
+          ? 'Unknown (legacy record)'
+          : proposedLog
+            ? null
+            : 'Recorded from version creation timestamp (audit log predates WP27)',
+        historicalNote: !proposedLog || !resolvedMaker,
       });
       if (p.approval) {
         const approvedLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_approved');
+        const resolvedChecker = policyUserMap.get(p.approval.checkerId) ?? null;
         history.push({
           event: 'APPROVED',
-          actor: policyUserMap.get(p.approval.checkerId) ?? p.approval.checkerId,
+          actor: resolvedChecker,
           at: p.approval.approvedAt.toISOString(),
           branchId: p.approval.checkerBranchId,
-          note: approvedLog ? null : 'Recorded from approval table (audit log predates WP27)',
-          historicalNote: !approvedLog,
+          note: !resolvedChecker
+            ? 'Unknown (legacy record)'
+            : approvedLog
+              ? null
+              : 'Recorded from approval table (audit log predates WP27)',
+          historicalNote: !approvedLog || !resolvedChecker,
         });
       }
       if (rejectionLog && rejection) {
@@ -410,23 +422,31 @@ export async function getNidhiCustomerComplianceData(
     }),
     policyDecisions,
     policyEvidence,
-    statutoryInputs: statutoryInputs.map((s) => ({
-      id: s.id,
-      asOfDate: s.asOfDate.toISOString().slice(0, 10),
-      sourceDocumentRef: s.sourceDocumentRef,
-      evidenceHash: canReviewStatutoryInputs && !s.approvedAt ? s.evidenceHash : null,
-      effectiveFrom: s.effectiveFrom.toISOString().slice(0, 10),
-      effectiveTo: s.effectiveTo.toISOString().slice(0, 10),
-      paidUpEquityShareCapital: s.paidUpEquityShareCapital.toFixed(2),
-      netOwnedFunds: s.netOwnedFunds.toFixed(2),
-      eligibleUnencumberedReserve: s.eligibleUnencumberedReserve.toFixed(2),
-      approvedReserveReferenceDate: s.approvedReserveReferenceDate.toISOString().slice(0, 10),
-      npaGrossAmount: s.npaGrossAmount.toFixed(2),
-      npaProvisionHeld: s.npaProvisionHeld.toFixed(2),
-      caReviewerId: s.caReviewerId,
-      csReviewerId: s.csReviewerId,
-      approved: Boolean(s.approvedAt),
-    })),
+    statutoryInputs: statutoryInputs.map((s) => {
+      const makerName = policyUserMap.get(s.makerId) ?? null;
+      const checkerName = s.checkerId ? (policyUserMap.get(s.checkerId) ?? null) : null;
+      return {
+        id: s.id,
+        asOfDate: s.asOfDate.toISOString().slice(0, 10),
+        sourceDocumentRef: s.sourceDocumentRef,
+        evidenceHash: canReviewStatutoryInputs && !s.approvedAt ? s.evidenceHash : null,
+        effectiveFrom: s.effectiveFrom.toISOString().slice(0, 10),
+        effectiveTo: s.effectiveTo.toISOString().slice(0, 10),
+        paidUpEquityShareCapital: s.paidUpEquityShareCapital.toFixed(2),
+        netOwnedFunds: s.netOwnedFunds.toFixed(2),
+        eligibleUnencumberedReserve: s.eligibleUnencumberedReserve.toFixed(2),
+        approvedReserveReferenceDate: s.approvedReserveReferenceDate.toISOString().slice(0, 10),
+        npaGrossAmount: s.npaGrossAmount.toFixed(2),
+        npaProvisionHeld: s.npaProvisionHeld.toFixed(2),
+        caReviewerId: s.caReviewerId,
+        csReviewerId: s.csReviewerId,
+        makerName,
+        makerUnknown: !makerName,
+        checkerName,
+        checkerUnknown: Boolean(s.checkerId && !checkerName),
+        approved: Boolean(s.approvedAt),
+      };
+    }),
     snapshot,
     reportCatalogue: NIDHI_REPORT_CATALOGUE.map((report) => ({
       ...report,

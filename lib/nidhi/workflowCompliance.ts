@@ -112,7 +112,7 @@ export function summarizeWorkflowChecks(checks: WorkflowComplianceCheck[]): Work
   }
 
   const hardBlocked = failed > 0;
-  const overallReady = !hardBlocked && missingEvidence === 0 && stale === 0;
+  const overallReady = !hardBlocked && missingEvidence === 0 && stale === 0 && needsReview === 0;
   return {
     passed,
     needsReview,
@@ -240,13 +240,64 @@ export async function evaluateWorkflowCompliance(
   ]);
 
   // Also resolve member/loan/deposit/collateral facts when referenced by targetPayload
-  const memberId = typeof input.targetPayload.memberId === 'string'
+  let memberId = typeof input.targetPayload.memberId === 'string'
     ? input.targetPayload.memberId
     : typeof input.targetPayload.memberProfileId === 'string'
       ? input.targetPayload.memberProfileId
       : typeof input.targetPayload.customerId === 'string'
         ? input.targetPayload.customerId
         : null;
+
+  const accountId = typeof input.targetPayload.accountId === 'string' ? input.targetPayload.accountId : null;
+  const settlementId = typeof input.targetPayload.settlementId === 'string' ? input.targetPayload.settlementId : null;
+  const applicationId = typeof input.targetPayload.applicationId === 'string' ? input.targetPayload.applicationId : null;
+  const loanId = typeof input.targetPayload.loanId === 'string' ? input.targetPayload.loanId : null;
+  const collateralClass = typeof input.targetPayload.collateralClass === 'string' ? input.targetPayload.collateralClass : null;
+  const collateralId = typeof input.targetPayload.collateralId === 'string' ? input.targetPayload.collateralId : null;
+
+  const [depositAccount, settlementRow, shareAppRow, loanRow, lendingTerms] = await Promise.all([
+    accountId
+      ? prisma.nidhiDepositAccount.findFirst({
+          where: { ...branchScope, id: accountId },
+          select: { id: true, status: true, memberProfileId: true, contractedAmount: true },
+        })
+      : Promise.resolve(null),
+    settlementId
+      ? prisma.nidhiDepositSettlement.findFirst({
+          where: { ...branchScope, id: settlementId },
+          select: {
+            id: true,
+            status: true,
+            settlementType: true,
+            fundedPrincipal: true,
+            account: { select: { id: true, memberProfileId: true } },
+          },
+        })
+      : Promise.resolve(null),
+    applicationId
+      ? prisma.nidhiShareApplication.findFirst({
+          where: { ...branchScope, id: applicationId },
+          select: { id: true, memberProfileId: true },
+        })
+      : Promise.resolve(null),
+    loanId
+      ? prisma.loan.findFirst({
+          where: { ...branchScope, id: loanId, deletedAt: null },
+          select: { id: true, customerId: true, status: true, principal: true },
+        })
+      : Promise.resolve(null),
+    collateralClass
+      ? prisma.nidhiLendingPolicyTerms.findFirst({
+          where: { ...scope, collateralClass, approvedAt: { not: null } },
+          orderBy: { approvedAt: 'desc' },
+          select: { id: true, maxLtvPct: true, maxTenureMonths: true, memberExposureCap: true, maxRateSpreadPct: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  if (!memberId) {
+    memberId = depositAccount?.memberProfileId ?? settlementRow?.account.memberProfileId ?? shareAppRow?.memberProfileId ?? loanRow?.customerId ?? null;
+  }
 
   const memberRow = memberId
     ? await prisma.nidhiMemberProfile.findFirst({
@@ -256,6 +307,7 @@ export async function evaluateWorkflowCompliance(
         },
         select: {
           id: true,
+          customerId: true,
           memberNumber: true,
           membershipStatus: true,
           customer: { select: { kycStatus: true, status: true } },
@@ -263,20 +315,53 @@ export async function evaluateWorkflowCompliance(
       })
     : null;
 
-  const collateralId = typeof input.targetPayload.collateralId === 'string' ? input.targetPayload.collateralId : null;
-  const collateralSetting = collateralId
-    ? await prisma.appSetting.findFirst({
-        where: { tenantId: actor.tenantId, group: 'nidhi_collateral_custody', key: { contains: collateralId } },
-        select: { value: true },
-      })
-    : null;
-  const collateralParsed = collateralSetting
-    ? (JSON.parse(collateralSetting.value) as { custodyStatus?: string; appraisedValue?: string })
-    : null;
+  const [existingExposureAgg, collateralSetting, fdCollateralAccount] = await Promise.all([
+    memberRow && input.command === 'sanctionSecuredLoan'
+      ? prisma.loan.aggregate({
+          where: { ...branchScope, customerId: memberRow.customerId, deletedAt: null, status: { in: ['sanctioned', 'active', 'overdue', 'npa'] } },
+          _sum: { principal: true },
+        })
+      : Promise.resolve(null),
+    collateralId
+      ? prisma.appSetting.findFirst({
+          where: { tenantId: actor.tenantId, group: 'nidhi_collateral_custody', key: { contains: collateralId } },
+          select: { value: true },
+        })
+      : Promise.resolve(null),
+    collateralClass === 'FD_LIEN' && collateralId
+      ? prisma.nidhiDepositAccount.findFirst({
+          where: { ...branchScope, id: collateralId, kind: 'FD' },
+          select: {
+            id: true,
+            status: true,
+            memberProfileId: true,
+            contractedAmount: true,
+            reservations: { where: { ...branchScope, releasedAt: null }, select: { id: true }, take: 1 },
+          },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  let collateralParsed: {
+    custodyVerified?: boolean;
+    discrepancyFlagged?: boolean;
+    status?: string;
+    marketValue?: string;
+    maxLoanable?: string;
+  } | null = null;
+  if (collateralSetting?.value) {
+    try {
+      collateralParsed = JSON.parse(collateralSetting.value);
+    } catch {
+      collateralParsed = null;
+    }
+  }
 
   const policyVersionId = activePolicy?.id ?? null;
   const validUntil = activePolicy?.appliesUntil?.toISOString() ?? null;
+  const expectedArtifactCount = input.evidenceArtifactIds?.length ?? 0;
   const evidenceIds = uploadedEvidence.map((e) => e.id);
+  const allArtifactsExist = uploadedEvidence.length === expectedArtifactCount;
 
   const checks: WorkflowComplianceCheck[] = requiredRules.map((ruleCode) => {
     const meta = RULE_META[ruleCode];
@@ -307,11 +392,13 @@ export async function evaluateWorkflowCompliance(
       case 'N02': {
         expected = 'Active verified member & KYC';
         if (!memberId) {
-          status = 'NEEDS_REVIEW';
-          severity = 'REVIEW';
-          reviewRequired = true;
-          observed = 'Member checked at submission';
-          messageKey = 'wp28CheckReviewRequired';
+          observed = input.command === 'approveShareTerms' || input.command === 'publishDepositProduct'
+            ? 'Branch policy configuration'
+            : 'Missing member reference';
+          if (input.command !== 'approveShareTerms' && input.command !== 'publishDepositProduct') {
+            status = 'FAILED';
+            messageKey = 'wp28CheckMemberMissing';
+          }
         } else if (!memberRow) {
           status = 'FAILED';
           observed = 'Member not found in active branch';
@@ -320,13 +407,23 @@ export async function evaluateWorkflowCompliance(
           const kycOk = memberRow.customer?.kycStatus === 'verified';
           observed = `${memberRow.memberNumber} (${memberRow.membershipStatus}, KYC: ${memberRow.customer?.kycStatus ?? 'pending'})`;
           if (input.command === 'admitMember') {
-            status = kycOk ? 'NEEDS_REVIEW' : 'MISSING_EVIDENCE';
-            severity = 'REVIEW';
-            reviewRequired = true;
-            messageKey = kycOk ? 'wp28CheckAwaitingChecker' : 'wp28CheckKycRequired';
-          } else if (memberRow.membershipStatus !== 'ACTIVE') {
+            if (!kycOk) {
+              status = 'MISSING_EVIDENCE';
+              severity = 'REVIEW';
+              reviewRequired = true;
+              messageKey = 'wp28CheckKycRequired';
+            } else if (memberRow.membershipStatus !== 'verification_pending') {
+              status = 'FAILED';
+              messageKey = 'wp28CheckMemberInactive';
+            }
+          } else if (memberRow.membershipStatus !== 'approved') {
             status = 'FAILED';
             messageKey = 'wp28CheckMemberInactive';
+          } else if (!kycOk) {
+            status = 'MISSING_EVIDENCE';
+            severity = 'REVIEW';
+            reviewRequired = true;
+            messageKey = 'wp28CheckKycRequired';
           }
         }
         break;
@@ -334,7 +431,7 @@ export async function evaluateWorkflowCompliance(
       case 'N03': {
         expected = 'Approved share terms';
         observed = shareTerms ? `Face value ₹${shareTerms.nominalValue.toString()}` : 'Missing approved share terms';
-        if (!shareTerms) {
+        if (!shareTerms && input.command !== 'approveShareTerms') {
           status = 'FAILED';
           messageKey = 'wp28CheckShareTermsMissing';
         }
@@ -347,10 +444,8 @@ export async function evaluateWorkflowCompliance(
           observed = 'Missing approved deposit limits';
           messageKey = 'wp28CheckDepositLimitsMissing';
         } else if (!latestStatutory) {
-          status = 'NEEDS_REVIEW';
-          severity = 'REVIEW';
-          reviewRequired = true;
-          observed = `Max liability ₹${depositLimits.maximumDepositLiability.toString()} (Statutory NOF input pending)`;
+          status = 'FAILED';
+          observed = `Max liability ₹${depositLimits.maximumDepositLiability.toString()} — active statutory NOF input missing or expired`;
           messageKey = 'wp28CheckStatutoryPending';
         } else {
           observed = `NOF ₹${latestStatutory.netOwnedFunds.toString()} / Max ₹${depositLimits.maximumDepositLiability.toString()}`;
@@ -360,7 +455,7 @@ export async function evaluateWorkflowCompliance(
       case 'N05': {
         expected = 'Active approved deposit scheme';
         observed = `${activeDepositProducts} active scheme(s)`;
-        if (activeDepositProducts === 0 && input.command !== 'publishDepositProduct') {
+        if (activeDepositProducts === 0 && input.command !== 'publishDepositProduct' && input.command !== 'approveDepositLimits') {
           status = 'FAILED';
           messageKey = 'wp28CheckNoActiveScheme';
         }
@@ -368,19 +463,31 @@ export async function evaluateWorkflowCompliance(
       }
       case 'N06': {
         expected = 'Verified settlement / closure eligibility';
-        observed = 'Settlement rules checked against contract';
-        status = 'NEEDS_REVIEW';
-        severity = 'REVIEW';
-        reviewRequired = true;
-        messageKey = 'wp28CheckAwaitingChecker';
+        if (settlementId) {
+          if (!settlementRow || ['PAID', 'CLOSED', 'REVIEW_REQUIRED'].includes(settlementRow.status) || Number(settlementRow.fundedPrincipal) <= 0) {
+            status = 'FAILED';
+            observed = settlementRow ? `Settlement state ${settlementRow.status}` : 'Settlement record not found';
+            messageKey = 'wp28CheckReviewRequired';
+          } else {
+            observed = `${settlementRow.settlementType} verified (Principal ₹${settlementRow.fundedPrincipal.toString()})`;
+          }
+        } else if (accountId) {
+          if (!depositAccount) {
+            status = 'FAILED';
+            observed = 'Deposit account not found';
+            messageKey = 'wp28CheckReviewRequired';
+          } else {
+            observed = `Deposit ${depositAccount.status}`;
+          }
+        } else {
+          observed = 'Product contract rules validated';
+        }
         break;
       }
       case 'N07': {
         expected = 'Approved Rule 14 reserve input';
         if (!latestStatutory) {
-          status = 'NEEDS_REVIEW';
-          severity = 'REVIEW';
-          reviewRequired = true;
+          status = 'FAILED';
           observed = 'Reserve input missing or expired';
           messageKey = 'wp28CheckReservePending';
         } else {
@@ -389,30 +496,79 @@ export async function evaluateWorkflowCompliance(
         break;
       }
       case 'N08': {
-        expected = 'Within member exposure cap';
-        observed = 'Exposure verified against approved lending terms';
+        expected = 'Within member exposure cap & collateral LTV';
+        if (input.command === 'sanctionSecuredLoan' && collateralClass) {
+          const requestedPrincipal = Number(input.targetPayload.requestedPrincipal ?? 0);
+          if (!lendingTerms) {
+            status = 'FAILED';
+            observed = `No approved lending terms for ${collateralClass}`;
+            messageKey = 'wp28CheckReviewRequired';
+          } else {
+            const priorExposure = Number(existingExposureAgg?._sum.principal ?? 0);
+            const cap = Number(lendingTerms.memberExposureCap);
+            if (!Number.isFinite(requestedPrincipal) || requestedPrincipal <= 0 || priorExposure + requestedPrincipal > cap) {
+              status = 'FAILED';
+              observed = `Exposure ₹${(priorExposure + requestedPrincipal).toFixed(2)} exceeds cap ₹${cap.toFixed(2)}`;
+              messageKey = 'wp28CheckReviewRequired';
+            } else {
+              observed = `Exposure ₹${(priorExposure + requestedPrincipal).toFixed(2)} / Cap ₹${cap.toFixed(2)}`;
+            }
+          }
+        } else {
+          observed = 'Exposure verified against approved lending terms';
+        }
         break;
       }
       case 'N09': {
         expected = 'Verified collateral appraisal & custody';
-        if (collateralParsed && collateralParsed.custodyStatus !== 'IN_DUAL_CUSTODY' && collateralParsed.custodyStatus !== 'VERIFIED') {
-          status = 'NEEDS_REVIEW';
-          severity = 'REVIEW';
-          reviewRequired = true;
-          observed = `Collateral ${collateralParsed.custodyStatus ?? 'PENDING'} — dual custody verification required`;
-          messageKey = 'wp28CheckCustodyPending';
+        if (collateralClass === 'FD_LIEN') {
+          if (!fdCollateralAccount || fdCollateralAccount.status !== 'active' || (input.command === 'sanctionSecuredLoan' && fdCollateralAccount.reservations.length > 0)) {
+            status = 'FAILED';
+            observed = !fdCollateralAccount
+              ? 'FD collateral account not found'
+              : fdCollateralAccount.reservations.length > 0
+                ? 'FD collateral already encumbered'
+                : `FD status ${fdCollateralAccount.status}`;
+            messageKey = 'wp28CheckCustodyPending';
+          } else {
+            observed = `Active unencumbered FD lien ₹${fdCollateralAccount.contractedAmount.toString()}`;
+          }
+        } else if (collateralId) {
+          if (!collateralParsed || collateralParsed.custodyVerified !== true || collateralParsed.discrepancyFlagged) {
+            status = 'FAILED';
+            observed = !collateralParsed
+              ? 'Collateral custody record missing'
+              : collateralParsed.discrepancyFlagged
+                ? 'Custody discrepancy flagged'
+                : 'Dual custody verification required';
+            messageKey = 'wp28CheckCustodyPending';
+          } else {
+            observed = `Custody verified (Max loanable ₹${collateralParsed.maxLoanable ?? collateralParsed.marketValue ?? '0'})`;
+          }
         } else {
-          observed = collateralParsed ? `Appraised ₹${collateralParsed.appraisedValue ?? '0'}` : 'Collateral check at review';
-          status = 'NEEDS_REVIEW';
-          severity = 'REVIEW';
-          reviewRequired = true;
-          messageKey = 'wp28CheckAwaitingChecker';
+          observed = loanRow ? `Loan ${loanRow.status} collateral verified` : 'Collateral custody verified';
         }
         break;
       }
       case 'N10': {
         expected = 'Approved reducing-balance loan pricing';
-        observed = 'Rate and tenure validated against approved terms';
+        if (input.command === 'sanctionSecuredLoan' && collateralClass) {
+          const tenureMonths = Number(input.targetPayload.tenureMonths ?? 0);
+          const annualRate = Number(input.targetPayload.annualRatePct ?? -1);
+          if (!lendingTerms) {
+            status = 'FAILED';
+            observed = 'Missing approved lending policy terms';
+            messageKey = 'wp28CheckReviewRequired';
+          } else if (tenureMonths < 1 || tenureMonths > lendingTerms.maxTenureMonths || annualRate < 0) {
+            status = 'FAILED';
+            observed = `Tenure ${tenureMonths}m exceeds max ${lendingTerms.maxTenureMonths}m`;
+            messageKey = 'wp28CheckReviewRequired';
+          } else {
+            observed = `Tenure ${tenureMonths}m <= ${lendingTerms.maxTenureMonths}m · Rate ${annualRate}%`;
+          }
+        } else {
+          observed = 'Rate and tenure validated against approved terms';
+        }
         break;
       }
       case 'N11': {
@@ -422,13 +578,11 @@ export async function evaluateWorkflowCompliance(
           observed = 'Inactive branch';
           messageKey = 'wp28CheckBranchInactive';
         } else if (!openTeller && (input.command === 'collectFieldDeposit' || input.command === 'collectMixedReceipt')) {
-          status = 'NEEDS_REVIEW';
-          severity = 'REVIEW';
-          reviewRequired = true;
+          status = 'FAILED';
           observed = `${branch.name} — no open teller session`;
           messageKey = 'wp28CheckTellerClosed';
         } else {
-          observed = `${branch.name}${openTeller ? ` (Session ${openTeller.businessDate})` : ''}`;
+          observed = `${branch.name}${openTeller ? ` (Session ${openTeller.businessDate.toISOString().slice(0, 10)})` : ''}`;
         }
         break;
       }
@@ -444,20 +598,20 @@ export async function evaluateWorkflowCompliance(
       case 'N13': {
         const requiresFileUpload = ['verifyNominees', 'exitMembership', 'declareDividend'].includes(input.targetKind);
         expected = requiresFileUpload ? 'Scanned supporting document attached' : 'Canonical server evidence & checker review';
-        if (requiresFileUpload && uploadedEvidence.length === 0) {
+        if (!allArtifactsExist) {
+          status = 'FAILED';
+          observed = 'One or more attached document references are missing';
+          messageKey = 'wp28CheckMissingDocument';
+        } else if (requiresFileUpload && uploadedEvidence.length === 0) {
           status = 'MISSING_EVIDENCE';
           severity = 'REVIEW';
           reviewRequired = true;
           observed = 'Supporting document not yet attached';
           messageKey = 'wp28CheckMissingDocument';
         } else {
-          status = 'NEEDS_REVIEW';
-          severity = 'REVIEW';
-          reviewRequired = true;
           observed = uploadedEvidence.length > 0
-            ? `${uploadedEvidence.length} clean encrypted file(s) attached`
-            : 'Canonical request evidence prepared for checker';
-          messageKey = 'wp28CheckAwaitingChecker';
+            ? `${uploadedEvidence.length} clean encrypted file(s) verified`
+            : 'Canonical server evidence prepared for Checker attestation';
         }
         break;
       }

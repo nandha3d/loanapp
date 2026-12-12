@@ -67,7 +67,7 @@ import {
 } from '@/lib/nidhi/deposits/settlement';
 import { deceasedClaimSpecialRuleSchema } from '@/lib/nidhi/membership/shareClaimsRules';
 import { depositKind, depositMonths, depositRate, depositTerms } from '@/lib/nidhi/deposits/terms';
-import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 
 const commandSchema = z.discriminatedUnion('command', [
@@ -150,10 +150,11 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('executeAccrualCorrection'),
     input: accrualCorrectionInputSchema,
     expectedQuoteHash: nidhiEvidenceHash,
-    correctionDecisionId: nidhiReference,
+    correctionDecisionId: nidhiReference.optional(),
     receiptDecisionId: nidhiReference.optional(),
     reversalDecisionId: nidhiReference.optional(),
     adjustmentDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('quoteSettlement'),
@@ -175,8 +176,9 @@ const commandSchema = z.discriminatedUnion('command', [
     settlementId: nidhiReference,
     expectedQuoteHash: nidhiEvidenceHash,
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
-    approvalDecisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    approvalDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     unclaimed: z.boolean().optional(),
     unclaimedDecisionId: nidhiReference.optional(),
   }).strict(),
@@ -184,17 +186,20 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('settleMaturityPayout'),
     settlementId: nidhiReference,
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
   }).strict(),
   z.object({
     command: z.literal('settleUnclaimedMaturity'),
     settlementId: nidhiReference,
     businessDate: z.iso.date(),
-    decisionId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
-    claimantEvidenceHash: nidhiEvidenceHash,
-    claimantDecisionId: nidhiReference,
+    claimantEvidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+    claimantDecisionId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('renewDeposit'),
@@ -203,10 +208,12 @@ const commandSchema = z.discriminatedUnion('command', [
     businessDate: z.iso.date(),
     newProductCode: nidhiReference,
     tenureMonths: depositMonths,
-    newEvidenceHash: nidhiEvidenceHash,
-    liabilityDecisionId: nidhiReference,
-    approvalDecisionId: nidhiReference,
-    renewalDecisionId: nidhiReference,
+    newEvidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+    liabilityDecisionId: nidhiReference.optional(),
+    approvalDecisionId: nidhiReference.optional(),
+    renewalDecisionId: nidhiReference.optional(),
+    workflowRequestId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('listMaturities'),
@@ -240,7 +247,8 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('proposeLoanSchemeRetirement'),
     schemeId: nidhiReference,
     reason: z.string().trim().min(3).max(255),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveLoanSchemeRetirement'),
@@ -395,6 +403,12 @@ export async function POST(request: Request) {
         subjectRef: input.limitsId,
       });
       const record = await approveNidhiDepositLimits(actor, input.limitsId, decisionId);
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'approveDepositLimits',
+        subjectRef: input.limitsId,
+      });
       return withNoStore(ok({ id: record.id, approvedAt: record.approvedAt }));
     }
     if (input.command === 'proposeDepositLimits') {
@@ -409,6 +423,12 @@ export async function POST(request: Request) {
         subjectRef: input.versionId,
       });
       const record = await approveNidhiDepositProduct(actor, input.versionId, decisionId);
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'publishDepositProduct',
+        subjectRef: input.versionId,
+      });
       return withNoStore(ok({ id: record.id, versionCode: record.versionCode, approvedAt: record.approvedAt }));
     }
     if (input.command === 'proposeDepositProduct') {
@@ -477,6 +497,12 @@ export async function POST(request: Request) {
         subjectRef: input.accountId,
       });
       const approved = await approveNidhiDepositAccount(actor, input.accountId, decisionId);
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'openDeposit',
+        subjectRef: input.accountId,
+      });
       return withNoStore(ok({ id: approved.id, status: approved.status }));
     }
     if (input.command === 'fundFixedDeposit') {
@@ -487,6 +513,13 @@ export async function POST(request: Request) {
         subjectRef: input.accountId,
       });
       const contribution = await fundNidhiFixedDeposit(actor, matrix, input.accountId, decisionId, input.settlementLineId);
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'fundFixedDeposit',
+        subjectRef: input.accountId,
+        financialEventId: contribution.eventId,
+      });
       return withNoStore(ok({ id: contribution.id, eventId: contribution.eventId }));
     }
     if (input.command === 'quoteRdReceipt') {
@@ -504,6 +537,13 @@ export async function POST(request: Request) {
         subjectRef: rest.accountId,
       });
       const contribution = await postNidhiRecurringReceipt(actor, matrix, { ...rest, mode: 'BRANCH_CASH' }, decisionId);
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'postRdReceipt',
+        subjectRef: rest.accountId,
+        financialEventId: contribution.eventId,
+      });
       return withNoStore(ok({ id: contribution.id, eventId: contribution.eventId }));
     }
     if (input.command === 'reverseDepositContribution') {
@@ -511,7 +551,7 @@ export async function POST(request: Request) {
         decisionId: input.decisionId,
         workflowRequestId: input.workflowRequestId,
         operationKind: 'reverseEvent',
-        subjectRef: input.originalEventId,
+        expectedTarget: { originalEventId: input.originalEventId },
       });
       const reversed = await runNidhiLedgerTransaction((tx) =>
         reverseNidhiSandboxEventInTx(tx, actor, {
@@ -522,19 +562,38 @@ export async function POST(request: Request) {
           originalId: input.originalEventId,
         }),
       );
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'reverseEvent',
+        subjectRef: input.originalEventId,
+        financialEventId: reversed.event.id,
+      });
       return withNoStore(ok({ eventId: reversed.event.id, replayed: reversed.replayed }));
     }
     if (input.command === 'quoteAccrualCorrection') {
       return withNoStore(ok(await quoteNidhiAccrualCorrection(actor, input.input)));
     }
     if (input.command === 'executeAccrualCorrection') {
-      const { input: corrInput, ...decisions } = input;
+      const { input: corrInput, workflowRequestId, ...decisions } = input;
+      const correctionDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: decisions.correctionDecisionId,
+        workflowRequestId,
+        operationKind: 'accrualCorrection',
+        subjectRef: corrInput.accountId,
+      });
       const res = await executeNidhiAccrualCorrection(actor, matrix, corrInput, {
         expectedQuoteHash: decisions.expectedQuoteHash,
-        correctionDecisionId: decisions.correctionDecisionId,
+        correctionDecisionId,
         receiptDecisionId: decisions.receiptDecisionId,
         reversalDecisionId: decisions.reversalDecisionId,
         adjustmentDecisionId: decisions.adjustmentDecisionId,
+      });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: correctionDecisionId,
+        operationKind: 'accrualCorrection',
+        subjectRef: corrInput.accountId,
       });
       return withNoStore(ok({ id: res.correction.id, status: res.correction.status, replayed: res.replayed }));
     }
@@ -551,21 +610,94 @@ export async function POST(request: Request) {
       }));
     }
     if (input.command === 'executeSettlement') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, decisionId: rawDecisionId, approvalDecisionId: rawApprovalDecisionId, unclaimedDecisionId: rawUnclaimedDecisionId, ...rest } = input;
       void _cmd;
-      const res = await executeNidhiSettlement(actor, matrix, rest);
+      const settlementRow = await prisma.nidhiDepositSettlement.findFirstOrThrow({
+        where: { id: rest.settlementId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+        select: { accountId: true },
+      });
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'approveSettlement',
+        subjectRef: settlementRow.accountId,
+        expectedTarget: { settlementId: rest.settlementId },
+      });
+      const approvalDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawApprovalDecisionId,
+        operationKind: 'settlementLiability',
+        subjectRef: settlementRow.accountId,
+      });
+      const unclaimedDecisionId = rest.unclaimed
+        ? await resolveDecisionIdForOperation(actor, {
+            decisionId: rawUnclaimedDecisionId,
+            operationKind: 'settlementLiability',
+            subjectRef: settlementRow.accountId,
+          })
+        : rawUnclaimedDecisionId;
+      const res = await executeNidhiSettlement(actor, matrix, {
+        ...rest,
+        decisionId,
+        approvalDecisionId,
+        ...(unclaimedDecisionId ? { unclaimedDecisionId } : {}),
+      });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'approveSettlement',
+        subjectRef: rest.settlementId,
+      });
       return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
     }
     if (input.command === 'settleMaturityPayout') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, decisionId: rawDecisionId, ...rest } = input;
       void _cmd;
-      const res = await settleNidhiMaturityPayout(actor, matrix, rest);
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'maturityPayout',
+        expectedTarget: { settlementId: rest.settlementId },
+      });
+      const res = await settleNidhiMaturityPayout(actor, matrix, { ...rest, decisionId });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'maturityPayout',
+        subjectRef: rest.settlementId,
+      });
       return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
     }
     if (input.command === 'settleUnclaimedMaturity') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, workflowRequestId, evidenceArtifactId, claimantEvidenceHash: rawClaimantHash, decisionId: rawDecisionId, claimantDecisionId: rawClaimantDecisionId, ...rest } = input;
       void _cmd;
-      const res = await settleNidhiUnclaimedMaturity(actor, matrix, rest);
+      const claimantEvidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: rawClaimantHash,
+        evidenceArtifactId,
+        fallbackPayload: rest,
+      });
+      const decisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawDecisionId,
+        workflowRequestId,
+        operationKind: 'maturityPayout',
+        expectedTarget: { settlementId: rest.settlementId },
+      });
+      const claimantDecisionId = await resolveDecisionIdForOperation(actor, {
+        decisionId: rawClaimantDecisionId,
+        operationKind: 'unclaimedClaim',
+        expectedTarget: { settlementId: rest.settlementId },
+      });
+      const res = await settleNidhiUnclaimedMaturity(actor, matrix, {
+        ...rest,
+        decisionId,
+        claimantDecisionId,
+        claimantEvidenceHash,
+      });
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'maturityPayout',
+        subjectRef: rest.settlementId,
+      });
       return withNoStore(ok({ id: res.settlement.id, status: res.settlement.status, replayed: res.replayed }));
     }
     if (input.command === 'proposeDepositProductRetirement') {
@@ -584,9 +716,10 @@ export async function POST(request: Request) {
       return withNoStore(ok(await approveNidhiLoanScheme(actor, input.approvalId)));
     }
     if (input.command === 'proposeLoanSchemeRetirement') {
-      const { command: _cmd, ...rest } = input;
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
-      return withNoStore(ok(await proposeLoanSchemeRetirement(actor, rest)));
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      return withNoStore(ok(await proposeLoanSchemeRetirement(actor, { ...rest, evidenceHash })));
     }
     if (input.command === 'approveLoanSchemeRetirement') {
       return withNoStore(ok(await approveLoanSchemeRetirement(actor, input.approvalId)));
@@ -648,9 +781,47 @@ export async function POST(request: Request) {
       const { command: _cmd, ...rest } = input;
       return withNoStore(ok(await freezeOrCloseSavingsAccount(actor, rest)));
     }
-    const { command: _cmd, ...renewRest } = input;
+    const { command: _cmd, workflowRequestId, evidenceArtifactId, newEvidenceHash: rawNewHash, approvalDecisionId: rawApprovalDec, liabilityDecisionId: rawLiabDec, renewalDecisionId: rawRenewDec, ...renewRest } = input;
     void _cmd;
-    const renewed = await executeNidhiDepositRenewal(actor, matrix, renewRest);
+    const settlementRow = await prisma.nidhiDepositSettlement.findFirstOrThrow({
+      where: { id: renewRest.settlementId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+      select: { accountId: true },
+    });
+    const newEvidenceHash = await resolveServerEvidenceHash(actor, {
+      evidenceHash: rawNewHash,
+      evidenceArtifactId,
+      fallbackPayload: renewRest,
+    });
+    const approvalDecisionId = await resolveDecisionIdForOperation(actor, {
+      decisionId: rawApprovalDec,
+      workflowRequestId,
+      operationKind: 'approveSettlement',
+      subjectRef: settlementRow.accountId,
+      expectedTarget: { settlementId: renewRest.settlementId },
+    });
+    const liabilityDecisionId = await resolveDecisionIdForOperation(actor, {
+      decisionId: rawLiabDec,
+      operationKind: 'settlementLiability',
+      subjectRef: settlementRow.accountId,
+    });
+    const renewalDecisionId = await resolveDecisionIdForOperation(actor, {
+      decisionId: rawRenewDec,
+      operationKind: 'settlementLiability',
+      subjectRef: settlementRow.accountId,
+    });
+    const renewed = await executeNidhiDepositRenewal(actor, matrix, {
+      ...renewRest,
+      newEvidenceHash,
+      approvalDecisionId,
+      liabilityDecisionId,
+      renewalDecisionId,
+    });
+    await markWorkflowExecuted(actor, {
+      requestId: workflowRequestId,
+      policyDecisionId: approvalDecisionId,
+      operationKind: 'approveSettlement',
+      subjectRef: renewRest.settlementId,
+    });
     return withNoStore(ok({
       settlementId: renewed.settlement.id,
       renewedAccountId: renewed.renewedAccountId,

@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerBankGovernancePanel from '@/components/nidhi/CustomerBankGovernancePanel';
-import CustomerPolicyDecisionPanel from '@/components/nidhi/CustomerPolicyDecisionPanel';
+import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { BankReconCloseRecord, RegisteredBankAccount } from '@/lib/nidhi/banking/bankGovernance';
 import {
   InlineNotice,
@@ -215,7 +215,6 @@ export default function CustomerAccountingClient({
   const [dAttemptId, setDAttemptId] = useState(allAttempts[0]?.id ?? '');
   const [dDate, setDDate] = useState(businessDate);
   const [dOutcomeResult, setDOutcomeResult] = useState<'UNKNOWN' | 'FAILED' | ''>('');
-  const [dEvidenceHash, setDEvidenceHash] = useState('');
   const [dEventId, setDEventId] = useState(allAttempts.find((a) => a.financialEventId)?.financialEventId ?? '');
   const [dSourceRef, setDSourceRef] = useState('payout-ret-01');
 
@@ -401,21 +400,21 @@ export default function CustomerAccountingClient({
       {activeTab === 'payouts' && isMaker && (
         <section className="card workspace-panel" aria-labelledby="customer-finance-policy-decision-title">
           <div className="card-header">
-            <h2 id="customer-finance-policy-decision-title">{copy.customerPolicyDecisionSection}</h2>
+            <h2 id="customer-finance-policy-decision-title">{copy.wp28SubmitForReviewBtn}</h2>
           </div>
           <div className="workspace-form-grid">
             <label className="workspace-field">
-              <span>{copy.customerCommandLabel}</span>
+              <span>{copy.customerPhaseLabel}</span>
               <select
                 name="financeDecisionKind"
                 className="form-control"
                 value={decisionKind}
                 onChange={(e) => setDecisionKind(e.target.value as FinanceDecisionKind)}
               >
-                <option value="approvePayoutBatch">approvePayoutBatch</option>
-                <option value="confirmPayoutAttempt">confirmPayoutAttempt</option>
-                <option value="recordPayoutOutcome">recordPayoutOutcome</option>
-                <option value="reverseEvent">reverseEvent</option>
+                <option value="approvePayoutBatch">{copy.payouts}</option>
+                <option value="confirmPayoutAttempt">{copy.customerConfirmPayoutBtn}</option>
+                <option value="recordPayoutOutcome">{copy.customerRecordPayoutOutcome}</option>
+                <option value="reverseEvent">{copy.customerRecordReturnBtn}</option>
               </select>
             </label>
             <label className="workspace-field">
@@ -446,20 +445,14 @@ export default function CustomerAccountingClient({
               </label>
             )}
             {decisionKind === 'recordPayoutOutcome' && (
-              <>
-                <label className="workspace-field">
-                  <span>{copy.statusLabel}</span>
-                  <select name="dOutcomeResult" className="form-control" value={dOutcomeResult} onChange={(e) => setDOutcomeResult(e.target.value as typeof dOutcomeResult)}>
-                    <option value="">{copy.customerNone}</option>
-                    <option value="UNKNOWN">{copy.customerPayoutOutcomeUnknown}</option>
-                    <option value="FAILED">{copy.customerPayoutOutcomeFailed}</option>
-                  </select>
-                </label>
-                <label className="workspace-field workspace-field--full">
-                  <span>{copy.approvalHash}</span>
-                  <input name="dEvidenceHash" className="form-control" value={dEvidenceHash} onChange={(e) => setDEvidenceHash(e.target.value)} />
-                </label>
-              </>
+              <label className="workspace-field">
+                <span>{copy.statusLabel}</span>
+                <select name="dOutcomeResult" className="form-control" value={dOutcomeResult} onChange={(e) => setDOutcomeResult(e.target.value as typeof dOutcomeResult)}>
+                  <option value="">{copy.customerNone}</option>
+                  <option value="UNKNOWN">{copy.customerPayoutOutcomeUnknown}</option>
+                  <option value="FAILED">{copy.customerPayoutOutcomeFailed}</option>
+                </select>
+              </label>
             )}
             {decisionKind === 'reverseEvent' && (
               <>
@@ -480,19 +473,17 @@ export default function CustomerAccountingClient({
             )}
           </div>
           <div className="workspace-subtable">
-            <CustomerPolicyDecisionPanel
+            <EmbeddedComplianceSubmitter
               key={decisionKind}
               copy={copy}
+              language={language}
               activeBranchId={activeBranchId}
               reviewerRole={reviewerRole}
-              title={copy.customerRecordDecisionBtn}
+              title={copy.wp28SubmitForReviewBtn}
               targetKind={decisionKind}
-              rules={decisionKind !== 'reverseEvent' && (decisionKind === 'approvePayoutBatch'
-                ? data.payoutBatches.find((batch) => batch.id === dBatchId)?.payoutType
-                : allAttempts.find((attempt) => attempt.id === dAttemptId)?.payoutType) === 'DIVIDEND'
-                ? ['N12', 'N13'] : ['N13']}
-              existingObligationRequired
-              buildTarget={() => {
+              evidenceHashField={decisionKind === 'recordPayoutOutcome' ? 'evidenceHash' : undefined}
+              businessRef={decisionKind === 'approvePayoutBatch' ? dBatchId : dAttemptId || dSourceRef}
+              target={(() => {
                 if (decisionKind === 'approvePayoutBatch') {
                   return dBatchId ? { batchId: dBatchId } : null;
                 }
@@ -500,14 +491,14 @@ export default function CustomerAccountingClient({
                   return dAttemptId ? { attemptId: dAttemptId, businessDate: dDate } : null;
                 }
                 if (decisionKind === 'recordPayoutOutcome') {
-                  return dAttemptId && dOutcomeResult && dEvidenceHash.trim()
-                    ? { attemptId: dAttemptId, result: dOutcomeResult, observedOn: dDate, evidenceHash: dEvidenceHash.trim() }
+                  return dAttemptId && dOutcomeResult
+                    ? { attemptId: dAttemptId, result: dOutcomeResult, observedOn: dDate }
                     : null;
                 }
                 return dEventId
                   ? { originalEventId: dEventId, sourceRef: dSourceRef.trim(), sequence: 1, businessDate: dDate }
                   : null;
-              }}
+              })()}
               onRecorded={() => router.refresh()}
             />
           </div>
@@ -587,10 +578,18 @@ export default function CustomerAccountingClient({
                 <>
                   <p className="workspace-muted" role="status">{copy.customerCollectionAmountLabel} · {splitQuote.net}</p>
                   {(['approval', 'ledger'] as const).map((phase) => (
-                    <CustomerPolicyDecisionPanel key={phase} copy={copy} activeBranchId={activeBranchId} reviewerRole={reviewerRole}
+                    <EmbeddedComplianceSubmitter
+                      key={phase}
+                      copy={copy}
+                      language={language}
+                      activeBranchId={activeBranchId}
+                      reviewerRole={reviewerRole}
                       title={phase === 'approval' ? copy.customerSplitApproveTerms : copy.customerSplitApprovePosting}
-                      targetKind="bankSplitSettle" rules={['N13']} existingObligationRequired
-                      buildTarget={() => ({ phase, bankLineId: splitBankLineId, attemptIds: splitAttemptIds })} />
+                      targetKind="bankSplitSettle"
+                      businessRef={splitBankLineId}
+                      target={{ phase, bankLineId: splitBankLineId, attemptIds: splitAttemptIds }}
+                      onRecorded={() => router.refresh()}
+                    />
                   ))}
                 </>
               )}
@@ -617,12 +616,23 @@ export default function CustomerAccountingClient({
                   {splitReturnLines.map((line) => <option key={line.id} value={line.id}>{line.reference} · {line.amount}</option>)}
                 </select>
               </label>
-              <CustomerPolicyDecisionPanel copy={copy} activeBranchId={activeBranchId} reviewerRole={reviewerRole}
-                title={copy.customerRecordReturnBtn} targetKind="reverseEvent" rules={['N13']} existingObligationRequired
-                buildTarget={() => selectedSplitReturn && originalSplit?.splitSettlementEventId ? {
-                  originalEventId: originalSplit.splitSettlementEventId, sourceRef: selectedSplitReturn.reference,
-                  sequence: 1, businessDate: selectedSplitReturn.postingDate, settlementLineId: selectedSplitReturn.id,
-                } : null} />
+              <EmbeddedComplianceSubmitter
+                copy={copy}
+                language={language}
+                activeBranchId={activeBranchId}
+                reviewerRole={reviewerRole}
+                title={copy.customerRecordReturnBtn}
+                targetKind="reverseEvent"
+                businessRef={selectedSplitReturn?.reference}
+                target={selectedSplitReturn && originalSplit?.splitSettlementEventId ? {
+                  originalEventId: originalSplit.splitSettlementEventId,
+                  sourceRef: selectedSplitReturn.reference,
+                  sequence: 1,
+                  businessDate: selectedSplitReturn.postingDate,
+                  settlementLineId: selectedSplitReturn.id,
+                } : null}
+                onRecorded={() => router.refresh()}
+              />
             </div>
           )}
           {isChecker && activeDecisions.flatMap((decision) => {
@@ -672,8 +682,6 @@ export default function CustomerAccountingClient({
                 <input name="appliesFrom" type="date" className="form-control" required /></label>
               <label className="workspace-field"><span>{copy.customerPeriodToLabel}</span>
                 <input name="appliesUntil" type="date" className="form-control" required /></label>
-              <label className="workspace-field"><span>{copy.fileChecksum}</span>
-                <input name="evidenceHash" className="form-control" pattern="[a-fA-F0-9]{64}" required /></label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerEvidenceSubmit}</button>
               </div>
@@ -800,20 +808,14 @@ export default function CustomerAccountingClient({
                               className="workspace-inline-form"
                               onSubmit={(e) => {
                                 e.preventDefault();
-                                const decisionId = String(new FormData(e.currentTarget).get('decisionId') ?? '');
                                 void sendFinanceCommand({
                                   command: 'approvePayoutBatch',
                                   batchId: b.id,
                                   expectedPayloadHash: b.payloadHash,
-                                  decisionId,
                                   ...(b.payoutType === 'DIVIDEND' ? { payoutType: 'DIVIDEND' } : {}),
                                 });
                               }}
                             >
-                              <select name="decisionId" className="form-control" required defaultValue={batchDecisions[0]?.id ?? ''}>
-                                <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                                {batchDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 12)}</option>)}
-                              </select>
                               <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>{copy.approveButton}</button>
                             </form>
                           )}
@@ -879,16 +881,11 @@ export default function CustomerAccountingClient({
                                   command: 'confirmPayoutAttempt',
                                   attemptId: a.id,
                                   businessDate: String(fd.get('businessDate') ?? businessDate),
-                                  decisionId: String(fd.get('decisionId') ?? ''),
                                   settlementLineId: String(fd.get('settlementLineId') ?? ''),
                                 });
                               }}
                             >
                               <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                              <select name="decisionId" className="form-control" required defaultValue="">
-                                <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                                {payoutDecisions.map((d) => <option key={d.id} value={d.id}>{d.id.slice(0, 10)}</option>)}
-                              </select>
                               <select name="settlementLineId" className="form-control" required defaultValue="">
                                 <option value="" disabled>{copy.customerBankLineLabel}</option>
                                 {debitBankLines.map((l) => <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>)}
@@ -896,26 +893,25 @@ export default function CustomerAccountingClient({
                               <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>{copy.customerConfirmPayoutBtn}</button>
                             </form>
                           )}
-                          {isChecker && outcomeDecisions.length > 0 && (
-                            <form className="workspace-inline-form" onSubmit={(event) => {
-                              event.preventDefault();
-                              const id = new FormData(event.currentTarget).get('outcomeDecision');
-                              const decision = outcomeDecisions.find((option) => option.id === id);
-                              if (!decision?.payoutOutcome) return;
-                              void sendFinanceCommand({
-                                command: 'recordPayoutOutcome', attemptId: a.id, decisionId: decision.id,
-                                ...decision.payoutOutcome,
-                              });
-                            }}>
-                              <select name="outcomeDecision" className="form-control" aria-label={copy.customerRecordPayoutOutcome} required defaultValue="">
-                                <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                                {outcomeDecisions.map((decision) => (
-                                  <option key={decision.id} value={decision.id}>
-                                    {decision.payoutOutcome?.observedOn} · {decision.payoutOutcome?.result === 'FAILED'
-                                      ? copy.customerPayoutOutcomeFailed : copy.customerPayoutOutcomeUnknown}
-                                  </option>
-                                ))}
+                          {isChecker && ['EXPORTED', 'UNKNOWN'].includes(a.status) && (
+                            <form
+                              className="workspace-inline-form"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                const fd = new FormData(event.currentTarget);
+                                void sendFinanceCommand({
+                                  command: 'recordPayoutOutcome',
+                                  attemptId: a.id,
+                                  result: String(fd.get('result') ?? 'UNKNOWN'),
+                                  observedOn: String(fd.get('observedOn') ?? businessDate),
+                                });
+                              }}
+                            >
+                              <select name="result" className="form-control" aria-label={copy.customerRecordPayoutOutcome} required defaultValue="UNKNOWN">
+                                <option value="UNKNOWN">{copy.customerPayoutOutcomeUnknown}</option>
+                                <option value="FAILED">{copy.customerPayoutOutcomeFailed}</option>
                               </select>
+                              <input name="observedOn" type="date" className="form-control" defaultValue={businessDate} required />
                               <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !ready}>{copy.customerRecordPayoutOutcome}</button>
                             </form>
                           )}
@@ -929,19 +925,12 @@ export default function CustomerAccountingClient({
                                   command: 'recordPayoutReturn',
                                   attemptId: a.id,
                                   businessDate: String(fd.get('businessDate') ?? businessDate),
-                                  decisionId: String(fd.get('decisionId') ?? ''),
                                   settlementLineId: String(fd.get('settlementLineId') ?? ''),
                                   reason: String(fd.get('reason') ?? 'NEFT return').trim(),
                                 });
                               }}
                             >
                               <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                              <select name="decisionId" className="form-control" required defaultValue="">
-                                <option value="" disabled>{copy.customerDecisionIdLabel}</option>
-                                {activeDecisions.filter((d) => d.command === 'correctFinancialEvent').map((d) => (
-                                  <option key={d.id} value={d.id}>{d.id.slice(0, 10)}</option>
-                                ))}
-                              </select>
                               <select name="settlementLineId" className="form-control" required defaultValue="">
                                 <option value="" disabled>{copy.customerBankLineLabel}</option>
                                 {creditBankLines.map((l) => <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>)}

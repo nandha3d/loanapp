@@ -5,7 +5,7 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerLendingData } from '@/lib/nidhi/customerLending';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
+import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import {
   approveCollateralDisposal,
@@ -104,6 +104,8 @@ const commandSchema = z.discriminatedUnion('command', [
     fundingDecisionId: nidhiReference.optional(),
     ledgerDecisionId: nidhiReference.optional(),
     workflowRequestId: nidhiReference.optional(),
+    fundingWorkflowRequestId: nidhiReference.optional(),
+    ledgerWorkflowRequestId: nidhiReference.optional(),
     settlementLineId: nidhiReference,
   }).strict(),
   z.object({
@@ -138,7 +140,8 @@ const commandSchema = z.discriminatedUnion('command', [
     loanId: nidhiReference,
     reason: z.string().trim().min(5).max(500),
     boardResolutionRef: nidhiUpperRef,
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveWriteOff'),
@@ -152,7 +155,7 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('approveLoanReschedule'),
     approvalId: nidhiReference,
-    expectedHash: nidhiEvidenceHash,
+    expectedHash: nidhiEvidenceHash.optional(),
   }).strict(),
   goldAppraisalSchema.extend({ command: z.literal('intakeGoldCollateral') }).strict(),
   propertyCollateralSchema.extend({
@@ -192,7 +195,8 @@ const commandSchema = z.discriminatedUnion('command', [
     loanId: nidhiReference,
     recipientName: z.string().trim().min(2).max(120),
     recipientIdProof: z.string().trim().min(4).max(80),
-    evidenceHash: nidhiEvidenceHash,
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
     command: z.literal('approveCollateralRelease'),
@@ -375,19 +379,25 @@ export async function POST(request: Request) {
           }),
         { isolationLevel: 'RepeatableRead' },
       );
+      await markWorkflowExecuted(actor, {
+        requestId: workflowRequestId,
+        policyDecisionId: decisionId,
+        operationKind: 'sanctionLoan',
+        subjectRef: rest.loanCode,
+      });
       return withNoStore(ok({ loanId: loan.id, loanCode: loan.loanCode, status: loan.status }));
     }
     if (input.command === 'fundLoan') {
       const { matrix } = buildSandboxLedgerMatrixSummary();
       const fundingDecisionId = await resolveDecisionIdForOperation(actor, {
         decisionId: input.fundingDecisionId,
-        workflowRequestId: input.workflowRequestId,
+        workflowRequestId: input.fundingWorkflowRequestId ?? input.workflowRequestId,
         operationKind: 'fundLoanApproval',
         subjectRef: input.loanId,
       });
       const ledgerDecisionId = await resolveDecisionIdForOperation(actor, {
         decisionId: input.ledgerDecisionId,
-        workflowRequestId: input.workflowRequestId,
+        workflowRequestId: input.ledgerWorkflowRequestId,
         operationKind: 'fundLoanLedger',
         subjectRef: input.loanId,
       });
@@ -404,6 +414,22 @@ export async function POST(request: Request) {
           }),
         { isolationLevel: 'RepeatableRead' },
       );
+      await Promise.all([
+        markWorkflowExecuted(actor, {
+          requestId: input.fundingWorkflowRequestId ?? input.workflowRequestId,
+          policyDecisionId: fundingDecisionId,
+          operationKind: 'fundLoanApproval',
+          subjectRef: input.loanId,
+          financialEventId: funded.event.id,
+        }),
+        markWorkflowExecuted(actor, {
+          requestId: input.ledgerWorkflowRequestId,
+          policyDecisionId: ledgerDecisionId,
+          operationKind: 'fundLoanLedger',
+          subjectRef: input.loanId,
+          financialEventId: funded.event.id,
+        }),
+      ]);
       return withNoStore(ok({
         loanId: funded.loan.id,
         loanCode: funded.loan.loanCode,
@@ -427,6 +453,12 @@ export async function POST(request: Request) {
           }),
         { isolationLevel: 'RepeatableRead' },
       );
+      await markWorkflowExecuted(actor, {
+        requestId: input.workflowRequestId,
+        policyDecisionId: closureDecisionId,
+        operationKind: 'settleLoan',
+        subjectRef: input.loanId,
+      });
       return withNoStore(ok({ loanId: loan.id, status: loan.status, closureType: loan.closureType }));
     }
     if (input.command === 'quoteForeclosure') {
@@ -439,7 +471,10 @@ export async function POST(request: Request) {
       return withNoStore(ok(await generateLoanClosureCertificate(actor, input.loanId)));
     }
     if (input.command === 'proposeWriteOff') {
-      const approval = await proposeLoanWriteOff(actor, input);
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      const approval = await proposeLoanWriteOff(actor, { ...rest, evidenceHash });
       return withNoStore(ok({ approvalId: approval.id, status: approval.status }));
     }
     if (input.command === 'approveWriteOff') {
@@ -452,7 +487,16 @@ export async function POST(request: Request) {
       return withNoStore(ok(await proposeNidhiLoanReschedule(actor, { ...payload, evidenceHash })));
     }
     if (input.command === 'approveLoanReschedule') {
-      const revision = await approveNidhiLoanReschedule(actor, input.approvalId, input.expectedHash);
+      let expectedHash = input.expectedHash;
+      if (!expectedHash) {
+        const approvalRow = await prisma.accountingApproval.findFirst({
+          where: { id: input.approvalId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+          select: { reviewNote: true },
+        });
+        const parsedNote = approvalRow?.reviewNote ? (JSON.parse(approvalRow.reviewNote) as { intentHash?: string }) : {};
+        expectedHash = parsedNote.intentHash ?? '';
+      }
+      const revision = await approveNidhiLoanReschedule(actor, input.approvalId, expectedHash);
       return withNoStore(ok({ loanId: revision.loanId, version: revision.version, revisionId: revision.id }));
     }
     if (input.command === 'intakeGoldCollateral') {
@@ -478,7 +522,10 @@ export async function POST(request: Request) {
       return withNoStore(ok(await revalueCollateral(actor, input)));
     }
     if (input.command === 'proposeCollateralRelease') {
-      const approval = await proposeCollateralRelease(actor, input);
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      const approval = await proposeCollateralRelease(actor, { ...rest, evidenceHash });
       return withNoStore(ok({ approvalId: approval.id, status: approval.status }));
     }
     if (input.command === 'approveCollateralRelease') {

@@ -42,6 +42,8 @@
     "test:ci:nidhi-dev2": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-dev2",
     "test:e2e-nidhi-browser": "tsx --test tests/e2e-business/nidhiBrowserApi.test.ts",
     "test:ci:nidhi-browser": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-browser",
+    "test:e2e-nidhi-wp28": "tsx --test tests/e2e-business/nidhiWp28CorrectiveBrowser.test.ts",
+    "test:ci:nidhi-wp28": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-wp28",
     "test:e2e-nidhi-provisioning": "tsx --test tests/e2e-business/nidhiProvisioning.test.ts",
     "test:ci:nidhi-provisioning": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-provisioning",
     "nidhi:provision-sandbox": "tsx scripts/provision-nidhi-sandbox.ts",
