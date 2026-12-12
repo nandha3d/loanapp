@@ -46,6 +46,7 @@ type DepositsData = Pick<
   approvedMembers: { id: string; memberNumber: string; name: string }[];
   accounts: {
     id: string;
+    fundingReference: string | null;
     accountNumber: string;
     kind: string;
     status: string;
@@ -152,18 +153,22 @@ export default function CustomerDepositsClient({
   businessDate,
   reviewerRole,
   data,
+  initialMember,
+  initialKind,
 }: {
   copy: typeof en.nidhi;
   language: string;
   activeBranchId: string;
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
+  initialMember?: string;
+  initialKind?: 'FD' | 'RD';
   data: DepositsData;
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [activeTab, setActiveTab] = useState<'accounts' | 'maturity' | 'lifecycle' | 'products' | 'accruals'>('accounts');
-  const [openDepositDrawer, setOpenDepositDrawer] = useState(false);
+  const [openDepositDrawer, setOpenDepositDrawer] = useState(Boolean(initialMember));
   const [kindFilter, setKindFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -370,7 +375,7 @@ export default function CustomerDepositsClient({
             <form className="workspace-form-grid" onSubmit={(e) => void runQuote(e)}>
               <label className="workspace-field">
                 <span>{copy.customerDepositProductLabel}</span>
-                <select name="productCode" className="form-control" required defaultValue={data.products[0]?.productCode}>
+                <select name="productCode" className="form-control" required defaultValue={data.products.find((product) => product.kind === initialKind)?.productCode ?? data.products[0]?.productCode}>
                   {data.products.map((p) => (
                     <option key={p.versionId} value={p.productCode}>
                       {p.productCode} ({p.kind} &middot; {p.versionCode})
@@ -420,7 +425,7 @@ export default function CustomerDepositsClient({
               <form className="workspace-form-grid" onSubmit={(e) => void submitApplication(e)}>
                 <label className="workspace-field">
                   <span>{copy.members}</span>
-                  <select name="memberId" className="form-control" required defaultValue="">
+                  <select name="memberId" className="form-control" required defaultValue={initialMember ?? ""}>
                     <option value="" disabled>{copy.customerSelectMemberLabel}</option>
                     {data.approvedMembers.map((m) => (
                       <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
@@ -643,6 +648,8 @@ export default function CustomerDepositsClient({
                 />
               )}
               {selectedAccount.status === 'funding_pending' && selectedAccount.kind === 'FD' && (
+                <>
+                <p>{copy.referenceLabel} · <code>{selectedAccount.fundingReference}</code></p>
                 <EmbeddedComplianceSubmitter
                   copy={copy}
                   language={language}
@@ -656,6 +663,7 @@ export default function CustomerDepositsClient({
                   title={copy.customerFundDepositBtn}
                   onRecorded={() => router.refresh()}
                 />
+                </>
               )}
               {selectedAccount.kind === 'RD' && ['funding_pending', 'active'].includes(selectedAccount.status) && currentRdQuote && (
                 <EmbeddedComplianceSubmitter

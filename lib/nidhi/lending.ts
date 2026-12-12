@@ -1,3 +1,4 @@
+import { requireCurrentOnboardingKyc } from './membership/onboardingPolicy';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { requireNidhiBranchAuthority } from './branchAuthority';
@@ -443,6 +444,7 @@ export async function readNidhiSecuredApplicationEvidence(
     });
     if (!profile) throw new Error('NIDHI_APPROVED_MEMBER_REQUIRED');
     const member = await requireNidhiMember(tx, actor, profile.id);
+    await requireCurrentOnboardingKyc(tx, actor, member.customerId);
     if (input.deposit === undefined) {
       return { memberNumber: member.memberNumber, deposit: null };
     }
@@ -838,6 +840,7 @@ export async function sanctionNidhiSecuredLoanInTx(
     input.collateralClass === 'FD_LIEN' ? [input.collateralId] : [],
   );
   const member = await requireNidhiMember(tx, actor, profile.id);
+  await requireCurrentOnboardingKyc(tx, actor, member.customerId);
 
   const terms = await readApprovedNidhiLendingTermsInTx(
     tx,

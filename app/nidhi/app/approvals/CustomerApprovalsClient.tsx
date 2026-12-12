@@ -85,7 +85,8 @@ type ApprovalsData = {
 };
 
 type UnifiedInboxItem = {
-  source: 'WORKFLOW' | 'APPROVAL_REQUEST';
+  source: 'WORKFLOW' | 'APPROVAL_REQUEST' | 'ONBOARDING';
+  onboardingCaseId?: string;
   id: string;
   operationKind: string;
   operationTitleKey?: string;
@@ -369,7 +370,10 @@ export default function CustomerApprovalsClient({
                 const makerDisplay = req.makerUnknown || !req.makerName ? copy.wp28UnknownLegacyActor : req.makerName;
                 const checkerDisplay = req.checkerUnknown ? copy.wp28UnknownLegacyActor : (req.checkerName ?? copy.customerNone);
                 const wsParams = new URLSearchParams({ branch: activeBranchId, lang: language });
-                if (req.source === 'WORKFLOW') wsParams.set('workflowRequestId', req.id);
+                if (req.onboardingCaseId) {
+                  wsParams.set('view', reviewerRole === 'checker' ? 'review' : 'case');
+                  wsParams.set('caseId', req.onboardingCaseId);
+                } else if (req.source === 'WORKFLOW') wsParams.set('workflowRequestId', req.id);
                 return (
                   <tr key={`${req.source}-${req.id}`}>
                     <td>
@@ -399,7 +403,9 @@ export default function CustomerApprovalsClient({
                     <td>{req.reviewNotes ?? req.returnReason ?? copy.customerNone}</td>
                     <td>
                       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                        {req.source === 'WORKFLOW' && (
+                        {req.onboardingCaseId ? (
+                          <Link href={req.remediationPath + "?" + wsParams.toString()} className="btn btn-secondary btn-sm">{copy.wp28OpenWorkspaceBtn}</Link>
+                        ) : req.source === 'WORKFLOW' && (
                           <>
                             <button
                               type="button"

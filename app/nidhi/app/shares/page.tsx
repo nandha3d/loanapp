@@ -10,9 +10,10 @@ import CustomerSharesClient from './CustomerSharesClient';
 export default async function NidhiCustomerSharesPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences>;
+  searchParams: Promise<CustomerPreferences & { member?: string; kind?: string }>;
 }) {
-  const ctx = await loadCustomerWorkspaceContext(await searchParams);
+  const params = await searchParams;
+  const ctx = await loadCustomerWorkspaceContext(params);
   if (ctx.status === 'denied') {
     return <CustomerDeniedView language={ctx.language} dict={ctx.dict} />;
   }
@@ -20,6 +21,9 @@ export default async function NidhiCustomerSharesPage({
   const { dict, language, workspace, result } = ctx;
   const label = dict.nidhi;
   const data = await getNidhiCustomerSharesData(result.staff);
+
+  const selected = params.member && workspace.financialAuthority.reviewer === 'maker'
+    ? data.approvedMembers.find((row) => row.id === params.member)?.id : undefined;
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavShares} activePath={NIDHI_CUSTOMER_SHARES_PATH}>
@@ -35,6 +39,7 @@ export default async function NidhiCustomerSharesPage({
         businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
+        initialMember={selected}
       />
     </CustomerWorkspaceFrame>
   );

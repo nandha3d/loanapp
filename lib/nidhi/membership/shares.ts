@@ -1,3 +1,4 @@
+import { requireCurrentOnboardingKyc } from './onboardingPolicy';
 import { Prisma, type NidhiShareApplication } from '@prisma/client';
 import { z } from 'zod';
 import {
@@ -162,7 +163,8 @@ export function requestNidhiShares(actor: Actor, input: z.input<typeof applicati
       }
       return prior;
     }
-    await requireNidhiMember(tx, actor, memberId);
+    const member = await requireNidhiMember(tx, actor, memberId);
+    await requireCurrentOnboardingKyc(tx, actor, member.customerId);
     const terms = await currentNidhiShareTerms(tx, actor);
     await assertWithinAuthorizedCapitalInTx(tx, actor, shareCount);
     const totalAmount = terms.nominalValue.times(shareCount);
@@ -174,10 +176,14 @@ export function requestNidhiShares(actor: Actor, input: z.input<typeof applicati
   });
 }
 
+export function shareSubscriptionReference(applicationId: string) {
+  return 'share-fund-' + applicationId.toLowerCase();
+}
+
 export function shareSubscriptionDraft(application: NidhiShareApplication, businessDate: string) {
   return {
     kind: 'share_subscription' as const, businessDate, subjectRef: application.memberProfileId.toLowerCase(),
-    sourceRef: `share-fund-${application.id.toLowerCase()}`, sequence: 1,
+    sourceRef: shareSubscriptionReference(application.id), sequence: 1,
     components: { subscription: application.totalAmount.toFixed(2) },
   };
 }

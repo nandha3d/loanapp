@@ -10,9 +10,10 @@ import CustomerLendingClient from './CustomerLendingClient';
 export default async function NidhiCustomerLendingPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences>;
+  searchParams: Promise<CustomerPreferences & { member?: string; kind?: string }>;
 }) {
-  const ctx = await loadCustomerWorkspaceContext(await searchParams);
+  const params = await searchParams;
+  const ctx = await loadCustomerWorkspaceContext(params);
   if (ctx.status === 'denied') {
     return <CustomerDeniedView language={ctx.language} dict={ctx.dict} />;
   }
@@ -20,6 +21,9 @@ export default async function NidhiCustomerLendingPage({
   const { dict, language, workspace, result } = ctx;
   const label = dict.nidhi;
   const data = await getNidhiCustomerLendingData(result.staff);
+
+  const selected = params.member && workspace.financialAuthority.reviewer === 'maker'
+    ? data.approvedMembers.find((row) => row.id === params.member)?.customerId : undefined;
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavLending} activePath={NIDHI_CUSTOMER_LENDING_PATH}>
@@ -35,6 +39,7 @@ export default async function NidhiCustomerLendingPage({
         businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
+        initialMember={selected}
       />
     </CustomerWorkspaceFrame>
   );

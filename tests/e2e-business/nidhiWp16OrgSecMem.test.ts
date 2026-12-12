@@ -444,13 +444,17 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
     const memDec1 = await authorizeIntent('admitMember', memApp1.id, memberAdmissionIntent(makerActor, memApp1, shTerms));
     await assert.rejects(approveNidhiMembership(checkerActor, memApp1.id, memDec1.id), /NIDHI_MEMBER_KYC_REQUIRED/);
 
-    await reviewMemberKyc(checkerActor, {
+    const review = {
       customerId: c1.id,
       documentType: 'PAN',
       documentNumber: 'ABCDE5678G',
-      status: 'verified',
+      status: 'verified' as const,
       remarks: 'Clear verified KYC',
-    });
+    };
+    await assert.rejects(reviewMemberKyc(checkerActor, review), /NIDHI_KYC_EVIDENCE_REQUIRED/);
+    await uploadNidhiKycEvidence(makerActor, c1.id, 'kyc-v1',
+      Buffer.from('%PDF-1.4\n%TRAINING ONLY - NOT A GOVERNMENT DOCUMENT\n%%EOF'), 'application/pdf');
+    await reviewMemberKyc(checkerActor, review);
     const approvedMem = await approveNidhiMembership(checkerActor, memApp1.id, memDec1.id);
     assert.equal(approvedMem.membershipStatus, 'approved');
 

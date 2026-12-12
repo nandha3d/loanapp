@@ -457,6 +457,7 @@ model Customer {
   collectionPoints        CustomerCollectionPoint[]
   nachMandates            NachMandate[]
   nidhiMembership         NidhiMemberProfile?
+  nidhiOnboardingCases    NidhiOnboardingCase[]
 
   @@unique([tenantId, customerCode])
   // ? Bolt: Added composite index on tenantId, appType, and status to optimize frequent list queries across the app
@@ -3697,6 +3698,7 @@ model NidhiLedgerDay {
 
 // Nidhi memberships extend the permanent customer CIF.
 model NidhiMemberProfile {
+  onboardingCases NidhiOnboardingCase[]
   id                   String    @id @default(cuid()) @db.VarChar(128)
   tenantId             String    @map("tenant_id")
   appType              String    @map("app_type") @db.VarChar(32)
@@ -3776,6 +3778,7 @@ model NidhiNomineeProof {
 }
 
 model NidhiEncryptedEvidence {
+  onboardingDocuments NidhiOnboardingDocument[]
   id               String   @id @default(cuid()) @db.VarChar(128)
   tenantId         String   @map("tenant_id")
   appType          String   @map("app_type") @db.VarChar(32)
@@ -4775,6 +4778,7 @@ model NidhiStatutoryInput {
 }
 
 model NidhiWorkflowRequest {
+  onboardingCase NidhiOnboardingCase?
   id                  String    @id @default(cuid()) @db.VarChar(128)
   tenantId            String    @map("tenant_id")
   appType             String    @map("app_type") @db.VarChar(32)
@@ -5052,4 +5056,111 @@ model NidhiProvenanceAnnotation {
   @@unique([tenantId, appType, targetTable, targetRecordId, originalField, annotationRevision], map: "nidhi_prov_ann_rev_key")
   @@index([tenantId, appType, targetTable, targetRecordId], map: "nidhi_prov_ann_target_idx")
   @@map("nidhi_provenance_annotations")
+}
+
+model NidhiOnboardingCase {
+  id               String   @id @default(cuid()) @db.VarChar(128)
+  tenantId         String   @map("tenant_id")
+  appType          String   @map("app_type") @db.VarChar(32)
+  branchId         String   @map("branch_id")
+  caseRef          String   @map("case_ref") @db.VarChar(48)
+  kind             String   @db.VarChar(24)
+  stage            String   @default("DRAFT") @db.VarChar(32)
+  activeCustomerId String?  @unique @map("active_customer_id")
+  customerId       String?  @map("customer_id")
+  memberId         String?  @map("member_id") @db.VarChar(128)
+  makerId          String   @map("maker_id")
+  personName       String   @default("") @map("person_name")
+  revisionNo       Int      @default(1) @map("revision_no")
+  version          Int      @default(1)
+  workflowId       String?  @unique @map("workflow_id") @db.VarChar(128)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  member NidhiMemberProfile? @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  workflow NidhiWorkflowRequest? @relation(fields: [workflowId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revisions NidhiOnboardingRevision[]
+  events NidhiOnboardingEvent[]
+
+  @@unique([tenantId, appType, branchId, caseRef], map: "nidhi_onboarding_reference_key")
+  @@index([tenantId, appType, branchId, stage, id], map: "nidhi_onboarding_stage_idx")
+  @@index([tenantId, appType, branchId, customerId, id], map: "nidhi_onboarding_customer_idx")
+  @@map("nidhi_onboarding_cases")
+}
+
+model NidhiOnboardingRevision {
+  id              String    @id @default(cuid()) @db.VarChar(128)
+  caseId          String    @map("case_id") @db.VarChar(128)
+  number          Int
+  data            Json
+  policyId        String?   @map("policy_id")
+  policyDigest    String?   @map("policy_digest") @db.Char(64)
+  termsId         String?   @map("terms_id") @db.VarChar(128)
+  snapshotDigest  String?   @map("snapshot_digest") @db.Char(64)
+  submittedAt     DateTime? @map("submitted_at")
+  submittedBy     String?   @map("submitted_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  application NidhiOnboardingCase @relation(fields: [caseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documents NidhiOnboardingDocument[]
+  screenings NidhiOnboardingScreening[]
+  events NidhiOnboardingEvent[]
+
+  @@unique([caseId, number], map: "nidhi_onboarding_revision_key")
+  @@map("nidhi_onboarding_revisions")
+}
+
+model NidhiOnboardingDocument {
+  id              String   @id @default(cuid()) @db.VarChar(128)
+  revisionId      String   @map("revision_id") @db.VarChar(128)
+  requirement     String   @db.VarChar(32)
+  documentType    String   @map("document_type") @db.VarChar(32)
+  reference       String?  @db.Text
+  expiresOn       String?  @map("expires_on") @db.VarChar(10)
+  evidenceId      String   @map("evidence_id") @db.VarChar(128)
+  evidenceDigest  String   @map("evidence_digest") @db.Char(64)
+  evidenceVersion String   @map("evidence_version") @db.VarChar(64)
+  fileName        String   @map("file_name") @db.VarChar(150)
+  scanner         String   @db.VarChar(48)
+  scannedAt       DateTime @map("scanned_at")
+
+  revision NidhiOnboardingRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  evidence NidhiEncryptedEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([revisionId, requirement], map: "nidhi_onboarding_document_slot_key")
+  @@map("nidhi_onboarding_documents")
+}
+
+model NidhiOnboardingScreening {
+  id             String   @id @default(cuid()) @db.VarChar(128)
+  revisionId     String   @map("revision_id") @db.VarChar(128)
+  identityDigest String   @map("identity_digest") @db.Char(64)
+  candidates     Json
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  revision NidhiOnboardingRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([revisionId, createdAt, id], map: "nidhi_onboarding_screening_idx")
+  @@map("nidhi_onboarding_screenings")
+}
+
+model NidhiOnboardingEvent {
+  id          String   @id @default(cuid()) @db.VarChar(128)
+  caseId      String   @map("case_id") @db.VarChar(128)
+  revisionId  String   @map("revision_id") @db.VarChar(128)
+  action      String   @db.VarChar(48)
+  actorId     String   @map("actor_id")
+  actorRole   String   @map("actor_role") @db.VarChar(32)
+  commandKey  String?  @map("command_key") @db.VarChar(64)
+  commandHash String?  @map("command_hash") @db.Char(64)
+  detail      Json
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  application NidhiOnboardingCase @relation(fields: [caseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revision NidhiOnboardingRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([caseId, commandKey], map: "nidhi_onboarding_command_key")
+  @@index([revisionId, action, createdAt], map: "nidhi_onboarding_event_idx")
+  @@map("nidhi_onboarding_events")
 }

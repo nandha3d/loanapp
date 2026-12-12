@@ -43,6 +43,8 @@ export async function prepareEncryptedEvidence(
   }
   return {
     checksumSha256: scan.sha256,
+    scanner: scan.scanner,
+    scannedAt: scan.scannedAt,
     sizeBytes: content.length,
     mimeType: format.mimeType,
     encryptedContent,
@@ -73,7 +75,7 @@ export async function storeEncryptedEvidenceInTx(
 
   const existing = await tx.nidhiEncryptedEvidence.findFirst({
     where: scoped,
-    select: { checksumSha256: true, sizeBytes: true, mimeType: true, legalHold: true },
+    select: { id: true, checksumSha256: true, sizeBytes: true, mimeType: true, legalHold: true },
   });
   if (existing) {
     if (
@@ -87,7 +89,8 @@ export async function storeEncryptedEvidenceInTx(
   }
 
   const created = await tx.nidhiEncryptedEvidence.create({
-    data: { ...scoped, uploadedById, ...evidence, legalHold },
+    data: { ...scoped, uploadedById, legalHold, checksumSha256: evidence.checksumSha256,
+      sizeBytes: evidence.sizeBytes, mimeType: evidence.mimeType, encryptedContent: evidence.encryptedContent },
     select: { id: true, checksumSha256: true, sizeBytes: true, mimeType: true, legalHold: true },
   });
   await tx.auditLog.create({
@@ -122,6 +125,9 @@ export function readEncryptedEvidence(
 ) {
   const cleanRef = evidenceRefSchema.parse(subjectRef);
   const cleanRev = z.string().trim().min(1).max(64).parse(revision);
+  if (category === 'KYC' && cleanRev.startsWith('onboarding-')) {
+    throw new Error('NIDHI_EVIDENCE_NOT_FOUND');
+  }
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
     const scope = {

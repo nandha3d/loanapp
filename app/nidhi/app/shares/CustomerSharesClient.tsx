@@ -61,6 +61,7 @@ type SharesData = {
   approvedMembers: { id: string; memberNumber: string; name: string; customerCode: string }[];
   applications: {
     id: string;
+    fundingReference: string;
     memberProfileId: string;
     memberNumber: string;
     memberName: string;
@@ -150,18 +151,20 @@ export default function CustomerSharesClient({
   businessDate,
   reviewerRole,
   data,
+  initialMember,
 }: {
   copy: typeof en.nidhi;
   language: string;
   activeBranchId: string;
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
+  initialMember?: string;
   data: SharesData;
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [activeTab, setActiveTab] = useState<SharesTab>('applications');
-  const [requestOpen, setRequestOpen] = useState(false);
+  const [requestOpen, setRequestOpen] = useState(Boolean(initialMember));
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
@@ -490,6 +493,7 @@ export default function CustomerSharesClient({
               </div>
               {selectedApp && (
                 <div className="workspace-subtable">
+                  {!selectedApp.funded && <p>{copy.referenceLabel} · <code>{selectedApp.fundingReference}</code></p>}
                   <EmbeddedComplianceSubmitter
                     copy={copy}
                     language={language}
@@ -974,7 +978,7 @@ export default function CustomerSharesClient({
             >
               <label className="workspace-field workspace-field--full">
                 <span>{copy.members}</span>
-                <select name="memberId" className="form-control" required defaultValue="">
+                <select name="memberId" className="form-control" required defaultValue={initialMember ?? ""}>
                   <option value="" disabled>{copy.customerSelectMemberLabel}</option>
                   {data.approvedMembers.map((m) => (
                     <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>

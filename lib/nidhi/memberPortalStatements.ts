@@ -24,13 +24,13 @@ export async function memberStatementDownloadsEnabled(tenantId: string) {
 type Activity = { at: string; reference: string; activity: string; amount: string; status: string };
 
 export async function getMemberAccountStatement(
-  tenantId: string, memberProfileId: string, input: z.infer<typeof memberStatementInput>, mode: string,
+  tenantId: string, memberProfileId: string, input: z.infer<typeof memberStatementInput>, mode: string, authorizedStaffBranch?: string,
 ) {
   const { kind, accountId } = memberStatementInput.parse(input);
   const asOf = new Date().toISOString();
   const entries = await prisma.$transaction(async (tx) => {
     const member = await tx.nidhiMemberProfile.findFirst({
-      where: { ...activePortalMemberScope(tenantId), id: memberProfileId },
+      where: { ...activePortalMemberScope(tenantId), id: memberProfileId, branchId: authorizedStaffBranch },
       select: { branchId: true, customerId: true },
     });
     if (!member) throw new Error('NIDHI_MEMBER_STATEMENT_NOT_FOUND');

@@ -86,7 +86,7 @@ export async function planRecurringReceipt(
     }) > 0
   )) throw new Error('NIDHI_DEPOSIT_ACCRUAL_ADJUSTMENT_REQUIRED');
   if (account.status === 'funding_pending') await recheckNidhiDepositApplication(tx, actor, account);
-  else await requireNidhiDepositShareEligibility(tx, actor, account.memberProfileId, 'RD');
+  else await requireNidhiDepositShareEligibility(tx, actor, account.memberProfileId, 'RD', true);
   const { terms } = contractedDepositQuote(account);
   const allocation: Allocation[] = [];
   const schedule = await remainingSchedule(tx, actor, accountId);

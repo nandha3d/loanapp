@@ -1,7 +1,9 @@
+import { exerciseMembershipJourney } from './nidhiMembershipJourney';
+import { NIDHI_ONBOARDING_FLAG, NIDHI_ONBOARDING_POLICY_PREFIX } from '@/lib/nidhi/membership/onboardingContract';
 import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -535,14 +537,29 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
     },
   });
 
+  const membershipOnly = process.env.NIDHI_ONBOARDING_E2E === '1';
+  if (membershipOnly) {
+    await prisma.appSetting.createMany({ data: [
+      { tenantId, key: NIDHI_ONBOARDING_FLAG, value: '1', group: 'features' },
+      { tenantId, key: NIDHI_ONBOARDING_POLICY_PREFIX + activePolicy.id, group: 'nidhi_synthetic_test', value: JSON.stringify({
+        requireAddress: false, requireEmail: false, requireIntroducer: false, allowNominationDeferral: true, nomineeAdultAge: 18,
+        memberNumberPrefix: 'TRAIN-MEM', documents: [{ key: 'identity', types: ['PAN', 'PASSPORT'], required: true }],
+      }) },
+    ] });
+  }
+
   // Start isolated Next.js customer server
   const distDir = mkdtempSync('.next-nidhi-wp28-e2e-');
+  const testConfig = join(distDir, 'tsconfig.json');
+  writeFileSync(testConfig, JSON.stringify({ extends: '../tsconfig.json' }));
   const nextBin = require.resolve('next/dist/bin/next');
   const serverProc = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'], {
     env: {
       ...process.env,
       NODE_ENV: 'development',
+      AUTH_TRUST_HOST: 'true',
       NEXT_DIST_DIR: distDir,
+      NEXT_TEST_TSCONFIG: testConfig,
       NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
       NIDHI_ISOLATED_TEST_MODE: '1',
       NIDHI_TENANT_ID: tenantId,
@@ -572,11 +589,15 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       await Promise.all([
         page.waitForURL(`${origin}${NIDHI_CUSTOMER_APP_PATH}`, { timeout: 60_000 }),
         page.click('button[type="submit"]'),
-      ]);
+      ]).catch(async (error: unknown) => {
+        throw new Error('Sign-in remained on ' + page.url() + ' ' + (await page.getByRole('alert').allTextContents()).join(' '), { cause: error });
+      });
       return { ctx, page };
     }
 
-    const makerSession = await loginAs('wp28_maker');
+    const makerSession = await loginAs('wp28_maker').catch((error: unknown) => {
+      throw new Error('Maker sign-in failed. Isolated server log:\n' + serverLogs.slice(-4000), { cause: error });
+    });
     const checker1Session = await loginAs('wp28_checker1');
     const checker2Session = await loginAs('wp28_checker2');
     const viewerSession = await loginAs('wp28_viewer');
@@ -589,6 +610,12 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
     }
     try {
       const headers = { origin, 'content-type': 'application/json', 'x-branch-id': branch.id };
+
+      if (membershipOnly) {
+        await exerciseMembershipJourney(t, { maker: makerSession, checker: checker1Session, viewer: viewerSession,
+          origin, branchId: branch.id, otherBranchId: otherBranch.id, tenantId, screenshotDir: SCREENSHOT_DIR });
+        return;
+      }
 
       // WP28-COR-01 & B28 Layout Check across all ordinary screens
       const screens = [
@@ -936,7 +963,27 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
 
       // WP28-AC-01-05-02: the checker reuses the reviewed proof and key.
       // Existing funded deposits must still block the exit in the domain service.
-      const membersUrl = origin + NIDHI_CUSTOMER_MEMBERS_PATH + '?branch=' + branch.id + '&lang=en';
+      // Give the active-obligation check a company above the WP29 member floor.
+      // These historical sandbox fixtures establish only the population prerequisite.
+      const activeMemberCount = await prisma.nidhiMemberProfile.count({
+        where: { tenantId, appType, membershipStatus: 'approved' },
+      });
+      const additionalMembers = Array.from({ length: Math.max(0, 201 - activeMemberCount) }, (_, index) => ({
+        customerId: 'wp28-exit-population-cif-' + index,
+        memberNumber: 'wp28-exit-population-member-' + index,
+      }));
+      await prisma.$transaction(async (tx) => {
+        await tx.customer.createMany({ data: additionalMembers.map((row) => ({
+          id: row.customerId, tenantId, appType, branchId: branch.id, customerCode: row.customerId,
+          name: 'Synthetic historical member for exit floor test', phone: '9999' + row.customerId.split('-').at(-1)!.padStart(6, '0'),
+        })) });
+        await tx.nidhiMemberProfile.createMany({ data: additionalMembers.map((row) => ({
+          ...row, tenantId, appType, branchId: branch.id, membershipStatus: 'approved',
+          dateOfBirth: new Date('1990-01-01T00:00:00.000Z'), joinedAt: date, makerId: maker.id, checkerId: checker1.id,
+          evidenceHash: computeSyntheticFixtureDigest('WP28-EXIT-HISTORICAL-POPULATION', { member: row.memberNumber }),
+        })) });
+      });
+      const membersUrl = origin + NIDHI_CUSTOMER_MEMBERS_PATH + '?branch=' + branch.id + '&lang=en&q=' + encodeURIComponent(member.memberNumber);
       await gotoStable(makerSession.page, membersUrl);
       await makerSession.page.waitForLoadState('load');
       await makerSession.page.locator('#tab-governance').click();
