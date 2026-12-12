@@ -301,7 +301,11 @@ async function advance(
   if (input.command === 'reopen' && application.stage === 'RETURNED') {
     const successor = await tx.nidhiOnboardingRevision.create({
       data: { caseId: application.id, number: revision.number + 1, data,
-        documents: { create: revision.documents.map(({ id: _id, revisionId: _revision, evidence: _evidence, ...doc }) => doc) } },
+        documents: { create: revision.documents.map((doc) => ({
+          requirement: doc.requirement, documentType: doc.documentType, reference: doc.reference,
+          expiresOn: doc.expiresOn, evidenceId: doc.evidenceId, evidenceDigest: doc.evidenceDigest,
+          evidenceVersion: doc.evidenceVersion, fileName: doc.fileName, scanner: doc.scanner, scannedAt: doc.scannedAt,
+        })) } },
     });
     return { patch: { stage: 'DRAFT', revisionNo: successor.number, workflowId: null }, action: 'REOPENED' };
   }

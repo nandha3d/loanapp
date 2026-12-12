@@ -7,7 +7,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { OnboardingCaseView } from '@/lib/nidhi/membership/onboarding';
 import { onboardingSteps, type OnboardingStep } from '@/lib/nidhi/membership/onboardingSteps';
 import { caseDocumentHref, documentLabel, duplicateLabel, membersHref, stageLabel, type Labels } from './onboardingUi';
-import { useOnboardingAction } from './OnboardingActions';
+import { OnboardingError, useOnboardingAction } from './OnboardingActions';
 
 type Case = OnboardingCaseView;
 type Document = Case['documents'][number];
@@ -114,7 +114,7 @@ function Fields({ value, step, copy, scope, introducer, send, busy, navigate }: 
     } });
     if (step === 'membership') saved = await send('saveMembership', { value: {
       acknowledgedTermsId: form.has('terms') ? value.policy?.termsId : undefined,
-      nominees: nominees.map(({ key: _key, ...nominee }) => nominee),
+      nominees: nominees.map(({ name, birthDate, relation, sharePct, guardian }) => ({ name, birthDate, relation, sharePct, guardian })),
       nominationDeclinedReason: nominees.length ? undefined : field('nomineeReason'), introducerId: introducer ?? membership?.introducerId,
     } });
     if (!saved) return;
@@ -307,9 +307,9 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
       <div className="workspace-row-actions"><span className="badge badge-pending">{access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox}</span>
         <span className="badge badge-pending">{stageLabel(copy, value.stage)}</span></div>
     </header>
-    {action.error && <p className="workspace-alert workspace-alert--error" role="alert" ref={action.errorRef} tabIndex={-1}>{action.error}
+    <OnboardingError message={action.error}>
       <button type="button" className="btn btn-secondary" onClick={() => router.refresh()}>{m.refresh}</button>
-    </p>}
+    </OnboardingError>
     <div className="member-live" role="status">{action.busy ? m.busy : stageLabel(copy, value.stage)}</div>
     {value.editor && <div className="member-wizard">
       <nav className="card member-rail" aria-label={m.onboarding}>

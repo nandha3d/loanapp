@@ -299,6 +299,7 @@ export async function submitWorkflowRequest(
     idempotencyKey?: string;
     requestId?: string;
     quoteSnapshot?: Record<string, unknown> | null;
+    onboardingCaseId?: string;
   },
 ) {
   await prisma.$transaction((tx) => assertSandboxPolicyAuthority(tx, actor, 'make'));

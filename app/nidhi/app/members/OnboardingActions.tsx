@@ -1,13 +1,12 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { membersHref, onboardingApi, onboardingError, type Labels } from './onboardingUi';
 
 export function useOnboardingAction(copy: Labels, branch: string) {
   const busyRef = useRef(false);
   const last = useRef<{ payload: string; key: string } | null>(null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function send(input: Record<string, unknown>, file?: File) {
@@ -30,21 +29,28 @@ export function useOnboardingAction(copy: Labels, branch: string) {
       const result = await response.json();
       if (!response.ok || !result.data) {
         setError(onboardingError(copy, result.error));
-        requestAnimationFrame(() => errorRef.current?.focus());
         return null;
       }
       last.current = null;
       return result.data as { caseId?: string; memberId?: string; stage?: string };
     } catch {
       setError(copy.readError);
-      requestAnimationFrame(() => errorRef.current?.focus());
       return null;
     } finally {
       setBusy(false);
       busyRef.current = false;
     }
   }
-  return { busy, error, errorRef, send };
+  return { busy, error, send };
+}
+
+export function OnboardingError({ message, children }: { message: string; children?: ReactNode }) {
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (message) notice.current?.focus(); }, [message]);
+  if (!message) return null;
+  return <div role="alert" ref={notice} tabIndex={-1} className="workspace-alert workspace-alert--error">
+    <p>{message}</p>{children}
+  </div>;
 }
 
 export function StartOnboardingButton({ scope, branch, copy, customerId, memberId, kind = 'ADMISSION', children }: {
@@ -59,6 +65,6 @@ export function StartOnboardingButton({ scope, branch, copy, customerId, memberI
       if (result?.caseId) router.push(membersHref(scope, { view: 'case', caseId: result.caseId }));
       else if (result?.memberId) router.push(membersHref(scope, { view: 'profile', memberId: result.memberId }));
     }}>{action.busy ? copy.memberOnboarding.busy : children}</button>
-    {action.error && <p role="alert" ref={action.errorRef} tabIndex={-1} className="workspace-alert workspace-alert--error">{action.error}</p>}
+    <OnboardingError message={action.error} />
   </div>;
 }

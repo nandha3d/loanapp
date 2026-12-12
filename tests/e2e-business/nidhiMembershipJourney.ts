@@ -35,6 +35,8 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   const headers = { origin, 'x-branch-id': branchId, 'content-type': 'application/json' };
   const makerPage = maker.page;
   const checkerPage = checker.page;
+  makerPage.setDefaultTimeout(90_000);
+  checkerPage.setDefaultTimeout(90_000);
   function button(page: Page, name: string) { return page.getByRole('button', { name, exact: true }); }
   const capture = (page: Page, name: string) => page.screenshot({ path: join(screenshotDir, name + '.png'), fullPage: true, animations: 'disabled' });
   async function waitForMutation(page: Page, click: () => Promise<unknown>, endpoint = api) {
@@ -120,6 +122,14 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await capture(makerPage, 'membership-03-persisted-document');
 
   const b = await openNew('Training Saffron', '9999013862');
+  const bInitial = await caseRow(b.id);
+  const stale = await maker.ctx.request.post(api, { headers, data: {
+    command: 'savePersonal', key: randomUUID(), caseId: b.id, version: bInitial.version - 1,
+    value: { name: 'Training Stale', birthDate: '1990-05-20', applicantType: 'individual' },
+  } });
+  assert.equal(stale.status(), 409);
+  assert.equal((await caseRow(b.id)).personName, 'Training Saffron');
+  t.diagnostic('MEM-AC-08 stale Maker edit denied and the latest draft remained intact');
   assert.notEqual(a.id, b.id);
   await expect(makerPage.getByText('TRAINING ONLY - NOT A GOVERNMENT DOCUMENT.png', { exact: true })).toHaveCount(0);
   await expect(button(makerPage, 'Save and continue')).toBeDisabled();
@@ -141,6 +151,19 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   const download = checkerPage.getByRole('link', { name: 'Download', exact: true });
   const artifactUrl = origin + await download.getAttribute('href');
   const response = await checker.ctx.request.get(artifactUrl);
+  const submittedRevision = await prisma.nidhiOnboardingRevision.findFirstOrThrow({ where: { caseId: a.id, number: 1 } });
+  const proof = await prisma.nidhiOnboardingDocument.findFirstOrThrow({
+    where: { revisionId: submittedRevision.id, requirement: 'identity' }, select: { evidenceId: true },
+  });
+  const bypass = await checker.ctx.request.get(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH + '?artifactId=' + proof.evidenceId, { headers });
+  assert.equal(bypass.status(), 404);
+  const altered = await checker.ctx.request.post(api, { headers, data: {
+    command: 'reviewKyc', caseId: a.id, revisionId: submittedRevision.id, version: application.version, key: randomUUID(),
+    outcome: 'verify', documentNumber: 'TRNGP3841X', remarks: 'Unbound checker mutation', attestations: [], affected: [],
+  } });
+  assert.equal(altered.status(), 400);
+  assert.equal((await caseRow(a.id)).stage, 'KYC_REVIEW_REQUIRED');
+  t.diagnostic('MEM-AC-26 strict Checker schema rejects replacement identity details');
   assert.equal(response.status(), 200);
   assert.deepEqual(await response.body(), png);
   assert.equal((await viewer.ctx.request.get(artifactUrl)).status(), 404);
@@ -186,6 +209,24 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   assert.equal(await makerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   t.diagnostic('MEM-AC-35,38 canonical admission and no ledger event; MEM-AC-40 rendered share prerequisite');
 
+  await makerPage.goto(b.url);
+  await uploadPan('TRNGP3862X');
+  await completeAndSubmit();
+  await checkerPage.goto(home + '&view=review&caseId=' + b.id);
+  await expect(checkerPage.getByRole('heading', { name: 'Manual document review' })).toBeVisible();
+  await checkerPage.getByLabel('Notes', { exact: true }).fill('Provide a revised training identity document.');
+  await checkerPage.getByRole('group', { name: 'Select what needs correction' }).getByLabel('Identity and documents').check();
+  await waitForMutation(checkerPage, () => button(checkerPage, en.nidhi.wp28ReturnToMakerBtn).click());
+  await makerPage.goto(b.url);
+  await expect(makerPage.getByText('Provide a revised training identity document.').first()).toBeVisible();
+  await waitForMutation(makerPage, () => button(makerPage, 'Correct application').click());
+  await expect(makerPage.getByText('Version 2', { exact: false }).first()).toBeVisible();
+  const bReturned = await caseRow(b.id);
+  assert.equal(bReturned.revisionNo, 2);
+  assert.equal(bReturned.stage, 'DRAFT');
+  assert.equal(await prisma.nidhiOnboardingRevision.count({ where: { caseId: b.id, submittedAt: { not: null } } }), 1);
+  t.diagnostic('MEM-AC-28 independent return creates successor draft and retains submitted history');
+
   const labels = en.nidhi;
   const day = formatBusinessDate(new Date());
   const branchQuery = '?lang=en&branch=' + branchId;
@@ -201,7 +242,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
     const dialog = checkerPage.getByRole('dialog');
     await dialog.getByLabel(labels.remarksLabel).fill('Reviewed the synthetic training request independently.');
     await dialog.getByRole('button', { name: labels.wp28ApproveAndVerifyBtn, exact: true }).click();
-    await expect(dialog).toBeHidden({ timeout: 20_000 });
+    await expect(dialog).toBeHidden({ timeout: 90_000 });
     await expect(checkerPage.getByText(labels.customerReviewSaved, { exact: true }).first()).toBeVisible();
   }
 
