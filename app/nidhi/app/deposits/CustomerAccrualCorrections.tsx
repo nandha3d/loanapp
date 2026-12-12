@@ -1,5 +1,7 @@
 'use client';
 
+import { formRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useState } from 'react';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { en } from '@/i18n/en';
@@ -49,7 +51,7 @@ export default function CustomerAccrualCorrections({
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
             const input: NidhiAccrualCorrectionInput = {
-              accountId, correctionType, requestKey: String(fields.get('requestKey')),
+              accountId, correctionType, requestKey: formRequestKey(event.currentTarget),
               businessDate: String(fields.get('businessDate')), valueDate: String(fields.get('valueDate')),
               reason: String(fields.get('reason')),
               ...(correctionType === 'BACKDATED_CONTRIBUTION' ? {
@@ -77,8 +79,6 @@ export default function CustomerAccrualCorrections({
                 <option value="REPOST_REVERSED_ACCRUAL">{copy.customerRepostAccrual}</option>
               </select>
             </label>
-            <label className="workspace-field"><span>{copy.opsRequestRef}</span>
-              <input name="requestKey" className="form-control" required /></label>
             <label className="workspace-field"><span>{copy.customerPostingDateLabel}</span>
               <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} max={businessDate} required /></label>
             <label className="workspace-field"><span>{copy.opsValueDate}</span>
@@ -90,7 +90,7 @@ export default function CustomerAccrualCorrections({
                 <select name="contributionId" className="form-control" defaultValue="" required>
                   <option value="">{copy.customerNone}</option>
                   {contributions.filter((item) => item.accountId === accountId).map((item) => (
-                    <option key={item.id} value={item.id}>{item.requestKey} · {item.valueDate} · {item.amount}</option>
+                    <option key={item.id} value={item.id}>{item.valueDate} · {item.amount}</option>
                   ))}
                 </select>
               </label>
@@ -121,7 +121,7 @@ export default function CustomerAccrualCorrections({
                     activeBranchId={activeBranchId}
                     reviewerRole={reviewer}
                     targetKind="accrualCorrection"
-                    businessRef={proposal.input.requestKey}
+                    businessRef={accounts.find((account) => account.id === proposal.input.accountId)?.accountNumber}
                     amount={proposal.quote.netDelta}
                     target={{ phase, ...inputWithoutMode }}
                     title={phaseTitles[phase]}

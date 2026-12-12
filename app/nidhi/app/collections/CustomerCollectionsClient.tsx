@@ -1,5 +1,7 @@
 'use client';
 
+import { formRequestKey, useWorkflowRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
@@ -115,7 +117,7 @@ export default function CustomerCollectionsClient({
   const [receiptDetail, setReceiptDetail] = useState<ReceiptDetail | null>(null);
   const [submitMode, setSubmitMode] = useState<'collectionLoanRepayment' | 'postRdReceipt'>('collectionLoanRepayment');
   const [dTargetId, setDTargetId] = useState(data.loanTargets[0]?.id ?? '');
-  const [dRequestKey, setDRequestKey] = useState('');
+  const dRequestKey = useWorkflowRequestKey();
   const [dDate, setDDate] = useState(businessDate);
   const [dAmount, setDAmount] = useState(data.loanTargets[0]?.suggestedAmount ?? '1000.00');
   const [dEventId, setDEventId] = useState(data.receipts.find((r) => r.firstEventId && r.status === 'POSTED')?.firstEventId ?? '');
@@ -177,7 +179,7 @@ export default function CustomerCollectionsClient({
       {
         command: 'quoteCollection',
         customerId: selectedCustomerId,
-        requestId: String(fd.get('requestId') ?? '').trim(),
+        requestId: formRequestKey(event.currentTarget),
         collectionDate: String(fd.get('collectionDate') ?? businessDate),
         paymentMode: String(fd.get('paymentMode') ?? 'cash'),
         ...(upiReference ? { upiReference } : {}),
@@ -308,10 +310,6 @@ export default function CustomerCollectionsClient({
                   <input name="collectionDate" type="date" className="form-control" defaultValue={businessDate} required />
                 </label>
                 <label className="workspace-field">
-                  <span>{copy.collectionRequestId}</span>
-                  <input name="requestId" className="form-control" defaultValue="quote-01" required minLength={4} />
-                </label>
-                <label className="workspace-field">
                   <span>{copy.upiReference}</span>
                   <input name="upiReference" className="form-control" />
                 </label>
@@ -372,10 +370,6 @@ export default function CustomerCollectionsClient({
                     </select>
                   </label>
                   <label className="workspace-field">
-                    <span>{copy.collectionRequestId}</span>
-                    <input name="dRequestKey" className="form-control" value={dRequestKey} onChange={(e) => setDRequestKey(e.target.value)} />
-                  </label>
-                  <label className="workspace-field">
                     <span>{copy.opsValueDate}</span>
                     <input name="dDate" type="date" className="form-control" value={dDate} onChange={(e) => setDDate(e.target.value)} />
                   </label>
@@ -391,7 +385,7 @@ export default function CustomerCollectionsClient({
                     activeBranchId={activeBranchId}
                     reviewerRole={reviewerRole}
                     targetKind={submitMode}
-                    businessRef={dRequestKey.trim()}
+                    businessRef={(submitMode === 'collectionLoanRepayment' ? data.loanTargets : data.rdTargets).find((t) => t.id === dTargetId)?.code}
                     amount={dAmount.trim()}
                     title={submitMode === 'postRdReceipt' ? copy.recurringDeposit : copy.securedLoansWorkbench}
                     target={
@@ -425,14 +419,13 @@ export default function CustomerCollectionsClient({
                   const child = {
                     targetType,
                     targetId: String(fd.get('targetId') ?? ''),
-                    requestKey: String(fd.get('childRequestKey') ?? '').trim(),
                     amount: String(fd.get('amount') ?? '').trim(),
                   };
                   if (mode === 'cash') {
                     void sendCollectionCommand({
                       command: 'postCashCollection',
                       memberProfileId: selectedMember.id,
-                      requestId: String(fd.get('requestId') ?? '').trim(),
+                      requestId: formRequestKey(e.currentTarget),
                       collectionDate: String(fd.get('collectionDate') ?? businessDate),
                       children: [child],
                     });
@@ -440,7 +433,7 @@ export default function CustomerCollectionsClient({
                     void sendCollectionCommand({
                       command: 'confirmDigitalCollection',
                       memberProfileId: selectedMember.id,
-                      requestId: String(fd.get('requestId') ?? '').trim(),
+                      requestId: formRequestKey(e.currentTarget),
                       collectionDate: String(fd.get('collectionDate') ?? businessDate),
                       paymentMode: mode,
                       upiReference: String(fd.get('upiReference') ?? '').trim(),
@@ -465,14 +458,6 @@ export default function CustomerCollectionsClient({
                       <option key={t.id} value={t.id}>{t.code} ({t.suggestedAmount})</option>
                     ))}
                   </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.collectionRequestId}</span>
-                  <input name="requestId" className="form-control" defaultValue="rcpt-post-01" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input name="childRequestKey" className="form-control" defaultValue="coll-item-01" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.opsValueDate}</span>

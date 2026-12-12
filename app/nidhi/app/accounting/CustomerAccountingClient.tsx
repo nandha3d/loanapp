@@ -1,5 +1,7 @@
 'use client';
 
+import { formRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomerBankGovernancePanel from '@/components/nidhi/CustomerBankGovernancePanel';
@@ -736,17 +738,13 @@ export default function CustomerAccountingClient({
                 void sendFinanceCommand({
                   command: 'createPayoutBatch',
                   batch: {
-                    batchKey: String(fd.get('batchKey') ?? '').trim(),
+                    batchKey: formRequestKey(e.currentTarget),
                     businessDate: String(fd.get('businessDate') ?? businessDate),
                     cutoffDate: String(fd.get('cutoffDate') ?? businessDate),
                   },
                 });
               }}
             >
-              <label className="workspace-field">
-                <span>{copy.payoutBatchKey}</span>
-                <input name="batchKey" className="form-control" required />
-              </label>
               <label className="workspace-field">
                 <span>{copy.opsValueDate}</span>
                 <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />

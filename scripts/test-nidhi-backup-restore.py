@@ -38,6 +38,7 @@ def main():
     parser.add_argument("--target", required=True)
     parser.add_argument("--confirm-tenant", required=True)
     parser.add_argument("--require-nominee-proof", action="store_true")
+    parser.add_argument("--require-workflow-evidence", action="store_true")
     args = parser.parse_args()
     if not all(SCHEMA.fullmatch(name) for name in (args.source, args.target)) or args.source == args.target:
         parser.error("Specify two distinct nidhi_sandbox_* schemas.")
@@ -62,6 +63,8 @@ def main():
         ledger = hashlib.sha256()
         counts = {}
         tables = LEDGER_TABLES + ("nidhi_nominee_proofs",) if args.require_nominee_proof else LEDGER_TABLES
+        if args.require_workflow_evidence:
+            tables += ("nidhi_encrypted_evidence", "nidhi_workflow_requests", "nidhi_workflow_revisions")
         for table in tables:
             sql = f"SELECT * FROM `{table}` ORDER BY id"
             command = ["mysql", *connection, "--batch", "--quick", "--skip-column-names", schema, "-e", sql]
@@ -95,6 +98,12 @@ def main():
         parser.error("Source must contain posted synthetic financial activity.")
     if args.require_nominee_proof and not counts["nidhi_nominee_proofs"]:
         parser.error("Source must contain encrypted nominee proof.")
+
+    if args.require_workflow_evidence:
+        if not all(counts[t] for t in ("nidhi_encrypted_evidence", "nidhi_workflow_requests", "nidhi_workflow_revisions")):
+            parser.error("Source must contain workflow requests, revisions and encrypted evidence.")
+        if int(read(args.source, "SELECT COUNT(*) FROM nidhi_encrypted_evidence WHERE encrypted_content NOT LIKE 'enc:field:v1:%'")):
+            parser.error("Workflow evidence must be encrypted.")
 
     marker = f"wp25_recovery_{uuid.uuid4().hex}"
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -116,6 +116,8 @@ type UnifiedInboxItem = {
 };
 
 type UnifiedInboxData = {
+  previousPage: number | null;
+  nextPage: number | null;
   total: number;
   items: UnifiedInboxItem[];
   counts: {
@@ -171,18 +173,22 @@ export default function CustomerApprovalsClient({
   reviewerRole,
   data,
   unifiedInbox,
+  tab,
+  search,
 }: {
   copy: typeof en.nidhi;
   language: string;
   activeBranchId: string;
   reviewerRole: 'maker' | 'checker' | null;
   data: ApprovalsData;
-  unifiedInbox?: UnifiedInboxData;
+  unifiedInbox: UnifiedInboxData;
+  tab: string;
+  search: string;
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<InboxTab>('ALL');
-  const [query, setQuery] = useState('');
+  const activeTab = tab as InboxTab;
+  const [query, setQuery] = useState(search);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [selectedDetail, setSelectedDetail] = useState<WorkflowDetail | null>(null);
@@ -190,28 +196,25 @@ export default function CustomerApprovalsClient({
   const [reviewNotes, setReviewNotes] = useState('');
   const numbers = new Intl.NumberFormat(language);
 
-  const inboxItems = unifiedInbox?.items ?? [];
+  const filteredWorkflows = unifiedInbox.items;
+  function navigate(nextTab: string, page: number) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', nextTab);
+    url.searchParams.set('page', String(page));
+    url.searchParams.set('q', query.trim());
+    router.replace(url.pathname + url.search, { scroll: false });
+  }
 
-  const filteredWorkflows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return inboxItems.filter((r) => {
-      if (activeTab === 'AWAITING_REVIEW' && !['SUBMITTED', 'IN_REVIEW', 'PENDING'].includes(r.stage)) return false;
-      if (activeTab === 'RETURNED' && r.stage !== 'RETURNED') return false;
-      if (activeTab === 'AUTHORIZED' && !['READY_TO_FINALIZE', 'AUTHORIZED'].includes(r.stage)) return false;
-      if (activeTab === 'COMPLETED' && !['EXECUTED', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(r.stage)) return false;
-      if (activeTab === 'EXCEPTIONS' && !r.operationKind.includes('exception')) return false;
-      if (activeTab === 'MY_TASKS' && !r.canReview && !r.canExecute && r.stage !== 'RETURNED') return false;
-      if (!q) return true;
-      const opText = localizedOpLabel(copy, r.operationTitleKey, r.operationKind).toLowerCase();
-      return (
-        r.businessRef.toLowerCase().includes(q) ||
-        r.subjectLabel.toLowerCase().includes(q) ||
-        (r.memberName?.toLowerCase().includes(q) ?? false) ||
-        (r.makerName?.toLowerCase().includes(q) ?? false) ||
-        opText.includes(q)
-      );
-    });
-  }, [inboxItems, activeTab, query, copy]);
+  useEffect(() => {
+    if (query.trim() === search) return;
+    const timer = window.setTimeout(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('q', query.trim());
+      url.searchParams.delete('page');
+      router.replace(url.pathname + url.search, { scroll: false });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, search, router]);
 
   async function openWorkflowDetail(item: UnifiedInboxItem) {
     if (item.source !== 'WORKFLOW') return;
@@ -320,7 +323,7 @@ export default function CustomerApprovalsClient({
       <SectionTabs
         ariaLabel={copy.customerApprovalRequestsTitle}
         activeTab={activeTab}
-        onChange={setActiveTab}
+        onChange={(next) => navigate(next, 1)}
         tabs={[
           { id: 'ALL', label: copy.customerAllStatuses, count: unifiedInbox?.counts.all ?? data.requests.length, icon: 'list' },
           { id: 'MY_TASKS', label: copy.wp28InboxMyTasks, icon: 'assignment_ind' },
@@ -441,6 +444,14 @@ export default function CustomerApprovalsClient({
             </tbody>
           </table>
         </div>
+        {(unifiedInbox.previousPage || unifiedInbox.nextPage) && (
+          <div className="workspace-form-actions">
+            <button type="button" className="btn btn-secondary" disabled={!ready || !unifiedInbox.previousPage}
+              onClick={() => navigate(activeTab, unifiedInbox.previousPage ?? 1)}>{copy.uiPrevious}</button>
+            <button type="button" className="btn btn-secondary" disabled={!ready || !unifiedInbox.nextPage}
+              onClick={() => navigate(activeTab, unifiedInbox.nextPage ?? 1)}>{copy.uiNext}</button>
+          </div>
+        )}
       </section>
 
       <Drawer

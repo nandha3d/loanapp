@@ -163,6 +163,7 @@ jobs:
           NIDHI_PROVISIONING_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_provisioning_e2e
           NIDHI_PROVISIONING_TARGET_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_synthetic_cooperative
           NIDHI_V4_EVIDENCE_DIR: ${{ runner.temp }}/nidhi-v4-browser-evidence
+          NIDHI_WP28_SCREENSHOT_DIR: ${{ runner.temp }}/nidhi-v4-browser-evidence/wp28
         run: |
           git fetch --no-tags --depth=1 origin 0c1a856961597d55fd136bc0b8cdef707f36ddd5
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_ci_ledger;' | npx prisma db execute --stdin --schema prisma/schema.prisma
@@ -177,9 +178,17 @@ jobs:
           npm run test:ci:nidhi-dev2
           npx playwright install chromium
           npm run test:ci:nidhi-browser
+          mkdir -p "$NIDHI_WP28_SCREENSHOT_DIR"
+          git rev-parse HEAD > "$NIDHI_WP28_SCREENSHOT_DIR/commit.txt"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$NIDHI_WP28_SCREENSHOT_DIR/run.txt"
           npm run test:ci:nidhi-wp28
           npm run test:ci:nidhi-wp29
           npm run test:ci:nidhi-wp29-browser
+          printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp28_restore;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          MYSQL_PWD=zolofund-ci-local python3 scripts/test-nidhi-backup-restore.py \
+            --port 3306 --user root --source nidhi_sandbox_wp28_e2e --target nidhi_sandbox_wp28_restore \
+            --confirm-tenant synthetic-wp28-ci --require-workflow-evidence > "$NIDHI_WP28_SCREENSHOT_DIR/restore.json"
+          cp docs/nidhicore-complete-release/evidence/WP28_ASSERTION_CROSSWALK.csv "$NIDHI_WP28_SCREENSHOT_DIR/"
           npm run test:ci:nidhi-provisioning
       - name: Upload Nidhi synthetic browser evidence
         if: always() && inputs.integration_checks

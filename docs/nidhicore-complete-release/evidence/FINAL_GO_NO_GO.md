@@ -1,5 +1,7 @@
 # NidhiCore Finance GO / NO-GO
 
+> **12 December 2026 follow-up.** The WP28 results below describe an earlier build. See the [current correction checks](WP28_CORRECTIVE_RECHECK.md) and [criterion references](WP28_ASSERTION_CROSSWALK.csv) for the working tree based on `50efd137`. Full release sign-off remains open.
+
 **Release decision on 11 December 2026 (WP26) — GO for Hosted Client Demo Sandbox (`https://nidhi.zolofunds.com/nidhi/login`); NO-GO for Production.**
 
 The register records **253 of 258 criteria passed**, **127 of 129 stories implemented**, **0 failed**, **0 needs verification**, **0 not run**, **0 pending deployment**, **3 partial** (external payment provider/legal & owner RPO/RTO SLA sign-off), and **2 pending approval** (external CA/CS sign-off).

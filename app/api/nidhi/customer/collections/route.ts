@@ -17,13 +17,13 @@ import {
   recordOfflineCollectionException,
   resolveOfflineCollectionException,
 } from '@/lib/nidhi/tellerCustodyOps';
-import { markWorkflowExecuted, resolveDecisionIdForOperation } from '@/lib/nidhi/workflowOrchestrator';
+import { approvedRequestKey, markWorkflowExecuted, resolveDecisionIdForOperation } from '@/lib/nidhi/workflowOrchestrator';
 
 const collectionChildSchema = z
   .object({
     targetType: z.enum(['loan', 'rd_installment']),
     targetId: nidhiReference,
-    requestKey: nidhiReference,
+    requestKey: nidhiReference.optional(),
     amount: nidhiMoney,
     principalAmt: nidhiMoney.optional(),
     interestAmt: nidhiMoney.optional(),
@@ -198,15 +198,20 @@ export async function POST(request: Request) {
     if (input.command === 'postCashCollection' || input.command === 'confirmDigitalCollection') {
       const { matrix } = buildSandboxLedgerMatrixSummary();
       const resolvedChildren = await Promise.all(
-        input.children.map(async (child) => ({
-          ...child,
-          decisionId: await resolveDecisionIdForOperation(actor, {
+        input.children.map(async (child) => {
+          const decisionId = await resolveDecisionIdForOperation(actor, {
             decisionId: child.decisionId,
             workflowRequestId: child.workflowRequestId,
             operationKind: child.targetType === 'loan' ? 'collectionLoanRepayment' : 'postRdReceipt',
             subjectRef: child.targetId,
-          }),
-        })),
+            expectedTarget: {
+              requestKey: child.requestKey,
+              [child.targetType === 'loan' ? 'collectionDate' : 'valueDate']: input.collectionDate,
+            },
+          });
+          const requestKey = await approvedRequestKey(actor, decisionId, child.requestKey);
+          return { ...child, requestKey, decisionId };
+        }),
       );
       const posted = await prisma.$transaction(
         (tx) =>

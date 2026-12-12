@@ -1,5 +1,7 @@
 'use client';
 
+import { formRequestKey, useWorkflowRequestKey } from '@/components/nidhi/workflow/requestKey';
+
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
@@ -167,7 +169,7 @@ export default function CustomerSharesClient({
   const [selectedTermsId, setSelectedTermsId] = useState(data.pendingShareTerms[0]?.id ?? '');
   const [selectedAppId, setSelectedAppId] = useState(data.applications[0]?.id ?? '');
   const [decisionDate, setDecisionDate] = useState(businessDate);
-  const [transferKey, setTransferKey] = useState('');
+  const transferKey = useWorkflowRequestKey();
   const [transferFromId, setTransferFromId] = useState(data.approvedMembers[0]?.id ?? '');
   const [transferToId, setTransferToId] = useState(data.approvedMembers[1]?.id ?? '');
   const [transferShares, setTransferShares] = useState('');
@@ -242,12 +244,12 @@ export default function CustomerSharesClient({
 
   async function submitFormCommand(
     event: FormEvent<HTMLFormElement>,
-    buildPayload: (fd: FormData) => Record<string, unknown>,
+    buildPayload: (fd: FormData, form: HTMLFormElement) => Record<string, unknown>,
     onSuccess?: () => void,
   ) {
     event.preventDefault();
     const form = event.currentTarget;
-    await sendShareCommand(buildPayload(new FormData(form)), () => {
+    await sendShareCommand(buildPayload(new FormData(form), form), () => {
       form.reset();
       onSuccess?.();
     });
@@ -537,7 +539,6 @@ export default function CustomerSharesClient({
                 onSubmit={(e) =>
                   void submitFormCommand(e, (fd) => ({
                     command: 'executeShareTransfer',
-                    requestKey: String(fd.get('requestKey') ?? '').trim(),
                     fromMemberId: String(fd.get('fromMemberId') ?? ''),
                     toMemberId: String(fd.get('toMemberId') ?? ''),
                     shares: Number(fd.get('shares') ?? 1),
@@ -545,10 +546,6 @@ export default function CustomerSharesClient({
                   }))
                 }
               >
-                <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input name="requestKey" className="form-control" required />
-                </label>
                 <label className="workspace-field">
                   <span>{copy.customerFromMemberLabel}</span>
                   <select name="fromMemberId" className="form-control" required defaultValue="">
@@ -581,10 +578,6 @@ export default function CustomerSharesClient({
               <div className="workspace-stack">
                 <div className="workspace-form-grid">
                   <label className="workspace-field">
-                    <span>{copy.opsRequestRef}</span>
-                    <input name="xferKey" className="form-control" value={transferKey} onChange={(e) => setTransferKey(e.target.value)} />
-                  </label>
-                  <label className="workspace-field">
                     <span>{copy.customerFromMemberLabel}</span>
                     <select name="xferFrom" className="form-control" value={transferFromId} onChange={(e) => setTransferFromId(e.target.value)}>
                       {data.approvedMembers.map((m) => <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>)}
@@ -612,7 +605,7 @@ export default function CustomerSharesClient({
                     activeBranchId={activeBranchId}
                     reviewerRole={reviewerRole}
                     targetKind="transferShares"
-                    businessRef={transferKey.trim()}
+                    businessRef={data.approvedMembers.find((m) => m.id === transferFromId)?.memberNumber}
                     amount={transferShares}
                     target={{
                       requestKey: transferKey.trim(),
@@ -762,11 +755,11 @@ export default function CustomerSharesClient({
               <form
                 className="workspace-form-grid workspace-subtable"
                 onSubmit={(e) =>
-                  void submitFormCommand(e, (fd) => ({
+                  void submitFormCommand(e, (fd, form) => ({
                     command: 'prepareDividendBatch',
                     declarationId: String(fd.get('declarationId') ?? ''),
                     memberProfileId: String(fd.get('memberProfileId') ?? ''),
-                    batchKey: String(fd.get('batchKey') ?? '').trim(),
+                    batchKey: formRequestKey(form),
                     businessDate: String(fd.get('businessDate') ?? businessDate),
                     taxAmount: String(fd.get('taxAmount') ?? '').trim(),
                   }))
@@ -787,10 +780,6 @@ export default function CustomerSharesClient({
                       <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
                     ))}
                   </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.opsRequestRef}</span>
-                  <input name="batchKey" className="form-control" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.opsValueDate}</span>
@@ -973,11 +962,11 @@ export default function CustomerSharesClient({
               onSubmit={(e) =>
                 void submitFormCommand(
                   e,
-                  (fd) => ({
+                  (fd, form) => ({
                     command: 'requestShares',
                     memberId: String(fd.get('memberId') ?? ''),
                     shareCount: Number(fd.get('shareCount') ?? 0),
-                    idempotencyKey: String(fd.get('idempotencyKey') ?? '').trim(),
+                    idempotencyKey: formRequestKey(form),
                   }),
                   () => setRequestOpen(false),
                 )
@@ -995,10 +984,6 @@ export default function CustomerSharesClient({
               <label className="workspace-field">
                 <span>{copy.customerShareCountLabel}</span>
                 <input name="shareCount" type="number" min={1} step={1} className="form-control" required />
-              </label>
-              <label className="workspace-field">
-                <span>{copy.opsRequestRef}</span>
-                <input name="idempotencyKey" className="form-control" required minLength={4} maxLength={64} />
               </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

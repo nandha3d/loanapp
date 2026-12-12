@@ -1,0 +1,222 @@
+{
+  "baseCommit": "50efd137c11446d84b6f1a1844fa9ddcc3f9b458",
+  "source": "Uncommitted local working tree",
+  "recordedUtc": "2026-12-12T07:45:11.6258610Z",
+  "suites": [
+    {
+      "localRun": "wp28verified",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "wp28v5",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "recheck-gates",
+      "passed": 70,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp15",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp16",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp17",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp18",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp19",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp20",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp21",
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp22",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "localRun": "checkwp23",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "syntheticFunding": {
+    "debit": "10000.00",
+    "event": "08d2346a-337c-4c44-8657-f654f63cf191",
+    "stage": "EXECUTED",
+    "credit": "10000.00",
+    "journal": "cmxk3zn9l003f5k4fsaxldbpg",
+    "revision": 5,
+    "contribution": "10000.00"
+  },
+  "sourceFiles": [
+    {
+      "file": ".github/workflows/build-apk.yml",
+      "sha256": "953956dcb16bdb4cd3bd828d7d3bf0708a4860503e8d49833d7acffe132bb756"
+    },
+    {
+      "file": "app/api/nidhi/customer/collections/route.ts",
+      "sha256": "a66aa23cf3ee6a5e5019a7fcb26d24af43a51643cd72e392a95a3fb895a27040"
+    },
+    {
+      "file": "app/api/nidhi/customer/deposits/route.ts",
+      "sha256": "9b658d0204698aee04d1f2c383a381ed31f5a8e4a0bf30c43a264330716945a4"
+    },
+    {
+      "file": "app/api/nidhi/customer/members/route.ts",
+      "sha256": "3c883aa959122e7c5457228d1b3408c54ae3471082ea7d843530257a17775d8f"
+    },
+    {
+      "file": "app/api/nidhi/customer/shares/route.ts",
+      "sha256": "4197dc125ebc91c711b2ae85daa2fea2c20c396141ff62d555424c2ed1a1021e"
+    },
+    {
+      "file": "app/api/nidhi/customer/workflows/route.ts",
+      "sha256": "d1a4f3e07322ff9bf6d1a942770fa09f2fd0e73ad617e2743db316ed8e586fed"
+    },
+    {
+      "file": "app/nidhi/app/accounting/CustomerAccountingClient.tsx",
+      "sha256": "df1f9f0bcc20012da56a8745e7db8e16b1c1453f159d7a9948aba18d86875cc4"
+    },
+    {
+      "file": "app/nidhi/app/approvals/CustomerApprovalsClient.tsx",
+      "sha256": "878e29c17c2148d3f7a0cbdf1fd95a031c178aed2ef1c6f9a41648113832fd4b"
+    },
+    {
+      "file": "app/nidhi/app/approvals/page.tsx",
+      "sha256": "7046e7da1f8855ddc6e5f6e5319ea7abb4bb4dca50aa6f6d3c7d9a1c2f6a105f"
+    },
+    {
+      "file": "app/nidhi/app/collections/CustomerCollectionsClient.tsx",
+      "sha256": "18faf7ec2c345be1ebec6af6cbeeb5c77e8d881cff6e4fab5b916068e2207133"
+    },
+    {
+      "file": "app/nidhi/app/compliance/CustomerComplianceClient.tsx",
+      "sha256": "6b8a14770d58254284843418693863bc855331cff69ad1e7dc926927b3664614"
+    },
+    {
+      "file": "app/nidhi/app/customer.css",
+      "sha256": "cada76dedadb2179cc38d3fcb542d6e597a5f85cb349631af7c0f623e99fa18a"
+    },
+    {
+      "file": "app/nidhi/app/deposits/CustomerAccrualCorrections.tsx",
+      "sha256": "015e76a142b80a288100d6c5dbef67a6557a07d7fe8dbd94576ebd33c8ed60ed"
+    },
+    {
+      "file": "app/nidhi/app/deposits/CustomerDepositsClient.tsx",
+      "sha256": "4e889c969989c4db96631db32f1e5f7a744594a33b4e480d01c43f8ca16a42b8"
+    },
+    {
+      "file": "app/nidhi/app/members/CustomerMembersClient.tsx",
+      "sha256": "d27df17055c15556d258d070781e93e40d0be5d5f58bc94fe18ded35817169c9"
+    },
+    {
+      "file": "app/nidhi/app/shares/CustomerSharesClient.tsx",
+      "sha256": "12ca850836b72ccb93af1ae04400b8511b30bebc6f2d5ef4b999724e619cb015"
+    },
+    {
+      "file": "app/nidhi/app/shares/CustomerSharesGovernancePanel.tsx",
+      "sha256": "5df6b106f9cb3cf06d5a3c2a6a146c61b72d148da6e442a50c100b1a1947d298"
+    },
+    {
+      "file": "app/nidhi/member/MemberPortalClient.tsx",
+      "sha256": "f85c941f40743beedb817838117138d19afa9ec9f9a5368f0cf14f3fb2e2ec35"
+    },
+    {
+      "file": "components/nidhi/ui/Drawer.tsx",
+      "sha256": "6130b189f7df44984f49a9afc536d8a69fbd452376bcdf65a84b297d714e34cb"
+    },
+    {
+      "file": "components/nidhi/workflow/EmbeddedComplianceSubmitter.tsx",
+      "sha256": "b43b318b544b40c5f4734dec50f68436d700355fe095e6d8481e37b597666260"
+    },
+    {
+      "file": "i18n/en.ts",
+      "sha256": "73a5b44314dad24ccce1c47755f5d890992adca7f43c812b31ae15063be1a9a3"
+    },
+    {
+      "file": "i18n/hi.ts",
+      "sha256": "efe277c2a1599a9292914154968cc7730991d633938c6dc354b389585c1b51ed"
+    },
+    {
+      "file": "i18n/kn.ts",
+      "sha256": "0a055e27817952c020343e4926415327b600749e73a41203de89343ce3332178"
+    },
+    {
+      "file": "i18n/ml.ts",
+      "sha256": "38e9576510310d056957f021795370b79c2f9c645d94e223cf5191a406e0f826"
+    },
+    {
+      "file": "i18n/ta.ts",
+      "sha256": "54152d9e666ceb44408bb9ebd0db6a3939492040ea8f0b53c36cfafc547851b0"
+    },
+    {
+      "file": "i18n/te.ts",
+      "sha256": "4f31233fcc537d72268120c18631cc1b49605e216b62bc9996f5469a0016f3a6"
+    },
+    {
+      "file": "lib/nidhi/customerGovernance.ts",
+      "sha256": "605fd1fbaa3d8412b3e07e7a662ee15585756546f8ec533b24f34c869f48048e"
+    },
+    {
+      "file": "lib/nidhi/workflowOrchestrator.ts",
+      "sha256": "64d82155584e976f816849ef2167f62ddad8b573e8c117799f01e0976ca7c347"
+    },
+    {
+      "file": "scripts/test-nidhi-backup-restore.py",
+      "sha256": "51bd2728cbc2261f2a4cfd700a7ce3b3d8e3edddd75da5633cf835963e2d8153"
+    },
+    {
+      "file": "tests/e2e-business/nidhiBrowserApi.test.ts",
+      "sha256": "7cb371f5663b83c3cfba5fa70a9d3f72c4eb6c1b6c2efff5f55a969e73c798bf"
+    },
+    {
+      "file": "tests/e2e-business/nidhiWp28CorrectiveBrowser.test.ts",
+      "sha256": "0abec602b1b6d7af70dbb870cce6c7fbdaebd3903b99ef5f100ca9d64c7e97a6"
+    },
+    {
+      "file": "tests/nidhiWp28WorkflowSimplification.test.ts",
+      "sha256": "681759eee215f4361b23c5eabd108975bfdbc73a8d8a8d05f8608e1d494d09b1"
+    },
+    {
+      "file": "components/nidhi/workflow/requestKey.ts",
+      "sha256": "3a1d29301e109dbf16c7cd85caa36b6b0ca81188c4b804e45e74faa328f4abc8"
+    }
+  ]
+}

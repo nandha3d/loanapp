@@ -661,6 +661,21 @@
   align-content: start;
 }
 
+.nidhi-drawer__body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.nidhi-drawer__body :is(.workspace-stack, .workspace-kv-list) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.nidhi-drawer__body :is(dt, dd, code) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
 .nidhi-drawer__footer,
 .nidhi-dialog__footer {
   display: flex;

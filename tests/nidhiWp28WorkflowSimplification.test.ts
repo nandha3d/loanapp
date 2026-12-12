@@ -86,6 +86,7 @@ test('WP28: regulatory source catalogue has valid official URLs and real fixture
 
 test('WP28-COR-01/F01-F05: ordinary customer workflow screens contain zero technical ID/hash/finalize controls or broken URLs', () => {
   const files = [
+    'app/nidhi/member/MemberPortalClient.tsx',
     'app/nidhi/app/approvals/CustomerApprovalsClient.tsx',
     'app/nidhi/app/compliance/CustomerComplianceClient.tsx',
     'app/nidhi/app/members/CustomerMembersClient.tsx',
@@ -112,7 +113,7 @@ test('WP28-COR-01/F01-F05: ordinary customer workflow screens contain zero techn
   ];
   const forbiddenPatterns = [
     /CustomerPolicyDecisionPanel/,
-    /name="(decisionId|approvalDecisionId|unclaimedDecisionId|liabilityDecisionId|renewalDecisionId|claimantDecisionId|fundingDecisionId|ledgerDecisionId|closureDecisionId|closeDecisionId|reopenDecisionId|evidenceHash|ownershipEvidenceHash|ruleIds|resolutionHash)"/,
+    /name="(requestId|caseId|requestKey|rdKey|xferKey|dRequestKey|childRequestKey|idempotencyKey|batchKey|decisionId|approvalDecisionId|unclaimedDecisionId|liabilityDecisionId|renewalDecisionId|claimantDecisionId|fundingDecisionId|ledgerDecisionId|closureDecisionId|closeDecisionId|reopenDecisionId|evidenceHash|ownershipEvidenceHash|ruleIds|resolutionHash)"/,
     /wp28FinalizeUnlockBtn/,
     /mca\.gov\.in\/nidhi-rules/,
     /'[a-f]'\.repeat\(64\)/,

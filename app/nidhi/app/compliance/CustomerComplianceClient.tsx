@@ -358,6 +358,22 @@ export default function CustomerComplianceClient({
     });
   }, [data.policyVersions, policySearch, policyStatusFilter]);
 
+  const commandLabels = useMemo<Record<string, string>>(() => ({
+    admitMember: copy.wp28OpAdmitMember, verifyNominees: copy.wp28OpVerifyNominees,
+    approveShareTerms: copy.wp28OpApproveShareTerms, approveDepositLimits: copy.wp28OpApproveDepositLimits,
+    publishDepositProduct: copy.wp28OpPublishDepositProduct, allotShares: copy.wp28OpShareAllotment,
+    transferShares: copy.wp28OpTransferShares, exitMembership: copy.wp28OpExitMembership,
+    openDeposit: copy.wp28OpOpenDeposit, acceptDeposit: copy.customerContributionsTitle,
+    collectFieldDeposit: copy.customerNavCollections, collectMixedReceipt: copy.customerReceiptsTitle,
+    renewDeposit: copy.customerRenewDepositBtn, sanctionSecuredLoan: copy.wp28OpSanctionLoan,
+    fundSecuredLoan: copy.wp28OpFundLoanLedger, repayLoan: copy.wp28OpCollectionLoanRepayment,
+    closeDeposit: copy.wp28OpApproveSettlement, payInterest: copy.wp28InterestPayment,
+    payDividend: copy.wp28DividendPayment, recoverLoan: copy.wp28OpSettleLoan,
+    transferBranchCash: copy.customerCashMovementsTitle, correctFinancialEvent: copy.wp28EventCorrection,
+    activateImport: copy.wp28ActivateImport,
+  }), [copy]);
+  const commandLabel = (command: string) => commandLabels[command] ?? copy.wp28OpGeneric;
+
   const decisionCommands = useMemo(
     () => Array.from(new Set(data.policyDecisions.map((d) => d.command))).sort(),
     [data.policyDecisions],
@@ -371,10 +387,10 @@ export default function CustomerComplianceClient({
       if (decisionConsumedFilter === 'CONSUMED' && !dec.consumed) return false;
       if (decisionConsumedFilter === 'UNCONSUMED' && dec.consumed) return false;
       if (!q) return true;
-      return [dec.id, dec.decisionRef, dec.command, dec.subjectLabel, dec.subjectRef, dec.reason ?? '', dec.policyVersionCode ?? '']
+      return [commandLabels[dec.command] ?? '', ...(reviewerRole ? [dec.id, dec.decisionRef, dec.command] : []), dec.subjectLabel, dec.subjectRef, dec.reason ?? '', dec.policyVersionCode ?? '']
         .some((val) => val.toLowerCase().includes(q));
     });
-  }, [data.policyDecisions, decisionSearch, decisionStatusFilter, decisionCommandFilter, decisionConsumedFilter]);
+  }, [commandLabels, reviewerRole, data.policyDecisions, decisionSearch, decisionStatusFilter, decisionCommandFilter, decisionConsumedFilter]);
 
   async function sendGovernanceCommand(payload: Record<string, unknown>) {
     setBusy(true);
@@ -567,24 +583,10 @@ export default function CustomerComplianceClient({
 
   const decisionColumns: DataColumn<PolicyDecisionRow>[] = [
     {
-      key: 'id',
-      label: copy.customerDecisionIdLabel,
-      sortValue: (d) => d.id,
-      render: (d) => (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => setSelectedDecisionId(d.id)}
-        >
-          <code>{d.id.slice(0, 14)}</code>
-        </button>
-      ),
-    },
-    {
       key: 'command',
-      label: copy.customerCommandLabel,
-      sortValue: (d) => d.command,
-      render: (d) => d.command,
+      label: copy.customerRequestTypeLabel,
+      sortValue: (d) => commandLabel(d.command),
+      render: (d) => commandLabel(d.command),
     },
     {
       key: 'subject',
@@ -592,8 +594,7 @@ export default function CustomerComplianceClient({
       sortValue: (d) => d.subjectLabel,
       render: (d) => (
         <div>
-          <div>{d.subjectLabel}</div>
-          {d.subjectLabel !== d.subjectRef && <div className="workspace-cell-secondary"><code>{d.subjectRef.slice(0, 18)}</code></div>}
+          {d.subjectLabel === d.subjectRef ? copy.customerNone : d.subjectLabel}
         </div>
       ),
     },
@@ -950,12 +951,12 @@ export default function CustomerComplianceClient({
                     },
                     {
                       id: 'decision-command-filter',
-                      label: copy.customerCommandLabel,
+                      label: copy.customerRequestTypeLabel,
                       value: decisionCommandFilter,
                       onChange: setDecisionCommandFilter,
                       options: [
                         { value: 'ALL', label: copy.policyAllCommands },
-                        ...decisionCommands.map((cmd) => ({ value: cmd, label: cmd })),
+                        ...decisionCommands.map((cmd) => ({ value: cmd, label: commandLabel(cmd) })),
                       ],
                     },
                     {
@@ -1563,8 +1564,8 @@ export default function CustomerComplianceClient({
       <Drawer
         open={Boolean(selectedDecision)}
         onClose={() => setSelectedDecisionId(null)}
-        title={selectedDecision ? `${copy.policyDecisionDetailsTitle}: ${selectedDecision.command}` : copy.policyDecisionDetailsTitle}
-        subtitle={selectedDecision ? selectedDecision.subjectLabel : undefined}
+        title={selectedDecision ? `${copy.policyDecisionDetailsTitle}: ${commandLabel(selectedDecision.command)}` : copy.policyDecisionDetailsTitle}
+        subtitle={selectedDecision && selectedDecision.subjectLabel !== selectedDecision.subjectRef ? selectedDecision.subjectLabel : undefined}
         wide
         closeLabel={copy.customerCloseBtn}
       >
@@ -1572,17 +1573,32 @@ export default function CustomerComplianceClient({
           <div className="workspace-stack">
             <div>{decisionStatusBadge(selectedDecision)}</div>
 
+            {reviewerRole && (
+              <details>
+                <summary className="workspace-cell-secondary">{copy.wp28AdvancedTechnicalSummary}</summary>
+                <dl className="workspace-kv-list">
+                  <div><dt>{copy.customerDecisionIdLabel}</dt><dd><code>{selectedDecision.id}</code></dd></div>
+                  <div><dt>{copy.wp28DecisionReference}</dt><dd><code>{selectedDecision.decisionRef}</code></dd></div>
+                  <div><dt>{copy.customerCommandLabel}</dt><dd>{selectedDecision.command}</dd></div>
+                  <div><dt>{copy.customerSubjectRefLabel}</dt><dd><code>{selectedDecision.subjectRef}</code></dd></div>
+                  <div><dt>{copy.remarksLabel}</dt><dd>{selectedDecision.reason ?? copy.customerNone}</dd></div>
+                  {selectedDecision.verifiedEvidence && (
+                    <div><dt>{copy.fileChecksum}</dt><dd><code>{selectedDecision.verifiedEvidence.evidenceHash}</code></dd></div>
+                  )}
+                  {selectedDecision.financialEvent && (
+                    <div><dt>{copy.policyLinkedEventLabel}</dt><dd>
+                      <code>{selectedDecision.financialEvent.id} · {selectedDecision.financialEvent.kind} · {selectedDecision.financialEvent.sourceRef}</code>
+                    </dd></div>
+                  )}
+                </dl>
+              </details>
+            )}
             <dl className="workspace-kv-list">
-              <div><dt>{copy.customerDecisionIdLabel}</dt><dd><code>{selectedDecision.id}</code></dd></div>
-              <div><dt>Decision Ref</dt><dd><code>{selectedDecision.decisionRef}</code></dd></div>
-              <div><dt>{copy.customerCommandLabel}</dt><dd>{selectedDecision.command}</dd></div>
-              <div><dt>{copy.customerSubjectRefLabel}</dt><dd>{selectedDecision.subjectLabel} (<code>{selectedDecision.subjectRef}</code>)</dd></div>
-              <div><dt>{copy.remarksLabel}</dt><dd>{selectedDecision.reason ?? copy.customerNone}</dd></div>
               <div>
                 <dt>{copy.policyLinkedVersionLabel}</dt>
                 <dd>
                   {selectedDecision.policyVersionCode ? (
-                    <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                       <span>{selectedDecision.policyVersionCode} ({selectedDecision.legalEntityRef})</span>
                       {selectedDecision.policyVersionId && (
                         <button
@@ -1661,7 +1677,6 @@ export default function CustomerComplianceClient({
               {selectedDecision.verifiedEvidence ? (
                 <dl className="workspace-kv-list">
                   <div><dt>{copy.customerEvidenceRefLabel}</dt><dd>{selectedDecision.verifiedEvidence.evidenceRef}</dd></div>
-                  <div><dt>{copy.fileChecksum}</dt><dd><code>{selectedDecision.verifiedEvidence.evidenceHash}</code></dd></div>
                   <div><dt>{copy.remarksLabel}</dt><dd>{selectedDecision.verifiedEvidence.reason}</dd></div>
                   <div><dt>{copy.policyApprovedByLabel}</dt><dd>{selectedDecision.verifiedEvidence.verifiedBy ?? copy.customerNone}</dd></div>
                 </dl>
@@ -1674,9 +1689,6 @@ export default function CustomerComplianceClient({
               <h3>{copy.policyLinkedEventLabel}</h3>
               {selectedDecision.financialEvent ? (
                 <dl className="workspace-kv-list">
-                  <div><dt>Event ID</dt><dd><code>{selectedDecision.financialEvent.id}</code></dd></div>
-                  <div><dt>Kind / Seq</dt><dd>{selectedDecision.financialEvent.kind} (#{selectedDecision.financialEvent.sequence})</dd></div>
-                  <div><dt>Source Ref</dt><dd><code>{selectedDecision.financialEvent.sourceRef}</code></dd></div>
                   <div><dt>{copy.opsValueDate}</dt><dd>{selectedDecision.financialEvent.businessDate}</dd></div>
                 </dl>
               ) : (

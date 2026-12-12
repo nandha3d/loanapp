@@ -34,6 +34,7 @@ export function Drawer({
 
   useEffect(() => {
     if (!open) return;
+    const opener = document.activeElement;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     closeBtnRef.current?.focus();
@@ -43,6 +44,7 @@ export function Drawer({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
