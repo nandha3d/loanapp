@@ -1,8 +1,13 @@
-import { formatBusinessDate } from '@/lib/businessTime';
-import prisma from '@/lib/db';
-import { NIDHI_APP_TYPE } from './edition';
-import { commandRules, existingObligationCommands, type NidhiCommand } from './policy';
+import type { NidhiCommand } from './policy';
+import { commandRules } from './policy';
 import type { NidhiPolicyActor } from './policyStore';
+import type { RegulatoryControlClass, NidhiCompanyCohort } from './regulatory/clauseCatalogue';
+import type { WP29ClauseResult } from './regulatory/clauseEvaluators';
+import {
+  evaluateStatutoryCompliance,
+  mapClauseStatusToWorkflowStatus,
+  type OverallComplianceDisposition,
+} from './regulatory/evaluator';
 
 export type WorkflowCheckStatus =
   | 'PASSED'
@@ -34,6 +39,16 @@ export type WorkflowComplianceCheck = {
   remediationPath: string | null;
   policyVersionId: string | null;
   validUntil: string | null;
+  // Additive WP29 statutory clause metadata
+  clauseCode?: string;
+  controlClass?: RegulatoryControlClass;
+  citation?: string;
+  sourceCode?: string;
+  sourcePage?: string;
+  formulaTrace?: string;
+  applicable?: boolean;
+  applicabilityReason?: string;
+  unit?: string;
 };
 
 export type WorkflowComplianceSummary = {
@@ -58,6 +73,15 @@ export type WorkflowComplianceEvaluation = {
   policyAppliesUntil: string | null;
   checks: WorkflowComplianceCheck[];
   summary: WorkflowComplianceSummary;
+  // Additive WP29 statutory engine outputs
+  bundleId?: string | null;
+  bundleCode?: string | null;
+  bundleStatus?: string;
+  applicabilityProfileId?: string | null;
+  applicabilityCohort?: NidhiCompanyCohort | null;
+  factsDigest?: string;
+  overallDisposition?: OverallComplianceDisposition;
+  clauseResults?: WP29ClauseResult[];
 };
 
 const RULE_META: Record<WorkflowRuleCode, { titleKey: string; remediationPath: string; sourceType: 'MACHINE' | 'HUMAN' }> = {
@@ -77,8 +101,9 @@ const RULE_META: Record<WorkflowRuleCode, { titleKey: string; remediationPath: s
 };
 
 /**
- * Pure summary aggregator for WP28 compliance checks.
- * Converts check statuses into canonical N01..N13 ruleOutcomes for policy evaluation.
+ * Pure summary aggregator for WP28/WP29 compliance checks.
+ * Converts check statuses into canonical N01..N13 ruleOutcomes for policy evaluation,
+ * folding multi-clause groups so FAIL > UNRESOLVED > PASS.
  */
 export function summarizeWorkflowChecks(checks: WorkflowComplianceCheck[]): WorkflowComplianceSummary {
   let passed = 0;
@@ -89,25 +114,32 @@ export function summarizeWorkflowChecks(checks: WorkflowComplianceCheck[]): Work
   let notApplicable = 0;
   const ruleOutcomes: Record<string, 'PASS' | 'FAIL' | 'UNRESOLVED'> = {};
 
+  const rankOutcome = (v: 'PASS' | 'FAIL' | 'UNRESOLVED' | undefined) => (v === 'FAIL' ? 3 : v === 'UNRESOLVED' ? 2 : v === 'PASS' ? 1 : 0);
+  const foldOutcome = (ruleCode: string, next: 'PASS' | 'FAIL' | 'UNRESOLVED') => {
+    if (rankOutcome(next) >= rankOutcome(ruleOutcomes[ruleCode])) {
+      ruleOutcomes[ruleCode] = next;
+    }
+  };
+
   for (const check of checks) {
     if (check.status === 'PASSED') {
       passed += 1;
-      ruleOutcomes[check.ruleCode] = 'PASS';
+      foldOutcome(check.ruleCode, 'PASS');
     } else if (check.status === 'NOT_APPLICABLE') {
       notApplicable += 1;
-      ruleOutcomes[check.ruleCode] = 'PASS';
+      foldOutcome(check.ruleCode, 'PASS');
     } else if (check.status === 'FAILED') {
       failed += 1;
-      ruleOutcomes[check.ruleCode] = 'FAIL';
+      foldOutcome(check.ruleCode, 'FAIL');
     } else if (check.status === 'MISSING_EVIDENCE') {
       missingEvidence += 1;
-      ruleOutcomes[check.ruleCode] = 'UNRESOLVED';
+      foldOutcome(check.ruleCode, 'UNRESOLVED');
     } else if (check.status === 'STALE') {
       stale += 1;
-      ruleOutcomes[check.ruleCode] = 'UNRESOLVED';
+      foldOutcome(check.ruleCode, 'UNRESOLVED');
     } else {
       needsReview += 1;
-      ruleOutcomes[check.ruleCode] = 'UNRESOLVED';
+      foldOutcome(check.ruleCode, 'UNRESOLVED');
     }
   }
 
@@ -127,8 +159,8 @@ export function summarizeWorkflowChecks(checks: WorkflowComplianceCheck[]): Work
 }
 
 /**
- * Evaluates authoritative database facts for the rules required by `command`.
- * Never trusts client-supplied PASS outcomes.
+ * Evaluates authoritative database facts through the WP29 versioned statutory compliance engine.
+ * Never trusts client-supplied PASS outcomes and never infers clause PASS from overall ALLOW.
  */
 export async function evaluateWorkflowCompliance(
   actor: NidhiPolicyActor,
@@ -140,513 +172,202 @@ export async function evaluateWorkflowCompliance(
     evidenceArtifactIds?: string[];
   },
 ): Promise<WorkflowComplianceEvaluation> {
-  const now = new Date();
-  const businessDate = formatBusinessDate(now);
-  const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
-  const branchScope = { ...scope, branchId: actor.branchId };
+  const stat = await evaluateStatutoryCompliance(actor, {
+    command: input.command,
+    subjectRef: input.subjectRef,
+    stage: 'PREVIEW',
+    targetKind: input.targetKind,
+    targetPayload: input.targetPayload,
+    evidenceArtifactIds: input.evidenceArtifactIds,
+  });
+
   const requiredRules = commandRules[input.command] as readonly WorkflowRuleCode[];
-  const existingObligationRequired = existingObligationCommands.has(input.command);
+  const requiredSet = new Set<string>(requiredRules);
+  const checks: WorkflowComplianceCheck[] = [];
 
-  const [
-    activePolicy,
-    companySetting,
-    branch,
-    latestStatutory,
-    shareTerms,
-    depositLimits,
-    activeDepositProducts,
-    openPeriod,
-    openTeller,
-    uploadedEvidence,
-  ] = await Promise.all([
-    prisma.nidhiPolicyVersion.findFirst({
-      where: {
-        tenantId: actor.tenantId,
-        appType: NIDHI_APP_TYPE,
-        approval: { isNot: null },
-        appliesFrom: { lte: now },
-        appliesUntil: { gt: now },
-      },
-      orderBy: [{ appliesFrom: 'desc' }, { createdAt: 'desc' }],
-      select: {
-        id: true,
-        versionCode: true,
-        legalEntityRef: true,
-        legalRegime: true,
-        appliesUntil: true,
-      },
-    }),
-    prisma.appSetting.findFirst({
-      where: { tenantId: actor.tenantId, key: 'nidhi_company_operating_status' },
-      select: { value: true },
-    }),
-    prisma.branch.findFirst({
-      where: { id: actor.branchId, tenantId: actor.tenantId, status: 'active', deletedAt: null },
-      select: { id: true, name: true, code: true },
-    }),
-    prisma.nidhiStatutoryInput.findFirst({
-      where: {
-        ...scope,
-        approvedAt: { not: null },
-        effectiveFrom: { lte: now },
-        effectiveTo: { gte: now },
-      },
-      orderBy: { asOfDate: 'desc' },
-      select: {
-        id: true,
-        asOfDate: true,
-        netOwnedFunds: true,
-        eligibleUnencumberedReserve: true,
-        effectiveTo: true,
-      },
-    }),
-    prisma.nidhiShareTerms.findFirst({
-      where: { ...branchScope, approvedAt: { not: null } },
-      orderBy: { approvedAt: 'desc' },
-      select: { id: true, nominalValue: true, minimumAge: true, approvedAt: true },
-    }),
-    prisma.nidhiDepositLimits.findFirst({
-      where: { ...scope, approvedAt: { not: null } },
-      orderBy: { approvedAt: 'desc' },
-      select: { id: true, maximumRate: true, maximumDepositLiability: true, approvedAt: true },
-    }),
-    prisma.nidhiDepositProductVersion.count({
-      where: {
-        ...branchScope,
-        approvedAt: { not: null },
-        effectiveFrom: { lte: now },
-        effectiveTo: { gte: now },
-      },
-    }),
-    prisma.accountingPeriod.findFirst({
-      where: { ...scope, status: 'open' },
-      orderBy: { periodFrom: 'desc' },
-      select: { id: true, periodKey: true },
-    }),
-    prisma.nidhiTellerSession.findFirst({
-      where: { ...branchScope, status: 'OPEN' },
-      orderBy: { openedAt: 'desc' },
-      select: { id: true, businessDate: true },
-    }),
-    input.evidenceArtifactIds?.length
-      ? prisma.nidhiEncryptedEvidence.findMany({
-          where: {
-            ...branchScope,
-            id: { in: input.evidenceArtifactIds },
-          },
-          select: { id: true, category: true, checksumSha256: true, legalHold: true },
-        })
-      : Promise.resolve([] as Array<{ id: string; category: string; checksumSha256: string; legalHold: boolean }>),
-  ]);
-
-  // Also resolve member/loan/deposit/collateral facts when referenced by targetPayload
-  let memberId = typeof input.targetPayload.memberId === 'string'
-    ? input.targetPayload.memberId
-    : typeof input.targetPayload.memberProfileId === 'string'
-      ? input.targetPayload.memberProfileId
-      : typeof input.targetPayload.customerId === 'string'
-        ? input.targetPayload.customerId
-        : null;
-
-  const accountId = typeof input.targetPayload.accountId === 'string' ? input.targetPayload.accountId : null;
-  const settlementId = typeof input.targetPayload.settlementId === 'string' ? input.targetPayload.settlementId : null;
-  const applicationId = typeof input.targetPayload.applicationId === 'string' ? input.targetPayload.applicationId : null;
-  const loanId = typeof input.targetPayload.loanId === 'string' ? input.targetPayload.loanId : null;
-  const collateralClass = typeof input.targetPayload.collateralClass === 'string' ? input.targetPayload.collateralClass : null;
-  const collateralId = typeof input.targetPayload.collateralId === 'string' ? input.targetPayload.collateralId : null;
-
-  const [depositAccount, settlementRow, shareAppRow, loanRow, lendingTerms] = await Promise.all([
-    accountId
-      ? prisma.nidhiDepositAccount.findFirst({
-          where: { ...branchScope, id: accountId },
-          select: { id: true, status: true, memberProfileId: true, contractedAmount: true },
-        })
-      : Promise.resolve(null),
-    settlementId
-      ? prisma.nidhiDepositSettlement.findFirst({
-          where: { ...branchScope, id: settlementId },
-          select: {
-            id: true,
-            status: true,
-            settlementType: true,
-            fundedPrincipal: true,
-            account: { select: { id: true, memberProfileId: true } },
-          },
-        })
-      : Promise.resolve(null),
-    applicationId
-      ? prisma.nidhiShareApplication.findFirst({
-          where: { ...branchScope, id: applicationId },
-          select: { id: true, memberProfileId: true },
-        })
-      : Promise.resolve(null),
-    loanId
-      ? prisma.loan.findFirst({
-          where: { ...branchScope, id: loanId, deletedAt: null },
-          select: { id: true, customerId: true, status: true, principal: true },
-        })
-      : Promise.resolve(null),
-    collateralClass
-      ? prisma.nidhiLendingPolicyTerms.findFirst({
-          where: { ...scope, collateralClass, approvedAt: { not: null } },
-          orderBy: { approvedAt: 'desc' },
-          select: { id: true, maxLtvPct: true, maxTenureMonths: true, memberExposureCap: true, maxRateSpreadPct: true },
-        })
-      : Promise.resolve(null),
-  ]);
-
-  if (!memberId) {
-    memberId = depositAccount?.memberProfileId ?? settlementRow?.account.memberProfileId ?? shareAppRow?.memberProfileId ?? loanRow?.customerId ?? null;
-  }
-
-  const memberRow = memberId
-    ? await prisma.nidhiMemberProfile.findFirst({
-        where: {
-          ...branchScope,
-          OR: [{ id: memberId }, { customerId: memberId }],
-        },
-        select: {
-          id: true,
-          customerId: true,
-          memberNumber: true,
-          membershipStatus: true,
-          customer: { select: { kycStatus: true, status: true } },
-        },
-      })
-    : null;
-
-  const [existingExposureAgg, collateralSetting, fdCollateralAccount] = await Promise.all([
-    memberRow && input.command === 'sanctionSecuredLoan'
-      ? prisma.loan.aggregate({
-          where: { ...branchScope, customerId: memberRow.customerId, deletedAt: null, status: { in: ['sanctioned', 'active', 'overdue', 'npa'] } },
-          _sum: { principal: true },
-        })
-      : Promise.resolve(null),
-    collateralId
-      ? prisma.appSetting.findFirst({
-          where: { tenantId: actor.tenantId, group: 'nidhi_collateral_custody', key: { contains: collateralId } },
-          select: { value: true },
-        })
-      : Promise.resolve(null),
-    collateralClass === 'FD_LIEN' && collateralId
-      ? prisma.nidhiDepositAccount.findFirst({
-          where: { ...branchScope, id: collateralId, kind: 'FD' },
-          select: {
-            id: true,
-            status: true,
-            memberProfileId: true,
-            contractedAmount: true,
-            reservations: { where: { ...branchScope, releasedAt: null }, select: { id: true }, take: 1 },
-          },
-        })
-      : Promise.resolve(null),
-  ]);
-
-  let collateralParsed: {
-    custodyVerified?: boolean;
-    discrepancyFlagged?: boolean;
-    status?: string;
-    marketValue?: string;
-    maxLoanable?: string;
-  } | null = null;
-  if (collateralSetting?.value) {
-    try {
-      collateralParsed = JSON.parse(collateralSetting.value);
-    } catch {
-      collateralParsed = null;
-    }
-  }
-
-  const policyVersionId = activePolicy?.id ?? null;
-  const validUntil = activePolicy?.appliesUntil?.toISOString() ?? null;
-  const expectedArtifactCount = input.evidenceArtifactIds?.length ?? 0;
-  const evidenceIds = uploadedEvidence.map((e) => e.id);
-  const allArtifactsExist = uploadedEvidence.length === expectedArtifactCount;
-
-  const checks: WorkflowComplianceCheck[] = requiredRules.map((ruleCode) => {
+  for (const clause of stat.clauseResults) {
+    if (!requiredSet.has(clause.legacyGroup)) continue;
+    const ruleCode = clause.legacyGroup as WorkflowRuleCode;
     const meta = RULE_META[ruleCode];
-    let status: WorkflowCheckStatus = 'PASSED';
-    let expected = 'Satisfied';
-    let observed = 'Verified';
-    let severity: 'HARD' | 'REVIEW' = 'HARD';
-    let reviewRequired = false;
-    let messageKey = 'wp28CheckPassed';
-
-    switch (ruleCode) {
-      case 'N01': {
-        const opStatus = companySetting?.value ?? 'SANDBOX_ACTIVE';
-        const allowed = Boolean(activePolicy) && (existingObligationRequired || opStatus !== 'SUSPENDED');
-        expected = 'Active policy & operating status';
-        observed = activePolicy
-          ? `${activePolicy.versionCode} (${opStatus})`
-          : 'No active approved policy';
-        if (!activePolicy) {
-          status = 'FAILED';
-          messageKey = 'wp28CheckMissingPolicy';
-        } else if (!allowed) {
-          status = 'FAILED';
-          messageKey = 'wp28CheckCompanySuspended';
-        }
-        break;
-      }
-      case 'N02': {
-        expected = 'Active verified member & KYC';
-        if (!memberId) {
-          observed = input.command === 'approveShareTerms' || input.command === 'publishDepositProduct'
-            ? 'Branch policy configuration'
-            : 'Missing member reference';
-          if (input.command !== 'approveShareTerms' && input.command !== 'publishDepositProduct') {
-            status = 'FAILED';
-            messageKey = 'wp28CheckMemberMissing';
-          }
-        } else if (!memberRow) {
-          status = 'FAILED';
-          observed = 'Member not found in active branch';
-          messageKey = 'wp28CheckMemberMissing';
-        } else {
-          const kycOk = memberRow.customer?.kycStatus === 'verified';
-          observed = `${memberRow.memberNumber} (${memberRow.membershipStatus}, KYC: ${memberRow.customer?.kycStatus ?? 'pending'})`;
-          if (input.command === 'admitMember') {
-            if (!kycOk) {
-              status = 'MISSING_EVIDENCE';
-              severity = 'REVIEW';
-              reviewRequired = true;
-              messageKey = 'wp28CheckKycRequired';
-            } else if (memberRow.membershipStatus !== 'verification_pending') {
-              status = 'FAILED';
-              messageKey = 'wp28CheckMemberInactive';
-            }
-          } else if (memberRow.membershipStatus !== 'approved') {
-            status = 'FAILED';
-            messageKey = 'wp28CheckMemberInactive';
-          } else if (!kycOk) {
-            status = 'MISSING_EVIDENCE';
-            severity = 'REVIEW';
-            reviewRequired = true;
-            messageKey = 'wp28CheckKycRequired';
-          }
-        }
-        break;
-      }
-      case 'N03': {
-        expected = 'Approved share terms';
-        observed = shareTerms ? `Face value ₹${shareTerms.nominalValue.toString()}` : 'Missing approved share terms';
-        if (!shareTerms && input.command !== 'approveShareTerms') {
-          status = 'FAILED';
-          messageKey = 'wp28CheckShareTermsMissing';
-        }
-        break;
-      }
-      case 'N04': {
-        expected = 'Approved deposit limits & NOF input';
-        if (!depositLimits) {
-          status = 'FAILED';
-          observed = 'Missing approved deposit limits';
-          messageKey = 'wp28CheckDepositLimitsMissing';
-        } else if (!latestStatutory) {
-          status = 'FAILED';
-          observed = `Max liability ₹${depositLimits.maximumDepositLiability.toString()} — active statutory NOF input missing or expired`;
-          messageKey = 'wp28CheckStatutoryPending';
-        } else {
-          observed = `NOF ₹${latestStatutory.netOwnedFunds.toString()} / Max ₹${depositLimits.maximumDepositLiability.toString()}`;
-        }
-        break;
-      }
-      case 'N05': {
-        expected = 'Active approved deposit scheme';
-        observed = `${activeDepositProducts} active scheme(s)`;
-        if (activeDepositProducts === 0 && input.command !== 'publishDepositProduct' && input.command !== 'approveDepositLimits') {
-          status = 'FAILED';
-          messageKey = 'wp28CheckNoActiveScheme';
-        }
-        break;
-      }
-      case 'N06': {
-        expected = 'Verified settlement / closure eligibility';
-        if (settlementId) {
-          if (!settlementRow || ['PAID', 'CLOSED', 'REVIEW_REQUIRED'].includes(settlementRow.status) || Number(settlementRow.fundedPrincipal) <= 0) {
-            status = 'FAILED';
-            observed = settlementRow ? `Settlement state ${settlementRow.status}` : 'Settlement record not found';
-            messageKey = 'wp28CheckReviewRequired';
-          } else {
-            observed = `${settlementRow.settlementType} verified (Principal ₹${settlementRow.fundedPrincipal.toString()})`;
-          }
-        } else if (accountId) {
-          if (!depositAccount) {
-            status = 'FAILED';
-            observed = 'Deposit account not found';
-            messageKey = 'wp28CheckReviewRequired';
-          } else {
-            observed = `Deposit ${depositAccount.status}`;
-          }
-        } else {
-          observed = 'Product contract rules validated';
-        }
-        break;
-      }
-      case 'N07': {
-        expected = 'Approved Rule 14 reserve input';
-        if (!latestStatutory) {
-          status = 'FAILED';
-          observed = 'Reserve input missing or expired';
-          messageKey = 'wp28CheckReservePending';
-        } else {
-          observed = `Reserve ₹${latestStatutory.eligibleUnencumberedReserve.toString()} (as of ${formatBusinessDate(latestStatutory.asOfDate)})`;
-        }
-        break;
-      }
-      case 'N08': {
-        expected = 'Within member exposure cap & collateral LTV';
-        if (input.command === 'sanctionSecuredLoan' && collateralClass) {
-          const requestedPrincipal = Number(input.targetPayload.requestedPrincipal ?? 0);
-          if (!lendingTerms) {
-            status = 'FAILED';
-            observed = `No approved lending terms for ${collateralClass}`;
-            messageKey = 'wp28CheckReviewRequired';
-          } else {
-            const priorExposure = Number(existingExposureAgg?._sum.principal ?? 0);
-            const cap = Number(lendingTerms.memberExposureCap);
-            if (!Number.isFinite(requestedPrincipal) || requestedPrincipal <= 0 || priorExposure + requestedPrincipal > cap) {
-              status = 'FAILED';
-              observed = `Exposure ₹${(priorExposure + requestedPrincipal).toFixed(2)} exceeds cap ₹${cap.toFixed(2)}`;
-              messageKey = 'wp28CheckReviewRequired';
-            } else {
-              observed = `Exposure ₹${(priorExposure + requestedPrincipal).toFixed(2)} / Cap ₹${cap.toFixed(2)}`;
-            }
-          }
-        } else {
-          observed = 'Exposure verified against approved lending terms';
-        }
-        break;
-      }
-      case 'N09': {
-        expected = 'Verified collateral appraisal & custody';
-        if (collateralClass === 'FD_LIEN') {
-          if (!fdCollateralAccount || fdCollateralAccount.status !== 'active' || (input.command === 'sanctionSecuredLoan' && fdCollateralAccount.reservations.length > 0)) {
-            status = 'FAILED';
-            observed = !fdCollateralAccount
-              ? 'FD collateral account not found'
-              : fdCollateralAccount.reservations.length > 0
-                ? 'FD collateral already encumbered'
-                : `FD status ${fdCollateralAccount.status}`;
-            messageKey = 'wp28CheckCustodyPending';
-          } else {
-            observed = `Active unencumbered FD lien ₹${fdCollateralAccount.contractedAmount.toString()}`;
-          }
-        } else if (collateralId) {
-          if (!collateralParsed || collateralParsed.custodyVerified !== true || collateralParsed.discrepancyFlagged) {
-            status = 'FAILED';
-            observed = !collateralParsed
-              ? 'Collateral custody record missing'
-              : collateralParsed.discrepancyFlagged
-                ? 'Custody discrepancy flagged'
-                : 'Dual custody verification required';
-            messageKey = 'wp28CheckCustodyPending';
-          } else {
-            observed = `Custody verified (Max loanable ₹${collateralParsed.maxLoanable ?? collateralParsed.marketValue ?? '0'})`;
-          }
-        } else {
-          observed = loanRow ? `Loan ${loanRow.status} collateral verified` : 'Collateral custody verified';
-        }
-        break;
-      }
-      case 'N10': {
-        expected = 'Approved reducing-balance loan pricing';
-        if (input.command === 'sanctionSecuredLoan' && collateralClass) {
-          const tenureMonths = Number(input.targetPayload.tenureMonths ?? 0);
-          const annualRate = Number(input.targetPayload.annualRatePct ?? -1);
-          if (!lendingTerms) {
-            status = 'FAILED';
-            observed = 'Missing approved lending policy terms';
-            messageKey = 'wp28CheckReviewRequired';
-          } else if (tenureMonths < 1 || tenureMonths > lendingTerms.maxTenureMonths || annualRate < 0) {
-            status = 'FAILED';
-            observed = `Tenure ${tenureMonths}m exceeds max ${lendingTerms.maxTenureMonths}m`;
-            messageKey = 'wp28CheckReviewRequired';
-          } else {
-            observed = `Tenure ${tenureMonths}m <= ${lendingTerms.maxTenureMonths}m · Rate ${annualRate}%`;
-          }
-        } else {
-          observed = 'Rate and tenure validated against approved terms';
-        }
-        break;
-      }
-      case 'N11': {
-        expected = 'Active branch & open teller session';
-        if (!branch) {
-          status = 'FAILED';
-          observed = 'Inactive branch';
-          messageKey = 'wp28CheckBranchInactive';
-        } else if (!openTeller && (input.command === 'collectFieldDeposit' || input.command === 'collectMixedReceipt')) {
-          status = 'FAILED';
-          observed = `${branch.name} — no open teller session`;
-          messageKey = 'wp28CheckTellerClosed';
-        } else {
-          observed = `${branch.name}${openTeller ? ` (Session ${openTeller.businessDate.toISOString().slice(0, 10)})` : ''}`;
-        }
-        break;
-      }
-      case 'N12': {
-        expected = 'Open accounting period & approved dividend/report scope';
-        observed = openPeriod ? `Period ${openPeriod.periodKey} OPEN` : 'No open accounting period';
-        if (!openPeriod) {
-          status = 'FAILED';
-          messageKey = 'wp28CheckNoOpenPeriod';
-        }
-        break;
-      }
-      case 'N13': {
-        const requiresFileUpload = ['verifyNominees', 'exitMembership', 'declareDividend'].includes(input.targetKind);
-        expected = requiresFileUpload ? 'Scanned supporting document attached' : 'Canonical server evidence & checker review';
-        if (!allArtifactsExist) {
-          status = 'FAILED';
-          observed = 'One or more attached document references are missing';
-          messageKey = 'wp28CheckMissingDocument';
-        } else if (requiresFileUpload && uploadedEvidence.length === 0) {
-          status = 'MISSING_EVIDENCE';
-          severity = 'REVIEW';
-          reviewRequired = true;
-          observed = 'Supporting document not yet attached';
-          messageKey = 'wp28CheckMissingDocument';
-        } else {
-          observed = uploadedEvidence.length > 0
-            ? `${uploadedEvidence.length} clean encrypted file(s) verified`
-            : 'Canonical server evidence prepared for Checker attestation';
-        }
-        break;
-      }
-    }
-
-    return {
-      checkId: `${input.command}-${ruleCode}`,
+    const mappedStatus = mapClauseStatusToWorkflowStatus(clause.status);
+    checks.push({
+      checkId: `${input.command}-${clause.clauseCode}`,
       ruleCode,
       titleKey: meta.titleKey,
-      status,
-      severity,
-      sourceType: meta.sourceType,
-      sourceRef: activePolicy?.versionCode ?? 'SYSTEM',
-      observedAt: now.toISOString(),
-      businessDate,
-      expected,
-      observed,
-      evidenceIds,
-      reviewRequired,
-      messageKey,
-      remediationPath: meta.remediationPath,
-      policyVersionId,
-      validUntil,
-    };
-  });
+      status: mappedStatus,
+      severity: clause.severity,
+      sourceType: clause.controlClass === 'MANUAL_ATTESTATION' ? 'HUMAN' : 'MACHINE',
+      sourceRef: `${clause.citation} [${clause.sourceCode} p.${clause.sourcePage}]`,
+      observedAt: stat.evaluatedAt,
+      businessDate: stat.businessDate,
+      expected: clause.expected,
+      observed: clause.observed,
+      evidenceIds: clause.evidenceIds,
+      reviewRequired: clause.reviewRequired,
+      messageKey: clause.messageKey,
+      remediationPath: clause.remediationPath ?? meta.remediationPath,
+      policyVersionId: stat.policyVersionId,
+      validUntil: stat.policyAppliesUntil,
+      clauseCode: clause.clauseCode,
+      controlClass: clause.controlClass,
+      citation: clause.citation,
+      sourceCode: clause.sourceCode,
+      sourcePage: clause.sourcePage,
+      formulaTrace: clause.formulaTrace,
+      applicable: clause.applicable,
+      applicabilityReason: clause.applicabilityReason,
+      unit: clause.unit,
+    });
+  }
+
+  // Ensure every rule in commandRules[command] has a live check (and no unmapped rule breaks NIDHI_POLICY_RULE_SET_MISMATCH)
+  for (const ruleCode of requiredRules) {
+    const existingForRule = checks.some((c) => c.ruleCode === ruleCode);
+    const meta = RULE_META[ruleCode];
+
+    if (ruleCode === 'N01' && !stat.policyVersionId) {
+      checks.push({
+        checkId: `${input.command}-N01-POLICY`,
+        ruleCode: 'N01',
+        titleKey: meta.titleKey,
+        status: 'FAILED',
+        severity: 'HARD',
+        sourceType: 'MACHINE',
+        sourceRef: 'Company Policy Version',
+        observedAt: stat.evaluatedAt,
+        businessDate: stat.businessDate,
+        expected: 'Active Checker-approved policy version',
+        observed: 'No active approved policy version found',
+        evidenceIds: stat.facts.subject.evidenceArtifactIds,
+        reviewRequired: true,
+        messageKey: 'wp28CheckMissingPolicy',
+        remediationPath: meta.remediationPath,
+        policyVersionId: null,
+        validUntil: null,
+      });
+      continue;
+    }
+
+    if (ruleCode === 'N12') {
+      checks.push({
+        checkId: `${input.command}-N12-PERIOD`,
+        ruleCode: 'N12',
+        titleKey: meta.titleKey,
+        status: stat.openAccountingPeriod ? 'PASSED' : 'FAILED',
+        severity: 'HARD',
+        sourceType: 'MACHINE',
+        sourceRef: stat.policyVersionCode ?? 'ACCOUNTING_PERIOD',
+        observedAt: stat.evaluatedAt,
+        businessDate: stat.businessDate,
+        expected: 'Open accounting period',
+        observed: stat.openAccountingPeriod ? 'Accounting period open' : 'No open accounting period',
+        evidenceIds: stat.facts.subject.evidenceArtifactIds,
+        reviewRequired: !stat.openAccountingPeriod,
+        messageKey: stat.openAccountingPeriod ? 'wp28CheckPassed' : 'wp28CheckPeriodClosed',
+        remediationPath: meta.remediationPath,
+        policyVersionId: stat.policyVersionId,
+        validUntil: stat.policyAppliesUntil,
+      });
+      continue;
+    }
+
+    if (ruleCode === 'N11' && !stat.branchOpen) {
+      checks.push({
+        checkId: `${input.command}-N11-BRANCH`,
+        ruleCode: 'N11',
+        titleKey: meta.titleKey,
+        status: 'FAILED',
+        severity: 'HARD',
+        sourceType: 'MACHINE',
+        sourceRef: 'BRANCH_AUTHORITY',
+        observedAt: stat.evaluatedAt,
+        businessDate: stat.businessDate,
+        expected: 'Active branch authorization',
+        observed: 'Active branch missing or suspended',
+        evidenceIds: stat.facts.subject.evidenceArtifactIds,
+        reviewRequired: true,
+        messageKey: 'wp28CheckBranchInactive',
+        remediationPath: meta.remediationPath,
+        policyVersionId: stat.policyVersionId,
+        validUntil: stat.policyAppliesUntil,
+      });
+      continue;
+    }
+
+    if (!existingForRule) {
+      checks.push({
+        checkId: `${input.command}-${ruleCode}-GROUP`,
+        ruleCode,
+        titleKey: meta.titleKey,
+        status: 'NOT_APPLICABLE',
+        severity: 'HARD',
+        sourceType: meta.sourceType,
+        sourceRef: stat.policyVersionCode ?? 'STATUTORY_ENGINE',
+        observedAt: stat.evaluatedAt,
+        businessDate: stat.businessDate,
+        expected: 'Covered by applicable statutory clauses',
+        observed: 'No blocking violation in this rule group',
+        evidenceIds: stat.facts.subject.evidenceArtifactIds,
+        reviewRequired: false,
+        messageKey: 'wp28CheckNotApplicable',
+        remediationPath: meta.remediationPath,
+        policyVersionId: stat.policyVersionId,
+        validUntil: stat.policyAppliesUntil,
+      });
+    }
+  }
+
+  // Propagate any cross-group clause block outside requiredSet (fail-closed)
+  const blockingExtra = stat.clauseResults.filter(
+    (c) => !requiredSet.has(c.legacyGroup) && ['FAIL', 'STALE', 'MISSING_EVIDENCE', 'NEEDS_REVIEW'].includes(c.status),
+  );
+  if (blockingExtra.length > 0 && checks.length > 0) {
+    const firstBlock = blockingExtra[0];
+    const targetRule = requiredRules[0];
+    checks.push({
+      checkId: `${input.command}-${firstBlock.clauseCode}-CROSS`,
+      ruleCode: targetRule,
+      titleKey: RULE_META[targetRule].titleKey,
+      status: mapClauseStatusToWorkflowStatus(firstBlock.status),
+      severity: firstBlock.severity,
+      sourceType: 'MACHINE',
+      sourceRef: `${firstBlock.citation} [${firstBlock.sourceCode} p.${firstBlock.sourcePage}]`,
+      observedAt: stat.evaluatedAt,
+      businessDate: stat.businessDate,
+      expected: firstBlock.expected,
+      observed: firstBlock.observed,
+      evidenceIds: firstBlock.evidenceIds,
+      reviewRequired: true,
+      messageKey: firstBlock.messageKey,
+      remediationPath: firstBlock.remediationPath,
+      policyVersionId: stat.policyVersionId,
+      validUntil: stat.policyAppliesUntil,
+      clauseCode: firstBlock.clauseCode,
+      controlClass: firstBlock.controlClass,
+      citation: firstBlock.citation,
+      sourceCode: firstBlock.sourceCode,
+      sourcePage: firstBlock.sourcePage,
+      formulaTrace: firstBlock.formulaTrace,
+    });
+  }
 
   return {
     command: input.command,
-    existingObligationRequired,
-    policyVersionId,
-    policyVersionCode: activePolicy?.versionCode ?? null,
-    legalEntityRef: activePolicy?.legalEntityRef ?? null,
-    legalRegime: activePolicy?.legalRegime ?? null,
-    policyAppliesUntil: validUntil,
+    existingObligationRequired: stat.existingObligationRequired,
+    policyVersionId: stat.policyVersionId,
+    policyVersionCode: stat.policyVersionCode,
+    legalEntityRef: stat.legalEntityRef,
+    legalRegime: stat.legalRegime,
+    policyAppliesUntil: stat.policyAppliesUntil,
     checks,
     summary: summarizeWorkflowChecks(checks),
+    bundleId: stat.bundleId,
+    bundleCode: stat.bundleCode,
+    bundleStatus: stat.bundleStatus,
+    applicabilityProfileId: stat.applicabilityProfileId,
+    applicabilityCohort: stat.applicabilityCohort,
+    factsDigest: stat.factsDigest,
+    overallDisposition: stat.overallDisposition,
+    clauseResults: stat.clauseResults,
   };
 }

@@ -4,6 +4,7 @@ import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransacti
 import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import { requireCurrentPolicyVersion } from '../membership/members';
 import type { NidhiPolicyActor } from '../policyStore';
+import { validateCompanyPolicyAgainstStatutoryBounds } from '../regulatory/bundleService';
 import {
   calculateDepositPreview,
   depositCalendarDay,
@@ -122,6 +123,37 @@ export function proposeNidhiDepositLimits(actor: Actor, input: z.input<typeof de
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     await requireCurrentPolicyVersion(tx, actor, data.policyVersionId);
+    const appProfile = await tx.nidhiCompanyApplicabilityProfile.findFirst({
+      where: { tenantId, appType, approvedAt: { not: null } },
+      orderBy: { revision: 'desc' },
+      select: {
+        auditedPaidUpCapital: true,
+        auditedFreeReserves: true,
+        accumulatedLosses: true,
+        intangibleAssets: true,
+        externalDepositRateCapPct: true,
+      },
+    });
+    const auditedNof =
+      appProfile?.auditedPaidUpCapital && appProfile.auditedFreeReserves
+        ? appProfile.auditedPaidUpCapital
+            .plus(appProfile.auditedFreeReserves)
+            .minus(appProfile.accumulatedLosses ?? 0)
+            .minus(appProfile.intangibleAssets ?? 0)
+            .toFixed(2)
+        : null;
+    const bounds = validateCompanyPolicyAgainstStatutoryBounds({
+      auditedNof,
+      maximumDepositLiability: data.maximumDepositLiability,
+      maximumDepositRatePct: data.maximumRate,
+      externalDepositRateCapPct: appProfile?.externalDepositRateCapPct?.toFixed(2) ?? null,
+      minimumFdMonths: data.minimumFdMonths,
+      minimumRdMonths: data.minimumRdMonths,
+      maximumDepositMonths: data.maximumMonths,
+    });
+    if (!bounds.valid) {
+      throw new Error(bounds.code);
+    }
     const where = { tenantId_appType_policyVersionId: { tenantId, appType, policyVersionId: data.policyVersionId } };
     const prior = await tx.nidhiDepositLimits.findUnique({ where });
     if (prior) {
@@ -143,6 +175,35 @@ export function approveNidhiDepositLimits(actor: Actor, id: string, decisionId: 
     await requireCurrentPolicyVersion(tx, actor, limits.policyVersionId);
     const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'approveDepositLimits', depositLimitsIntent(actor, limits));
     if (makerId !== limits.makerId) throw new Error('NIDHI_DEPOSIT_LIMITS_MAKER');
+    const appProfile = await tx.nidhiCompanyApplicabilityProfile.findFirst({
+      where: { tenantId, appType, approvedAt: { not: null } },
+      orderBy: { revision: 'desc' },
+      select: {
+        auditedPaidUpCapital: true,
+        auditedFreeReserves: true,
+        accumulatedLosses: true,
+        intangibleAssets: true,
+        externalDepositRateCapPct: true,
+      },
+    });
+    const auditedNof =
+      appProfile?.auditedPaidUpCapital && appProfile.auditedFreeReserves
+        ? appProfile.auditedPaidUpCapital
+            .plus(appProfile.auditedFreeReserves)
+            .minus(appProfile.accumulatedLosses ?? 0)
+            .minus(appProfile.intangibleAssets ?? 0)
+            .toFixed(2)
+        : null;
+    const bounds = validateCompanyPolicyAgainstStatutoryBounds({
+      auditedNof,
+      maximumDepositLiability: limits.maximumDepositLiability.toFixed(2),
+      maximumDepositRatePct: limits.maximumRate.toFixed(2),
+      externalDepositRateCapPct: appProfile?.externalDepositRateCapPct?.toFixed(2) ?? null,
+      minimumFdMonths: limits.minimumFdMonths,
+      minimumRdMonths: limits.minimumRdMonths,
+      maximumDepositMonths: limits.maximumMonths,
+    });
+    if (!bounds.valid) throw new Error(bounds.code);
     if (limits.approvedAt) return limits;
     return tx.nidhiDepositLimits.update({ where: { id, tenantId, appType, branchId }, data: { checkerId, approvedAt: new Date() } });
   });
@@ -167,6 +228,12 @@ export function proposeNidhiDepositProduct(actor: Actor, input: z.input<typeof d
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const limits = await currentNidhiDepositLimits(tx, actor);
+    const bounds = validateCompanyPolicyAgainstStatutoryBounds({
+      minimumFdMonths: limits.minimumFdMonths,
+      minimumRdMonths: limits.minimumRdMonths,
+      maximumDepositMonths: limits.maximumMonths,
+    });
+    if (!bounds.valid) throw new Error(bounds.code);
     validateDepositTerms(kind, terms, limits);
     const where = { tenantId_appType_branchId_code: { tenantId, appType, branchId, code } };
     const product = await tx.nidhiDepositProduct.findUnique({ where }) ??
@@ -195,6 +262,12 @@ export function approveNidhiDepositProduct(actor: Actor, id: string, decisionId:
     });
     const limits = await currentNidhiDepositLimits(tx, actor);
     if (version.limitsId !== limits.id) throw new Error('NIDHI_DEPOSIT_LIMITS_CHANGED');
+    const bounds = validateCompanyPolicyAgainstStatutoryBounds({
+      minimumFdMonths: limits.minimumFdMonths,
+      minimumRdMonths: limits.minimumRdMonths,
+      maximumDepositMonths: limits.maximumMonths,
+    });
+    if (!bounds.valid) throw new Error(bounds.code);
     validateDepositTerms(depositKind.parse(version.product.kind), depositTerms.parse(version.terms), limits);
     const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'publishDepositProduct',
       depositProductIntent(actor, version, version.product.code, version.product.kind));

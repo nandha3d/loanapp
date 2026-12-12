@@ -19,6 +19,8 @@ import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference }
 import { NIDHI_APP_TYPE } from './edition';
 import { computeForeclosureQuote, nidhiUpperRef } from './lendingLifecycleRules';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
+import { validateCompanyPolicyAgainstStatutoryBounds } from './regulatory/bundleService';
+import { evaluateStatutoryComplianceInTx, persistEvaluationSnapshotInTx } from './regulatory/evaluator';
 import {
   lockSandboxLedger,
   nidhiPostingIntentRef,
@@ -290,6 +292,14 @@ export async function proposeNidhiLendingPolicyTerms(
       throw new Error('NIDHI_LENDING_EVIDENCE_HASH_REQUIRED');
     }
     const maxRescheduleShiftDays = z.int32().positive().optional().parse(input.maxRescheduleShiftDays);
+    const bounds = validateCompanyPolicyAgainstStatutoryBounds({
+      goldMaxLtvPct: input.collateralClass === 'GOLD' ? input.maxLtvPct : null,
+      goldMaxTenureMonths: input.collateralClass === 'GOLD' ? input.maxTenureMonths : null,
+      propertyMaxLtvPct: input.collateralClass === 'PROPERTY' ? input.maxLtvPct : null,
+      propertyMaxTenureMonths: input.collateralClass === 'PROPERTY' ? input.maxTenureMonths : null,
+      loanMaxRateSpreadPct: input.maxRateSpreadPct,
+    });
+    if (!bounds.valid) throw new Error(bounds.code);
 
     return tx.nidhiLendingPolicyTerms.create({
       data: {
@@ -327,6 +337,14 @@ export async function approveNidhiLendingPolicyTerms(
     if (existing.evidenceHash !== evidenceHash.toLowerCase()) {
       throw new Error('NIDHI_LENDING_TERMS_EVIDENCE_MISMATCH');
     }
+    const bounds = validateCompanyPolicyAgainstStatutoryBounds({
+      goldMaxLtvPct: existing.collateralClass === 'GOLD' ? existing.maxLtvPct.toFixed(2) : null,
+      goldMaxTenureMonths: existing.collateralClass === 'GOLD' ? existing.maxTenureMonths : null,
+      propertyMaxLtvPct: existing.collateralClass === 'PROPERTY' ? existing.maxLtvPct.toFixed(2) : null,
+      propertyMaxTenureMonths: existing.collateralClass === 'PROPERTY' ? existing.maxTenureMonths : null,
+      loanMaxRateSpreadPct: existing.maxRateSpreadPct.toFixed(2),
+    });
+    if (!bounds.valid) throw new Error(bounds.code);
 
     return tx.nidhiLendingPolicyTerms.update({
       where: { id: existing.id },
@@ -956,6 +974,44 @@ export async function sanctionNidhiSecuredLoanInTx(
     fdAlreadyLiened: false,
   });
 
+  const appProfile = await tx.nidhiCompanyApplicabilityProfile.findFirst({
+    where: { tenantId, appType, approvedAt: { not: null } },
+    select: { id: true },
+  });
+  let sanctionStatEval: Awaited<ReturnType<typeof evaluateStatutoryComplianceInTx>> | null = null;
+  if (appProfile) {
+    sanctionStatEval = await evaluateStatutoryComplianceInTx(tx, actor, {
+      command: 'sanctionSecuredLoan',
+      subjectRef: input.loanCode,
+      stage: 'EXECUTE',
+      targetKind: 'sanctionLoan',
+      targetPayload: {
+        memberProfileId: member.id,
+        collateralClass: input.collateralClass,
+        collateralId: input.collateralId,
+        requestedPrincipal: input.requestedPrincipal,
+        tenureMonths: input.tenureMonths,
+        annualRatePct: input.annualRatePct,
+        valueDate: formatBusinessDate(input.startDate),
+      },
+      existingObligation: false,
+    });
+    if (sanctionStatEval.overallDisposition === 'FAIL') {
+      const capFail = sanctionStatEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-E-02');
+      const propFail = sanctionStatEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-E-04');
+      const rateFail = sanctionStatEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-E-06');
+      throw new Error(
+        capFail
+          ? 'NIDHI_STATUTORY_LOAN_CAP_EXCEEDED'
+          : propFail
+            ? 'NIDHI_STATUTORY_PROPERTY_CONCENTRATION_EXCEEDED'
+            : rateFail
+              ? 'NIDHI_STATUTORY_RATE_CAP_EXCEEDED'
+              : 'NIDHI_WORKFLOW_COMPLIANCE_BLOCKED',
+      );
+    }
+  }
+
   const schedule = buildNidhiReducingBalanceSchedule({
     principal: input.requestedPrincipal,
     annualRatePct: input.annualRatePct,
@@ -1069,6 +1125,19 @@ export async function sanctionNidhiSecuredLoanInTx(
     },
   });
 
+  if (sanctionStatEval) {
+    await persistEvaluationSnapshotInTx(tx, {
+      actor,
+      evaluation: sanctionStatEval,
+      policyDecisionId: input.decisionId,
+      payloadHash: quoteHash,
+      stage: 'EXECUTE',
+      subjectRef: createdLoan.id,
+      makerId,
+      checkerId: actor.userId,
+    });
+  }
+
   return createdLoan;
 }
 
@@ -1112,6 +1181,42 @@ export async function fundNidhiSecuredLoanInTx(
   });
   await requireNidhiSandboxDecision(tx, actor, input.fundingDecisionId, loan.id, 'fundSecuredLoan', fundingIntentRef);
 
+  const appProfile = await tx.nidhiCompanyApplicabilityProfile.findFirst({
+    where: { tenantId: actor.tenantId, appType: actor.appType, approvedAt: { not: null } },
+    select: { id: true },
+  });
+  let fundStatEval: Awaited<ReturnType<typeof evaluateStatutoryComplianceInTx>> | null = null;
+  if (appProfile) {
+    fundStatEval = await evaluateStatutoryComplianceInTx(tx, actor, {
+      command: 'fundSecuredLoan',
+      subjectRef: loan.id,
+      stage: 'EXECUTE',
+      targetKind: 'fundLoanLedger',
+      targetPayload: {
+        loanId: loan.id,
+        memberProfileId: securedLoan.memberProfileId,
+        collateralClass: securedLoan.collateralClass,
+        collateralId: securedLoan.collateralId,
+        requestedPrincipal: '0.00', // Already included in sanctioned exposure
+        tenureMonths: loan.tenure,
+        annualRatePct: loan.interestRate?.toFixed(2) ?? null,
+        valueDate: input.businessDate,
+      },
+      existingObligation: true,
+    });
+    if (fundStatEval.overallDisposition === 'FAIL') {
+      const capFail = fundStatEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-E-02');
+      const propFail = fundStatEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-E-04');
+      throw new Error(
+        capFail
+          ? 'NIDHI_STATUTORY_LOAN_CAP_EXCEEDED'
+          : propFail
+            ? 'NIDHI_STATUTORY_PROPERTY_CONCENTRATION_EXCEEDED'
+            : 'NIDHI_WORKFLOW_COMPLIANCE_BLOCKED',
+      );
+    }
+  }
+
   const { event } = await postNidhiLoanFundingInTx(tx, actor, matrix, {
     sourceRef: input.sourceRef,
     sequence: input.sequence,
@@ -1144,6 +1249,19 @@ export async function fundNidhiSecuredLoanInTx(
       collateralDetails: JSON.stringify({ ...existingDetails, lienStatus: 'ACTIVE', fundingEventId: event.id }),
     },
   });
+
+  if (fundStatEval) {
+    await persistEvaluationSnapshotInTx(tx, {
+      actor,
+      evaluation: fundStatEval,
+      policyDecisionId: input.fundingDecisionId,
+      financialEventId: event.id,
+      payloadHash: securedLoan.quoteHash,
+      stage: 'EXECUTE',
+      subjectRef: loan.id,
+      checkerId: actor.userId,
+    });
+  }
 
   await tx.auditLog.create({
     data: {

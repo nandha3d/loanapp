@@ -4845,3 +4845,211 @@ model NidhiWorkflowRevision {
   @@index([tenantId, appType, branchId, createdAt], map: "nidhi_workflow_rev_scope_idx")
   @@map("nidhi_workflow_revisions")
 }
+
+model NidhiRegulatorySourceArtifact {
+  id                 String    @id @default(cuid()) @db.VarChar(128)
+  tenantId           String    @map("tenant_id")
+  appType            String    @map("app_type") @db.VarChar(32)
+  sourceCode         String    @map("source_code") @db.VarChar(64)
+  revision           Int       @default(1)
+  title              String    @db.VarChar(255)
+  issuer             String    @db.VarChar(191)
+  notificationNumber String    @map("notification_number") @db.VarChar(128)
+  language           String    @default("en") @db.VarChar(16)
+  sourceClass        String    @map("source_class") @db.VarChar(48)
+  notificationDate   DateTime? @map("notification_date") @db.Date
+  publicationDate    DateTime? @map("publication_date") @db.Date
+  commencementDate   DateTime? @map("commencement_date") @db.Date
+  originalUrl        String    @map("original_url") @db.VarChar(512)
+  finalUrl           String?   @map("final_url") @db.VarChar(512)
+  httpStatus         Int?      @map("http_status")
+  retrievedAt        DateTime? @map("retrieved_at")
+  contentType        String?   @map("content_type") @db.VarChar(128)
+  byteLength         Int?      @map("byte_length")
+  checksumSha256     String?   @map("checksum_sha256") @db.Char(64)
+  pageCount          Int?      @map("page_count")
+  verifiedPagesJson  Json?     @map("verified_pages_json")
+  archiveContentEnc  String?   @map("archive_content_enc") @db.LongText
+  verificationState  String    @default("PENDING_ARCHIVE") @map("verification_state") @db.VarChar(48)
+  reviewState        String    @default("PENDING_REVIEW") @map("review_state") @db.VarChar(48)
+  curatorId          String    @map("curator_id")
+  reviewerId         String?   @map("reviewer_id")
+  reviewerRole       String?   @map("reviewer_role") @db.VarChar(48)
+  reviewedAt         DateTime? @map("reviewed_at")
+  reviewNotes        String?   @map("review_notes") @db.VarChar(500)
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, sourceCode, revision], map: "nidhi_reg_src_code_rev_key")
+  @@index([tenantId, appType, verificationState, reviewState], map: "nidhi_reg_src_state_idx")
+  @@map("nidhi_regulatory_source_artifacts")
+}
+
+model NidhiStatutoryClauseRevision {
+  id                    String    @id @default(cuid()) @db.VarChar(128)
+  tenantId              String    @map("tenant_id")
+  appType               String    @map("app_type") @db.VarChar(32)
+  clauseCode            String    @map("clause_code") @db.VarChar(64)
+  revision              Int       @default(1)
+  legacyGroup           String    @map("legacy_group") @db.VarChar(16)
+  controlClass          String    @map("control_class") @db.VarChar(32)
+  executionMode         String    @map("execution_mode") @db.VarChar(32)
+  citation              String    @db.VarChar(191)
+  title                 String    @db.VarChar(255)
+  paraphrase            String    @db.VarChar(500)
+  sourceArtifactId      String?   @map("source_artifact_id") @db.VarChar(128)
+  sourcePage            String?   @map("source_page") @db.VarChar(64)
+  supersedesId          String?   @map("supersedes_id") @db.VarChar(128)
+  effectiveFrom         DateTime  @map("effective_from") @db.Date
+  effectiveTo           DateTime? @map("effective_to") @db.Date
+  applicableCohortsJson Json      @map("applicable_cohorts_json")
+  commandsJson          Json      @map("commands_json")
+  handlerKey            String    @map("handler_key") @db.VarChar(64)
+  handlerVersion        String    @map("handler_version") @db.VarChar(32)
+  parametersJson        Json      @map("parameters_json")
+  parameterDigest       String    @map("parameter_digest") @db.Char(64)
+  evidenceContractJson  Json      @map("evidence_contract_json")
+  reviewStatus          String    @default("DRAFT_REVIEW_REQUIRED") @map("review_status") @db.VarChar(48)
+  curatorId             String    @map("curator_id")
+  reviewerId            String?   @map("reviewer_id")
+  reviewedAt            DateTime? @map("reviewed_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, clauseCode, revision], map: "nidhi_clause_rev_key")
+  @@index([tenantId, appType, legacyGroup, reviewStatus], map: "nidhi_clause_group_idx")
+  @@map("nidhi_statutory_clause_revisions")
+}
+
+model NidhiRegulatoryBundle {
+  id                    String    @id @default(cuid()) @db.VarChar(128)
+  tenantId              String    @map("tenant_id")
+  appType               String    @map("app_type") @db.VarChar(32)
+  bundleCode            String    @map("bundle_code") @db.VarChar(64)
+  title                 String    @db.VarChar(255)
+  legalRegime           String    @map("legal_regime") @db.VarChar(128)
+  effectiveFrom         DateTime  @map("effective_from") @db.Date
+  effectiveTo           DateTime? @map("effective_to") @db.Date
+  clauseRevisionIdsJson Json      @map("clause_revision_ids_json")
+  bundleDigest          String    @map("bundle_digest") @db.Char(64)
+  handlerManifestJson   Json      @map("handler_manifest_json")
+  reviewStatus          String    @default("DRAFT") @map("review_status") @db.VarChar(48)
+  curatorId             String    @map("curator_id")
+  reviewerId            String?   @map("reviewer_id")
+  publisherId           String?   @map("publisher_id")
+  reviewedAt            DateTime? @map("reviewed_at")
+  publishedAt           DateTime? @map("published_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, bundleCode], map: "nidhi_reg_bundle_code_key")
+  @@index([tenantId, appType, reviewStatus, effectiveFrom], map: "nidhi_reg_bundle_eff_idx")
+  @@map("nidhi_regulatory_bundles")
+}
+
+model NidhiCompanyApplicabilityProfile {
+  id                           String    @id @default(cuid()) @db.VarChar(128)
+  tenantId                     String    @map("tenant_id")
+  appType                      String    @map("app_type") @db.VarChar(32)
+  revision                     Int       @default(1)
+  legalName                    String    @map("legal_name") @db.VarChar(255)
+  incorporationDate            DateTime  @map("incorporation_date") @db.Date
+  cohort                       String    @db.VarChar(48)
+  declarationStatus            String    @default("PENDING_DECLARATION") @map("declaration_status") @db.VarChar(48)
+  gazetteReference             String?   @map("gazette_reference") @db.VarChar(191)
+  gazetteDate                  DateTime? @map("gazette_date") @db.Date
+  ndh4FilingRef                String?   @map("ndh4_filing_ref") @db.VarChar(128)
+  ndh4FiledAt                  DateTime? @map("ndh4_filed_at") @db.Date
+  commencementFilingRef        String?   @map("commencement_filing_ref") @db.VarChar(128)
+  commencementVerified         Boolean   @default(false) @map("commencement_verified")
+  fitAndProperVerified         Boolean   @default(false) @map("fit_and_proper_verified")
+  operatingStatus              String    @default("RESTRICTED_SERVICING_ONLY") @map("operating_status") @db.VarChar(48)
+  registeredState              String    @map("registered_state") @db.VarChar(96)
+  registeredDistrict           String    @map("registered_district") @db.VarChar(96)
+  threeConsecutiveProfitYears  Boolean   @default(false) @map("three_consecutive_profit_years")
+  auditedDepositTotal          Decimal?  @map("audited_deposit_total") @db.Decimal(18, 2)
+  auditedStatementDate         DateTime? @map("audited_statement_date") @db.Date
+  auditedPaidUpCapital         Decimal?  @map("audited_paid_up_capital") @db.Decimal(18, 2)
+  auditedFreeReserves          Decimal?  @map("audited_free_reserves") @db.Decimal(18, 2)
+  accumulatedLosses            Decimal?  @map("accumulated_losses") @db.Decimal(18, 2)
+  intangibleAssets             Decimal?  @map("intangible_assets") @db.Decimal(18, 2)
+  priorYearDividendPct         Decimal?  @map("prior_year_dividend_pct") @db.Decimal(6, 2)
+  externalDepositRateCapPct    Decimal?  @map("external_deposit_rate_cap_pct") @db.Decimal(6, 2)
+  externalRateSourceRef        String?   @map("external_rate_source_ref") @db.VarChar(191)
+  highestOfferedDepositRatePct Decimal?  @map("highest_offered_deposit_rate_pct") @db.Decimal(6, 2)
+  savingsBenchmarkRatePct      Decimal?  @map("savings_benchmark_rate_pct") @db.Decimal(6, 2)
+  fieldCollectionPermitted     Boolean   @default(false) @map("field_collection_permitted")
+  isSyntheticTraining          Boolean   @default(true) @map("is_synthetic_training")
+  evidenceArtifactIdsJson      Json?     @map("evidence_artifact_ids_json")
+  historicalNamesJson          Json?     @map("historical_names_json")
+  governanceRecordsJson        Json?     @map("governance_records_json")
+  effectiveFrom                DateTime  @map("effective_from") @db.Date
+  effectiveTo                  DateTime? @map("effective_to") @db.Date
+  makerId                      String    @map("maker_id")
+  checkerId                    String?   @map("checker_id")
+  approvedAt                   DateTime? @map("approved_at")
+  createdAt                    DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, revision], map: "nidhi_app_profile_rev_key")
+  @@index([tenantId, appType, approvedAt, effectiveFrom], map: "nidhi_app_profile_eff_idx")
+  @@map("nidhi_company_applicability_profiles")
+}
+
+model NidhiComplianceEvaluationSnapshot {
+  id                     String   @id @default(cuid()) @db.VarChar(128)
+  tenantId               String   @map("tenant_id")
+  appType                String   @map("app_type") @db.VarChar(32)
+  branchId               String   @map("branch_id")
+  workflowRequestId      String?  @map("workflow_request_id") @db.VarChar(128)
+  policyDecisionId       String?  @map("policy_decision_id") @db.VarChar(128)
+  financialEventId       String?  @map("financial_event_id") @db.VarChar(128)
+  command                String   @db.VarChar(64)
+  stage                  String   @db.VarChar(32)
+  subjectRef             String   @map("subject_ref") @db.VarChar(128)
+  payloadHash            String   @map("payload_hash") @db.Char(64)
+  policyVersionId        String?  @map("policy_version_id") @db.VarChar(128)
+  bundleId               String?  @map("bundle_id") @db.VarChar(128)
+  applicabilityProfileId String?  @map("applicability_profile_id") @db.VarChar(128)
+  productVersionId       String?  @map("product_version_id") @db.VarChar(128)
+  businessDate           DateTime @map("business_date") @db.Date
+  valueDate              DateTime @map("value_date") @db.Date
+  evaluatedAt            DateTime @map("evaluated_at")
+  overallDisposition     String   @map("overall_disposition") @db.VarChar(32)
+  isHistoricalLegacy     Boolean  @default(false) @map("is_historical_legacy")
+  factsDigest            String   @map("facts_digest") @db.Char(64)
+  factsJson              Json     @map("facts_json")
+  clauseResultsJson      Json     @map("clause_results_json")
+  makerId                String?  @map("maker_id")
+  checkerId              String?  @map("checker_id")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, appType, branchId, subjectRef], map: "nidhi_eval_snap_subj_idx")
+  @@index([policyDecisionId], map: "nidhi_eval_snap_dec_idx")
+  @@index([workflowRequestId], map: "nidhi_eval_snap_wf_idx")
+  @@index([financialEventId], map: "nidhi_eval_snap_evt_idx")
+  @@map("nidhi_compliance_evaluation_snapshots")
+}
+
+model NidhiProvenanceAnnotation {
+  id                        String   @id @default(cuid()) @db.VarChar(128)
+  tenantId                  String   @map("tenant_id")
+  appType                   String   @map("app_type") @db.VarChar(32)
+  targetTable               String   @map("target_table") @db.VarChar(64)
+  targetRecordId            String   @map("target_record_id") @db.VarChar(128)
+  originalField             String   @map("original_field") @db.VarChar(64)
+  originalValueHash         String   @map("original_value_hash") @db.Char(64)
+  originalReference         String   @map("original_reference") @db.VarChar(512)
+  defectCategory            String   @map("defect_category") @db.VarChar(64)
+  correctedSourceArtifactId String?  @map("corrected_source_artifact_id") @db.VarChar(128)
+  correctedReference        String?  @map("corrected_reference") @db.VarChar(512)
+  correctedLabel            String?  @map("corrected_label") @db.VarChar(191)
+  annotationRevision        Int      @default(1) @map("annotation_revision")
+  priorAnnotationId         String?  @map("prior_annotation_id") @db.VarChar(128)
+  reason                    String   @db.VarChar(500)
+  approvalRef               String?  @map("approval_ref") @db.VarChar(128)
+  backupRef                 String?  @map("backup_ref") @db.VarChar(128)
+  authorId                  String   @map("author_id")
+  isSyntheticFixture        Boolean  @default(true) @map("is_synthetic_fixture")
+  createdAt                 DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, targetTable, targetRecordId, originalField, annotationRevision], map: "nidhi_prov_ann_rev_key")
+  @@index([tenantId, appType, targetTable, targetRecordId], map: "nidhi_prov_ann_target_idx")
+  @@map("nidhi_provenance_annotations")
+}

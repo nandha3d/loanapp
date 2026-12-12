@@ -25,12 +25,16 @@ function syntheticDatabaseUrl(value: string | undefined | null) {
 
 async function main() {
   const suite = process.argv[2] ?? 'test:e2e-nidhi-ledger';
-  if (!['test:e2e-nidhi-ledger', 'test:e2e-nidhi-dev2', 'test:e2e-nidhi-browser', 'test:e2e-nidhi-provisioning', 'test:e2e-nidhi-wp15', 'test:e2e-nidhi-wp16', 'test:e2e-nidhi-wp17', 'test:e2e-nidhi-wp18', 'test:e2e-nidhi-wp19', 'test:e2e-nidhi-wp20', 'test:e2e-nidhi-wp21', 'test:e2e-nidhi-wp22', 'test:e2e-nidhi-wp23', 'test:e2e-nidhi-wp28'].includes(suite)) {
+  if (!['test:e2e-nidhi-ledger', 'test:e2e-nidhi-dev2', 'test:e2e-nidhi-browser', 'test:e2e-nidhi-provisioning', 'test:e2e-nidhi-wp15', 'test:e2e-nidhi-wp16', 'test:e2e-nidhi-wp17', 'test:e2e-nidhi-wp18', 'test:e2e-nidhi-wp19', 'test:e2e-nidhi-wp20', 'test:e2e-nidhi-wp21', 'test:e2e-nidhi-wp22', 'test:e2e-nidhi-wp23', 'test:e2e-nidhi-wp28', 'test:e2e-nidhi-wp29', 'test:e2e-nidhi-wp29-browser'].includes(suite)) {
     throw new Error('Use a registered Nidhi integration suite.');
   }
   if (migrations[0] !== firstMigration) throw new Error('The Nidhi governance migration is required.');
   const databaseUrl = suite === 'test:e2e-nidhi-provisioning'
     ? process.env.NIDHI_PROVISIONING_TEST_DATABASE_URL
+    : suite === 'test:e2e-nidhi-wp29-browser'
+    ? process.env.NIDHI_WP29_BROWSER_TEST_DATABASE_URL ?? process.env.NIDHI_WP29_TEST_DATABASE_URL ?? process.env.NIDHI_BROWSER_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
+    : suite === 'test:e2e-nidhi-wp29'
+    ? process.env.NIDHI_WP29_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
     : suite === 'test:e2e-nidhi-wp28'
     ? process.env.NIDHI_WP28_TEST_DATABASE_URL ?? process.env.NIDHI_BROWSER_TEST_DATABASE_URL ?? process.env.NIDHI_LEDGER_TEST_DATABASE_URL
     : suite === 'test:e2e-nidhi-wp23'

@@ -16,6 +16,14 @@ export const NIDHI_SAFE_READ_POST_ACTIONS = new Set([
   'quoteForeclosure',
   'getClosureCertificate',
   'previewWorkflow',
+  'listSources',
+  'getSourceDetail',
+  'downloadSourceArchive',
+  'listClauses',
+  'comparePolicies',
+  'getApplicabilityProfile',
+  'previewClauseEvaluation',
+  'getSnapshotDetail',
 ]);
 
 export function isNidhiDemoMutationPermitted(

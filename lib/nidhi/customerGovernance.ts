@@ -7,6 +7,9 @@ import { envReviewerRole, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/a
 import { listCustomerPolicyDecisions, listCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { listRecoveryAndExportData } from '@/lib/nidhi/recoveryLifecycle';
+import { STARTER_STATUTORY_CLAUSES } from '@/lib/nidhi/regulatory/clauseCatalogue';
+import { getSourceCompletenessReport } from '@/lib/nidhi/regulatory/sourceLibrary';
+import { classifyRegulatoryUrlDefect, REGULATORY_SOURCE_INVENTORY } from '@/lib/nidhi/regulatorySourceCatalogue';
 import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 
 export type GovernanceScopeActor = {
@@ -224,23 +227,125 @@ export async function getNidhiCustomerComplianceData(
   }
 
   const recoveryAndExports = await listRecoveryAndExportData(actor.tenantId);
-  const govRows = await prisma.appSetting.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      group: {
-        in: [
-          'nidhi_reg_catalogue',
-          'nidhi_access_reviews',
-          'nidhi_security_incidents',
-          'nidhi_member_requests',
-          'nidhi_member_grievances',
-          'nidhi_grievance_tickets',
-        ],
+  const [
+    sourceCompleteness,
+    sourceArtifacts,
+    regulatoryBundles,
+    clauseRevisions,
+    applicabilityProfiles,
+    provenanceAnnotations,
+    evaluationSnapshots,
+    legacyRepairRow,
+    govRows,
+  ] = await Promise.all([
+    getSourceCompletenessReport({ tenantId: actor.tenantId }, prisma),
+    prisma.nidhiRegulatorySourceArtifact.findMany({
+      where: tenantScope,
+      orderBy: [{ sourceCode: 'asc' }, { revision: 'desc' }],
+      select: {
+        id: true,
+        sourceCode: true,
+        revision: true,
+        title: true,
+        issuer: true,
+        notificationNumber: true,
+        language: true,
+        sourceClass: true,
+        notificationDate: true,
+        publicationDate: true,
+        commencementDate: true,
+        originalUrl: true,
+        finalUrl: true,
+        httpStatus: true,
+        retrievedAt: true,
+        contentType: true,
+        byteLength: true,
+        checksumSha256: true,
+        pageCount: true,
+        verifiedPagesJson: true,
+        verificationState: true,
+        reviewState: true,
+        reviewerRole: true,
+        reviewedAt: true,
+        reviewNotes: true,
       },
-    },
-    orderBy: { updatedAt: 'desc' },
-    take: 100,
-  });
+    }),
+    prisma.nidhiRegulatoryBundle.findMany({
+      where: tenantScope,
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+      take: 20,
+    }),
+    prisma.nidhiStatutoryClauseRevision.findMany({
+      where: tenantScope,
+      orderBy: [{ clauseCode: 'asc' }, { revision: 'desc' }],
+      take: 150,
+    }),
+    prisma.nidhiCompanyApplicabilityProfile.findMany({
+      where: tenantScope,
+      orderBy: [{ revision: 'desc' }],
+      take: 25,
+    }),
+    prisma.nidhiProvenanceAnnotation.findMany({
+      where: tenantScope,
+      orderBy: [{ createdAt: 'desc' }],
+      take: 200,
+    }),
+    prisma.nidhiComplianceEvaluationSnapshot.findMany({
+      where: { ...tenantScope, branchId: actor.branchId },
+      orderBy: [{ evaluatedAt: 'desc' }],
+      take: 40,
+      select: {
+        id: true,
+        command: true,
+        stage: true,
+        subjectRef: true,
+        policyDecisionId: true,
+        workflowRequestId: true,
+        overallDisposition: true,
+        bundleId: true,
+        applicabilityProfileId: true,
+        factsDigest: true,
+        evaluatedAt: true,
+        isHistoricalLegacy: true,
+      },
+    }),
+    prisma.appSetting.findUnique({
+      where: { tenantId_key: { tenantId: actor.tenantId, key: 'nidhi_synthetic_fixture_repairs' } },
+      select: { value: true },
+    }),
+    prisma.appSetting.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        group: {
+          in: [
+            'nidhi_reg_catalogue',
+            'nidhi_access_reviews',
+            'nidhi_security_incidents',
+            'nidhi_member_requests',
+            'nidhi_member_grievances',
+            'nidhi_grievance_tickets',
+          ],
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+    }),
+  ]);
+  const annotationsByPolicyId = new Map<string, typeof provenanceAnnotations>();
+  for (const ann of provenanceAnnotations) {
+    if (ann.targetTable === 'nidhi_policy_versions') {
+      const arr = annotationsByPolicyId.get(ann.targetRecordId) ?? [];
+      arr.push(ann);
+      annotationsByPolicyId.set(ann.targetRecordId, arr);
+    }
+  }
+  const legacyRepairsParsed = (() => {
+    try {
+      return legacyRepairRow?.value ? (JSON.parse(legacyRepairRow.value) as Record<string, Record<string, unknown>>) : {};
+    } catch {
+      return {};
+    }
+  })();
   const parseGroup = <T,>(group: string): T[] =>
     govRows.filter((r) => r.group === group).flatMap((r) => {
       try { return [JSON.parse(r.value) as T]; } catch { return []; }
@@ -290,8 +395,15 @@ export async function getNidhiCustomerComplianceData(
       const sourceRegister = Array.isArray(p.sourceRegister)
         ? (p.sourceRegister as Array<{ ruleId?: string; url?: string; section?: string }>)
             .filter((s) => s.ruleId && s.url && s.section)
-            .map((s) => ({ ruleId: String(s.ruleId), url: String(s.url), section: String(s.section) }))
+            .map((s) => ({
+              ruleId: String(s.ruleId),
+              url: String(s.url),
+              section: String(s.section),
+              defectCategory: classifyRegulatoryUrlDefect(String(s.url)),
+            }))
         : [];
+      const versionAnnotations = annotationsByPolicyId.get(p.id) ?? [];
+      const legacyRepairs = legacyRepairsParsed[p.id] ?? null;
       const shareTerms = shareTermsByVersion.get(p.id);
       const depositLimits = depositLimitsByVersion.get(p.id);
       const history: Array<{
@@ -418,6 +530,17 @@ export async function getNidhiCustomerComplianceData(
         },
         availableDocuments,
         approvalHistory: history,
+        provenanceAnnotations: versionAnnotations.map((a) => ({
+          id: a.id,
+          defectCategory: a.defectCategory,
+          originalField: a.originalField,
+          originalReference: a.originalReference,
+          correctedReference: a.correctedReference,
+          correctedLabel: a.correctedLabel,
+          approvalRef: a.approvalRef,
+          annotatedAt: a.createdAt.toISOString(),
+        })),
+        legacyRepairAnnotation: legacyRepairs,
       };
     }),
     policyDecisions,
@@ -448,6 +571,60 @@ export async function getNidhiCustomerComplianceData(
       };
     }),
     snapshot,
+    wp29: {
+      sourceCompleteness,
+      sourceInventory: REGULATORY_SOURCE_INVENTORY,
+      sourceArtifacts: sourceArtifacts.map((a) => ({
+        ...a,
+        notificationDate: a.notificationDate?.toISOString().slice(0, 10) ?? null,
+        publicationDate: a.publicationDate?.toISOString().slice(0, 10) ?? null,
+        commencementDate: a.commencementDate?.toISOString().slice(0, 10) ?? null,
+        retrievedAt: a.retrievedAt?.toISOString() ?? null,
+        reviewedAt: a.reviewedAt?.toISOString() ?? null,
+      })),
+      activeBundle: regulatoryBundles.find((b) => ['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED'].includes(b.reviewStatus)) ?? null,
+      bundles: regulatoryBundles.map((b) => ({
+        ...b,
+        effectiveFrom: b.effectiveFrom.toISOString().slice(0, 10),
+        effectiveTo: b.effectiveTo?.toISOString().slice(0, 10) ?? null,
+        publishedAt: b.publishedAt?.toISOString() ?? null,
+        reviewedAt: b.reviewedAt?.toISOString() ?? null,
+      })),
+      clauseRevisions: clauseRevisions.map((c) => ({
+        ...c,
+        effectiveFrom: c.effectiveFrom.toISOString().slice(0, 10),
+        effectiveTo: c.effectiveTo?.toISOString().slice(0, 10) ?? null,
+        reviewedAt: c.reviewedAt?.toISOString() ?? null,
+      })),
+      starterCatalogue: STARTER_STATUTORY_CLAUSES,
+      applicabilityProfiles: applicabilityProfiles.map((ap) => ({
+        ...ap,
+        incorporationDate: ap.incorporationDate.toISOString().slice(0, 10),
+        gazetteDate: ap.gazetteDate?.toISOString().slice(0, 10) ?? null,
+        ndh4FiledAt: ap.ndh4FiledAt?.toISOString().slice(0, 10) ?? null,
+        auditedStatementDate: ap.auditedStatementDate?.toISOString().slice(0, 10) ?? null,
+        effectiveFrom: ap.effectiveFrom.toISOString().slice(0, 10),
+        effectiveTo: ap.effectiveTo?.toISOString().slice(0, 10) ?? null,
+        auditedDepositTotal: ap.auditedDepositTotal?.toFixed(2) ?? null,
+        auditedPaidUpCapital: ap.auditedPaidUpCapital?.toFixed(2) ?? null,
+        auditedFreeReserves: ap.auditedFreeReserves?.toFixed(2) ?? null,
+        accumulatedLosses: ap.accumulatedLosses?.toFixed(2) ?? null,
+        intangibleAssets: ap.intangibleAssets?.toFixed(2) ?? null,
+        priorYearDividendPct: ap.priorYearDividendPct?.toFixed(2) ?? null,
+        externalDepositRateCapPct: ap.externalDepositRateCapPct?.toFixed(2) ?? null,
+        highestOfferedDepositRatePct: ap.highestOfferedDepositRatePct?.toFixed(2) ?? null,
+        savingsBenchmarkRatePct: ap.savingsBenchmarkRatePct?.toFixed(2) ?? null,
+        approvedAt: ap.approvedAt?.toISOString() ?? null,
+      })),
+      provenanceAnnotations: provenanceAnnotations.map((a) => ({
+        ...a,
+        annotatedAt: a.createdAt.toISOString(),
+      })),
+      evaluationSnapshots: evaluationSnapshots.map((s) => ({
+        ...s,
+        evaluatedAt: s.evaluatedAt.toISOString(),
+      })),
+    },
     reportCatalogue: NIDHI_REPORT_CATALOGUE.map((report) => ({
       ...report,
       currentOnly: isCurrentNidhiRegister(report.code),

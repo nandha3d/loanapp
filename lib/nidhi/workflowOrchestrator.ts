@@ -18,6 +18,11 @@ import {
   type NidhiEvidenceCategory,
 } from './evidenceStorage';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
+import {
+  evaluateStatutoryCompliance,
+  evaluateStatutoryComplianceInTx,
+  persistEvaluationSnapshotInTx,
+} from './regulatory/evaluator';
 import { evaluateWorkflowCompliance, type WorkflowComplianceEvaluation } from './workflowCompliance';
 
 export type WorkflowStage =
@@ -367,6 +372,15 @@ export async function submitWorkflowRequest(
       : canonicalJsonHash(artifacts.map((a) => a.checksumSha256));
   }
 
+  const statSubmit = await evaluateStatutoryCompliance(actor, {
+    command: intent.command,
+    subjectRef: intent.subjectRef,
+    stage: 'SUBMIT',
+    targetKind: target.kind,
+    targetPayload: input.target,
+    evidenceArtifactIds: evidenceIds,
+  });
+
   // Submit policy evidence using canonical customerPolicyDecision service
   const policyProposal = await submitCustomerPolicyEvidence(actor, {
     target,
@@ -479,6 +493,16 @@ export async function submitWorkflowRequest(
       },
     });
 
+    await persistEvaluationSnapshotInTx(tx, {
+      actor,
+      evaluation: statSubmit,
+      workflowRequestId: record.id,
+      payloadHash,
+      stage: 'SUBMIT',
+      subjectRef: intent.subjectRef,
+      makerId: actor.userId,
+    });
+
     await tx.auditLog.create({
       data: {
         tenantId: actor.tenantId,
@@ -548,6 +572,8 @@ export async function reviewWorkflowRequest(
 
   let reviewResult: { id: string; review: 'VERIFIED' | 'REJECTED' } | null = null;
   let authorizedDecision: { id: string; evaluationStatus: string; evaluatedAt: string } | null = null;
+  let liveStatEval: Awaited<ReturnType<typeof evaluateStatutoryCompliance>> | null = null;
+  let liveSubjectRef = request.subjectRef;
 
   if (input.action === 'APPROVE') {
     if (!request.policyEvidenceId) {
@@ -557,7 +583,11 @@ export async function reviewWorkflowRequest(
       ? request.evidenceArtifactIds.map(String)
       : [];
     const targetPayload = (request.payloadJson ?? {}) as Record<string, unknown>;
+    if (canonicalJsonHash(targetPayload) !== request.payloadHash) {
+      throw new Error('NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED');
+    }
     const liveIntent = await resolveIntentForTarget(actor, targetPayload as CustomerDecisionTarget);
+    liveSubjectRef = liveIntent.subjectRef;
     const liveCompliance = await evaluateWorkflowCompliance(actor, {
       command: liveIntent.command,
       subjectRef: liveIntent.subjectRef,
@@ -566,6 +596,17 @@ export async function reviewWorkflowRequest(
       evidenceArtifactIds: evidenceIds,
     });
     if (!liveCompliance.summary.overallReady) {
+      throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
+    }
+    liveStatEval = await evaluateStatutoryCompliance(actor, {
+      command: liveIntent.command,
+      subjectRef: liveIntent.subjectRef,
+      stage: 'REVIEW',
+      targetKind: request.operationKind,
+      targetPayload,
+      evidenceArtifactIds: evidenceIds,
+    });
+    if (liveStatEval.overallDisposition !== 'ALLOW') {
       throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
     }
     reviewResult = await verifyCustomerPolicyEvidence(
@@ -646,6 +687,20 @@ export async function reviewWorkflowRequest(
         notes: notes.slice(0, 500),
       },
     });
+
+    if (liveStatEval) {
+      await persistEvaluationSnapshotInTx(tx, {
+        actor,
+        evaluation: liveStatEval,
+        workflowRequestId: row.id,
+        policyDecisionId: authorizedDecision?.id ?? null,
+        payloadHash: row.payloadHash,
+        stage: 'REVIEW',
+        subjectRef: liveSubjectRef,
+        makerId: request.makerId,
+        checkerId: actor.userId,
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -1024,6 +1079,33 @@ export async function markWorkflowExecuted(
     });
     if (cas.count !== 1) return null;
     const updated = await tx.nidhiWorkflowRequest.findFirstOrThrow({ where: { id: request.id, ...scope } });
+    try {
+      const targetPayload = (updated.payloadJson ?? {}) as Record<string, unknown>;
+      const execIntent = await resolveIntentForTarget(actor, targetPayload as CustomerDecisionTarget);
+      const execIds = Array.isArray(updated.evidenceArtifactIds) ? updated.evidenceArtifactIds.map(String) : [];
+      const execStat = await evaluateStatutoryComplianceInTx(tx, actor, {
+        command: execIntent.command,
+        subjectRef: execIntent.subjectRef,
+        stage: 'EXECUTE',
+        targetKind: updated.operationKind,
+        targetPayload,
+        evidenceArtifactIds: execIds,
+      });
+      await persistEvaluationSnapshotInTx(tx, {
+        actor,
+        evaluation: execStat,
+        workflowRequestId: updated.id,
+        policyDecisionId: updated.policyDecisionId,
+        financialEventId: updated.financialEventId,
+        payloadHash: updated.payloadHash,
+        stage: 'EXECUTE',
+        subjectRef: execIntent.subjectRef,
+        makerId: updated.makerId,
+        checkerId: updated.checkerId ?? actor.userId,
+      });
+    } catch {
+      // Non-target workflow mutations still transition cleanly
+    }
     await tx.nidhiWorkflowRevision.create({
       data: {
         requestId: updated.id,

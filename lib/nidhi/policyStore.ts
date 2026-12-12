@@ -15,12 +15,13 @@ const evidenceHash = z.string().regex(/^[a-f0-9]{64}$/i).transform((value) => va
 const ruleId = z.string().regex(/^N(?:0[1-9]|1[0-3])$/);
 const ruleOutcomes = z.record(ruleId, z.enum(['PASS', 'FAIL', 'UNRESOLVED']));
 const sourceRegister = z.array(z.object({
+  sourceId: z.string().trim().min(1).max(64).optional(),
   ruleId,
   url: z.string().url().refine((value) => value.startsWith('https://')),
   section: z.string().trim().min(1).max(191),
   title: z.string().trim().min(1).max(191).optional(),
   statuteRef: z.string().trim().min(1).max(191).optional(),
-  reviewStatus: z.enum(['OFFICIAL_PORTAL', 'SYNTHETIC_TRAINING_FIXTURE']).optional(),
+  reviewStatus: z.enum(['OFFICIAL_PORTAL', 'OFFICIAL_ARCHIVE_PENDING', 'OFFICIAL_ARCHIVE_VERIFIED', 'SYNTHETIC_TRAINING_FIXTURE']).optional(),
 }).strict()).min(1).refine((sources) => new Set(sources.map((source) => source.ruleId)).size === sources.length);
 const proposal = z.object({
   versionCode: reference,

@@ -16,8 +16,17 @@ import {
 import type { en } from '@/i18n/en';
 import CustomerRecoveryReportsPanel from '@/components/nidhi/CustomerRecoveryReportsPanel';
 import CustomerGovernanceOpsPanel, { type GovernanceOpsData } from '@/components/nidhi/CustomerGovernanceOpsPanel';
+import CompanyApplicabilityPanel, { type ApplicabilityProfileItem } from '@/components/nidhi/regulatory/CompanyApplicabilityPanel';
+import HistoricalProvenanceBanner, { type ProvenanceAnnotationItem } from '@/components/nidhi/regulatory/HistoricalProvenanceBanner';
+import PolicyComparisonPanel from '@/components/nidhi/regulatory/PolicyComparisonPanel';
+import RegulatoryLibraryPanel, {
+  type RegulatorySourceArtifactItem,
+  type SourceCompletenessSummary,
+} from '@/components/nidhi/regulatory/RegulatoryLibraryPanel';
+import TransactionComplianceDrawer from '@/components/nidhi/regulatory/TransactionComplianceDrawer';
 import EvidenceUploader, { type UploadedWorkflowArtifact } from '@/components/nidhi/workflow/EvidenceUploader';
-import { buildVerifiedSourceRegister } from '@/lib/nidhi/regulatorySourceCatalogue';
+import { buildVerifiedSourceRegister, type OfficialRegulatorySourceSpec } from '@/lib/nidhi/regulatorySourceCatalogue';
+import type { WP29ClauseResult } from '@/lib/nidhi/regulatory/clauseEvaluators';
 import type {
   ClassificationHistoryRecord,
   ProvisionBatchRecord,
@@ -142,6 +151,20 @@ type PolicyDecisionRow = {
     businessDate: string;
   } | null;
   evaluatedAt: string;
+  evaluationSnapshotId?: string | null;
+  overallDisposition?: string;
+  clauseResults?: WP29ClauseResult[];
+  factsDigest?: string | null;
+  isHistoricalLegacy?: boolean;
+  provenanceAnnotations?: Array<{
+    id: string;
+    defectCategory: string;
+    originalReference: string;
+    correctedReference: string | null;
+    correctedLabel: string | null;
+    approvalRef: string | null;
+    annotatedAt: string;
+  }>;
 };
 
 type ComplianceData = {
@@ -215,6 +238,25 @@ type ComplianceData = {
     trackedExports: TrackedExportJob[];
   };
   governanceOps?: GovernanceOpsData;
+  wp29?: {
+    sourceCompleteness: SourceCompletenessSummary;
+    sourceInventory: readonly OfficialRegulatorySourceSpec[];
+    sourceArtifacts: RegulatorySourceArtifactItem[];
+    applicabilityProfiles: ApplicabilityProfileItem[];
+    provenanceAnnotations: ProvenanceAnnotationItem[];
+    evaluationSnapshots: Array<{
+      id: string;
+      command: string;
+      stage: string;
+      subjectRef: string;
+      policyDecisionId: string | null;
+      workflowRequestId: string | null;
+      overallDisposition: string;
+      factsDigest: string;
+      evaluatedAt: string;
+      isHistoricalLegacy: boolean;
+    }>;
+  };
 };
 
 export default function CustomerComplianceClient({
@@ -246,7 +288,11 @@ export default function CustomerComplianceClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'policies' | 'evidence' | 'statutory' | 'reports' | 'governanceOps'>('overview');
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'regulatoryLibrary' | 'applicability' | 'policyCompare' | 'policies' | 'evidence' | 'statutory' | 'provenance' | 'reports' | 'governanceOps'
+  >('overview');
+  const [inspectDecisionId, setInspectDecisionId] = useState<string | null>(null);
+  const [inspectSnapshotId, setInspectSnapshotId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reportAsOf, setReportAsOf] = useState(businessDate);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
@@ -646,9 +692,13 @@ export default function CustomerComplianceClient({
         onChange={setActiveTab}
         tabs={[
           { id: 'overview', label: copy.complianceSnapshot, icon: 'gavel' },
+          { id: 'regulatoryLibrary', label: copy.wp29TabLibrary, count: data.wp29?.sourceInventory.length, icon: 'menu_book' },
+          { id: 'applicability', label: copy.wp29TabApplicability, icon: 'business' },
+          { id: 'policyCompare', label: copy.wp29TabCompare, icon: 'compare_arrows' },
           { id: 'policies', label: copy.policyReview, count: data.policyVersions.length, icon: 'policy' },
           { id: 'evidence', label: copy.customerEvidenceQueue, count: data.policyEvidence.length, icon: 'fact_check' },
           { id: 'statutory', label: copy.customerStatutoryInputsTitle, count: data.statutoryInputs.length, icon: 'assignment' },
+          { id: 'provenance', label: copy.wp29TabProvenance, count: data.wp29?.provenanceAnnotations.length ?? 0, icon: 'history_edu' },
           { id: 'reports', label: copy.reportCatalogue, count: data.reportCatalogue.length, icon: 'description' },
           { id: 'governanceOps', label: copy.nidhiGovernanceOpsTab, icon: 'admin_panel_settings' },
         ]}
@@ -683,7 +733,7 @@ export default function CustomerComplianceClient({
                       <h3 className="stat-label">{copy.depositCap}</h3>
                       <p className="stat-value">
                         {data.snapshot.reviewReasons.includes('MISSING_SIGNED_CA_INPUTS')
-                          ? copy.uiUnavailableLabel
+                          ? copy.wp29NotCalculatedMissingInputs
                           : data.snapshot.metrics.depositCap}
                       </p>
                     </div>
@@ -694,7 +744,7 @@ export default function CustomerComplianceClient({
                       <h3 className="stat-label">{copy.requiredReserve}</h3>
                       <p className="stat-value">
                         {data.snapshot.reviewReasons.includes('MISSING_RESERVE_REFERENCE_BALANCE')
-                          ? copy.uiUnavailableLabel
+                          ? copy.wp29NotCalculatedMissingInputs
                           : data.snapshot.metrics.requiredRule14Reserve}
                       </p>
                     </div>
@@ -1231,6 +1281,54 @@ export default function CustomerComplianceClient({
         </div>
       )}
 
+      {activeTab === 'regulatoryLibrary' && data.wp29 && (
+        <div role="tabpanel" id="panel-regulatoryLibrary" aria-labelledby="tab-regulatoryLibrary">
+          <RegulatoryLibraryPanel
+            copy={copy}
+            activeBranchId={activeBranchId}
+            reviewerRole={reviewerRole}
+            completeness={data.wp29.sourceCompleteness}
+            inventory={data.wp29.sourceInventory}
+            artifacts={data.wp29.sourceArtifacts}
+            onMutated={() => router.refresh()}
+          />
+        </div>
+      )}
+
+      {activeTab === 'applicability' && data.wp29 && (
+        <div role="tabpanel" id="panel-applicability" aria-labelledby="tab-applicability">
+          <CompanyApplicabilityPanel
+            copy={copy}
+            activeBranchId={activeBranchId}
+            reviewerRole={reviewerRole}
+            profiles={data.wp29.applicabilityProfiles}
+            onMutated={() => router.refresh()}
+          />
+        </div>
+      )}
+
+      {activeTab === 'policyCompare' && (
+        <div role="tabpanel" id="panel-policyCompare" aria-labelledby="tab-policyCompare">
+          <PolicyComparisonPanel
+            copy={copy}
+            activeBranchId={activeBranchId}
+            policies={data.policyVersions}
+          />
+        </div>
+      )}
+
+      {activeTab === 'provenance' && data.wp29 && (
+        <div role="tabpanel" id="panel-provenance" aria-labelledby="tab-provenance">
+          <HistoricalProvenanceBanner
+            copy={copy}
+            activeBranchId={activeBranchId}
+            reviewerRole={reviewerRole}
+            annotations={data.wp29.provenanceAnnotations}
+            onMutated={() => router.refresh()}
+          />
+        </div>
+      )}
+
       {activeTab === 'governanceOps' && data.governanceOps && (
         <div role="tabpanel" id="panel-governanceOps" aria-labelledby="tab-governanceOps">
           <CustomerGovernanceOpsPanel
@@ -1510,21 +1608,51 @@ export default function CustomerComplianceClient({
             </dl>
 
             <section className="workspace-stack">
-              <h3>{copy.policyRuleOutcomesTitle}</h3>
-              {Object.keys(selectedDecision.ruleOutcomes).length === 0 && selectedDecision.evaluatedRules.length === 0 ? (
-                <p className="workspace-muted">{copy.customerNone}</p>
-              ) : (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h3>{copy.policyRuleOutcomesTitle}</h3>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setInspectSnapshotId(selectedDecision.evaluationSnapshotId ?? null);
+                    setInspectDecisionId(selectedDecision.id);
+                  }}
+                >
+                  {copy.wp29InspectClausesBtn}
+                </button>
+              </div>
+              {selectedDecision.isHistoricalLegacy && Object.keys(selectedDecision.ruleOutcomes).length === 0 && (
+                <InlineNotice tone="warning" message={copy.wp29HistoricalClauseUnavailableMsg} />
+              )}
+              {selectedDecision.clauseResults && selectedDecision.clauseResults.length > 0 ? (
                 <dl className="workspace-kv-list">
-                  {(Object.keys(selectedDecision.ruleOutcomes).length > 0
-                    ? Object.entries(selectedDecision.ruleOutcomes)
-                    : selectedDecision.evaluatedRules.map((r) => [r, selectedDecision.status === 'ALLOW' ? 'PASS' : 'UNRESOLVED'] as const)
-                  ).map(([rule, outcome]) => (
+                  {selectedDecision.clauseResults.map((clause) => (
+                    <div key={clause.clauseCode}>
+                      <dt><strong>{clause.clauseCode}</strong> — {clause.citation}</dt>
+                      <dd>{clause.status} · {clause.observed}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : Object.keys(selectedDecision.ruleOutcomes).length > 0 ? (
+                <dl className="workspace-kv-list">
+                  {Object.entries(selectedDecision.ruleOutcomes).map(([rule, outcome]) => (
                     <div key={rule}>
                       <dt><strong>{rule}</strong> — {(copy.customerPolicyRuleNames as Record<string, string>)[rule] ?? rule}</dt>
                       <dd>{outcome === 'PASS' ? copy.customerRulePass : outcome === 'FAIL' ? copy.customerRuleFail : copy.customerRuleUnresolved}</dd>
                     </div>
                   ))}
                 </dl>
+              ) : selectedDecision.evaluatedRules.length > 0 ? (
+                <dl className="workspace-kv-list">
+                  {selectedDecision.evaluatedRules.map((rule) => (
+                    <div key={rule}>
+                      <dt><strong>{rule}</strong> — {(copy.customerPolicyRuleNames as Record<string, string>)[rule] ?? rule}</dt>
+                      <dd>{copy.wp29UnknownHistoricalLabel}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="workspace-muted">{copy.wp29HistoricalClauseUnavailableMsg}</p>
               )}
             </section>
 
@@ -1575,6 +1703,18 @@ export default function CustomerComplianceClient({
           </div>
         )}
       </Drawer>
+      {inspectDecisionId && (
+        <TransactionComplianceDrawer
+          copy={copy}
+          activeBranchId={activeBranchId}
+          decisionId={inspectDecisionId}
+          snapshotId={inspectSnapshotId}
+          onClose={() => {
+            setInspectDecisionId(null);
+            setInspectSnapshotId(null);
+          }}
+        />
+      )}
     </div>
   );
 }

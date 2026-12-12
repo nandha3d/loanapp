@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import type { WP29ClauseResult } from './regulatory/clauseEvaluators';
 import {
   nidhiPostingIntentRef,
   nidhiReversalIntentRef,
@@ -1360,12 +1361,13 @@ export async function listCustomerPolicyDecisions(
   ));
   const actorIds = Array.from(new Set(rows.map((r) => r.actorId).filter(Boolean)));
   const subjectRefs = Array.from(new Set(rows.map((r) => r.subjectRef).filter(Boolean)));
+  const decisionIds = rows.map((r) => r.id);
   const evidenceRefs = Array.from(new Set(
     parsedEvals.flatMap((e) => [e.factsRef, e.customerEvidence?.evidenceRef].filter((v): v is string => Boolean(v))),
   ));
 
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
-  const [policyVersions, users, members, deposits, loans, evidenceRows] = await Promise.all([
+  const [policyVersions, users, members, deposits, loans, evidenceRows, evalSnapshots, provenanceAnnotations] = await Promise.all([
     policyVersionIds.length > 0 ? prisma.nidhiPolicyVersion.findMany({
       where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: { in: policyVersionIds } },
       select: { id: true, versionCode: true, legalEntityRef: true, legalRegime: true },
@@ -1401,7 +1403,39 @@ export async function listCustomerPolicyDecisions(
       take: 100,
       select: { id: true, actorId: true, evaluatedAt: true, evaluation: true },
     }) : [],
+    decisionIds.length > 0 ? prisma.nidhiComplianceEvaluationSnapshot.findMany({
+      where: { ...scope, policyDecisionId: { in: decisionIds } },
+      orderBy: { evaluatedAt: 'desc' },
+      select: {
+        id: true,
+        policyDecisionId: true,
+        overallDisposition: true,
+        clauseResultsJson: true,
+        factsDigest: true,
+        bundleId: true,
+        applicabilityProfileId: true,
+        evaluatedAt: true,
+        isHistoricalLegacy: true,
+      },
+    }) : [],
+    decisionIds.length > 0 ? prisma.nidhiProvenanceAnnotation.findMany({
+      where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, targetRecordId: { in: decisionIds } },
+      orderBy: { createdAt: 'desc' },
+    }) : [],
   ]);
+
+  const snapshotByDecisionId = new Map<string, (typeof evalSnapshots)[number]>();
+  for (const snap of evalSnapshots) {
+    if (snap.policyDecisionId && !snapshotByDecisionId.has(snap.policyDecisionId)) {
+      snapshotByDecisionId.set(snap.policyDecisionId, snap);
+    }
+  }
+  const annotationsByDecisionId = new Map<string, typeof provenanceAnnotations>();
+  for (const ann of provenanceAnnotations) {
+    const arr = annotationsByDecisionId.get(ann.targetRecordId) ?? [];
+    arr.push(ann);
+    annotationsByDecisionId.set(ann.targetRecordId, arr);
+  }
 
   const evidenceIds = evidenceRows.map((ev) => ev.id);
   const reviewRefs = evidenceIds.map((id) => evidenceDecisionRef('review', [id]));
@@ -1484,6 +1518,8 @@ export async function listCustomerPolicyDecisions(
     const matchedEvidence = evLookupKey ? evidenceByRef.get(evLookupKey) ?? null : null;
     const ruleOutcomes = evalObj.facts?.rules ?? {};
     const evaluatedRules = Array.isArray(evalObj.rules) ? evalObj.rules : Object.keys(ruleOutcomes);
+    const snap = snapshotByDecisionId.get(row.id) ?? null;
+    const decAnnotations = annotationsByDecisionId.get(row.id) ?? [];
 
     return {
       id: row.id,
@@ -1501,6 +1537,20 @@ export async function listCustomerPolicyDecisions(
       legalRegime: linkedVersion?.legalRegime ?? null,
       ruleOutcomes,
       evaluatedRules,
+      evaluationSnapshotId: snap?.id ?? null,
+      overallDisposition: snap?.overallDisposition ?? (evalObj.status ?? 'UNKNOWN_HISTORICAL'),
+      clauseResults: Array.isArray(snap?.clauseResultsJson) ? (snap.clauseResultsJson as unknown as WP29ClauseResult[]) : [],
+      factsDigest: snap?.factsDigest ?? null,
+      isHistoricalLegacy: !snap,
+      provenanceAnnotations: decAnnotations.map((a) => ({
+        id: a.id,
+        defectCategory: a.defectCategory,
+        originalReference: a.originalReference,
+        correctedReference: a.correctedReference,
+        correctedLabel: a.correctedLabel,
+        approvalRef: a.approvalRef,
+        annotatedAt: a.createdAt.toISOString(),
+      })),
       maker: userMap.get(row.actorId) ?? null,
       checker: matchedEvidence?.verifiedBy ?? null,
       verifiedEvidence: matchedEvidence,

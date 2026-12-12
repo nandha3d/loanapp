@@ -46,6 +46,8 @@ import {
 import { grantNidhiFinancialAuthority } from '../../lib/nidhi/authority';
 import { buildVerifiedSourceRegister } from '../../lib/nidhi/regulatorySourceCatalogue';
 import { computeSyntheticFixtureDigest, repairNidhiSyntheticFixtures } from '../../lib/nidhi/syntheticFixtureRepair';
+import { approveCompanyApplicabilityProfile, proposeCompanyApplicabilityProfile } from '../../lib/nidhi/regulatory/bundleService';
+import { computeRule14ReferenceDate } from '../../lib/nidhi/reports';
 
 const SCREENSHOT_DIR = join(
   process.cwd(),
@@ -271,7 +273,14 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
   assert.equal(dryRun.skippedApprovedHistorical >= 1, true);
   assert.equal((await prisma.nidhiPolicyVersion.findUniqueOrThrow({ where: { id: brokenUnapprovedDraft.id } })).evidenceHash, 'e'.repeat(64));
 
-  const appliedFirst = await repairNidhiSyntheticFixtures({ prisma, apply: true, tenantId });
+  const appliedFirst = await repairNidhiSyntheticFixtures({
+    prisma,
+    apply: true,
+    tenantId,
+    approvalRef: 'WP28-TEST-APPR',
+    backupRef: 'WP28-TEST-BKUP',
+    actorId: checker1.id,
+  });
   assert.ok(appliedFirst.repaired >= 2);
   // Append-only policy table row remains preserved; non-destructive annotation recorded cleanly
   const unchangedPolicy = await prisma.nidhiPolicyVersion.findUniqueOrThrow({ where: { id: brokenUnapprovedDraft.id } });
@@ -279,9 +288,58 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
   assert.equal((await prisma.nidhiPolicyVersion.findUniqueOrThrow({ where: { id: preservedPolicy.id } })).evidenceHash, historicalApprovedHash);
   assert.notEqual((await prisma.nidhiStatutoryInput.findUniqueOrThrow({ where: { id: synthStat.id } })).evidenceHash, 'f'.repeat(64));
 
-  const appliedSecond = await repairNidhiSyntheticFixtures({ prisma, apply: true, tenantId });
+  const appliedSecond = await repairNidhiSyntheticFixtures({
+    prisma,
+    apply: true,
+    tenantId,
+    approvalRef: 'WP28-TEST-APPR',
+    backupRef: 'WP28-TEST-BKUP',
+    actorId: checker1.id,
+  });
   assert.equal(appliedSecond.repaired, 0, 'Synthetic fixture repair must be strictly idempotent');
   assert.equal(appliedSecond.skippedApprovedHistorical >= 1, true);
+
+  const rule14RefDay = computeRule14ReferenceDate(day);
+  const wp28Prof = await proposeCompanyApplicabilityProfile(
+    { tenantId, appType, branchId: branch.id, userId: maker.id, role: 'admin' },
+    {
+      legalName: 'Navodaya WP28 Corrective Synthetic Nidhi Ltd',
+      incorporationDate: '2017-06-15',
+      declarationStatus: 'DECLARED',
+      gazetteReference: 'G.S.R. 258(E) WP28-DEMO',
+      commencementVerified: true,
+      fitAndProperVerified: true,
+      operatingStatus: 'SANDBOX_ACTIVE',
+      registeredState: 'Tamil Nadu',
+      registeredDistrict: 'Chennai',
+      threeConsecutiveProfitYears: true,
+      auditedDepositTotal: '45000000.00',
+      auditedStatementDate: day,
+      auditedPaidUpCapital: '1500000.00',
+      auditedFreeReserves: '3000000.00',
+      externalDepositRateCapPct: '12.50',
+      externalRateSourceRef: 'SRC-RBI-NBFC',
+      highestOfferedDepositRatePct: '10.00',
+      savingsBenchmarkRatePct: '3.50',
+      isSyntheticTraining: true,
+      effectiveFrom: '2017-06-15',
+      governanceRecordsJson: {
+        isPublicCompany: true,
+        hasPreferenceShares: false,
+        reviewedServicingAuthorized: true,
+        directorAuditorCompliant: true,
+        statutoryFilingsUpToDate: true,
+        approvedWorkingDays: [rule14RefDay, day],
+        historicalDepositsByDate: { [rule14RefDay]: '4000000.00' },
+        eligibleUnencumberedReserve: '500000.00',
+        reserveExcludesEncumbered: true,
+      },
+    },
+  );
+  await approveCompanyApplicabilityProfile(
+    { tenantId, appType, branchId: branch.id, userId: checker1.id, role: 'superadmin' },
+    wp28Prof.id,
+  );
 
   // Seed active policy, share terms, deposit limits & FD product + verified customer + legacy unknown actor workflow
   const activePolicy = await prisma.nidhiPolicyVersion.create({

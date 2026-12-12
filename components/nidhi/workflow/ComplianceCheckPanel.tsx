@@ -65,8 +65,17 @@ export default function ComplianceCheckPanel({
                   <summary className="workspace-cell-secondary" style={{ cursor: 'pointer', fontSize: '0.78rem' }}>
                     {copy.wp28AdvancedTechnicalSummary}
                   </summary>
-                  <div className="workspace-cell-secondary" style={{ fontSize: '0.78rem', marginTop: '0.2rem' }}>
-                    {check.ruleCode} · {check.sourceType} · {check.expected} ({check.businessDate})
+                  <div className="workspace-cell-secondary" style={{ fontSize: '0.78rem', marginTop: '0.2rem', display: 'grid', gap: '0.15rem' }}>
+                    <div>
+                      {check.clauseCode ? `${check.clauseCode} (${check.ruleCode})` : check.ruleCode}
+                      {' · '}
+                      {check.citation ?? check.sourceRef}
+                      {' · '}
+                      {check.sourceType}
+                      {check.sourceCode ? ` · ${check.sourceCode} p.${check.sourcePage ?? '1'}` : ''}
+                    </div>
+                    <div>{check.expected} ({check.businessDate})</div>
+                    {check.formulaTrace && <code>{check.formulaTrace}</code>}
                   </div>
                 </details>
               </div>

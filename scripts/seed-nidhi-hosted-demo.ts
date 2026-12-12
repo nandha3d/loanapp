@@ -4,7 +4,21 @@ import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '../lib/db';
 import { formatBusinessDate } from '../lib/businessTime';
-import { buildVerifiedSourceRegister } from '../lib/nidhi/regulatorySourceCatalogue';
+import { commandRules } from '../lib/nidhi/policy';
+import {
+  approveCompanyApplicabilityProfile,
+  proposeClauseRevision,
+  proposeCompanyApplicabilityProfile,
+  publishRegulatoryBundle,
+  reviewClauseRevision,
+} from '../lib/nidhi/regulatory/bundleService';
+import { STARTER_STATUTORY_CLAUSES } from '../lib/nidhi/regulatory/clauseCatalogue';
+import { evaluateStatutoryCompliance, persistEvaluationSnapshotInTx } from '../lib/nidhi/regulatory/evaluator';
+import {
+  importRegulatorySourceArtifact,
+  reviewRegulatorySourceArtifact,
+} from '../lib/nidhi/regulatory/sourceLibrary';
+import { buildVerifiedSourceRegister, REGULATORY_SOURCE_INVENTORY } from '../lib/nidhi/regulatorySourceCatalogue';
 import { computeSyntheticFixtureDigest, repairNidhiSyntheticFixtures } from '../lib/nidhi/syntheticFixtureRepair';
 import { nidhiPostingIntentRef } from '../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../lib/nidhi/activation';
@@ -509,11 +523,143 @@ async function main() {
   };
   const { matrix } = buildSandboxLedgerMatrixSummary();
   const today = formatBusinessDate(new Date());
+  const rule14RefDate = computeRule14ReferenceDate(today);
   const validUntil = new Date(Date.now() + 7 * 86_400_000);
 
-  const rules = Object.fromEntries(Array.from({ length: 13 }, (_, index) => [
-    `N${String(index + 1).padStart(2, '0')}`, 'PASS' as const,
-  ]));
+  // Seed WP29 statutory regulatory source library, clause bundle, and company applicability profile
+  const sourceArtifactIdByCode = new Map<string, string>();
+  for (const src of REGULATORY_SOURCE_INVENTORY) {
+    let art = await prisma.nidhiRegulatorySourceArtifact.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, sourceCode: src.sourceCode },
+      orderBy: { revision: 'desc' },
+    });
+    if (!art && !src.isPortalOnly && src.sourceClass !== 'DISCOVERY_PORTAL' && src.sourceClass !== 'SECONDARY_LOCATOR') {
+      const syntheticPdf = Buffer.from(
+        `%PDF-1.4\n% WP29 Synthetic Archive Fixture for ${src.sourceCode} (${src.notificationNumber})\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`,
+        'utf8',
+      );
+      art = await importRegulatorySourceArtifact(makerActor, {
+        sourceCode: src.sourceCode,
+        title: src.title,
+        issuer: src.issuer,
+        notificationNumber: src.notificationNumber,
+        language: 'en',
+        sourceClass: src.sourceClass,
+        notificationDate: src.notificationDate,
+        publicationDate: src.notificationDate,
+        commencementDate: src.commencementDate,
+        originalUrl: src.originalUrl,
+        finalUrl: src.originalUrl,
+        httpStatus: 200,
+        contentType: 'application/pdf',
+        contentBase64: syntheticPdf.toString('base64'),
+        pageCount: 1,
+        verifiedPages: [{ page: 1, label: 'Notification Header', excerpt: src.title }],
+      });
+      art = await reviewRegulatorySourceArtifact(checkerActor, {
+        artifactId: art.id,
+        reviewState: 'SIMULATION_REVIEWED',
+        reviewerRole: 'COMPLIANCE_CHECKER',
+        reviewNotes: 'Sandbox seeded simulation review; external CA/CS/legal sign-off remains pending.',
+      });
+    }
+    if (art) sourceArtifactIdByCode.set(src.sourceCode, art.id);
+  }
+
+  const existingBundle = await prisma.nidhiRegulatoryBundle.findFirst({
+    where: { tenantId, appType: NIDHI_APP_TYPE, bundleCode: 'BUNDLE-NIDHI-2024-SIM-V1' },
+  });
+  if (!existingBundle) {
+    const revIds: string[] = [];
+    for (const seedClause of STARTER_STATUTORY_CLAUSES) {
+      let rev = await prisma.nidhiStatutoryClauseRevision.findFirst({
+        where: { tenantId, appType: NIDHI_APP_TYPE, clauseCode: seedClause.clauseCode, revision: 1 },
+      });
+      if (!rev) {
+        rev = await proposeClauseRevision(makerActor, {
+          clauseCode: seedClause.clauseCode,
+          legacyGroup: seedClause.legacyGroup,
+          controlClass: seedClause.controlClass,
+          executionMode: seedClause.executionMode,
+          citation: seedClause.citation,
+          title: seedClause.title,
+          paraphrase: seedClause.paraphrase,
+          sourceArtifactId: sourceArtifactIdByCode.get(seedClause.sourceCode) ?? null,
+          sourceCode: seedClause.sourceCode,
+          sourcePage: seedClause.sourcePage,
+          effectiveFrom: seedClause.effectiveFrom,
+          effectiveTo: seedClause.effectiveTo,
+          applicableCohorts: seedClause.applicableCohorts,
+          commands: seedClause.commands.length > 0 ? seedClause.commands : ['admitMember'],
+          handlerKey: seedClause.handlerKey,
+          handlerVersion: seedClause.handlerVersion,
+          parameters: seedClause.parameters,
+          evidenceContract: seedClause.evidenceContract,
+        });
+      }
+      if (rev.reviewStatus === 'DRAFT_REVIEW_REQUIRED') {
+        rev = await reviewClauseRevision(checkerActor, {
+          clauseRevisionId: rev.id,
+          reviewStatus: 'SIMULATION_REVIEWED',
+        });
+      }
+      revIds.push(rev.id);
+    }
+    await publishRegulatoryBundle(checkerActor, {
+      bundleCode: 'BUNDLE-NIDHI-2024-SIM-V1',
+      title: 'Nidhi Rules 2014–2024 Statutory Bundle (Simulation Reviewed)',
+      legalRegime: 'NIDHI_RULES_2014_2024',
+      effectiveFrom: '2014-04-01',
+      clauseRevisionIds: revIds,
+      publishMode: 'PUBLISHED_SANDBOX',
+    });
+  }
+
+  const existingAppProfile = await prisma.nidhiCompanyApplicabilityProfile.findFirst({
+    where: { tenantId, appType: NIDHI_APP_TYPE, approvedAt: { not: null } },
+  });
+  if (!existingAppProfile) {
+    const draftProf = await proposeCompanyApplicabilityProfile(makerActor, {
+      legalName: 'Navodaya Nidhi Limited (Synthetic Sandbox)',
+      incorporationDate: '2017-06-15',
+      declarationStatus: 'DECLARED',
+      gazetteReference: 'G.S.R. 258(E) DEMO-2019',
+      gazetteDate: '2019-09-01',
+      commencementVerified: true,
+      fitAndProperVerified: true,
+      operatingStatus: 'SANDBOX_ACTIVE',
+      registeredState: 'Tamil Nadu',
+      registeredDistrict: 'Chennai',
+      threeConsecutiveProfitYears: true,
+      auditedDepositTotal: '45000000.00',
+      auditedStatementDate: today,
+      auditedPaidUpCapital: '1500000.00',
+      auditedFreeReserves: '3000000.00',
+      accumulatedLosses: '0.00',
+      intangibleAssets: '0.00',
+      priorYearDividendPct: '12.00',
+      externalDepositRateCapPct: '12.50',
+      externalRateSourceRef: 'SRC-RBI-NBFC (Simulation Reviewed)',
+      highestOfferedDepositRatePct: '10.00',
+      savingsBenchmarkRatePct: '3.50',
+      fieldCollectionPermitted: false,
+      isSyntheticTraining: true,
+      effectiveFrom: '2017-06-15',
+      governanceRecordsJson: {
+        isPublicCompany: true,
+        hasPreferenceShares: false,
+        reviewedServicingAuthorized: true,
+        directorAuditorCompliant: true,
+        statutoryFilingsUpToDate: true,
+        approvedWorkingDays: [rule14RefDate, today],
+        historicalDepositsByDate: { [rule14RefDate]: '4000000.00' },
+        eligibleUnencumberedReserve: '500000.00',
+        reserveExcludesEncumbered: true,
+      },
+    });
+    await approveCompanyApplicabilityProfile(checkerActor, draftProf.id);
+  }
+
   const ensureDecision = async (
     command: Parameters<typeof recordSandboxPolicyDecision>[1]['command'],
     subjectRef: string,
@@ -530,7 +676,9 @@ async function main() {
       },
     });
     if (existing) return existing;
-    return recordSandboxPolicyDecision(makerActor, {
+    const requiredRules = commandRules[command] as readonly string[];
+    const scopedRules = Object.fromEntries(requiredRules.map((rule) => [rule, 'PASS' as const]));
+    const saved = await recordSandboxPolicyDecision(makerActor, {
       decisionRef,
       command,
       subjectRef,
@@ -545,9 +693,28 @@ async function main() {
         observedAt: new Date(Date.now() - 60_000),
         validUntil,
         existingObligation: true,
-        rules,
+        rules: scopedRules,
       },
     });
+    const statEval = await evaluateStatutoryCompliance(makerActor, {
+      command,
+      subjectRef,
+      stage: 'EXECUTE',
+      existingObligation: true,
+    });
+    await prisma.$transaction((tx) =>
+      persistEvaluationSnapshotInTx(tx, {
+        actor: makerActor,
+        evaluation: statEval,
+        policyDecisionId: saved.id,
+        payloadHash: computeSyntheticFixtureDigest('DEMO_DECISION_SEED', { command, subjectRef, decisionRef }),
+        stage: 'EXECUTE',
+        subjectRef,
+        makerId: makerActor.userId,
+        checkerId: checkerActor.userId,
+      }),
+    );
+    return saved;
   };
 
   const ensureLine = async (reference: string, debit: string, credit: string, description: string) => {
@@ -901,7 +1068,6 @@ async function main() {
   }
 
   // Seed synthetic statutory inputs (one approved, one pending checker review)
-  const rule14RefDate = computeRule14ReferenceDate(today);
   const existingApprovedStat = await prisma.nidhiStatutoryInput.findFirst({
     where: { tenantId, appType: NIDHI_APP_TYPE, sourceDocumentRef: 'SYNTH-CA-CERT-DEMO-01' },
   });
@@ -955,7 +1121,41 @@ async function main() {
     });
   }
 
-  const fixtureRepair = await repairNidhiSyntheticFixtures({ prisma, apply: true, tenantId });
+  // Seed one explicit Rule 14 shortfall scenario snapshot & one historical legacy decision for S29-05/S29-07 UI demonstration
+  const existingShortfallSnap = await prisma.nidhiComplianceEvaluationSnapshot.findFirst({
+    where: { tenantId, appType: NIDHI_APP_TYPE, subjectRef: 'DEMO-SCENARIO-RULE14-SHORTFALL' },
+  });
+  if (!existingShortfallSnap) {
+    const shortfallEval = await evaluateStatutoryCompliance(makerActor, {
+      command: 'openDeposit',
+      subjectRef: 'DEMO-SCENARIO-RULE14-SHORTFALL',
+      stage: 'PREVIEW',
+      factOverrides: {
+        company: {
+          eligibleUnencumberedReserve: '150000.00',
+        },
+      },
+    });
+    await prisma.$transaction((tx) =>
+      persistEvaluationSnapshotInTx(tx, {
+        actor: makerActor,
+        evaluation: shortfallEval,
+        payloadHash: computeSyntheticFixtureDigest('DEMO-RULE14-SHORTFALL', { refDate: rule14RefDate }),
+        stage: 'PREVIEW',
+        subjectRef: 'DEMO-SCENARIO-RULE14-SHORTFALL',
+        makerId: makerActor.userId,
+      }),
+    );
+  }
+
+  const fixtureRepair = await repairNidhiSyntheticFixtures({
+    prisma,
+    apply: true,
+    tenantId,
+    approvalRef: 'DEMO-SEED-APPR-WP29',
+    backupRef: 'DEMO-SEED-BKUP-WP29',
+    actorId: bootstrap.demoChecker.id,
+  });
 
   // Reconcile GL debits === credits invariant
   const [glTotals] = await prisma.$queryRaw<Array<{ dr: Prisma.Decimal | null; cr: Prisma.Decimal | null; lineCount: bigint }>>`

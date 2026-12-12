@@ -269,6 +269,54 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
   });
 
   const nowTs = new Date();
+  const existingProf = await prisma.nidhiCompanyApplicabilityProfile.findFirst({
+    where: { tenantId, appType, approvedAt: { not: null } },
+  });
+  if (!existingProf) {
+    const refPrev2 = new Date(Date.UTC(nowTs.getUTCFullYear(), nowTs.getUTCMonth() - 2, 28)).toISOString().slice(0, 10);
+    await prisma.nidhiCompanyApplicabilityProfile.create({
+      data: {
+        tenantId,
+        appType,
+        revision: 1,
+        legalName: 'E2E Synthetic Nidhi Limited',
+        incorporationDate: new Date('2017-06-15T00:00:00.000Z'),
+        cohort: 'COHORT_2014_2019',
+        declarationStatus: 'DECLARED',
+        gazetteReference: 'G.S.R. 258(E) E2E',
+        commencementVerified: true,
+        fitAndProperVerified: true,
+        operatingStatus: 'SANDBOX_ACTIVE',
+        registeredState: 'Tamil Nadu',
+        registeredDistrict: 'Chennai',
+        threeConsecutiveProfitYears: true,
+        auditedDepositTotal: '45000000.00',
+        auditedStatementDate: date,
+        auditedPaidUpCapital: '1500000.00',
+        auditedFreeReserves: '3000000.00',
+        externalDepositRateCapPct: '12.50',
+        externalRateSourceRef: 'SRC-RBI-NBFC',
+        highestOfferedDepositRatePct: '10.00',
+        savingsBenchmarkRatePct: '3.50',
+        isSyntheticTraining: true,
+        effectiveFrom: new Date('2017-06-15T00:00:00.000Z'),
+        makerId: 'e2e-maker-user',
+        checkerId: 'e2e-checker-user',
+        approvedAt: nowTs,
+        governanceRecordsJson: {
+          isPublicCompany: true,
+          hasPreferenceShares: false,
+          reviewedServicingAuthorized: true,
+          directorAuditorCompliant: true,
+          statutoryFilingsUpToDate: true,
+          approvedWorkingDays: [refPrev2, nowTs.toISOString().slice(0, 10)],
+          historicalDepositsByDate: { [refPrev2]: '1500000.00' },
+          eligibleUnencumberedReserve: '500000.00',
+          reserveExcludesEncumbered: true,
+        },
+      },
+    });
+  }
   const policyVer =
     (await prisma.nidhiPolicyVersion.findFirst({
       where: {
@@ -500,6 +548,89 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         amount: '100000.00',
         valueDate: date,
         eventId: ev.id,
+      },
+    });
+  }
+
+  // Ensure share terms and 10 allotted shares exist on e2e-member-01 (matches eligibleShareCount: 10 & Rule 7(3))
+  await prisma.nidhiShareTerms.upsert({
+    where: { id: 'st-e2e-1' },
+    update: {},
+    create: {
+      id: 'st-e2e-1',
+      tenantId,
+      appType,
+      branchId: branch.id,
+      policyVersionId: policyVer.id,
+      nominalValue: '10.00',
+      minimumFdShares: 10,
+      minimumRdShares: 10,
+      minimumAge: 18,
+      evidenceHash: '7'.repeat(64),
+      makerId: 'e2e-maker-user',
+      checkerId: 'e2e-checker-user',
+      approvedAt: new Date(Date.now() - 3_600_000),
+    },
+  });
+  const existingShares = await prisma.nidhiShareTransaction.findFirst({ where: { memberProfileId: member.id } });
+  if (!existingShares) {
+    const shJournal = await prisma.journalEntry.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        entryDate: date,
+        sourceType: 'nidhi_sandbox',
+        sourceId: 'e2e-shares-allot-01',
+        dedupKey: `e2e-shares-allot-01-${Date.now()}`,
+        totalDebit: '100.00',
+        totalCredit: '100.00',
+        createdById: 'e2e-maker-user',
+        approvedById: 'e2e-checker-user',
+        approvedAt: new Date(),
+      },
+    });
+    const shDec = await prisma.nidhiPolicyDecision.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        command: 'allotShares',
+        subjectRef: member.id,
+        decisionRef: 'e2e-shares-allot-ref-01',
+        inputHash: '7'.repeat(64),
+        actorId: 'e2e-maker-user',
+        evaluation: { ok: true },
+        evaluatedAt: new Date(),
+      },
+    });
+    const shEv = await prisma.nidhiFinancialEvent.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        kind: 'share_allotment',
+        subjectRef: member.id,
+        sourceRef: 'e2e-shares-allot-01',
+        sequence: 1,
+        businessDate: date,
+        matrixHash: '7'.repeat(64),
+        requestHash: '7'.repeat(64),
+        allocation: { components: { allotment: '100.00' } },
+        policyDecisionId: shDec.id,
+        journalEntryId: shJournal.id,
+      },
+    });
+    await prisma.nidhiShareTransaction.create({
+      data: {
+        tenantId,
+        appType,
+        branchId: branch.id,
+        memberProfileId: member.id,
+        txnType: 'allotment',
+        shareCount: 10,
+        amount: '100.00',
+        eventId: shEv.id,
       },
     });
   }
@@ -2023,7 +2154,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         evidenceHash: 'e'.repeat(64),
         appliesFrom: '2029-01-01',
         appliesUntil: '2029-12-31',
-        sourceRegister: [{ ruleId: 'N01', url: 'https://www.mca.gov.in/nidhi-rules', section: 'Rule 4' }],
+        sourceRegister: [{ ruleId: 'N01', url: 'https://www.indiacode.nic.in/handle/123456789/2114', section: 'Section 406 Companies Act' }],
       },
     });
     assert.equal(proposeRejRes.status(), 200, await proposeRejRes.text());

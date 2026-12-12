@@ -14,6 +14,7 @@ import {
   type MetricItem,
 } from '@/components/nidhi/ui';
 import ComplianceCheckPanel from '@/components/nidhi/workflow/ComplianceCheckPanel';
+import TransactionComplianceDrawer from '@/components/nidhi/regulatory/TransactionComplianceDrawer';
 import WorkflowTimeline, { type WorkflowTimelineItem } from '@/components/nidhi/workflow/WorkflowTimeline';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH, NIDHI_CUSTOMER_WORKFLOWS_API_PATH } from '@/lib/nidhi/edition';
@@ -185,6 +186,7 @@ export default function CustomerApprovalsClient({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [selectedDetail, setSelectedDetail] = useState<WorkflowDetail | null>(null);
+  const [clauseDrawerReqId, setClauseDrawerReqId] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState('');
   const numbers = new Intl.NumberFormat(language);
 
@@ -460,6 +462,13 @@ export default function CustomerApprovalsClient({
                   {selectedDetail.stage === 'AUTHORIZED' ? copy.wp28ExecuteApprovedBtn : copy.wp28OpenWorkspaceBtn}
                 </Link>
               )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setClauseDrawerReqId(selectedDetail.id)}
+              >
+                {copy.wp29InspectClausesBtn}
+              </button>
             </div>
 
             <dl className="nidhi-kv-grid">
@@ -562,6 +571,14 @@ export default function CustomerApprovalsClient({
           </div>
         )}
       </Drawer>
+      {clauseDrawerReqId && (
+        <TransactionComplianceDrawer
+          copy={copy}
+          activeBranchId={activeBranchId}
+          workflowRequestId={clauseDrawerReqId}
+          onClose={() => setClauseDrawerReqId(null)}
+        />
+      )}
     </div>
   );
 }

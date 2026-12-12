@@ -67,7 +67,7 @@ import {
   statutoryFilingSchema,
 } from '@/lib/nidhi/regulatoryDocRules';
 import { resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
-import { buildVerifiedSourceRegister } from '@/lib/nidhi/regulatorySourceCatalogue';
+import { buildVerifiedSourceRegister, isInvalidRegulatoryUrl } from '@/lib/nidhi/regulatorySourceCatalogue';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
 
 const policyVersionReference = z.string().trim().regex(/^[a-z0-9][a-z0-9_.-]{0,127}$/i);
@@ -84,12 +84,13 @@ const commandSchema = z.discriminatedUnion('command', [
     appliesUntil: z.iso.date(),
     sourceRegister: z.array(
       z.object({
+        sourceId: z.string().trim().min(1).max(64).optional(),
         ruleId: z.string().regex(/^N(?:0[1-9]|1[0-3])$/),
         url: z.string().url().refine((value) => value.startsWith('https://')),
         section: z.string().trim().min(1).max(191),
         title: z.string().trim().min(1).max(191).optional(),
         statuteRef: z.string().trim().min(1).max(191).optional(),
-        reviewStatus: z.enum(['OFFICIAL_PORTAL', 'SYNTHETIC_TRAINING_FIXTURE']).optional(),
+        reviewStatus: z.enum(['OFFICIAL_PORTAL', 'OFFICIAL_ARCHIVE_PENDING', 'OFFICIAL_ARCHIVE_VERIFIED', 'SYNTHETIC_TRAINING_FIXTURE']).optional(),
       }).strict(),
     ).min(1).optional(),
   }).strict(),
@@ -451,6 +452,9 @@ export async function POST(request: Request) {
     const input = parsed.data;
     if (input.command === 'proposePolicyVersion') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      if (input.sourceRegister?.some((s) => isInvalidRegulatoryUrl(s.url))) {
+        return withNoStore(fail('NIDHI_INVALID_REGULATORY_SOURCE_URL', 400));
+      }
       const sourceRegister = input.sourceRegister ?? buildVerifiedSourceRegister(input.legalRegime).map((s) => ({
         ruleId: s.ruleId,
         url: s.url,

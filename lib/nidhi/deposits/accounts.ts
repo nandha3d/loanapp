@@ -11,6 +11,11 @@ import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference }
 import { requireNidhiBranchAuthority } from '../branchAuthority';
 import { requireNidhiDepositShareEligibility } from '../membership/members';
 import type { NidhiPolicyActor } from '../policyStore';
+import {
+  computeDepositCapFromNof,
+  evaluateStatutoryComplianceInTx,
+  persistEvaluationSnapshotInTx,
+} from '../regulatory/evaluator';
 import { calculateDepositPreview, depositCalendarDay, depositQuoteHash } from './calculation';
 import { currentNidhiDepositLimits, quoteNidhiDepositInTx } from './products';
 import { DepositDecimal, depositKind, depositMonths, depositTerms } from './terms';
@@ -144,6 +149,23 @@ export async function assertNidhiDepositCapacity(tx: Tx, actor: Actor, matrix: N
   });
   const liability = new DepositDecimal(_sum.credit ?? 0).minus(_sum.debit ?? 0);
   if (liability.lt(0) || liability.plus(increment).gt(limits.maximumDepositLiability)) throw new Error('NIDHI_DEPOSIT_CAPACITY_EXCEEDED');
+  const appProfile = await tx.nidhiCompanyApplicabilityProfile.findFirst({
+    where: { tenantId, appType, approvedAt: { not: null } },
+    orderBy: { revision: 'desc' },
+    select: {
+      auditedPaidUpCapital: true,
+      auditedFreeReserves: true,
+      accumulatedLosses: true,
+      intangibleAssets: true,
+    },
+  });
+  const statCapPaise = appProfile ? computeDepositCapFromNof(appProfile) : null;
+  if (statCapPaise !== null) {
+    const projectedPaise = BigInt(liability.plus(increment).times(100).toFixed(0));
+    if (projectedPaise > statCapPaise) {
+      throw new Error('NIDHI_STATUTORY_DEPOSIT_CAP_EXCEEDED');
+    }
+  }
 }
 
 export function fixedDepositFundingDraft(account: NidhiDepositAccount) {
@@ -183,6 +205,44 @@ export function fundNidhiFixedDeposit(
       tenantId, appType, branchId, accountId: id, requestKey, amount: account.contractedAmount, valueDate: account.openedOn, eventId: event.id,
     } });
     await tx.nidhiDepositAccount.update({ where: { id, tenantId, appType, branchId }, data: { status: 'active' } });
+    const appProfileExists = await tx.nidhiCompanyApplicabilityProfile.findFirst({
+      where: { tenantId, appType, approvedAt: { not: null } },
+      select: { id: true },
+    });
+    if (appProfileExists) {
+      const execEval = await evaluateStatutoryComplianceInTx(tx, actor, {
+        command: 'acceptDeposit',
+        subjectRef: account.id,
+        stage: 'EXECUTE',
+        targetKind: 'fundFixedDeposit',
+        targetPayload: {
+          accountId: account.id,
+          memberProfileId: account.memberProfileId,
+          depositKind: account.kind,
+          tenureMonths: account.tenureMonths,
+          annualRatePct: account.annualRate.toFixed(2),
+          amount: '0.00', // Contracted amount already verified in assertNidhiDepositCapacity & counted in contracted liabilities
+          valueDate: account.openedOn.toISOString().slice(0, 10),
+        },
+        existingObligation: true,
+      });
+      if (execEval.overallDisposition === 'FAIL') {
+        const hasCapFail = execEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-D-05');
+        throw new Error(hasCapFail ? 'NIDHI_STATUTORY_DEPOSIT_CAP_EXCEEDED' : 'NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
+      }
+      await persistEvaluationSnapshotInTx(tx, {
+        actor,
+        evaluation: execEval,
+        policyDecisionId: decisionId,
+        financialEventId: event.id,
+        payloadHash: account.quoteHash,
+        stage: 'EXECUTE',
+        subjectRef: account.id,
+        productVersionId: account.productVersionId,
+        makerId: account.makerId,
+        checkerId: account.checkerId ?? actor.userId,
+      });
+    }
     return contribution;
   });
 }
