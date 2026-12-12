@@ -7,6 +7,7 @@ import { assertCurrentNidhiLedgerMaker, lockSandboxLedger, runNidhiLedgerTransac
 import { isNidhiDemoViewerInTx } from '../authority';
 import { prepareEncryptedEvidence, storeEncryptedEvidenceInTx } from '../evidenceStorage';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
+import { evaluateStatutoryComplianceInTx, persistEvaluationSnapshotInTx } from '../regulatory/evaluator';
 import { canonicalJsonHash, reviewWorkflowRequest, submitWorkflowRequest } from '../workflowOrchestrator';
 import { findMemberDuplicateCandidates, type DuplicateMatchCandidate } from './duplicateMatch';
 import { proposeNidhiNomineesWithProof } from './nominees';
@@ -571,6 +572,12 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
     if (input.outcome === 'admit') {
       requireMatchingPolicy(current, await loadOnboardingPolicy(tx, scope(actor)));
       if (!task.policyDecisionId) throw conflict();
+      const evaluation = await evaluateStatutoryComplianceInTx(tx, actor, {
+        command: 'admitMember', targetKind: 'admitMember', stage: 'EXECUTE', subjectRef: row.memberId,
+        targetPayload: { kind: 'admitMember', memberId: row.memberId },
+        evidenceArtifactIds: revision.documents.map((document) => document.evidenceId),
+      });
+      if (evaluation.overallDisposition !== 'ALLOW') throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
       const member = await approveNidhiMembershipInTx(tx, actor, row.memberId, task.policyDecisionId, row.id);
       const executed = await tx.nidhiWorkflowRequest.update({
         where: { ...scope(actor), id: task.id, revision: task.revision, stage: 'AUTHORIZED' },
@@ -581,6 +588,11 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
         actorId: actor.userId, actorRole: actor.role, payloadHash: executed.payloadHash,
         snapshotJson: { memberId: member.id, financialEventId: null },
       } });
+      await persistEvaluationSnapshotInTx(tx, {
+        actor, evaluation, workflowRequestId: executed.id, policyDecisionId: task.policyDecisionId,
+        payloadHash: executed.payloadHash, stage: 'EXECUTE', subjectRef: member.id,
+        makerId: row.makerId, checkerId: actor.userId,
+      });
       stage = 'ADMITTED';
     }
     if (stage === 'REJECTED') {
