@@ -138,6 +138,8 @@ export default function CustomerMembersClient({
   policyDecisions,
   nominees,
   members,
+  focusedWorkflow,
+  focusedMemberId,
 }: {
   copy: typeof en.nidhi;
   language: string;
@@ -149,10 +151,12 @@ export default function CustomerMembersClient({
   policyDecisions: PolicyDecisionOption[];
   nominees: NomineeRow[];
   members: MemberRow[];
+  focusedWorkflow?: 'governance' | 'nominees';
+  focusedMemberId?: string;
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<MembersTab>('directory');
+  const [activeTab, setActiveTab] = useState<MembersTab>(focusedWorkflow ?? 'directory');
   const [detailTab, setDetailTab] = useState<DetailTab>('overview');
   const [newMemberOpen, setNewMemberOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -160,9 +164,9 @@ export default function CustomerMembersClient({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [selectedDetail, setSelectedDetail] = useState<MemberDetail | null>(null);
-  const [nomineeReviewMemberId, setNomineeReviewMemberId] = useState('');
+  const [nomineeReviewMemberId, setNomineeReviewMemberId] = useState(focusedMemberId ?? '');
   const [nomineeReviewRevision, setNomineeReviewRevision] = useState(nominees[0]?.revision ?? '');
-  const [exitMemberId, setExitMemberId] = useState(members.find((m) => m.membershipStatus === 'approved')?.id ?? '');
+  const [exitMemberId, setExitMemberId] = useState(focusedMemberId ?? members.find((m) => m.membershipStatus === 'approved')?.id ?? '');
   const exitKey = useWorkflowRequestKey();
   const [exitType, setExitType] = useState<'VOLUNTARY_EXIT' | 'DECEASED_TRANSMISSION'>('VOLUNTARY_EXIT');
   const [admitDrawerMember, setAdmitDrawerMember] = useState<MemberRow | null>(null);
@@ -414,7 +418,7 @@ export default function CustomerMembersClient({
 
   return (
     <div className="workspace-stack">
-      <PageHeader
+      {!focusedWorkflow && <PageHeader
         as="h2"
         title={copy.members}
         subtitle={copy.customerNavMembers}
@@ -423,13 +427,13 @@ export default function CustomerMembersClient({
             {copy.customerNewMemberTitle}
           </button>
         ) : undefined}
-      />
+      />}
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.members} />
+      {!focusedWorkflow && <MetricStrip items={metrics} ariaLabel={copy.members} />}
 
-      <SectionTabs
+      {!focusedWorkflow && <SectionTabs
         ariaLabel={copy.members}
         activeTab={activeTab}
         onChange={setActiveTab}
@@ -439,7 +443,7 @@ export default function CustomerMembersClient({
           { id: 'nominees', label: copy.customerNomineesTitle, count: nominees.length, icon: 'family_restroom' },
           { id: 'governance', label: copy.customerMemberExitTitle, icon: 'logout' },
         ]}
-      />
+      />}
 
       {activeTab === 'directory' && (
         <section aria-labelledby="customer-members-directory-title">
@@ -587,7 +591,7 @@ export default function CustomerMembersClient({
             <form className="workspace-form-grid" onSubmit={(e) => void submitVerifyNominees(e)}>
               <label className="workspace-field">
                 <span>{copy.memberNumber}</span>
-                <select name="memberProfileId" className="form-control" required defaultValue="">
+                <select name="memberProfileId" className="form-control" required defaultValue={focusedMemberId ?? ""}>
                   <option value="" disabled>{copy.customerSelectMemberLabel}</option>
                   {members.filter((m) => m.membershipStatus === 'approved').map((m) => (
                     <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
@@ -596,7 +600,13 @@ export default function CustomerMembersClient({
               </label>
               <label className="workspace-field">
                 <span>{copy.customerNomineeRevisionLabel}</span>
-                <input name="revision" className="form-control" defaultValue={nominees[0]?.revision ?? ''} required />
+                {focusedMemberId ? (
+                  <select name="revision" className="form-control" defaultValue={nominees[0]?.revision ?? ''} required>
+                    {[...new Set(nominees.map((nominee) => nominee.revision))].map((revision) => (
+                      <option key={revision} value={revision}>{nominees.find((nominee) => nominee.revision === revision)?.effectiveFrom}</option>
+                    ))}
+                  </select>
+                ) : <input name="revision" className="form-control" defaultValue={nominees[0]?.revision ?? ''} required />}
               </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

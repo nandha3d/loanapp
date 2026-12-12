@@ -1,3 +1,7 @@
+import { getMemberAccountStatement, memberStatementInput } from '@/lib/nidhi/memberPortalStatements';
+import prisma from '@/lib/db';
+import { onboardingEnabled } from '@/lib/nidhi/membership/onboardingPolicy';
+import { getOnboardingResponse, postOnboardingResponse } from './onboardingHandlers';
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiEvidenceHash, nidhiReference } from '@/lib/nidhi/approvalIntent';
@@ -159,11 +163,36 @@ async function readNomineeMultipart(request: Request, contentType: string) {
 }
 
 export async function GET(request: Request) {
-  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
+  const query = new URL(request.url).searchParams;
+  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? query.get('branch') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
   const params = new URL(request.url).searchParams;
+  if (params.get('onboarding') === '1') return getOnboardingResponse(request, result);
+  if (params.has('statement')) {
+    const memberId = nidhiReference.safeParse(params.get('memberId'));
+    const statement = memberStatementInput.safeParse({ kind: params.get('statement'), accountId: params.get('accountId') });
+    if (!memberId.success || !statement.success || statement.data.kind === 'savings' ||
+        !(await onboardingEnabled(prisma, result.staff.tenantId))) return withNoStore(fail('NIDHI_MEMBER_STATEMENT_NOT_FOUND', 404));
+    const scope = { tenantId: result.staff.tenantId, appType: result.staff.appType, branchId: result.staff.branchId };
+    try {
+      const csv = await getMemberAccountStatement(scope.tenantId, memberId.data, statement.data, result.workspace.mode, scope.branchId);
+      await prisma.auditLog.create({ data: {
+        tenantId: scope.tenantId, userId: result.staff.userId, entityType: 'nidhi_member_profile', entityId: memberId.data,
+        action: 'nidhi_member_statement_downloaded', newValue: JSON.stringify({ branchId: scope.branchId, kind: statement.data.kind }),
+      } });
+      return withNoStore(new Response(csv, { headers: {
+        'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="member-statement.csv"',
+        'X-Content-Type-Options': 'nosniff',
+      } }));
+    } catch (error) {
+      if (error instanceof Error && error.message === 'NIDHI_MEMBER_STATEMENT_NOT_FOUND') {
+        return withNoStore(fail('NIDHI_MEMBER_STATEMENT_NOT_FOUND', 404));
+      }
+      return withNoStore(fail('NIDHI_ONBOARDING_UNAVAILABLE', 500));
+    }
+  }
   if (params.get('evidenceCategory') === 'KYC') {
     const subjectRef = nidhiReference.safeParse(params.get('subjectRef'));
     const revision = z.string().trim().min(1).max(64).safeParse(params.get('revision'));
@@ -224,6 +253,8 @@ export async function POST(request: Request) {
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
+  if (new URL(request.url).searchParams.get('onboarding') === '1') return postOnboardingResponse(request, result, mediaType);
+
   if (mediaType === 'multipart/form-data') {
     try {
       await assertNidhiCustomerMutationAllowed(result, 'proposeNominees');
@@ -242,6 +273,7 @@ export async function POST(request: Request) {
     }
     try {
       if (upload.kind === 'kyc') {
+        if (await onboardingEnabled(prisma, result.staff.tenantId)) return withNoStore(fail('NIDHI_ONBOARDING_REVIEW_REQUIRED', 409));
         const stored = await uploadNidhiKycEvidence(
           result.staff,
           upload.customerId,
@@ -275,6 +307,8 @@ export async function POST(request: Request) {
 
   const reviewer = result.workspace.financialAuthority.reviewer;
   const input = parsed.data;
+  if (['createCandidateCustomer', 'reviewMemberKyc', 'resolveMemberDuplicate', 'submitMembership'].includes(input.command) &&
+      await onboardingEnabled(prisma, result.staff.tenantId)) return withNoStore(fail('NIDHI_ONBOARDING_REVIEW_REQUIRED', 409));
   if (MAKER_COMMANDS.has(input.command) && reviewer !== 'maker') {
     return withNoStore(fail('NIDHI_MAKER_AUTHORITY_REQUIRED', 403));
   }

@@ -101,12 +101,14 @@ export default function CustomerLendingClient({
   businessDate,
   reviewerRole,
   data,
+  initialMember,
 }: {
   copy: typeof en.nidhi;
   language: string;
   activeBranchId: string;
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
+  initialMember?: string;
   data: LendingData;
 }) {
   const router = useRouter();
@@ -114,15 +116,15 @@ export default function CustomerLendingClient({
   const [collateralFilter, setCollateralFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'portfolio' | 'pipeline' | 'custody' | 'terms'>('portfolio');
-  const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
-  const [selectedCustomerId, setSelectedCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
+  const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(Boolean(initialMember));
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialMember ?? data.approvedMembers[0]?.customerId ?? '');
   const [selectedClass, setSelectedClass] = useState<'FD_LIEN' | 'GOLD' | 'PROPERTY'>('FD_LIEN');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [quoteOutput, setQuoteOutput] = useState<Record<string, unknown> | null>(null);
 
   const [sLoanCode, setSLoanCode] = useState('');
-  const [sCustomerId, setSCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
+  const [sCustomerId, setSCustomerId] = useState(initialMember ?? data.approvedMembers[0]?.customerId ?? '');
   const [sCollateralId, setSCollateralId] = useState(data.unencumberedFds[0]?.id ?? '');
   const [sPrincipal, setSPrincipal] = useState('');
   const [sTenure, setSTenure] = useState('');

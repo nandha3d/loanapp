@@ -1,3 +1,4 @@
+import { shareSubscriptionReference } from './membership/shares';
 import 'server-only';
 
 import prisma from '@/lib/db';
@@ -22,7 +23,7 @@ function maskTail(value: string | null | undefined, visible = 4): string {
   return `${'*'.repeat(Math.max(4, raw.length - visible))}${raw.slice(-visible)}`;
 }
 
-export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, searchRaw = '') {
+export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, searchRaw = '', focusedMemberId?: string) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const query = searchRaw.trim();
 
@@ -31,6 +32,7 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
       where: {
         ...scope,
         customer: { ...scope, deletedAt: null },
+        id: focusedMemberId,
         ...(query
           ? {
               OR: [
@@ -850,6 +852,7 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     })),
     applications: applications.map((a) => ({
       id: a.id,
+      fundingReference: shareSubscriptionReference(a.id),
       memberProfileId: a.memberProfile.id,
       memberNumber: a.memberProfile.memberNumber,
       memberName: a.memberProfile.customer.name,

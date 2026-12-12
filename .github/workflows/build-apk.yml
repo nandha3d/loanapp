@@ -190,6 +190,19 @@ jobs:
             --confirm-tenant synthetic-wp28-ci --require-workflow-evidence > "$NIDHI_WP28_SCREENSHOT_DIR/restore.json"
           cp docs/nidhicore-complete-release/evidence/WP28_ASSERTION_CROSSWALK.csv "$NIDHI_WP28_SCREENSHOT_DIR/"
           npm run test:ci:nidhi-provisioning
+      - name: Verify membership journeys on migrated MySQL
+        if: inputs.integration_checks
+        env:
+          DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
+          NIDHI_LEDGER_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_membership_e2e
+          NIDHI_WP28_SCREENSHOT_DIR: ${{ runner.temp }}/nidhi-v4-browser-evidence/membership
+          NIDHI_SKIP_PRISMA_GENERATE: "1"
+        run: |
+          set -o pipefail
+          mkdir -p "$NIDHI_WP28_SCREENSHOT_DIR"
+          git rev-parse HEAD > "$NIDHI_WP28_SCREENSHOT_DIR/commit.txt"
+          printf '%s\n' 'CREATE DATABASE nidhi_sandbox_membership_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          npm run test:ci:nidhi-membership | tee "$NIDHI_WP28_SCREENSHOT_DIR/results.txt"
       - name: Upload Nidhi synthetic browser evidence
         if: always() && inputs.integration_checks
         uses: actions/upload-artifact@v4

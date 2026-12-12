@@ -168,10 +168,14 @@ export async function assertNidhiDepositCapacity(tx: Tx, actor: Actor, matrix: N
   }
 }
 
+export function fixedDepositFundingReference(accountId: string) {
+  return 'fd-fund-' + accountId;
+}
+
 export function fixedDepositFundingDraft(account: NidhiDepositAccount) {
   return {
     kind: 'fd_receipt' as const, businessDate: account.openedOn.toISOString().slice(0, 10),
-    subjectRef: account.id, sourceRef: `fd-fund-${account.id}`, sequence: 1,
+    subjectRef: account.id, sourceRef: fixedDepositFundingReference(account.id), sequence: 1,
     components: { principal: account.contractedAmount.toFixed(2) },
   };
 }

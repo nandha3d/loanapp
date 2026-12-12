@@ -1,3 +1,4 @@
+import { fixedDepositFundingReference } from './deposits/accounts';
 import 'server-only';
 
 import prisma from '@/lib/db';
@@ -194,6 +195,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
     })),
     accounts: accounts.map((a) => ({
       id: a.id,
+      fundingReference: a.kind === 'FD' ? fixedDepositFundingReference(a.id) : null,
       accountNumber: a.accountNumber,
       kind: a.kind,
       status: a.status,

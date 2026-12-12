@@ -2,7 +2,7 @@ name: Nidhi V4 integration checks
 
 on:
   push:
-    branches: [integration/nidhi-v4-customer-product]
+    branches: [integration/nidhi-v4-customer-product, codex/nidhi-membership-onboarding]
   pull_request:
     branches: [integration/nidhi-v4-customer-product]
 

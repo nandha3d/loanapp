@@ -1,3 +1,5 @@
+import { exerciseMembershipJourney } from './nidhiMembershipJourney';
+import { NIDHI_ONBOARDING_FLAG, NIDHI_ONBOARDING_POLICY_PREFIX } from '@/lib/nidhi/membership/onboardingContract';
 import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -535,6 +537,17 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
     },
   });
 
+  const membershipOnly = process.env.NIDHI_ONBOARDING_E2E === '1';
+  if (membershipOnly) {
+    await prisma.appSetting.createMany({ data: [
+      { tenantId, key: NIDHI_ONBOARDING_FLAG, value: '1', group: 'features' },
+      { tenantId, key: NIDHI_ONBOARDING_POLICY_PREFIX + activePolicy.id, group: 'nidhi_synthetic_test', value: JSON.stringify({
+        requireAddress: false, requireEmail: false, requireIntroducer: false, allowNominationDeferral: true, nomineeAdultAge: 18,
+        memberNumberPrefix: 'TRAIN-MEM', documents: [{ key: 'identity', types: ['PAN', 'PASSPORT'], required: true }],
+      }) },
+    ] });
+  }
+
   // Start isolated Next.js customer server
   const distDir = mkdtempSync('.next-nidhi-wp28-e2e-');
   const nextBin = require.resolve('next/dist/bin/next');
@@ -542,6 +555,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
     env: {
       ...process.env,
       NODE_ENV: 'development',
+      AUTH_TRUST_HOST: 'true',
       NEXT_DIST_DIR: distDir,
       NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
       NIDHI_ISOLATED_TEST_MODE: '1',
@@ -572,11 +586,15 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       await Promise.all([
         page.waitForURL(`${origin}${NIDHI_CUSTOMER_APP_PATH}`, { timeout: 60_000 }),
         page.click('button[type="submit"]'),
-      ]);
+      ]).catch(async (error: unknown) => {
+        throw new Error('Sign-in remained on ' + page.url() + ' ' + (await page.getByRole('alert').allTextContents()).join(' '), { cause: error });
+      });
       return { ctx, page };
     }
 
-    const makerSession = await loginAs('wp28_maker');
+    const makerSession = await loginAs('wp28_maker').catch((error: unknown) => {
+      throw new Error('Maker sign-in failed. Isolated server log:\n' + serverLogs.slice(-4000), { cause: error });
+    });
     const checker1Session = await loginAs('wp28_checker1');
     const checker2Session = await loginAs('wp28_checker2');
     const viewerSession = await loginAs('wp28_viewer');
@@ -589,6 +607,12 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
     }
     try {
       const headers = { origin, 'content-type': 'application/json', 'x-branch-id': branch.id };
+
+      if (membershipOnly) {
+        await exerciseMembershipJourney(t, { maker: makerSession, checker: checker1Session, viewer: viewerSession,
+          origin, branchId: branch.id, otherBranchId: otherBranch.id, tenantId, screenshotDir: SCREENSHOT_DIR });
+        return;
+      }
 
       // WP28-COR-01 & B28 Layout Check across all ordinary screens
       const screens = [

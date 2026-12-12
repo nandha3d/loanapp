@@ -546,6 +546,7 @@ export async function reviewWorkflowRequest(
     action: 'APPROVE' | 'RETURN' | 'REJECT';
     notes: string;
   },
+  onboardingCaseId?: string,
 ) {
   await prisma.$transaction((tx) => assertSandboxPolicyAuthority(tx, actor, 'check'));
 
@@ -561,6 +562,13 @@ export async function reviewWorkflowRequest(
     where: { id: input.requestId, ...scope },
   });
   if (!request) throw new Error('NIDHI_WORKFLOW_NOT_FOUND');
+  if (request.operationKind === 'admitMember' && request.idempotencyKey?.startsWith('onboarding-')) {
+    const linked = await prisma.nidhiOnboardingCase.findFirst({
+      where: { ...scope, workflowId: request.id, stage: 'MEMBERSHIP_REVIEW_REQUIRED' },
+      select: { id: true },
+    });
+    if (!linked || linked.id !== onboardingCaseId) throw new Error('NIDHI_ONBOARDING_REVIEW_REQUIRED');
+  }
   if (request.revision !== input.expectedRevision) throw new Error('NIDHI_WORKFLOW_REVISION_CONFLICT');
   if (request.makerId === actor.userId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
   if (!['SUBMITTED', 'IN_REVIEW'].includes(request.stage)) {
@@ -1174,7 +1182,7 @@ export async function getUnifiedApprovalsInbox(
   const pageSize = Math.min(50, Math.max(1, Math.floor(filters.pageSize ?? 20)));
   const q = filters.search?.trim().toLowerCase() ?? '';
 
-  const [workflows, approvals] = await Promise.all([
+  const [workflows, approvals, caseTasks] = await Promise.all([
     !filters.reviewer ? [] : prisma.nidhiWorkflowRequest.findMany({
       where: { ...scope, ...(filters.reviewer === 'maker' ? {
         OR: [{ makerId: actor.userId }, { assignedToId: actor.userId }],
@@ -1184,6 +1192,7 @@ export async function getUnifiedApprovalsInbox(
         amount: true, currency: true, stage: true, executionStatus: true, revision: true,
         makerId: true, checkerId: true, assignedToId: true, returnReason: true, reviewNotes: true,
         remediationPath: true, expiresAt: true, createdAt: true, updatedAt: true,
+        onboardingCase: { select: { id: true } },
       },
     }),
     !filters.reviewer ? [] : prisma.approvalRequest.findMany({
@@ -1201,11 +1210,16 @@ export async function getUnifiedApprovalsInbox(
         reviewedBy: { select: { id: true, name: true, username: true } },
       },
     }),
+    filters.reviewer === 'checker' ? prisma.nidhiOnboardingCase.findMany({
+      where: { ...scope, makerId: { not: actor.userId },
+        stage: { in: ['DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'KYC_COMPLETE'] } },
+      select: { id: true, caseRef: true, personName: true, makerId: true, revisionNo: true, stage: true, createdAt: true, updatedAt: true },
+    }) : [],
   ]);
 
   const userIds = Array.from(
     new Set(
-      workflows.flatMap((w) => [w.makerId, w.checkerId, w.assignedToId].filter((id): id is string => Boolean(id))),
+      [...workflows.flatMap((w) => [w.makerId, w.checkerId, w.assignedToId].filter((id): id is string => Boolean(id))), ...caseTasks.map((row) => row.makerId)],
     ),
   );
   const loanEntityIds = Array.from(
@@ -1229,7 +1243,8 @@ export async function getUnifiedApprovalsInbox(
   const loanById = new Map(loans.map((l) => [l.id, l]));
 
   type InboxRow = {
-    source: 'WORKFLOW' | 'APPROVAL_REQUEST';
+    source: 'WORKFLOW' | 'APPROVAL_REQUEST' | 'ONBOARDING';
+    onboardingCaseId?: string;
     id: string;
     operationKind: string;
     operationTitleKey: string;
@@ -1265,6 +1280,7 @@ export async function getUnifiedApprovalsInbox(
       const resolvedChecker = w.checkerId ? (userNameById.get(w.checkerId) ?? null) : null;
       return {
         source: 'WORKFLOW' as const,
+        onboardingCaseId: w.onboardingCase?.id,
         id: w.id,
         operationKind: w.operationKind,
         operationTitleKey: OPERATION_TITLE_KEY_MAP[w.operationKind] ?? 'wp28OpGeneric',
@@ -1283,9 +1299,9 @@ export async function getUnifiedApprovalsInbox(
         checkerName: resolvedChecker,
         checkerUnknown: Boolean(w.checkerId && !resolvedChecker),
         assignedToName: w.assignedToId ? (userNameById.get(w.assignedToId) ?? null) : null,
-        canReview: filters.reviewer === 'checker' && ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId,
+        canReview: filters.reviewer === 'checker' && ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId && !w.onboardingCase,
         canFinalize: false,
-        canExecute: filters.reviewer === 'checker' && w.stage === 'AUTHORIZED',
+        canExecute: filters.reviewer === 'checker' && w.stage === 'AUTHORIZED' && !w.onboardingCase,
         returnReason: w.returnReason,
         reviewNotes: w.reviewNotes,
         remediationPath: w.remediationPath ?? WORKSPACE_ROUTE_BY_TARGET[w.operationKind] ?? '/nidhi/app/approvals',
@@ -1294,6 +1310,17 @@ export async function getUnifiedApprovalsInbox(
         updatedAt: w.updatedAt.toISOString(),
       };
     }),
+    ...caseTasks.map((task) => ({
+      source: 'ONBOARDING' as const, id: task.id, onboardingCaseId: task.id,
+      operationKind: 'membershipOnboarding', operationTitleKey: 'wp28OpAdmitMember',
+      businessRef: task.caseRef, subjectLabel: task.personName, memberName: null, amount: null, currency: 'INR',
+      stage: 'SUBMITTED', executionStatus: 'NOT_STARTED', revision: task.revisionNo,
+      makerId: task.makerId, makerName: userNameById.get(task.makerId) ?? null,
+      makerUnknown: !userNameById.has(task.makerId), checkerId: null, checkerName: null, checkerUnknown: false,
+      assignedToName: null, canReview: false, canFinalize: false, canExecute: false,
+      returnReason: null, reviewNotes: null, remediationPath: WORKSPACE_ROUTE_BY_TARGET.admitMember,
+      expiresAt: null, createdAt: task.createdAt.toISOString(), updatedAt: task.updatedAt.toISOString(),
+    })),
     ...approvals.map((a) => {
       const loan = a.entityType === 'loan' ? loanById.get(a.entityId) : null;
       const readableRef = loan?.loanCode ?? a.entityId;
