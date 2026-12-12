@@ -34,6 +34,7 @@
 .member-check input { margin-block-start: .2em; flex: 0 0 auto; }
 .member-review { display: grid; gap: var(--space-md); min-width: 0; }
 .member-review-split { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.member-evidence-image { display: block; width: 100%; height: auto; max-height: 60vh; object-fit: contain; background: var(--surface); border: var(--surface-border); }
 .member-evidence-frame { border: var(--surface-border); background: var(--surface); width: 100%; height: min(26rem, 65vh); }
 .member-summary { display: grid; gap: var(--space-md); }
 .member-summary > section { border-block-end: var(--surface-border); }

@@ -503,7 +503,7 @@ async function prepareMembership(actor: Actor, caseId: string) {
       target: { kind: 'admitMember', memberId: member.id }, businessRef: application.caseRef,
       subjectLabel: application.personName, memberName: application.personName,
       evidenceArtifactIds: revision.documents.map((doc) => doc.evidenceId),
-      reason: 'Membership enrollment and evidence review', idempotencyKey: key,
+      reason: 'Membership enrollment and evidence review', idempotencyKey: key, onboardingCaseId: application.id,
     });
     workflowId = workflow.id;
   } catch (error) {
@@ -711,7 +711,7 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
     revision.screenings.length ? 'stale' : 'unscreened';
   const documents = revision.documents.map((doc) => ({
     id: doc.id, requirement: doc.requirement, type: doc.documentType, evidenceId: doc.evidence.id,
-    fileName: doc.fileName, uploadedAt: doc.evidence.createdAt.toISOString(), size: doc.evidence.sizeBytes,
+    fileName: doc.fileName, mimeType: doc.evidence.mimeType, uploadedAt: doc.evidence.createdAt.toISOString(), size: doc.evidence.sizeBytes,
     scanner: doc.scanner, expiresOn: doc.expiresOn, maskedReference: mask(decryptField(doc.reference)),
   }));
   const documentsReady = !!policy && policy.documents.every((slot) => !slot.required || documents.some((doc) =>

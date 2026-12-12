@@ -129,7 +129,9 @@ export async function GET(request: Request) {
       },
       select: { category: true, subjectRef: true, revision: true },
     });
-    if (!meta) return withNoStore(fail('NIDHI_EVIDENCE_NOT_FOUND', 404));
+    if (!meta || (meta.category === 'KYC' && meta.revision.startsWith('onboarding-'))) {
+      return withNoStore(fail('NIDHI_EVIDENCE_NOT_FOUND', 404));
+    }
     try {
       const file = await readEncryptedEvidence(
         ready.staff,

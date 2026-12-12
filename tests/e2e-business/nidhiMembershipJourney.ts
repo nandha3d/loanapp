@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, type BrowserContext, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import type { TestContext } from 'node:test';
 import prisma from '@/lib/db';
 import {
@@ -13,12 +14,20 @@ import { formatBusinessDate } from '@/lib/businessTime';
 import { en } from '@/i18n/en';
 
 type Session = { page: Page; ctx: BrowserContext };
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
 
 export async function exerciseMembershipJourney(t: TestContext, options: {
   maker: Session; checker: Session; viewer: Session; origin: string; branchId: string; otherBranchId: string; tenantId: string; screenshotDir: string;
 }) {
   const { maker, checker, viewer, origin, branchId, otherBranchId, tenantId, screenshotDir } = options;
+  const png = await sharp(Buffer.from([
+    '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="380"><rect width="720" height="380" fill="#fff"/>',
+    '<rect x="24" y="24" width="672" height="332" fill="#f1f0ff" stroke="#291c68"/>',
+    '<text x="58" y="90" font-size="28" font-family="sans-serif" fill="#291c68">TRAINING ONLY</text>',
+    '<text x="58" y="137" font-size="19" font-family="sans-serif" fill="#291c68">NOT A GOVERNMENT DOCUMENT</text>',
+    '<text x="58" y="210" font-size="20" font-family="sans-serif" fill="#231c37">Fictional evidence for NidhiCore sandbox testing</text>',
+    '<text x="58" y="258" font-size="19" font-family="sans-serif" fill="#231c37">Training Juniper | 20 May 1990 | Reference ending 841X</text>',
+    '</svg>',
+  ].join(''))).png().toBuffer();
   const appType = 'microlending';
   const scope = { tenantId, appType, branchId };
   const home = origin + NIDHI_CUSTOMER_MEMBERS_PATH + '?lang=en&branch=' + branchId;
@@ -27,9 +36,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   const makerPage = maker.page;
   const checkerPage = checker.page;
   function button(page: Page, name: string) { return page.getByRole('button', { name, exact: true }); }
-  const capture = (page: Page, name: string) => page.screenshot({ path: join(screenshotDir, name + '.png'), fullPage: true });
+  const capture = (page: Page, name: string) => page.screenshot({ path: join(screenshotDir, name + '.png'), fullPage: true, animations: 'disabled' });
   async function waitForMutation(page: Page, click: () => Promise<unknown>, endpoint = api) {
-    const [response] = await Promise.all([page.waitForResponse((item) => item.url() === endpoint && item.request().method() === 'POST'), click()]);
+    const [response] = await Promise.all([page.waitForResponse((item) => { const path = new URL(item.url()); const target = new URL(endpoint); return path.pathname === target.pathname && (!target.search || path.search === target.search) && item.request().method() === 'POST'; }), click()]);
     assert.equal(response.ok(), true, 'Mutation response ' + await response.text());
     return (await response.json()).data;
   }
@@ -138,7 +147,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   assert.notEqual((await checker.ctx.request.get(artifactUrl, { headers: { 'x-branch-id': otherBranchId } })).status(), 200);
   assert.equal(await checkerPage.getByLabel('Document reference', { exact: true }).count(), 0);
   await button(checkerPage, 'View document').click();
-  await expect(checkerPage.locator('iframe[title*="GOVERNMENT DOCUMENT"]')).toBeVisible();
+  const preview = checkerPage.getByRole('img', { name: 'TRAINING ONLY - NOT A GOVERNMENT DOCUMENT.png' });
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await capture(checkerPage, 'membership-10-checker-evidence');
   await checkerPage.getByLabel('Notes', { exact: true }).fill('Training evidence independently reviewed.');
   await checkerPage.getByLabel('Name and date of birth match the evidence').check();
@@ -189,7 +200,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
     await row.getByRole('button', { name: labels.policyInspectBtn, exact: true }).click();
     const dialog = checkerPage.getByRole('dialog');
     await dialog.getByLabel(labels.remarksLabel).fill('Reviewed the synthetic training request independently.');
-    await waitForMutation(checkerPage, () => dialog.getByRole('button', { name: labels.wp28ApproveAndVerifyBtn, exact: true }).click(), workflowApi);
+    await dialog.getByRole('button', { name: labels.wp28ApproveAndVerifyBtn, exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 20_000 });
+    await expect(checkerPage.getByText(labels.customerReviewSaved, { exact: true }).first()).toBeVisible();
   }
 
   async function importCredit(reference: string, opening: string, closing: string, amount: string) {

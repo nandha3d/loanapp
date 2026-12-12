@@ -125,6 +125,9 @@ export function readEncryptedEvidence(
 ) {
   const cleanRef = evidenceRefSchema.parse(subjectRef);
   const cleanRev = z.string().trim().min(1).max(64).parse(revision);
+  if (category === 'KYC' && cleanRev.startsWith('onboarding-')) {
+    throw new Error('NIDHI_EVIDENCE_NOT_FOUND');
+  }
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
     const scope = {

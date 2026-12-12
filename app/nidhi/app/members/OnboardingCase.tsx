@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { OnboardingCaseView } from '@/lib/nidhi/membership/onboarding';
@@ -186,6 +187,7 @@ function DocumentReview({ value, doc, copy, branch, set }: { value: Case; doc: D
 }) {
   const m = copy.memberOnboarding;
   const [preview, setPreview] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const url = caseDocumentHref(branch, value.id, value.revision.id, doc.id);
   return <section className="member-review-split member-document">
     <div className="member-file">
@@ -196,7 +198,9 @@ function DocumentReview({ value, doc, copy, branch, set }: { value: Case; doc: D
         <button type="button" className="btn btn-secondary" onClick={() => setPreview(!preview)} aria-expanded={preview}>{m.preview}</button>
         <a className="btn btn-secondary" href={caseDocumentHref(branch, value.id, value.revision.id, doc.id, true)}>{m.download}</a>
       </div>
-      {preview && <iframe title={doc.fileName} src={url} className="member-evidence-frame" sandbox="" />}
+      {preview && (previewFailed ? <p role="alert">{m.fileError}</p> : doc.mimeType.startsWith('image/') ?
+        <Image src={url} alt={doc.fileName} width={900} height={560} unoptimized className="member-evidence-image" onError={() => setPreviewFailed(true)} /> :
+        <iframe title={doc.fileName} src={url} className="member-evidence-frame" sandbox="" />)}
     </div>
     <div>
       <Definition fields={[[copy.fullNameLabel, value.data.personal?.name], [copy.customerDobLabel, value.data.personal?.birthDate],
@@ -274,8 +278,9 @@ function Checker({ value, copy, branch, send, busy }: { value: Case; copy: Label
   </div>;
 }
 
-export default function OnboardingCase({ value, copy, branch, scope, language, requestedStep, review, introducer }: {
+export default function OnboardingCase({ value, copy, branch, scope, language, requestedStep, review, introducer, access }: {
   value: Case; copy: Labels; branch: string; scope: string; language: string; requestedStep?: string; review: boolean; introducer?: string;
+  access: 'maker' | 'checker' | null;
 }) {
   const router = useRouter();
   const action = useOnboardingAction(copy, branch);
@@ -299,7 +304,8 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
     </nav>
     <header className="workspace-dashboard-heading member-heading">
       <div><h1>{value.data.personal?.name || value.reference}</h1><p>{value.reference}{value.customerRef && ' · ' + value.customerRef} · {copy.versionLabel} {value.revision.number}</p></div>
-      <span className="badge badge-pending">{stageLabel(copy, value.stage)}</span>
+      <div className="workspace-row-actions"><span className="badge badge-pending">{access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox}</span>
+        <span className="badge badge-pending">{stageLabel(copy, value.stage)}</span></div>
     </header>
     {action.error && <p className="workspace-alert workspace-alert--error" role="alert" ref={action.errorRef} tabIndex={-1}>{action.error}
       <button type="button" className="btn btn-secondary" onClick={() => router.refresh()}>{m.refresh}</button>

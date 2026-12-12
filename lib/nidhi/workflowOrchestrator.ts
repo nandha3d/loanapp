@@ -312,6 +312,18 @@ export async function submitWorkflowRequest(
     branchId: actor.branchId,
   };
 
+  if (target.kind === 'admitMember') {
+    const member = await prisma.nidhiMemberProfile.findFirst({
+      where: { ...scope, id: target.memberId }, select: { customerId: true },
+    });
+    const linked = member && await prisma.nidhiOnboardingCase.findFirst({
+      where: { ...scope, customerId: member.customerId, kind: 'ADMISSION' }, select: { id: true, makerId: true },
+    });
+    if (linked && (linked.id !== input.onboardingCaseId || linked.makerId !== actor.userId)) {
+      throw new Error('NIDHI_ONBOARDING_REVIEW_REQUIRED');
+    }
+  }
+
   if (input.idempotencyKey) {
     const existingByKey = await prisma.nidhiWorkflowRequest.findFirst({
       where: { ...scope, idempotencyKey: input.idempotencyKey },
