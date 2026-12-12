@@ -62,9 +62,12 @@ export default function CustomerMembersKycPanel({
   const [dupResult, setDupResult] = useState<{ customerId: string; candidates: DuplicateCandidate[] } | null>(null);
   const [selectedCustId, setSelectedCustId] = useState(candidateCustomers[0]?.id ?? '');
   const [uploadedArtifacts, setUploadedArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
+  const [reviewDocType, setReviewDocType] = useState('PAN');
 
   const selectedCandidate = candidateCustomers.find((c) => c.id === selectedCustId) ?? candidateCustomers[0] ?? null;
   const effectiveEvidenceCount = (selectedCandidate?.kycEvidenceCount ?? 0) + uploadedArtifacts.length;
+  const docNeedsExpiry = reviewDocType === 'PASSPORT' || reviewDocType === 'DRIVING_LICENSE';
 
   function handleCreateCandidate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -93,7 +96,10 @@ export default function CustomerMembersKycPanel({
       (created) => {
         form.reset();
         const createdId = (created as { id?: string } | undefined)?.id;
-        if (createdId) setSelectedCustId(createdId);
+        if (createdId) {
+          setSelectedCustId(createdId);
+          setWizardStep(2);
+        }
       },
     );
   }
@@ -119,15 +125,33 @@ export default function CustomerMembersKycPanel({
 
   return (
     <div className="workspace-stack">
-      <div className="workspace-panel" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
-        <StatusBadge status={candidateCustomers.length > 0 ? 'APPROVED' : 'PENDING'} label="1. Candidate & Address" />
-        <StatusBadge status={effectiveEvidenceCount > 0 ? 'APPROVED' : 'PENDING'} label="2. KYC Document Upload" />
-        <StatusBadge status={dupResult ? 'APPROVED' : 'PENDING'} label="3. Duplicate Screen" />
-        <StatusBadge
-          status={selectedCandidate?.kycStatus === 'verified' ? 'APPROVED' : 'PENDING'}
-          label="4. Independent KYC Review"
-        />
-        <StatusBadge status="PENDING" label="5. Membership Application" />
+      <div className="workspace-panel" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className={`btn btn-sm ${wizardStep === 1 ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setWizardStep(1)}>
+            1. Candidate &amp; Address
+          </button>
+          <button type="button" className={`btn btn-sm ${wizardStep === 2 ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setWizardStep(2)}>
+            2. Document Upload ({effectiveEvidenceCount})
+          </button>
+          <button type="button" className={`btn btn-sm ${wizardStep === 3 ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setWizardStep(3)}>
+            3. Duplicate Screen
+          </button>
+          <button type="button" className={`btn btn-sm ${wizardStep === 4 ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setWizardStep(4)}>
+            4. Review &amp; Submit
+          </button>
+        </div>
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          {wizardStep > 1 && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWizardStep((s) => (s - 1) as 1 | 2 | 3 | 4)}>
+              Back
+            </button>
+          )}
+          {wizardStep < 4 && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setWizardStep((s) => (s + 1) as 1 | 2 | 3 | 4)}>
+              Next
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="workspace-grid-2">
@@ -263,7 +287,12 @@ export default function CustomerMembersKycPanel({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerDocTypeLabel}</span>
-                  <select name="documentType" className="form-control" defaultValue="PAN">
+                  <select
+                    name="documentType"
+                    className="form-control"
+                    value={reviewDocType}
+                    onChange={(e) => setReviewDocType(e.target.value)}
+                  >
                     <option value="PAN">PAN</option>
                     <option value="AADHAAR">AADHAAR</option>
                     <option value="PASSPORT">PASSPORT</option>
@@ -275,10 +304,12 @@ export default function CustomerMembersKycPanel({
                   <span>{copy.customerDocNumberLabel}</span>
                   <input name="documentNumber" className="form-control" minLength={4} maxLength={40} required />
                 </label>
-                <label className="workspace-field">
-                  <span>Expiry Date (if applicable)</span>
-                  <input name="expiryDate" type="date" className="form-control" />
-                </label>
+                {docNeedsExpiry && (
+                  <label className="workspace-field">
+                    <span>Expiry Date</span>
+                    <input name="expiryDate" type="date" className="form-control" required />
+                  </label>
+                )}
                 <label className="workspace-field">
                   <span>{copy.statusLabel}</span>
                   <select name="status" className="form-control" defaultValue="verified">
@@ -308,6 +339,16 @@ export default function CustomerMembersKycPanel({
           ) : (
             <div className="workspace-stack">
               <p className="workspace-muted">{copy.customerCheckerRequiredNote}</p>
+              {reviewerRole === 'maker' && selectedCandidate && effectiveEvidenceCount > 0 && selectedCandidate.kycStatus !== 'verified' && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => void sendMemberCommand({ command: 'submitCandidateForKycReview', customerId: selectedCandidate.id })}
+                >
+                  {copy.wp28SubmitForReviewBtn}
+                </button>
+              )}
               {selectedCandidate?.kycStatus === 'verified' && !selectedCandidate.kycNeedsEvidenceReview && onContinueMembership && (
                 <button
                   type="button"

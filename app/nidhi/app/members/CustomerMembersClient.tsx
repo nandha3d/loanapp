@@ -213,7 +213,15 @@ export default function CustomerMembersClient({
         router.refresh();
       }
     } catch (err) {
-      setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
+      const code = err instanceof Error ? err.message : '';
+      const friendly: Record<string, string> = {
+        NIDHI_KYC_EVIDENCE_REQUIRED: 'Supporting KYC document must be uploaded by the Maker before verification.',
+        NIDHI_SELF_APPROVAL_PROHIBITED: 'You cannot verify KYC for a candidate or document you submitted yourself.',
+        NIDHI_KYC_DOC_FORMAT_INVALID: 'Document number format is invalid for the selected document type.',
+        NIDHI_KYC_DOC_EXPIRED: 'Document expiry date is in the past; upload a valid unexpired document.',
+        NIDHI_KYC_DOC_MISMATCH: 'Document number does not match the Maker-submitted identity details.',
+      };
+      setNotice({ error: true, message: friendly[code] || code || copy.readError });
     } finally {
       setBusy(false);
     }

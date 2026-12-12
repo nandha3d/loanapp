@@ -8,6 +8,7 @@ import {
   resolveMemberDuplicate,
   reviewMemberKyc,
   screenMemberDuplicates,
+  submitCandidateForKycReview,
 } from '@/lib/nidhi/customerMembers';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
@@ -93,9 +94,13 @@ const commandSchema = z.discriminatedUnion('command', [
     status: z.enum(['verified', 'returned', 'rejected']),
     remarks: z.string().trim().min(3).max(300),
   }).strict(),
+  z.object({
+    command: z.literal('submitCandidateForKycReview'),
+    customerId: nidhiReference,
+  }).strict(),
 ]);
 
-const MAKER_COMMANDS = new Set(['submitMembership', 'createCandidateCustomer']);
+const MAKER_COMMANDS = new Set(['submitMembership', 'createCandidateCustomer', 'submitCandidateForKycReview']);
 const CHECKER_COMMANDS = new Set(['approveMembership', 'verifyNominees', 'executeMemberExit', 'resolveMemberDuplicate', 'reviewMemberKyc']);
 
 function withNoStore(res: Response) {
@@ -344,6 +349,9 @@ export async function POST(request: Request) {
     }
     if (input.command === 'reviewMemberKyc') {
       return withNoStore(ok(await reviewMemberKyc(result.staff, input)));
+    }
+    if (input.command === 'submitCandidateForKycReview') {
+      return withNoStore(ok(await submitCandidateForKycReview(result.staff, input.customerId)));
     }
     const { command: _cmd, evidenceArtifactId, workflowRequestId, evidenceHash: rawHash, decisionId: rawDecisionId, ...exitRest } = input;
     void _cmd;

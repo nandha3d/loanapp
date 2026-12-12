@@ -260,6 +260,81 @@ export async function getNidhiCustomerMembersData(actor: CustomerScopeActor, sea
   };
 }
 
+export async function submitCandidateForKycReview(
+  actor: CustomerScopeActor,
+  customerId: string,
+) {
+  const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+  const [customer, evidence] = await Promise.all([
+    prisma.customer.findFirst({
+      where: { id: customerId, ...scope, deletedAt: null },
+      select: { id: true, customerCode: true, name: true, pan: true, aadharNumber: true, aadhaarDob: true },
+    }),
+    prisma.nidhiEncryptedEvidence.findMany({
+      where: { ...scope, category: 'KYC', subjectRef: customerId },
+      select: { id: true, checksumSha256: true },
+    }),
+  ]);
+  if (!customer) throw new Error('NIDHI_CUSTOMER_NOT_FOUND');
+  if (evidence.length === 0) throw new Error('NIDHI_KYC_EVIDENCE_REQUIRED');
+
+  const existing = await prisma.nidhiWorkflowRequest.findFirst({
+    where: { ...scope, subjectRef: customer.id, operationKind: 'admitMember', stage: { notIn: ['CANCELLED', 'EXPIRED'] } },
+    orderBy: { updatedAt: 'desc' },
+    select: { id: true, revision: true },
+  });
+
+  const payloadHash = evidence[0].checksumSha256;
+  return prisma.$transaction(async (tx) => {
+    const req = existing
+      ? await tx.nidhiWorkflowRequest.update({
+          where: { id: existing.id },
+          data: {
+            stage: 'SUBMITTED',
+            revision: existing.revision + 1,
+            evidenceArtifactIds: evidence.map((e) => e.id),
+            submittedAt: new Date(),
+            returnReason: null,
+          },
+          select: { id: true, stage: true, revision: true },
+        })
+      : await tx.nidhiWorkflowRequest.create({
+          data: {
+            ...scope,
+            operationKind: 'admitMember',
+            businessRef: customer.customerCode,
+            subjectRef: customer.id,
+            subjectLabel: `KYC & Onboarding Review · ${customer.name}`.slice(0, 191),
+            memberName: customer.name.slice(0, 191),
+            stage: 'SUBMITTED',
+            executionStatus: 'NOT_STARTED',
+            revision: 1,
+            payloadHash,
+            payloadJson: { kind: 'admitMember', memberId: customer.id },
+            checksJson: [],
+            evidenceArtifactIds: evidence.map((e) => e.id),
+            makerId: actor.userId,
+            remediationPath: '/nidhi/app/members',
+            correlationId: `kyc-${customer.id}-${Date.now()}`,
+            submittedAt: new Date(),
+          },
+          select: { id: true, stage: true, revision: true },
+        });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_kyc_submitted_for_review',
+        entityType: 'customer',
+        entityId: customer.id,
+        newValue: JSON.stringify({ workflowRequestId: req.id, revision: req.revision, evidenceCount: evidence.length }),
+      },
+    });
+    return req;
+  });
+}
+
 export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, memberId: string) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const member = await prisma.nidhiMemberProfile.findFirst({
@@ -623,7 +698,7 @@ export async function reviewMemberKyc(
             kycRejectedReason: input.remarks.trim(),
           },
     });
-    await tx.auditLog.create({
+  await tx.auditLog.create({
       data: {
         tenantId: actor.tenantId,
         userId: actor.userId,
@@ -639,6 +714,23 @@ export async function reviewMemberKyc(
           remarks: input.remarks.trim(),
           reviewerId: actor.userId,
         }),
+      },
+    });
+    const nextStage = input.status === 'verified' ? 'READY_TO_FINALIZE' : input.status === 'returned' ? 'RETURNED' : 'REJECTED';
+    await tx.nidhiWorkflowRequest.updateMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: actor.branchId,
+        subjectRef: customer.id,
+        stage: { in: ['DRAFT', 'SUBMITTED', 'IN_REVIEW'] },
+      },
+      data: {
+        stage: nextStage,
+        checkerId: actor.userId,
+        returnReason: input.status === 'returned' ? input.remarks.trim() : null,
+        reviewNotes: input.remarks.trim(),
+        reviewedAt: now,
       },
     });
     return { customerId: customer.id, kycStatus: input.status, maskedDoc };
