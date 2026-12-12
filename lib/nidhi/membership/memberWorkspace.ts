@@ -13,7 +13,7 @@ export async function getMemberWorkspace(actor: NidhiPolicyActor, memberId: stri
     where: { ...scope, id: memberId, customer: { ...scope, deletedAt: null } },
     select: { customerId: true, customer: { select: { email: true, address: true } } },
   });
-  const [policy, cases, collections, exits] = await Promise.all([
+  const [policy, cases, collections, exits, liens] = await Promise.all([
     loadOnboardingPolicy(prisma, scope),
     prisma.nidhiOnboardingCase.findMany({
       where: { ...scope, customerId: member.customerId, stage: { not: 'DRAFT' } },
@@ -27,6 +27,10 @@ export async function getMemberWorkspace(actor: NidhiPolicyActor, memberId: stri
     }),
     prisma.nidhiMemberExit.findMany({
       where: { ...scope, memberProfileId: memberId }, orderBy: { createdAt: 'desc' }, take: 25,
+      select: { id: true, requestKey: true, status: true, createdAt: true },
+    }),
+    prisma.nidhiDepositAccount.count({
+      where: { ...scope, memberProfileId: memberId, reservations: { some: { ...scope, releasedAt: null } } },
     }),
   ]);
   let currentKyc = detail.kycStatus === 'verified';
@@ -42,7 +46,7 @@ export async function getMemberWorkspace(actor: NidhiPolicyActor, memberId: stri
   const sum = (values: string[]) => values.length ? values.reduce((total, item) => total.add(item), new Prisma.Decimal(0)).toFixed(2) : null;
   const asOf = formatBusinessDate(new Date());
   return {
-    ...detail, asOf, cases, exits, currentKyc, legacyReview: detail.kycStatus === 'verified' && !currentKyc,
+    ...detail, asOf, cases, exits, liens, currentKyc, legacyReview: detail.kycStatus === 'verified' && !currentKyc,
     customerId: member.customerId, address: member.customer.address,
     maskedEmail: member.customer.email ? '••••' + member.customer.email.slice(-4) : null,
     totals: { depositPrincipal: sum(detail.deposits.filter((account) => account.status === 'active').map((account) => account.postedPrincipal)),

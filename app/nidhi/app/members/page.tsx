@@ -77,6 +77,7 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
     if (!member) notFound();
   }
   const data = await getNidhiCustomerMembersData(actor, params.q ?? '', guided ? params.memberId : undefined);
+  const exit = guided && params.view === 'exit' && params.memberId ? await getMemberWorkspace(actor, params.memberId) : null;
   return (
     <CustomerWorkspaceFrame {...shell}>
       <header className="workspace-dashboard-heading">
@@ -84,8 +85,19 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
         <h1>{guided ? params.view === 'exit' ? label.customerMemberExitTitle : label.customerNomineesTitle : title}</h1>
         <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
       </header>
-      <CustomerMembersClient
-        copy={label}
+      {exit && <section className="card workspace-panel member-status">
+        <h2>{exit.name} · {exit.memberNumber}</h2>
+        <dl className="workspace-kv-list">
+          <div><dt>{label.memberOnboarding.shares}</dt><dd>{exit.netShareCount}</dd></div>
+          <div><dt>{label.memberOnboarding.deposits}</dt><dd>{exit.totals.depositPrincipal ?? label.memberOnboarding.noAccounts}</dd></div>
+          <div><dt>{label.memberOnboarding.loans}</dt><dd>{exit.totals.loanOutstanding ?? label.memberOnboarding.noAccounts}</dd></div>
+          <div><dt>{label.customerLienLabel}</dt><dd>{exit.liens}</dd></div>
+        </dl>
+        {exit.exits.length > 0 && <ul className="member-records">{exit.exits.map((entry) => <li key={entry.id}>
+          <strong>{entry.requestKey}</strong><small>{entry.createdAt.toISOString().slice(0, 10)}</small>
+        </li>)}</ul>}
+      </section>}
+      <CustomerMembersClient        copy={label}
         language={language}
         activeBranchId={activeBranch}
         businessDate={workspace.businessDate}

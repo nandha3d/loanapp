@@ -1,3 +1,4 @@
+.member-cancel { margin-block-start: var(--space-lg); }
 .member-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md); }
 .member-heading h1 { font-size: clamp(1.6rem, 2.5vw, 1.875rem); font-weight: 650; overflow-wrap: anywhere; }
 .member-heading p { margin-block-start: var(--space-xs); }

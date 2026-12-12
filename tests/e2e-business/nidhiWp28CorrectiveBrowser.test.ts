@@ -3,7 +3,7 @@ import { NIDHI_ONBOARDING_FLAG, NIDHI_ONBOARDING_POLICY_PREFIX } from '@/lib/nid
 import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -550,6 +550,8 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
 
   // Start isolated Next.js customer server
   const distDir = mkdtempSync('.next-nidhi-wp28-e2e-');
+  const testConfig = join(distDir, 'tsconfig.json');
+  writeFileSync(testConfig, JSON.stringify({ extends: '../tsconfig.json' }));
   const nextBin = require.resolve('next/dist/bin/next');
   const serverProc = spawn(process.execPath, [nextBin, 'dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'], {
     env: {
@@ -557,6 +559,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       NODE_ENV: 'development',
       AUTH_TRUST_HOST: 'true',
       NEXT_DIST_DIR: distDir,
+      NEXT_TEST_TSCONFIG: testConfig,
       NIDHI_CUSTOMER_WORKSPACE: 'local_demo',
       NIDHI_ISOLATED_TEST_MODE: '1',
       NIDHI_TENANT_ID: tenantId,

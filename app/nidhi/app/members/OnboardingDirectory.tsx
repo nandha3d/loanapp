@@ -40,7 +40,7 @@ export default function OnboardingDirectory({ copy, scope, branch, language, acc
           <div key={label} className="card workspace-metric"><div><span>{label}</span><strong className="stat-value">{nums.format(Number(value))}</strong></div></div>)}
       </div>
       <nav aria-label={copy.customerNavMembers} className="member-tabs">
-        {tabs.map(([id, name]) => <Link key={id} aria-current={tab === id ? 'page' : undefined}
+        {(access ? tabs : tabs.slice(0, 1)).map(([id, name]) => <Link key={id} aria-current={tab === id ? 'page' : undefined}
           href={membersHref(scope, { tab: id, q: search })}>{name}</Link>)}
       </nav>
     </>}

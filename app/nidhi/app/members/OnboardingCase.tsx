@@ -243,6 +243,16 @@ function Checker({ value, copy, branch, send, busy }: { value: Case; copy: Label
     <h2>{isKyc ? m.manual : isDuplicate ? m.duplicates : m.memberReview}</h2>
     {value.stalePolicy && <p className="workspace-alert workspace-alert--warn">{m.policyBlock}</p>}
     {isKyc && <>
+      {value.previous && <div className="member-review-split member-document">
+        <div><h3>{copy.uiPrevious}</h3><Definition fields={[
+          [copy.fullNameLabel, value.previous.name], [copy.customerDobLabel, value.previous.birthDate], [m.phone, value.previous.phone],
+          [m.email, value.previous.email], [m.address, value.previous.address],
+        ]} /></div>
+        <div><h3>{m.submit}</h3><Definition fields={[
+          [copy.fullNameLabel, value.data.personal?.name], [copy.customerDobLabel, value.data.personal?.birthDate],
+          [m.phone, value.data.contact?.phone], [m.email, value.data.contact?.email], [m.address, value.data.contact?.address],
+        ]} /></div>
+      </div>}
       {!value.completeness.documents && <p className="workspace-alert workspace-alert--warn">{m.missing}</p>}
       {kycDocuments.map((doc) => <DocumentReview value={value} doc={doc} branch={branch} copy={copy} key={doc.id}
         set={(name, state) => setChecks((current) => ({ ...current, [name]: state }))} />)}
@@ -365,6 +375,10 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
         <details open={value.stage === 'RETURNED'}><summary>{m.submit}</summary><Summary value={value} copy={copy} /></details>
       </>}
     </section>}
+    {value.editor && <button type="button" className="btn btn-secondary member-cancel" disabled={action.busy}
+      onClick={async () => {
+        if (window.confirm(m.cancel) && await send('cancel')) router.push(membersHref(scope, { tab: 'cases' }));
+      }}>{m.cancel}</button>}
     {value.timeline.length > 0 && <section className="card workspace-panel member-status">
       <h2>{m.timeline}</h2>
       <ol className="member-records">

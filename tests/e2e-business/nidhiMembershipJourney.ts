@@ -236,8 +236,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   const financeApi = origin + NIDHI_CUSTOMER_FINANCE_API_PATH;
 
   async function approveWorkflow(kind: string, businessRef: string) {
-    await checkerPage.goto(origin + NIDHI_CUSTOMER_APPROVALS_PATH + branchQuery);
-    const row = checkerPage.getByRole('row').filter({ hasText: businessRef }).filter({ hasText: kind }).filter({ hasText: labels.wp28StageSubmitted });
+    await checkerPage.goto(origin + NIDHI_CUSTOMER_APPROVALS_PATH + branchQuery + '&tab=AWAITING_REVIEW&q=' + encodeURIComponent(businessRef));
+    const row = checkerPage.getByRole('row').filter({ hasText: businessRef });
+    await expect(row, 'Expected pending workflow for ' + kind).toHaveCount(1, { timeout: 20_000 });
     await row.getByRole('button', { name: labels.policyInspectBtn, exact: true }).click();
     const dialog = checkerPage.getByRole('dialog');
     await dialog.getByLabel(labels.remarksLabel).fill('Reviewed the synthetic training request independently.');

@@ -150,7 +150,9 @@ export async function startOnboarding(actor: Actor, input: Start) {
     if (customer?.nidhiMembership && input.kind === 'ADMISSION') return { memberId: customer.nidhiMembership.id };
     if (customer) {
       const active = await tx.nidhiOnboardingCase.findFirst({
-        where: { ...scoped, activeCustomerId: customer.id }, select: { id: true, makerId: true },
+        where: { ...scoped, customerId: customer.id, OR: [{ activeCustomerId: customer.id },
+          ...(input.kind === 'ADMISSION' ? [{ kind: 'ADMISSION', stage: 'REJECTED' }] : [])] },
+        orderBy: { updatedAt: 'desc' }, select: { id: true, makerId: true },
       });
       if (active) {
         if (active.makerId !== actor.userId) throw new Error('NIDHI_ONBOARDING_OWNER_REQUIRED');
@@ -422,6 +424,12 @@ async function advance(
         ...(identity.aadhaarLast4 ? { aadharNumber: 'XXXX-XXXX-' + identity.aadhaarLast4 } : {}),
       },
     });
+    if (application.kind !== 'ADMISSION' && application.memberId) {
+      await tx.nidhiMemberProfile.update({
+        where: { ...scope(actor), id: application.memberId, customerId: application.customerId, membershipStatus: 'approved' },
+        data: { dateOfBirth: new Date(data.personal!.birthDate + 'T00:00:00.000Z') },
+      });
+    }
     return { patch: application.kind === 'ADMISSION' ? { stage: 'KYC_COMPLETE' } : { stage: 'ADMITTED', activeCustomerId: null },
       action: 'KYC_VERIFIED', detail: { remarks: input.remarks, attestations: input.attestations,
         screeningId: evaluated.id, snapshotDigest: revision.snapshotDigest }, at };
@@ -708,6 +716,14 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
   const data = draft(revision.data);
   const canEdit = access === 'maker' && application.makerId === actor.userId && application.stage === 'DRAFT';
   const canReview = access === 'checker' && application.makerId !== actor.userId && reviewStages.includes(application.stage);
+  const priorCustomer = application.kind !== 'ADMISSION' && application.customerId && canReview ? await prisma.customer.findFirst({
+    where: { ...scope(actor), id: application.customerId, deletedAt: null },
+    select: { name: true, phone: true, email: true, address: true, aadhaarDob: true },
+  }) : null;
+  const previous = priorCustomer ? {
+    name: priorCustomer.name, phone: mask(priorCustomer.phone), email: mask(priorCustomer.email),
+    address: priorCustomer.address, birthDate: priorCustomer.aadhaarDob,
+  } : null;
   const policy = await loadOnboardingPolicy(prisma, scope(actor));
   const screening = exactScreening(record, data);
   const pending = screening ? await unresolved(prisma, record, screening) : [];
@@ -757,7 +773,7 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
     data: { ...data,
       contact: data.contact && { ...data.contact, phone: canEdit ? data.contact.phone : mask(data.contact.phone) ?? '',
         email: canEdit ? data.contact.email : mask(data.contact.email) ?? '' } },
-    policy, policyVersion: submittedPolicy?.versionCode ?? policy?.code,
+    previous, policy, policyVersion: submittedPolicy?.versionCode ?? policy?.code,
     stalePolicy: !!revision.submittedAt && (!policy || policy.id !== revision.policyId || policy.digest !== revision.policyDigest || policy.termsId !== revision.termsId),
     screening: { id: screening?.id, status: duplicateStatus,
       candidates: pending.map(({ existingCustomerId, maskedName, maskedPhone, customerCode, memberNumber, reasons }) =>
