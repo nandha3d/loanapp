@@ -1,10 +1,13 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import prisma from '../lib/db';
 import { formatBusinessDate } from '../lib/businessTime';
+import { encryptField } from '../lib/pii';
 import { commandRules } from '../lib/nidhi/policy';
+import { prepareEncryptedEvidence, storeEncryptedEvidenceInTx } from '../lib/nidhi/evidenceStorage';
+import { NIDHI_ONBOARDING_FLAG, NIDHI_ONBOARDING_POLICY_PREFIX } from '../lib/nidhi/membership/onboardingContract';
 import {
   approveCompanyApplicabilityProfile,
   proposeClauseRevision,
@@ -793,6 +796,152 @@ async function main() {
     shareTerms = await approveNidhiShareTerms(checkerActor, shareTerms.id, dec.id);
   }
 
+  // Enable guided membership onboarding & reviewed synthetic KYC document policy (MEM-AC-01..56)
+  const onboardingPolicyJson = {
+    requireAddress: false,
+    requireEmail: false,
+    requireIntroducer: false,
+    allowNominationDeferral: true,
+    nomineeAdultAge: 18,
+    memberNumberPrefix: 'DEMO-MEM',
+    documents: [{ key: 'identity', types: ['PAN', 'PASSPORT', 'AADHAAR_LAST4'], required: true }],
+  };
+  const onboardingPolicyDigest = createHash('sha256').update(JSON.stringify(onboardingPolicyJson)).digest('hex');
+  await prisma.appSetting.upsert({
+    where: { tenantId_key: { tenantId, key: NIDHI_ONBOARDING_FLAG } },
+    update: { value: '1', group: 'features' },
+    create: { tenantId, key: NIDHI_ONBOARDING_FLAG, value: '1', group: 'features' },
+  });
+  await prisma.appSetting.upsert({
+    where: { tenantId_key: { tenantId, key: NIDHI_ONBOARDING_POLICY_PREFIX + bootstrap.policyVersion.id } },
+    update: { value: JSON.stringify(onboardingPolicyJson), group: 'nidhi_synthetic_test' },
+    create: {
+      tenantId,
+      key: NIDHI_ONBOARDING_POLICY_PREFIX + bootstrap.policyVersion.id,
+      value: JSON.stringify(onboardingPolicyJson),
+      group: 'nidhi_synthetic_test',
+    },
+  });
+
+  const syntheticPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const ensureVerifiedOnboardingCase = async (cust: { id: string; customerCode: string; name: string; phone: string }, panRef: string) => {
+    const existingCase = await prisma.nidhiOnboardingCase.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, customerId: cust.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existingCase) return existingCase;
+
+    const prepared = await prepareEncryptedEvidence(syntheticPng, 'image/png');
+    const verifiedAt = new Date(Date.now() - 3_600_000);
+    const submittedAt = new Date(Date.now() - 7_200_000);
+    return prisma.$transaction(async (tx) => {
+      const onboardingCase = await tx.nidhiOnboardingCase.create({
+        data: {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: bootstrap.hoBranch.id,
+          caseRef: `APP-${cust.customerCode}`,
+          kind: 'ADMISSION',
+          stage: 'ADMITTED',
+          activeCustomerId: null,
+          customerId: cust.id,
+          makerId: makerActor.userId,
+          personName: cust.name,
+          revisionNo: 1,
+          version: 3,
+        },
+      });
+      const storedEv = await storeEncryptedEvidenceInTx(
+        tx,
+        {
+          tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: bootstrap.hoBranch.id,
+          category: 'KYC',
+          subjectRef: onboardingCase.id,
+          revision: `onboarding-${cust.customerCode.toLowerCase()}`,
+        },
+        makerActor.userId,
+        prepared,
+      );
+      const rev = await tx.nidhiOnboardingRevision.create({
+        data: {
+          caseId: onboardingCase.id,
+          number: 1,
+          policyId: bootstrap.policyVersion.id,
+          policyDigest: onboardingPolicyDigest,
+          termsId: shareTerms!.id,
+          snapshotDigest: computeSyntheticFixtureDigest('DEMO_ONBOARDING_SNAPSHOT', { customerId: cust.id }),
+          data: {
+            personal: { name: cust.name, birthDate: '1990-05-15', applicantType: 'individual' },
+            contact: { phone: cust.phone, email: '', address: '', city: '', region: '', postalCode: '', correspondence: '' },
+            membership: { acknowledgedTermsId: shareTerms!.id, nominationDeclinedReason: 'Demo nominee recorded.' },
+          },
+        },
+      });
+      await tx.nidhiOnboardingDocument.create({
+        data: {
+          revisionId: rev.id,
+          requirement: 'identity',
+          documentType: 'PAN',
+          reference: encryptField(panRef),
+          expiresOn: null,
+          evidenceId: storedEv.id,
+          evidenceDigest: storedEv.checksumSha256,
+          evidenceVersion: `onboarding-${cust.customerCode.toLowerCase()}`,
+          fileName: `TRAINING ONLY - ${cust.customerCode}-pan.png`,
+          scanner: prepared.scanner,
+          scannedAt: verifiedAt,
+        },
+      });
+      await tx.nidhiOnboardingRevision.update({
+        where: { id: rev.id },
+        data: { submittedAt, submittedBy: makerActor.userId },
+      });
+      await tx.nidhiOnboardingEvent.create({
+        data: {
+          caseId: onboardingCase.id,
+          revisionId: rev.id,
+          action: 'KYC_VERIFIED',
+          actorId: checkerActor.userId,
+          actorRole: checkerActor.role,
+          createdAt: verifiedAt,
+          detail: { outcome: 'verify', remarks: 'Synthetic training KYC evidence independently reviewed.' },
+        },
+      });
+      await tx.customer.update({
+        where: { id: cust.id },
+        data: { kycStatus: 'verified', kycMethod: 'manual_onboarding_review', kycVerifiedAt: verifiedAt, kycVerifiedById: checkerActor.userId },
+      });
+      return onboardingCase;
+    });
+  };
+
+  const case1 = await ensureVerifiedOnboardingCase(cust1, 'DEMOP0001A');
+  const case2 = await ensureVerifiedOnboardingCase(cust2, 'DEMOP0002B');
+
+  // Seed one legacy verified-without-evidence customer so MEM-AC-44 remediation UX can be inspected immediately
+  await prisma.customer.upsert({
+    where: { tenantId_customerCode: { tenantId, customerCode: 'DEMO-CIF-LEGACY' } },
+    update: { status: 'active', deletedAt: null, kycStatus: 'verified', kycMethod: null },
+    create: {
+      tenantId,
+      appType: NIDHI_APP_TYPE,
+      branchId: bootstrap.hoBranch.id,
+      customerCode: 'DEMO-CIF-LEGACY',
+      name: 'Legacy Verified Without Evidence (Synthetic)',
+      phone: '9000001099',
+      kycStatus: 'verified',
+      kycMethod: null,
+      kycVerifiedAt: new Date(Date.now() - 86_400_000 * 30),
+      kycVerifiedById: checkerActor.userId,
+      status: 'active',
+    },
+  });
+
   const ensureMemberWithShares = async (customerId: string, memberNumber: string, shareKey: string, certSerial: string) => {
     let profileRow = await prisma.nidhiMemberProfile.findUnique({ where: { customerId } });
     if (!profileRow) {
@@ -843,7 +992,9 @@ async function main() {
   };
 
   const member1 = await ensureMemberWithShares(cust1.id, 'demo-mem-001', 'demo-share-001', 'cert-demo-001');
-  await ensureMemberWithShares(cust2.id, 'demo-mem-002', 'demo-share-002', 'cert-demo-002');
+  const member2 = await ensureMemberWithShares(cust2.id, 'demo-mem-002', 'demo-share-002', 'cert-demo-002');
+  await prisma.nidhiOnboardingCase.update({ where: { id: case1.id }, data: { memberId: member1.id } });
+  await prisma.nidhiOnboardingCase.update({ where: { id: case2.id }, data: { memberId: member2.id } });
 
   let depLimits = await prisma.nidhiDepositLimits.findFirst({
     where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, policyVersionId: bootstrap.policyVersion.id },

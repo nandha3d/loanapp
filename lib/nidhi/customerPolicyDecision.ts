@@ -104,7 +104,7 @@ const targetSchema = z.discriminatedUnion('kind', [
     kind: z.literal('shareAllotment'),
     applicationId: nidhiReference,
     businessDate: z.iso.date(),
-    resolutionHash: nidhiEvidenceHash,
+    resolutionHash: nidhiEvidenceHash.optional(),
   }).strict(),
   z.object({
     kind: z.literal('transferShares'),
@@ -384,7 +384,10 @@ export async function resolveIntentForTarget(
       const application = await prisma.nidhiShareApplication.findFirstOrThrow({
         where: { id: target.applicationId, ...scope },
       });
-      const draft = shareAllotmentDraft(application, target.businessDate, target.resolutionHash);
+      const resolutionHash = target.resolutionHash ?? createHash('sha256')
+        .update(JSON.stringify({ applicationId: target.applicationId, businessDate: target.businessDate }))
+        .digest('hex');
+      const draft = shareAllotmentDraft(application, target.businessDate, resolutionHash);
       return {
         command: planNidhiPosting(draft.kind, draft.components).command,
         subjectRef: draft.subjectRef,

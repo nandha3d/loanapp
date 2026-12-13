@@ -160,6 +160,7 @@ jobs:
           NIDHI_WP28_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_wp28_e2e
           NIDHI_WP29_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_wp29_e2e
           NIDHI_WP29_BROWSER_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_wp29_browser_e2e
+          NIDHI_MEMBERSHIP_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_membership_e2e
           NIDHI_PROVISIONING_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_provisioning_e2e
           NIDHI_PROVISIONING_TARGET_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_synthetic_cooperative
           NIDHI_V4_EVIDENCE_DIR: ${{ runner.temp }}/nidhi-v4-browser-evidence
@@ -172,6 +173,7 @@ jobs:
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp28_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp29_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp29_browser_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          printf '%s\n' 'CREATE DATABASE nidhi_sandbox_membership_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_provisioning_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_synthetic_cooperative;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           npm run test:ci:nidhi
@@ -182,6 +184,7 @@ jobs:
           git rev-parse HEAD > "$NIDHI_WP28_SCREENSHOT_DIR/commit.txt"
           echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$NIDHI_WP28_SCREENSHOT_DIR/run.txt"
           npm run test:ci:nidhi-wp28
+          NIDHI_LEDGER_TEST_DATABASE_URL="$NIDHI_MEMBERSHIP_TEST_DATABASE_URL" npm run test:ci:nidhi-membership
           npm run test:ci:nidhi-wp29
           npm run test:ci:nidhi-wp29-browser
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp28_restore;' | npx prisma db execute --stdin --schema prisma/schema.prisma

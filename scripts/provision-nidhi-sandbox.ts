@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hash } from 'bcryptjs';
+import { encryptField } from '../lib/pii';
+import { prepareEncryptedEvidence, storeEncryptedEvidenceInTx } from '../lib/nidhi/evidenceStorage';
 import { getNidhiEdition, NIDHI_APP_TYPE, NIDHI_CUSTOMER_WORKSPACE_FLAG } from '../lib/nidhi/edition';
+import { NIDHI_ONBOARDING_FLAG, NIDHI_ONBOARDING_POLICY_PREFIX } from '../lib/nidhi/membership/onboardingContract';
 import { buildVerifiedSourceRegister } from '../lib/nidhi/regulatorySourceCatalogue';
 import { computeSyntheticFixtureDigest } from '../lib/nidhi/syntheticFixtureRepair';
 import {
@@ -360,6 +363,53 @@ async function seedSandboxData(tenantId: string, customerWorkspace: boolean) {
         }
       }
 
+      let shareTermsRow = await tx.nidhiShareTerms.findFirst({
+        where: { tenantId, appType: NIDHI_APP_TYPE, branchId: branch.id, policyVersionId: policyVersion.id },
+      });
+      if (!shareTermsRow) {
+        shareTermsRow = await tx.nidhiShareTerms.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: branch.id,
+            policyVersionId: policyVersion.id,
+            nominalValue: '10.00',
+            minimumFdShares: 10,
+            minimumRdShares: 10,
+            minimumAge: 18,
+            evidenceHash: computeSyntheticFixtureDigest('SANDBOX-SHARE-TERMS', { versionCode: policyVersion.versionCode }),
+            makerId: maker.id,
+            checkerId: checker.id,
+            approvedAt: new Date(Date.now() - 3_600_000),
+          },
+        });
+      }
+      const onboardingPol = {
+        requireAddress: false,
+        requireEmail: false,
+        requireIntroducer: false,
+        allowNominationDeferral: true,
+        nomineeAdultAge: 18,
+        memberNumberPrefix: 'DEMO-MEM',
+        documents: [{ key: 'identity', types: ['PAN', 'PASSPORT', 'AADHAAR_LAST4'], required: true }],
+      };
+      const onboardingPolicyDigest = createHash('sha256').update(JSON.stringify(onboardingPol)).digest('hex');
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId, key: NIDHI_ONBOARDING_FLAG } },
+        update: { value: '1', group: 'features' },
+        create: { tenantId, key: NIDHI_ONBOARDING_FLAG, value: '1', group: 'features' },
+      });
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId, key: NIDHI_ONBOARDING_POLICY_PREFIX + policyVersion.id } },
+        update: { value: JSON.stringify(onboardingPol), group: 'nidhi_synthetic_test' },
+        create: {
+          tenantId,
+          key: NIDHI_ONBOARDING_POLICY_PREFIX + policyVersion.id,
+          value: JSON.stringify(onboardingPol),
+          group: 'nidhi_synthetic_test',
+        },
+      });
+
       const defaultTerms = [
         { collateralClass: 'GOLD', maxLtvPct: '75.00', maxTenureMonths: 12, maxRateSpreadPct: '2.00', memberExposureCap: '500000.00', maxValuationAgeDays: 30, requireFirstNamedJointHolder: true },
         { collateralClass: 'PROPERTY', maxLtvPct: '50.00', maxTenureMonths: 60, maxRateSpreadPct: '2.00', memberExposureCap: '1000000.00', maxValuationAgeDays: 90, requireFirstNamedJointHolder: true },
@@ -393,10 +443,10 @@ async function seedSandboxData(tenantId: string, customerWorkspace: boolean) {
         }
       }
 
-      // Repeatable synthetic demo member & bank evidence for operator onboarding
+      const demoVerifiedAt = new Date(Date.now() - 3_600_000);
       const demoCustomer = await tx.customer.upsert({
         where: { tenantId_customerCode: { tenantId, customerCode: 'DEMO-CUST-001' } },
-        update: { status: 'active', deletedAt: null, kycStatus: 'verified' },
+        update: { status: 'active', deletedAt: null, kycStatus: 'verified', kycMethod: 'manual_onboarding_review', kycVerifiedAt: demoVerifiedAt, kycVerifiedById: checker.id },
         create: {
           tenantId,
           appType: NIDHI_APP_TYPE,
@@ -405,12 +455,13 @@ async function seedSandboxData(tenantId: string, customerWorkspace: boolean) {
           name: 'Demo Nidhi Member',
           phone: '9000000999',
           kycStatus: 'verified',
-          kycVerifiedAt: new Date(Date.now() - 3_600_000),
+          kycMethod: 'manual_onboarding_review',
+          kycVerifiedAt: demoVerifiedAt,
           kycVerifiedById: checker.id,
           status: 'active',
         },
       });
-      await tx.nidhiMemberProfile.upsert({
+      const demoMember = await tx.nidhiMemberProfile.upsert({
         where: { customerId: demoCustomer.id },
         update: { membershipStatus: 'approved' },
         create: {
@@ -427,6 +478,83 @@ async function seedSandboxData(tenantId: string, customerWorkspace: boolean) {
           joinedAt: new Date(Date.now() - 3_600_000),
         },
       });
+      const existingDemoCase = await tx.nidhiOnboardingCase.findFirst({
+        where: { tenantId, appType: NIDHI_APP_TYPE, branchId: branch.id, customerId: demoCustomer.id },
+      });
+      if (!existingDemoCase) {
+        const prepared = await prepareEncryptedEvidence(
+          Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+          'image/png',
+        );
+        const demoCase = await tx.nidhiOnboardingCase.create({
+          data: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: branch.id,
+            caseRef: 'APP-DEMO-CUST-001',
+            kind: 'ADMISSION',
+            stage: 'ADMITTED',
+            activeCustomerId: null,
+            customerId: demoCustomer.id,
+            memberId: demoMember.id,
+            makerId: maker.id,
+            personName: demoCustomer.name,
+            revisionNo: 1,
+            version: 3,
+          },
+        });
+        const storedEv = await storeEncryptedEvidenceInTx(
+          tx,
+          { tenantId, appType: NIDHI_APP_TYPE, branchId: branch.id, category: 'KYC', subjectRef: demoCase.id, revision: 'onboarding-demo-cust-001' },
+          maker.id,
+          prepared,
+        );
+        const demoRev = await tx.nidhiOnboardingRevision.create({
+          data: {
+            caseId: demoCase.id,
+            number: 1,
+            policyId: policyVersion.id,
+            policyDigest: onboardingPolicyDigest,
+            termsId: shareTermsRow.id,
+            snapshotDigest: computeSyntheticFixtureDigest('SANDBOX_DEMO_ONBOARDING', { customerId: demoCustomer.id }),
+            data: {
+              personal: { name: demoCustomer.name, birthDate: '1990-01-15', applicantType: 'individual' },
+              contact: { phone: demoCustomer.phone, email: '', address: '', city: '', region: '', postalCode: '', correspondence: '' },
+              membership: { acknowledgedTermsId: shareTermsRow.id, nominationDeclinedReason: 'Provisioned demo baseline member.' },
+            },
+          },
+        });
+        await tx.nidhiOnboardingDocument.create({
+          data: {
+            revisionId: demoRev.id,
+            requirement: 'identity',
+            documentType: 'PAN',
+            reference: encryptField('DEMOP0999A'),
+            expiresOn: null,
+            evidenceId: storedEv.id,
+            evidenceDigest: storedEv.checksumSha256,
+            evidenceVersion: 'onboarding-demo-cust-001',
+            fileName: 'TRAINING ONLY - demo-cust-001-pan.png',
+            scanner: prepared.scanner,
+            scannedAt: demoVerifiedAt,
+          },
+        });
+        await tx.nidhiOnboardingRevision.update({
+          where: { id: demoRev.id },
+          data: { submittedAt: new Date(Date.now() - 7_200_000), submittedBy: maker.id },
+        });
+        await tx.nidhiOnboardingEvent.create({
+          data: {
+            caseId: demoCase.id,
+            revisionId: demoRev.id,
+            action: 'KYC_VERIFIED',
+            actorId: checker.id,
+            actorRole: checker.role,
+            createdAt: demoVerifiedAt,
+            detail: { outcome: 'verify', remarks: 'Synthetic training KYC evidence independently reviewed.' },
+          },
+        });
+      }
 
       const bankCoa = await tx.account.findUnique({
         where: { tenantId_code: { tenantId, code: '1201' } },

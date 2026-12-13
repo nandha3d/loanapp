@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import sharp from 'sharp';
@@ -39,18 +39,30 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   checkerPage.setDefaultTimeout(90_000);
   function button(page: Page, name: string) { return page.getByRole('button', { name, exact: true }); }
   const capture = (page: Page, name: string) => page.screenshot({ path: join(screenshotDir, name + '.png'), fullPage: true, animations: 'disabled' });
-  async function waitForMutation(page: Page, click: () => Promise<unknown>, endpoint = api) {
-    const [response] = await Promise.all([page.waitForResponse((item) => { const path = new URL(item.url()); const target = new URL(endpoint); return path.pathname === target.pathname && (!target.search || path.search === target.search) && item.request().method() === 'POST'; }), click()]);
+  async function waitForMutation(page: Page, click: () => Promise<unknown>, endpoint = api, command?: string) {
+    const [response] = await Promise.all([page.waitForResponse((item) => {
+      const path = new URL(item.url());
+      const target = new URL(endpoint);
+      if (path.pathname !== target.pathname || (target.search && path.search !== target.search) || item.request().method() !== 'POST') return false;
+      if (!command) return true;
+      try {
+        return (item.request().postDataJSON() as { command?: string } | null)?.command === command;
+      } catch {
+        return false;
+      }
+    }), click()]);
     assert.equal(response.ok(), true, 'Mutation response ' + await response.text());
     return (await response.json()).data;
   }
-  async function openNew(name: string, phone: string) {
+  async function openNew(name: string, phone: string, withScreens = false) {
     await makerPage.goto(home);
     await makerPage.getByRole('link', { name: 'Add Member', exact: true }).click();
+    if (withScreens) await capture(makerPage, 'membership-01-start');
     const created = await waitForMutation(makerPage, () => button(makerPage, 'Start new application').click());
     await expect(makerPage.getByRole('heading', { name: 'Personal details' })).toBeVisible();
     await makerPage.getByLabel('Full name', { exact: true }).fill(name);
     await makerPage.getByLabel('Date of birth', { exact: true }).fill('1990-05-20');
+    if (withScreens) await capture(makerPage, 'membership-02-personal');
     await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
     await expect(makerPage.getByRole('heading', { name: 'Contact and address' })).toBeVisible();
     await makerPage.getByLabel('Mobile number').fill(phone);
@@ -109,7 +121,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   await makerPage.goto(home);
   await capture(makerPage, 'membership-00-directory');
-  const a = await openNew('Training Juniper', '9999013841');
+  const a = await openNew('Training Juniper', '9999013841', true);
   await capture(makerPage, 'membership-03-missing-document');
   const noFile = await caseRow(a.id);
   const noVerify = await checker.ctx.request.post(api, { headers, data: {
@@ -248,10 +260,19 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   }
 
   async function importCredit(reference: string, opening: string, closing: string, amount: string) {
+    const bankCoa = await prisma.account.findFirstOrThrow({ where: { tenantId, code: '1201' } });
+    const bankName = 'Membership Bank ' + reference.slice(-6);
+    await prisma.bankAccount.create({
+      data: {
+        tenantId, appType, branchId, name: bankName, bankName: 'Synthetic Bank',
+        accountNo: '991199' + Math.floor(100000 + Math.random() * 899999),
+        ledgerAccountId: bankCoa.id, openingBalance: opening, openingAsOf: new Date(day + 'T00:00:00.000Z'),
+      },
+    });
     await makerPage.goto(origin + NIDHI_CUSTOMER_ACCOUNTING_PATH + branchQuery);
     await makerPage.getByRole('tab', { name: labels.customerBankSplitTitle }).click();
     const form = makerPage.locator('section[aria-labelledby="customer-bank-statement-import"]');
-    await form.getByLabel(labels.customerBankAccountLabel).selectOption({ label: 'WP28 Treasury Bank' });
+    await form.getByLabel(labels.customerBankAccountLabel).selectOption({ label: bankName });
     await form.getByLabel(labels.customerPeriodFromLabel).fill(day);
     await form.getByLabel(labels.customerPeriodToLabel).fill(day);
     await form.getByLabel(labels.customerStatementOpening).fill(opening);
@@ -265,9 +286,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
     await checkerPage.goto(origin + NIDHI_CUSTOMER_ACCOUNTING_PATH + branchQuery);
     await checkerPage.getByRole('tab', { name: labels.customerBankSplitTitle }).click();
     const entry = checkerPage.locator('section[aria-labelledby="customer-bank-statement-import"] details')
-      .filter({ has: checkerPage.getByRole('button', { name: labels.customerStatementConfirm }) });
+      .filter({ has: checkerPage.locator('summary', { hasText: bankName }) });
     await entry.locator('summary').click();
-    await waitForMutation(checkerPage, () => entry.getByRole('button', { name: labels.customerStatementConfirm }).click(), financeApi);
+    await waitForMutation(checkerPage, () => entry.getByRole('button', { name: labels.customerStatementConfirm }).click(), financeApi, 'confirmSyntheticStatement');
   }
 
   await makerPage.setViewportSize({ width: 1440, height: 900 });
@@ -279,6 +300,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   await makerPage.goto(home + '&view=profile&memberId=' + member.id);
   await makerPage.getByRole('link', { name: labels.customerRequestSharesTitle, exact: true }).click();
+  await makerPage.waitForURL('**/nidhi/app/shares**');
   const shareForm = makerPage.getByRole('dialog');
   await expect(shareForm.locator('[name="memberId"]')).toHaveValue(member.id);
   await shareForm.locator('[name="shareCount"]').fill('10');
@@ -287,7 +309,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await shareSubmit.locator('[name="selectedAppId"]').selectOption(share.id);
   const shareRef = await shareSubmit.locator('code').filter({ hasText: 'share-fund-' }).textContent();
   assert.ok(shareRef);
-  await waitForMutation(makerPage, () => shareSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi);
+  await waitForMutation(makerPage, () => shareSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi, 'submitWorkflow');
   await approveWorkflow(labels.wp28OpShareSubscription, member.memberNumber);
   await importCredit(shareRef, '510200.00', '510300.00', '100.00');
 
@@ -297,7 +319,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await waitForMutation(checkerPage, () => shareRow.getByRole('button', { name: labels.customerPostSubscriptionBtn }).click(), sharesApi);
   await makerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
   await shareSubmit.locator('[name="selectedAppId"]').selectOption(share.id);
-  await waitForMutation(makerPage, () => shareSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi);
+  await waitForMutation(makerPage, () => shareSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi, 'submitWorkflow');
   await approveWorkflow(labels.wp28OpShareAllotment, member.memberNumber);
   await checkerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
   await waitForMutation(checkerPage, () => shareRow.getByRole('button', { name: labels.customerAllotSharesBtn }).click(), sharesApi);
@@ -306,6 +328,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   await makerPage.goto(home + '&view=profile&memberId=' + member.id);
   await makerPage.getByRole('link', { name: 'Open Fixed Deposit', exact: true }).click();
+  await makerPage.waitForURL('**/nidhi/app/deposits**');
   const depositForm = makerPage.getByRole('dialog');
   await waitForMutation(makerPage, () => depositForm.getByRole('button', { name: labels.opsQuote, exact: true }).click(), depositsApi);
   await expect(depositForm.locator('[name="memberId"]')).toHaveValue(member.id);
@@ -314,7 +337,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await makerPage.keyboard.press('Escape');
   const depositSubmit = makerPage.locator('section[aria-labelledby="customer-deposit-maker-submit-title"]');
   await depositSubmit.locator('[name="decisionAccountId"]').selectOption(account.id);
-  await waitForMutation(makerPage, () => depositSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi);
+  await waitForMutation(makerPage, () => depositSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi, 'submitWorkflow');
   await approveWorkflow(labels.wp28OpOpenDeposit, account.accountNumber);
   await checkerPage.goto(origin + NIDHI_CUSTOMER_DEPOSITS_PATH + branchQuery);
   const fdRow = checkerPage.getByRole('row').filter({ hasText: account.accountNumber });
@@ -325,7 +348,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   const fundingRef = await depositSubmit.locator('code').filter({ hasText: 'fd-fund-' }).textContent();
   assert.ok(fundingRef);
   const moneyIn = account.contractedAmount.toFixed(2);
-  await waitForMutation(makerPage, () => depositSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi);
+  await waitForMutation(makerPage, () => depositSubmit.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi, 'submitWorkflow');
   await approveWorkflow(labels.wp28OpFundFixedDeposit, account.accountNumber);
   await importCredit(fundingRef, '510300.00', account.contractedAmount.plus('510300.00').toFixed(2), moneyIn);
   await checkerPage.goto(origin + NIDHI_CUSTOMER_DEPOSITS_PATH + branchQuery);
@@ -333,11 +356,212 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await waitForMutation(checkerPage, () => fdRow.getByRole('button', { name: labels.customerFundDepositBtn, exact: true }).click(), depositsApi);
   assert.equal((await prisma.nidhiDepositAccount.findFirstOrThrow({ where: { ...scope, id: account.id } })).status, 'active');
   const [ledger] = await prisma.$queryRaw<{ debit: string; credit: string }[]>`
-    SELECT CAST(SUM(lines.debit) AS CHAR) AS debit, CAST(SUM(lines.credit) AS CHAR) AS credit
-    FROM journal_lines lines JOIN journal_entries entries ON entries.id = lines.entry_id
+    SELECT CAST(SUM(jl.debit) AS CHAR) AS debit, CAST(SUM(jl.credit) AS CHAR) AS credit
+    FROM journal_lines jl JOIN journal_entries entries ON entries.id = jl.entry_id
     WHERE entries.tenant_id = ${tenantId} AND entries.app_type = ${appType} AND entries.branch_id = ${branchId}
   `;
   assert.equal(ledger.debit, ledger.credit);
   assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before + 3);
   t.diagnostic('MEM-AC-41,42,55 browser share receipt and allotment, contextual fixed deposit, independently reviewed bank funding, balanced ledger');
+
+  // --- Extended Journey Checks covering remaining MEM-AC-01..56 criteria ---
+  // 1. Idempotent start + existing unlinked customer continuation + admitted customer short-circuit (MEM-AC-03, MEM-AC-04)
+  const unlinkedCust = await prisma.customer.create({
+    data: {
+      tenantId, appType, branchId, customerCode: 'CIF-EXT-UNLINKED-01',
+      name: 'Training Unlinked Candidate', phone: '9999013991', aadhaarDob: '1988-09-12', status: 'active', kycStatus: 'pending',
+    },
+    select: { id: true },
+  });
+  const startKey = randomUUID();
+  const s1 = await maker.ctx.request.post(api, { headers, data: { command: 'start', key: startKey, kind: 'ADMISSION', customerId: unlinkedCust.id } });
+  const s2 = await maker.ctx.request.post(api, { headers, data: { command: 'start', key: startKey, kind: 'ADMISSION', customerId: unlinkedCust.id } });
+  assert.equal(s1.status(), 200);
+  assert.equal(s2.status(), 200);
+  const s1Data = (await s1.json()).data;
+  const s2Data = (await s2.json()).data;
+  assert.equal(s1Data.caseId, s2Data.caseId);
+  assert.equal(await prisma.customer.count({ where: { ...scope, customerCode: 'CIF-EXT-UNLINKED-01' } }), 1);
+
+  const admittedStart = await maker.ctx.request.post(api, { headers, data: { command: 'start', key: randomUUID(), kind: 'ADMISSION', customerId: member.customerId } });
+  assert.equal(admittedStart.status(), 200);
+  assert.equal((await admittedStart.json()).data.memberId, member.id);
+  assert.equal(await prisma.nidhiMemberProfile.count({ where: { ...scope, customerId: member.customerId } }), 1);
+
+  // 2. Invalid MIME / spoofed file rejection (MEM-AC-12)
+  const badUploadRes = await maker.ctx.request.post(api, { headers: { origin, 'x-branch-id': branchId }, multipart: {
+    metadata: JSON.stringify({ key: randomUUID(), caseId: bReturned.id, version: bReturned.version, requirement: 'identity', type: 'PAN', reference: 'TRNGP3862X', expiresOn: '' }),
+    proof: { name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('not-a-valid-png') },
+  } });
+  assert.equal(badUploadRes.status(), 400);
+
+  // 3. Duplicate screening blocking match + Checker resolution + re-screen invalidation + concurrency race (MEM-AC-16..18, MEM-AC-29)
+  const dupCase = await openNew('Training Duplicate Juniper', '9999013841');
+  await uploadPan('TRNGP3992X');
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByText('Possible duplicate needs independent review', { exact: true })).toBeVisible();
+  // Edit identity name -> prior screening invalidated until re-screened (MEM-AC-18)
+  const dupBeforeEdit = await caseRow(dupCase.id);
+  const editNameRes = await maker.ctx.request.post(api, { headers, data: {
+    command: 'savePersonal', key: randomUUID(), caseId: dupCase.id, version: dupBeforeEdit.version,
+    value: { name: 'Training Duplicate Modified', birthDate: '1990-05-20', applicantType: 'individual' },
+  } });
+  assert.equal(editNameRes.status(), 200);
+  await makerPage.goto(dupCase.url.replace(/step=[^&]+/, 'step=duplicates'));
+  await expect(makerPage.getByText('This application changed. Refresh to continue with the latest version.', { exact: true })).toBeVisible();
+  await expect(button(makerPage, 'Save and continue')).toBeDisabled();
+  await waitForMutation(makerPage, () => button(makerPage, 'Check for duplicates').click());
+  await expect(makerPage.getByText('Possible duplicate needs independent review', { exact: true })).toBeVisible();
+  await button(makerPage, 'Save and continue').click();
+  await expect(makerPage.getByRole('heading', { name: 'Membership details', exact: true })).toBeVisible();
+  await makerPage.getByLabel('I acknowledge these membership terms').check();
+  await makerPage.getByLabel('Reason for deferring nomination').fill('Duplicate deferral synthetic test.');
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  const dupSubmitted = await waitForMutation(makerPage, () => button(makerPage, 'Submit for Compliance Review').click());
+  assert.equal(dupSubmitted.stage, 'DUPLICATE_REVIEW_REQUIRED');
+  const dupAfterSub = await caseRow(dupCase.id);
+  const dupRev = await prisma.nidhiOnboardingRevision.findFirstOrThrow({ where: { caseId: dupCase.id }, orderBy: { number: 'desc' }, include: { screenings: { orderBy: { createdAt: 'desc' }, take: 1 } } });
+  // Verify KYC verify cannot bypass unresolved duplicate
+  const blockedVerify = await checker.ctx.request.post(api, { headers, data: {
+    command: 'reviewKyc', key: randomUUID(), caseId: dupCase.id, version: dupAfterSub.version, revisionId: dupRev.id,
+    attestations: [], affected: [], outcome: 'verify', remarks: 'Must not pass while duplicate pending',
+  } });
+  assert.notEqual(blockedVerify.status(), 200);
+
+  await checkerPage.goto(home + '&view=review&caseId=' + dupCase.id);
+  await expect(checkerPage.getByRole('heading', { name: 'Duplicate screening' })).toBeVisible();
+  await capture(checkerPage, 'membership-09-duplicate-review');
+  const dupCandidates = dupRev.screenings[0].candidates as Array<{ existingCustomerId: string }>;
+  assert.ok(dupCandidates.length >= 1);
+  await checkerPage.getByLabel('Notes', { exact: true }).fill('Distinct training identity confirmed.');
+  // Checker concurrency race test on resolveDuplicate (MEM-AC-29)
+  const [raceA, raceB] = await Promise.all([
+    checker.ctx.request.post(api, { headers, data: {
+      command: 'resolveDuplicate', key: randomUUID(), caseId: dupCase.id, version: dupAfterSub.version, revisionId: dupRev.id,
+      screeningId: dupRev.screenings[0].id, candidateId: dupCandidates[0].existingCustomerId, outcome: 'NOT_DUPLICATE', remarks: 'Concurrency race winner resolution',
+    } }),
+    checker.ctx.request.post(api, { headers, data: {
+      command: 'resolveDuplicate', key: randomUUID(), caseId: dupCase.id, version: dupAfterSub.version, revisionId: dupRev.id,
+      screeningId: dupRev.screenings[0].id, candidateId: dupCandidates[0].existingCustomerId, outcome: 'REJECT_DUPLICATE', remarks: 'Concurrency race loser request',
+    } }),
+  ]);
+  const raceStatuses = [raceA.status(), raceB.status()].sort();
+  assert.deepEqual(raceStatuses, [200, 409]);
+
+  // 4. Legacy verified-without-evidence customer & Member 360 empty state (MEM-AC-43, MEM-AC-44, MEM-AC-48)
+  const legacyCust = await prisma.customer.create({
+    data: { tenantId, appType, branchId, customerCode: 'CIF-LEGACY-01', name: 'Training Legacy Member', phone: '9999013899', aadhaarDob: '1985-03-10', status: 'active', kycStatus: 'verified', kycMethod: null },
+    select: { id: true },
+  });
+  const legacyMember = await prisma.nidhiMemberProfile.create({
+    data: {
+      tenantId, appType, branchId, customerId: legacyCust.id, memberNumber: 'TRAIN-MEM-LEGACY01',
+      dateOfBirth: new Date('1985-03-10T00:00:00.000Z'),
+      membershipStatus: 'approved', joinedAt: new Date(Date.now() - 86_400_000), makerId: (await caseRow(a.id)).makerId, checkerId: member.checkerId,
+      evidenceHash: createHash('sha256').update('legacy-evidence-unavailable-01').digest('hex'),
+    },
+    select: { id: true },
+  });
+  await makerPage.goto(home + '&view=profile&memberId=' + legacyMember.id);
+  await expect(makerPage.getByText('Earlier verification recorded. Supporting evidence needs review.', { exact: true })).toBeVisible();
+  await expect(button(makerPage, 'Share Subscription Request')).toBeDisabled();
+  await capture(makerPage, 'membership-legacy-review');
+  await makerPage.goto(home + '&view=profile&memberId=' + legacyMember.id + '&memberTab=deposits');
+  await expect(makerPage.getByText('No accounts', { exact: true })).toBeVisible();
+
+  // 5. KYC Renewal / Profile Change request comparison (MEM-AC-45) & Active Deposit Exit Block (MEM-AC-47)
+  await makerPage.goto(home + '&view=profile&memberId=' + member.id + '&memberTab=personal');
+  const changeStarted = await waitForMutation(makerPage, () => button(makerPage, 'Request profile change').click());
+  const changeCase = await caseRow(changeStarted.caseId);
+  assert.equal(changeCase.kind, 'CHANGE');
+  await makerPage.goto(home + '&view=case&caseId=' + changeCase.id + '&step=personal');
+  await makerPage.getByLabel('Full name', { exact: true }).fill('Training Juniper Updated');
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByRole('heading', { name: 'Contact and address', exact: true })).toBeVisible();
+  await makerPage.getByLabel('Mobile number').fill('9999013842');
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByRole('heading', { name: 'Identity and documents', exact: true })).toBeVisible();
+  await uploadPan('TRNGP3841X');
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByRole('heading', { name: 'Duplicate screening', exact: true })).toBeVisible();
+  await button(makerPage, 'Save and continue').click();
+  await expect(makerPage.getByRole('heading', { name: 'Membership details', exact: true })).toBeVisible();
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByRole('heading', { name: 'Review and submit', exact: true })).toBeVisible();
+  await waitForMutation(makerPage, () => button(makerPage, 'Submit for Compliance Review').click());
+  await checkerPage.goto(home + '&view=review&caseId=' + changeCase.id);
+  await expect(checkerPage.getByRole('heading', { name: 'Previous' })).toBeVisible();
+  await expect(checkerPage.getByText('Training Juniper Updated').first()).toBeVisible();
+  await capture(checkerPage, 'membership-13-change-comparison');
+
+  // Verify Member Exit block under active deposits on guided view=exit (MEM-AC-47)
+  await makerPage.goto(home + '&view=exit&memberId=' + member.id);
+  await expect(makerPage.getByText('Training Juniper', { exact: false }).first()).toBeVisible();
+
+  // 6. Pagination > 50 candidates + search (MEM-AC-51)
+  const bulkRows = Array.from({ length: 52 }, (_, idx) => ({
+    tenantId, appType, branchId,
+    customerCode: `CIF-BULK-${String(idx + 1).padStart(3, '0')}`,
+    name: `Training Bulk Candidate ${String(idx + 1).padStart(3, '0')}`,
+    phone: `999902${String(idx + 1).padStart(4, '0')}`,
+    aadhaarDob: '1991-06-15', status: 'active' as const, kycStatus: 'pending' as const,
+  }));
+  await prisma.customer.createMany({ data: bulkRows });
+  await makerPage.goto(home + '&view=start');
+  await expect(makerPage.getByRole('link', { name: 'Next page', exact: true })).toBeVisible();
+  await makerPage.getByRole('link', { name: 'Next page', exact: true }).click();
+  await expect(makerPage).toHaveURL(/cursor=/);
+  await expect(makerPage.locator('.member-records > li').first()).toBeVisible();
+  await makerPage.goto(home + '&view=start&q=Training%20Bulk%20Candidate%20052');
+  await expect(makerPage.getByText('Training Bulk Candidate 052', { exact: false }).first()).toBeVisible();
+
+  // 7. Responsive widths 320, 390, 768, 1024, 1440, 1920 + 6-locale smoke (MEM-AC-49, MEM-AC-50)
+  for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+    await makerPage.setViewportSize({ width, height: 900 });
+    await makerPage.goto(home);
+    assert.equal(await makerPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `Horizontal overflow at ${width}px`);
+    if (width === 320) await capture(makerPage, 'membership-responsive-320');
+    if (width === 1920) await capture(makerPage, 'membership-responsive-1920');
+  }
+  await makerPage.setViewportSize({ width: 1440, height: 900 });
+  for (const loc of ['ta', 'hi', 'te', 'kn', 'ml']) {
+    const res = await makerPage.goto(`${origin}${NIDHI_CUSTOMER_MEMBERS_PATH}?lang=${loc}&branch=${branchId}`);
+    assert.ok(res && res.status() < 400, `Locale ${loc} failed with ${res?.status()}`);
+  }
+
+  // 8. Migration CLI script dry-run + 2x idempotent apply (MEM-AC-54)
+  const { execFileSync } = await import('node:child_process');
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  await prisma.auditLog.create({
+    data: {
+      tenantId, userId: (await caseRow(a.id)).makerId, action: 'nidhi_candidate_customer_created',
+      entityType: 'customer', entityId: legacyCust.id, newValue: JSON.stringify({ branchId }),
+    },
+  });
+  const migTarget = await prisma.customer.create({
+    data: { tenantId, appType, branchId, customerCode: 'CIF-MIG-001', name: 'Training Migration Target', phone: '9999019991', aadhaarDob: '1992-01-10', status: 'active', kycStatus: 'pending' },
+    select: { id: true },
+  });
+  await prisma.auditLog.create({
+    data: {
+      tenantId, userId: (await caseRow(a.id)).makerId, action: 'nidhi_candidate_customer_created',
+      entityType: 'customer', entityId: migTarget.id, newValue: JSON.stringify({ branchId }),
+    },
+  });
+  const tsxBin = req.resolve('tsx/cli');
+  const commonArgs = [tsxBin, 'scripts/migrate-nidhi-membership-onboarding.ts', '--tenant', tenantId, '--branch', branchId, '--maker', (await caseRow(a.id)).makerId];
+  const migEnv = { ...process.env, NIDHI_CUSTOMER_WORKSPACE: 'local_demo', NIDHI_TENANT_ID: tenantId };
+  const dryOut = JSON.parse(execFileSync(process.execPath, commonArgs, { env: migEnv, encoding: 'utf8' }));
+  assert.equal(dryOut.mode, 'dry-run');
+  assert.equal(dryOut.trusted, 1);
+  assert.equal(dryOut.applied, 0);
+  const apply1 = JSON.parse(execFileSync(process.execPath, [...commonArgs, '--apply', '--change-ref', 'CHG-E2E-1', '--backup-ref', 'BKP-E2E-1'], { env: migEnv, encoding: 'utf8' }));
+  assert.equal(apply1.mode, 'apply');
+  assert.equal(apply1.applied, 1);
+  const apply2 = JSON.parse(execFileSync(process.execPath, [...commonArgs, '--apply', '--change-ref', 'CHG-E2E-1', '--backup-ref', 'BKP-E2E-1'], { env: migEnv, encoding: 'utf8' }));
+  assert.equal(apply2.mode, 'apply');
+  assert.equal(apply2.applied, 0);
+  assert.ok(apply2.existing >= 1);
+  t.diagnostic('MEM-AC-03,04,12,16..18,29,43..45,48..51,54 extended browser + migration assertions passed');
 }

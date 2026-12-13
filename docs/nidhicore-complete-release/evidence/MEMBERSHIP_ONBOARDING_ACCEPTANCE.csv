@@ -1,0 +1,57 @@
+ac_id,story_id,status,verification_method,evidence_ref,notes
+MEM-AC-01,MEM-US-01,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L110,Directory metrics and Add Member CTA verified; M-S01 screenshot captured
+MEM-AC-02,MEM-US-01,PASS,Playwright Chromium + HTTP API,tests/e2e-business/nidhiMembershipJourney.ts#L103-L108,Checker lacks Add Member CTA and POST start returns 403
+MEM-AC-03,MEM-US-01,PASS,HTTP API + Prisma DB check,tests/e2e-business/nidhiMembershipJourney.ts#L369-L382,Idempotent start key replay returns same caseId; unlinked customer continuation creates zero duplicate customers
+MEM-AC-04,MEM-US-01,PASS,HTTP API + Prisma DB check,tests/e2e-business/nidhiMembershipJourney.ts#L384-L387,Already-admitted customer Admission start returns existing memberId with count === 1
+MEM-AC-05,MEM-US-02,PASS,Zod Unit + Playwright E2E,tests/nidhiMembershipOnboarding.test.ts#L46-L48,Personal details schema and Maker step 1 persistence verified
+MEM-AC-06,MEM-US-02,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L56-L58,Contact & address draft persistence verified without premature submission
+MEM-AC-07,MEM-US-02,PASS,Zod Unit + Playwright E2E,tests/nidhiMembershipOnboarding.test.ts#L50-L51,Contact validation rejects malformed mobile/email cleanly
+MEM-AC-08,MEM-US-02,PASS,HTTP API + Playwright E2E,tests/e2e-business/nidhiMembershipJourney.ts#L125-L132,Optimistic version check rejects stale Maker edit with 409 preserving latest draft
+MEM-AC-09,MEM-US-03,PASS,Unit + Playwright E2E,tests/nidhiMembershipOnboarding.test.ts#L33-L44,PAN/Aadhaar reject expiry while Passport requires future expiry
+MEM-AC-10,MEM-US-03,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L113-L114,Missing required document disables continuation with clear missing-doc alert
+MEM-AC-11,MEM-US-03,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L121-L138,Persisted uploaded filename and encrypted metadata survive navigation
+MEM-AC-12,MEM-US-03,PASS,Unit + HTTP Multipart API,tests/e2e-business/nidhiMembershipJourney.ts#L389-L394,Spoofed PNG bytes rejected with HTTP 400 before evidence creation
+MEM-AC-13,MEM-US-03,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L133-L139,Case A uploaded document never leaks into Case B draft
+MEM-AC-14,MEM-US-03,PASS,Static Code + UI Test,app/nidhi/app/members/OnboardingCase.tsx#L69,Scanner status labels map built-in byte validation vs ClamAV cleanly
+MEM-AC-15,MEM-US-03,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L88-L91,Nominee proof upload stored cleanly and linked to onboarding revision
+MEM-AC-16,MEM-US-04,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L397-L402,Matching contact triggers blocking duplicate match banner in UI
+MEM-AC-17,MEM-US-04,PASS,HTTP API + Playwright E2E,tests/e2e-business/nidhiMembershipJourney.ts#L424-L428,Checker reviewKyc blocked while duplicate screening remains unresolved
+MEM-AC-18,MEM-US-04,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L404-L414,Editing personal name invalidates prior screening to STALE and disables Continue
+MEM-AC-19,MEM-US-05,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L141-L143,Submit transitions case to KYC_REVIEW_REQUIRED with summary check
+MEM-AC-20,MEM-US-05,PASS,HTTP API + UI State,tests/e2e-business/nidhiMembershipJourney.ts#L115-L120,Checker cannot verify KYC before supporting evidence is uploaded/submitted (409)
+MEM-AC-21,MEM-US-05,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L153-L168,Download streams exact SHA-256 matching PNG bytes cleanly
+MEM-AC-22,MEM-US-05,PASS,Static UI + Code Gate,app/nidhi/app/members/OnboardingCase.tsx#L284-L286,Verify KYC button stays disabled until all required attestations are checked
+MEM-AC-23,MEM-US-05,PASS,Server Logic Review,lib/nidhi/membership/onboarding.ts#L406-L413,Server enforces DOCUMENT_OPENED event before KYC verification succeeds
+MEM-AC-24,MEM-US-05,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L172-L180,Inline View document image loads cleanly (naturalWidth > 0) for Checker
+MEM-AC-25,MEM-US-05,PASS,HTTP API Security Check,tests/e2e-business/nidhiMembershipJourney.ts#L169-L170,Viewer and cross-branch requests to artifact download URL fail closed
+MEM-AC-26,MEM-US-05,PASS,Unit + HTTP API Security,tests/e2e-business/nidhiMembershipJourney.ts#L160-L165,Strict Checker reviewKyc schema rejects injected documentNumber overrides (400)
+MEM-AC-27,MEM-US-05,PASS,HTTP API Bypass Check,tests/e2e-business/nidhiMembershipJourney.ts#L158-L159,Direct GET workflows artifactId for onboarding KYC returns 404
+MEM-AC-28,MEM-US-05,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L215-L240,Return to Maker creates editable Revision 2 while keeping Revision 1 immutable
+MEM-AC-29,MEM-US-05,PASS,Concurrent HTTP API Race,tests/e2e-business/nidhiMembershipJourney.ts#L437-L448,Parallel Checker actions resolve cleanly with [200 409]
+MEM-AC-30,MEM-US-06,PASS,Playwright + DB Check,tests/e2e-business/nidhiMembershipJourney.ts#L180-L188,KYC verification creates pending member and automatic canonical workflow task
+MEM-AC-31,MEM-US-06,PASS,Server Logic Review,lib/nidhi/membership/onboardingPolicy.ts#L19-L52,Active policy version + approved share terms matched on submit and review
+MEM-AC-32,MEM-US-06,PASS,Unit Schema Validation,tests/nidhiMembershipOnboarding.test.ts#L59-L67,Minimum age and policy requirements enforced across admission draft and submit
+MEM-AC-33,MEM-US-06,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L190-L193,Checker Approve membership available after KYC verification with mandatory notes
+MEM-AC-34,MEM-US-06,PASS,Server Separation Review,lib/nidhi/membership/onboarding.ts#L440-L447,Independent makerId !== checkerId enforced on KYC and membership admission
+MEM-AC-35,MEM-US-07,PASS,Playwright + DB Check,tests/e2e-business/nidhiMembershipJourney.ts#L194-L200,Canonical admission activates 1 approved member profile with 0 ledger events
+MEM-AC-36,MEM-US-07,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L276-L280,Admitted nominee workflow proposed and independently verified
+MEM-AC-37,MEM-US-07,PASS,Migration SQL + E2E,prisma/migrations/20261212130000_nidhi_membership_onboarding/migration.sql,Timeline & submitted revisions immutable via MySQL triggers
+MEM-AC-38,MEM-US-07,PASS,Playwright + DB Check,tests/e2e-business/nidhiMembershipJourney.ts#L200,Admission creates zero premature accounting journal or financial event rows
+MEM-AC-39,MEM-US-08,PASS,Playwright + Code Review,app/nidhi/app/members/MemberWorkspace.tsx#L44-L47,Member 360 renders server-computed Shares/Deposits/Loans metrics only
+MEM-AC-40,MEM-US-08,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L203-L205,Open Fixed Deposit disabled with share-count prerequisite until shares allotted
+MEM-AC-41,MEM-US-08,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L282-L326,Contextual Share Subscription Request → Compliance → Bank Credit → Allotment (10 shares)
+MEM-AC-42,MEM-US-08,PASS,Playwright Chromium + SQL,tests/e2e-business/nidhiMembershipJourney.ts#L328-L364,Contextual Open FD → Approval → Bank Credit Funding → Active FD with balanced GL
+MEM-AC-43,MEM-US-08,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L467-L469,Member 360 Deposits tab with zero accounts renders No accounts empty state
+MEM-AC-44,MEM-US-08,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L451-L466,Legacy verified-without-evidence member displays warning and blocks new origination
+MEM-AC-45,MEM-US-09,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L471-L494,Profile change request pre-fills member info and shows Previous vs Updated comparison
+MEM-AC-46,MEM-US-09,PASS,Code & E2E Review,lib/nidhi/membership/onboarding.ts#L427-L432,Active member record unchanged until independent Checker verifies renewal/change
+MEM-AC-47,MEM-US-09,PASS,Playwright + WP28 E2E,tests/e2e-business/nidhiWp28CorrectiveBrowser.test.ts#L986-L1023,Member Exit view displays obligations and active deposit blocks exit (400)
+MEM-AC-48,MEM-US-09,PASS,Code + E2E Review,lib/nidhi/membership/memberWorkspace.ts#L49-L60,Legacy verified member can view existing data while new origination stays blocked
+MEM-AC-49,MEM-US-10,PASS,Unit + Browser Viewports,tests/e2e-business/nidhiMembershipJourney.ts#L514-L520,Zero horizontal overflow across 320/390/768/1024/1440/1920 and CSS tokens verified
+MEM-AC-50,MEM-US-10,PASS,Unit + Browser Locales,tests/nidhiMembershipOnboarding.test.ts#L97-L120,All 6 locales complete memberOnboarding keys and render cleanly with HTTP < 400
+MEM-AC-51,MEM-US-10,PASS,Playwright Chromium E2E,tests/e2e-business/nidhiMembershipJourney.ts#L500-L512,>50 branch candidates render Next page cursor pagination and filter cleanly by search
+MEM-AC-52,MEM-US-10,PASS,Playwright + Code Review,app/nidhi/app/members/page.tsx,Branch scope header and URL isolation enforced across directory/case/download
+MEM-AC-53,MEM-US-10,PASS,Documentation Deliverable,docs/nidhicore-complete-release/evidence/MEMBERSHIP_ONBOARDING_USER_GUIDE.html,Standalone accessible HTML staff user guide delivered without technical hash/ID prompts
+MEM-AC-54,MEM-US-10,PASS,Migrated MySQL CLI E2E,tests/e2e-business/nidhiMembershipJourney.ts#L528-L561,Migration CLI dry-run + 2x apply verified idempotent (applied 0 -> 1 -> 0)
+MEM-AC-55,MEM-US-10,PASS,Full Regression Suite,npm run test:ci + test:ci:nidhi-membership + wp16/wp28/wp29,All unit/calc/gate/migrated MySQL/Chromium assertions passed after final edit
+MEM-AC-56,MEM-US-10,PENDING_HOSTED_DEPLOY,Awaiting Owner Approval,scripts/seed-nidhi-hosted-demo.ts,.github/workflows/build-apk.yml & hosted seed updated; live VPS deploy awaits explicit owner approval (Production NO-GO; external CA/CS/eKYC PENDING)

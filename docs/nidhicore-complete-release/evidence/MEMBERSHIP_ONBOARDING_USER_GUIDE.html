@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NidhiCore Finance — Guided Membership Onboarding &amp; KYC Staff Guide</title>
+  <style>
+    :root {
+      --primary: #291c68;
+      --primary-dark: #1d144a;
+      --primary-light: #e7e4f8;
+      --primary-tint: #f4f2fc;
+      --primary-border: #cfc8ee;
+      --surface: #ffffff;
+      --bg: #f7f6fb;
+      --text: #1f1933;
+      --text-secondary: #595270;
+      --border: #e1deec;
+      --success: #166534;
+      --success-bg: #ecfdf5;
+      --warning: #92400e;
+      --warning-bg: #fffbeb;
+      --danger: #991b1b;
+      --danger-bg: #fef2f2;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 2px 8px rgba(41, 28, 104, 0.06);
+      --shadow-md: 0 8px 24px rgba(41, 28, 104, 0.09);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 20px 56px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 100%);
+      color: #ffffff;
+      border-radius: var(--radius-md);
+      padding: 28px 32px;
+      box-shadow: var(--shadow-md);
+      margin-bottom: 24px;
+    }
+    .hero-badge {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.5rem, 2.8vw, 2.15rem);
+      line-height: 1.2;
+    }
+    .hero p {
+      margin: 0;
+      max-width: 72ch;
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    .notice {
+      background: var(--warning-bg);
+      border: 1px solid #fcd34d;
+      color: var(--warning);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+      margin-bottom: 24px;
+    }
+    .notice strong { display: block; margin-bottom: 4px; }
+
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .toc a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+    .toc a:hover, .toc a:focus-visible {
+      background: var(--primary-tint);
+      border-color: var(--primary-border);
+      outline: none;
+    }
+
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      padding: 24px 28px;
+      margin-bottom: 24px;
+    }
+    .section h2 {
+      margin: 0 0 6px;
+      color: var(--primary-dark);
+      font-size: 1.35rem;
+    }
+    .section-subtitle {
+      margin: 0 0 18px;
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .step-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px 18px;
+    }
+    .step-num {
+      display: inline-block;
+      background: var(--primary-light);
+      color: var(--primary-dark);
+      font-weight: 700;
+      font-size: 0.8rem;
+      border-radius: 999px;
+      padding: 2px 10px;
+      margin-bottom: 8px;
+    }
+    .step-card h3 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+      color: var(--text);
+    }
+    .step-card p {
+      margin: 0;
+      font-size: 0.93rem;
+      color: var(--text-secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 0.94rem;
+    }
+    th, td {
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--primary-tint);
+      color: var(--primary-dark);
+      font-weight: 700;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .badge-ok { background: var(--success-bg); color: var(--success); border-color: #86efac; }
+    .badge-warn { background: var(--warning-bg); color: var(--warning); border-color: #fcd34d; }
+    .badge-block { background: var(--danger-bg); color: var(--danger); border-color: #fca5a5; }
+
+    ul.checklist {
+      padding-left: 20px;
+      margin: 10px 0 0;
+    }
+    ul.checklist li { margin-bottom: 8px; }
+
+    footer {
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 0.88rem;
+      margin-top: 32px;
+    }
+
+    @media (max-width: 600px) {
+      .hero { padding: 22px 18px; }
+      .section { padding: 18px 16px; }
+      table { display: block; overflow-x: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <span class="hero-badge">NidhiCore Finance · Training &amp; Synthetic Sandbox Guide</span>
+      <h1>Guided Membership Onboarding, KYC Review &amp; Member 360</h1>
+      <p>
+        Step-by-step plain-language operational guide for branch Makers, independent Checkers,
+        and Read-Only Viewers. Ordinary staff complete every step visually on screen without
+        entering policy hashes, decision IDs, or internal rule codes.
+      </p>
+    </header>
+
+    <div class="notice" role="note">
+      <strong>Synthetic Sandbox &amp; Training Notice (Production Execution Disabled)</strong>
+      Use only approved named sandbox accounts and fictional applicant data/documents in
+      <code>DEPLOYMENT_EDITION=NIDHI_CORE</code>. Manual document review records visual staff
+      inspection of uploaded files and does not claim live external UIDAI Aadhaar or NSDL PAN
+      verification. Live financial execution remains disabled for production.
+    </div>
+
+    <nav class="toc" aria-label="Guide sections">
+      <a href="#roles">1. Role Permissions</a>
+      <a href="#maker-flow">2. Maker Onboarding Wizard (M-S01–M-S08)</a>
+      <a href="#checker-flow">3. Independent Checker Review (M-S09–M-S11)</a>
+      <a href="#member-360">4. Member 360 &amp; Services (M-S12)</a>
+      <a href="#renewals">5. Renewals, Changes &amp; Legacy Records (M-S13–M-S14)</a>
+      <a href="#statuses">6. Status &amp; Troubleshooting Reference</a>
+    </nav>
+
+    <section id="roles" class="section">
+      <h2>1. Role Separation &amp; Access Rules</h2>
+      <p class="section-subtitle">
+        Every onboarding case enforces independent Maker-Checker segregation inside your authorized branch.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>What You Can Do</th>
+            <th>What Is Blocked Automatically</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Maker</strong></td>
+            <td>Start new admissions (<code>Add Member</code>), continue unlinked customers, save multi-step drafts, upload ID/address/nominee files, run duplicate checks, submit for review, and start KYC renewal/profile change cases.</td>
+            <td>Cannot review duplicates, verify KYC documents, approve membership admissions, or download Checker-only review actions on another Maker's active draft.</td>
+          </tr>
+          <tr>
+            <td><strong>Checker</strong></td>
+            <td>Inspect submitted queues (<code>Review Applications</code>), review potential duplicate matches, preview &amp; verify uploaded evidence images/PDFs, return or reject incomplete cases, and approve membership admission.</td>
+            <td>Cannot self-approve any case you created as Maker, alter submitted applicant numbers during review, or verify KYC without opening and attesting every required document.</td>
+          </tr>
+          <tr>
+            <td><strong>Viewer</strong></td>
+            <td>View admitted members directory and read-only Member 360 accounts.</td>
+            <td>Cannot start drafts, view unmasked personal contact info or download private KYC files (returns 403/404), or approve any action.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="maker-flow" class="section">
+      <h2>2. Maker Journey: Guided Onboarding Wizard (M-S01 – M-S08)</h2>
+      <p class="section-subtitle">
+        Open <strong>Members &amp; KYC</strong> from the left navigation to launch and save resumable drafts safely.
+      </p>
+      <div class="grid-2">
+        <article class="step-card">
+          <span class="step-num">M-S01 · M-S02</span>
+          <h3>Start or Find Existing Customer</h3>
+          <p>
+            Click <strong>Add Member</strong>. Choose <strong>Start new application</strong> for a fresh applicant,
+            or search existing branch customers and click <strong>Continue application</strong> so no duplicate customer
+            profile is created.
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">M-S03</span>
+          <h3>Step 1: Personal Details</h3>
+          <p>
+            Enter full legal name, date of birth, and applicant type (Individual). Click <strong>Save draft</strong> to pause anytime,
+            or <strong>Save and continue</strong> to proceed.
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">M-S04</span>
+          <h3>Step 2: Contact &amp; Address</h3>
+          <p>
+            Enter mobile number, optional email, and residential/correspondence address fields per your branch's active KYC policy.
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">M-S05</span>
+          <h3>Step 3: Identity &amp; Document Upload</h3>
+          <p>
+            Select document type (PAN, Passport with expiry date, Masked Aadhaar last 4 digits, etc.), enter its reference,
+            choose a PNG/JPEG/PDF file, and click <strong>Upload file</strong>. Real byte validation runs automatically on the server.
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">M-S06</span>
+          <h3>Step 4: Duplicate Screening</h3>
+          <p>
+            The system automatically screens matching names, phone numbers, dates of birth, PAN, and Aadhaar within branch scope.
+            If you edit personal or ID details later, re-run <strong>Check for duplicates</strong> before continuing.
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">M-S07 · M-S08</span>
+          <h3>Step 5 &amp; 6: Terms, Nominee &amp; Submit</h3>
+          <p>
+            Acknowledge active membership terms, record nominee details + nominee proof (or deferral reason if permitted),
+            inspect the summary on <strong>Review and submit</strong>, and click <strong>Submit for Compliance Review</strong>.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section id="checker-flow" class="section">
+      <h2>3. Checker Journey: Independent Review &amp; Admission (M-S09 – M-S11)</h2>
+      <p class="section-subtitle">
+        Open <strong>Members &amp; KYC &rarr; Review Applications</strong> (or select the item in Approvals). Your account must differ from the Maker.
+      </p>
+      <ul class="checklist">
+        <li>
+          <strong>Resolve Potential Duplicates (M-S09):</strong> If a submitted application shows <em>Possible duplicate needs independent review</em>,
+          inspect masked candidate details and reasons (<em>Similar name</em>, <em>Matching contact</em>, <em>Matching identity details</em>),
+          enter mandatory review notes (minimum 8 characters), and choose <strong>Record distinct person</strong> or <strong>Reject duplicate</strong>.
+          KYC verification remains blocked until all matches are cleared.
+        </li>
+        <li>
+          <strong>Manual Document Review (M-S10):</strong> Open each uploaded document using <strong>View document</strong> (inline image/PDF preview) or <strong>Download</strong>.
+          The server logs that you opened each artifact before allowing verification. Tick every required attestation checkbox
+          (<em>Name and date of birth match the evidence</em>, <em>Document type and reference match</em>, plus validity/address checks when applicable),
+          add remarks, and click <strong>Verify KYC</strong>.
+        </li>
+        <li>
+          <strong>Return or Reject Incomplete Applications:</strong> If a field or file is unclear or mismatched, tick at least one section under
+          <strong>Select what needs correction</strong>, write clear instructions in <strong>Notes</strong>, and click <strong>Return to Maker</strong> or <strong>Reject</strong>.
+          Returning preserves Revision 1 read-only and lets the Maker click <strong>Correct application</strong> to edit Revision 2.
+        </li>
+        <li>
+          <strong>Membership Admission (M-S11):</strong> Once KYC is verified, the case transitions to <em>Awaiting membership review</em>.
+          Review the full summary, nominee proof, and active policy checks, enter notes, and click <strong>Approve membership</strong>.
+          Admitting the member allocates a canonical membership number without posting any journal/ledger entries.
+        </li>
+      </ul>
+    </section>
+
+    <section id="member-360" class="section">
+      <h2>4. Member 360 Workspace &amp; Services (M-S12)</h2>
+      <p class="section-subtitle">
+        Click any admitted member in the directory or click <strong>Member 360</strong> right after admission.
+      </p>
+      <p>
+        Member 360 displays live server-computed holdings (<strong>Shares held</strong>, <strong>Deposits</strong>, <strong>Loans</strong>),
+        contact/document/nominee tabs, downloadable account statements, collections history, and full application timeline.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Contextual Action</th>
+            <th>Eligibility Prerequisite Enforced</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Share Subscription Request</strong></td>
+            <td>Requires active approved membership and current verified onboarding KYC evidence.</td>
+          </tr>
+          <tr>
+            <td><strong>Open Fixed Deposit (FD) / Recurring Deposit (RD)</strong></td>
+            <td>Remains disabled with an explicit helper label until minimum qualifying shares (e.g., 10 shares for FD) are allotted and funded.</td>
+          </tr>
+          <tr>
+            <td><strong>Apply for a Loan</strong></td>
+            <td>Requires active approved membership, current KYC, and branch lending policy readiness.</td>
+          </tr>
+          <tr>
+            <td><strong>Member Exit</strong></td>
+            <td>Blocked cleanly while active deposits, active loans, or un-released liens remain on the member profile.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="renewals" class="section">
+      <h2>5. KYC Renewals, Profile Changes &amp; Legacy Records (M-S13 – M-S14)</h2>
+      <p class="section-subtitle">
+        Existing member updates never overwrite approved identity records until independently verified.
+      </p>
+      <ul class="checklist">
+        <li>
+          <strong>Request Profile Change / KYC Renewal:</strong> On Member 360 &rarr; <em>Contact and address</em> or <em>Identity and documents</em>,
+          Maker clicks <strong>Request profile change</strong> or <strong>Request KYC renewal</strong>. The wizard pre-fills current details,
+          collects fresh evidence, and presents Checkers with a side-by-side <strong>Previous</strong> vs <strong>Review and submit</strong> comparison before saving changes.
+        </li>
+        <li>
+          <strong>Legacy Verified Records Without Uploaded Evidence:</strong> Historical members verified before guided onboarding show an amber banner
+          (<span class="badge badge-warn">Earlier verification recorded. Supporting evidence needs review.</span>). Existing account reads,
+          collections, and maturity servicing stay open while new account origination buttons stay disabled until a KYC renewal case with encrypted proof is approved.
+        </li>
+      </ul>
+    </section>
+
+    <section id="statuses" class="section">
+      <h2>6. Status Badges &amp; Common Messages</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Status / Notice</th>
+            <th>Badge</th>
+            <th>Meaning &amp; Next Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Draft / Returned</td>
+            <td><span class="badge badge-warn">Action Needed</span></td>
+            <td>Maker can edit or click <strong>Correct application</strong> to create the next editable draft version.</td>
+          </tr>
+          <tr>
+            <td>This application changed</td>
+            <td><span class="badge badge-warn">Refresh / Re-screen</span></td>
+            <td>Shown when another tab updated the record (stale version conflict) or when identity fields changed after duplicate screening; refresh or click <strong>Check for duplicates</strong>.</td>
+          </tr>
+          <tr>
+            <td>Awaiting KYC / Membership Review</td>
+            <td><span class="badge badge-ok">Submitted</span></td>
+            <td>Submitted snapshot is frozen and immutable; awaits an independent Checker.</td>
+          </tr>
+          <tr>
+            <td>Membership active</td>
+            <td><span class="badge badge-ok">Admitted</span></td>
+            <td>Member approved; ready for Share Subscription and Member 360 services.</td>
+          </tr>
+          <tr>
+            <td>Check file format / Missing document</td>
+            <td><span class="badge badge-block">Upload Blocked</span></td>
+            <td>File must match PNG, JPEG, or PDF signature bytes and required ID/expiry rules (Passport requires future expiry date; PAN/Aadhaar reject expiry dates).</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      NidhiCore Finance Sandbox Documentation · Guided Membership Onboarding &amp; KYC Review (WP18 / WP28 / WP29 Compliant)
+    </footer>
+  </div>
+</body>
+</html>

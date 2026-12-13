@@ -57,7 +57,7 @@ const SCREENSHOT_DIR = process.env.NIDHI_WP28_SCREENSHOT_DIR || join(
   'nidhicore-complete-release',
   'evidence',
   'screenshots',
-  'wp28-corrective',
+  process.env.NIDHI_ONBOARDING_E2E === '1' ? 'membership-onboarding' : 'wp28-corrective',
 );
 
 const TINYPNG = Buffer.from(

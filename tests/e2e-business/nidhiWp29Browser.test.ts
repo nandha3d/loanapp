@@ -504,7 +504,9 @@ test('WP29 Statutory Regulatory Engine & S29-01..S29-07 Chromium E2E Suite', asy
 
     // 6. S29-06 Transaction Clause Inspection Drawer (Decision Detail & Snapshots + Legacy non-fabrication)
     await page.getByRole('tab', { name: new RegExp(copy.policyReview, 'i') }).click();
-    await page.locator('tr', { hasText: 'WP29-MEM-001' }).first().getByRole('button', { name: copy.policyInspectBtn }).click();
+    const decisionSection = page.locator('section[aria-labelledby="customer-policy-decisions-title"]');
+    await decisionSection.getByPlaceholder(copy.decisionSearchPlaceholder).fill('WP29-MEM-001');
+    await decisionSection.locator('tbody tr').first().getByRole('button', { name: copy.policyInspectBtn }).click();
     await page.getByRole('button', { name: copy.wp29InspectClausesBtn }).first().click();
     const clauseDrawer = page.getByRole('dialog', { name: copy.wp29ClauseDrawerTitle });
     await clauseDrawer.waitFor();
@@ -514,7 +516,8 @@ test('WP29 Statutory Regulatory Engine & S29-01..S29-07 Chromium E2E Suite', asy
     await page.getByRole('button', { name: copy.customerCloseBtn }).click();
 
     // Verify pre-WP29 legacy decision renders UNKNOWN_HISTORICAL / Historical Evidence Unavailable, never fabricated PASS
-    await page.locator('tr', { hasText: 'LEGACY-SUBJ-001' }).first().getByRole('button', { name: copy.policyInspectBtn }).click();
+    await decisionSection.getByPlaceholder(copy.decisionSearchPlaceholder).fill('LEGACY-SUBJ-001');
+    await decisionSection.locator('tbody tr').first().getByRole('button', { name: copy.policyInspectBtn }).click();
     await page.getByText(copy.wp29UnknownHistoricalLabel).first().waitFor();
     await page.getByRole('button', { name: copy.customerCloseBtn }).click();
 
