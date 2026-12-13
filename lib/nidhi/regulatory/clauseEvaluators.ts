@@ -101,6 +101,11 @@ export type WP29EvaluationFacts = {
     cumulativeTransferredShares: number | null;
     proposedTransferShares: number | null;
     requiredMinimumShares: number | null;
+    companyMinimumAge?: number | null;
+    minimumAdmissionShares?: number | null;
+    minimumFdShares?: number | null;
+    minimumRdShares?: number | null;
+    minimumSavingsShares?: number | null;
     hasActiveObligations: boolean;
     hasPriorLoanDefault: boolean;
     existingMemberLoanExposure: string | null;
@@ -392,8 +397,9 @@ export function evaluateSingleClause(
       if (subject.applicantType === 'minor' && !['openDeposit', 'acceptDeposit'].includes(facts.command)) {
         return fail(res, 'Minor prohibited from membership or borrowing', 'Adult individual age >= 18', `applicantType=minor; command=${facts.command}`);
       }
-      if (subject.ageYears != null && subject.ageYears < 18 && subject.applicantType !== 'minor') {
-        return fail(res, `Applicant age ${subject.ageYears} < 18`, 'Minimum age 18 years', `ageYears=${subject.ageYears}`);
+      const effectiveMinAge = Math.max(18, subject.companyMinimumAge ?? 18);
+      if (subject.ageYears != null && subject.ageYears < effectiveMinAge && subject.applicantType !== 'minor') {
+        return fail(res, `Applicant age ${subject.ageYears} < ${effectiveMinAge}`, `Minimum age ${effectiveMinAge} years`, `ageYears=${subject.ageYears}`, 'ageError');
       }
       if (subject.kycStatus !== 'verified') {
         return fail(res, `KYC status: ${subject.kycStatus ?? 'pending'}`, 'Independently verified KYC proof', `kycStatus=${subject.kycStatus}`, 'wp28CheckKycRequired', 'MISSING_EVIDENCE');
@@ -432,8 +438,35 @@ export function evaluateSingleClause(
       if (subject.issueChargeAmount != null && parsePaise(subject.issueChargeAmount) > BigInt(0)) {
         return fail(res, `Prohibited share issue fee ₹${subject.issueChargeAmount}`, '₹0.00 issue charge (Rule 7(2))', `issueCharge=${subject.issueChargeAmount}`);
       }
-      if (facts.command === 'approveShareTerms' || facts.command === 'allotShares') {
+      if (facts.command === 'approveShareTerms') {
+        if (subject.companyMinimumAge != null && subject.companyMinimumAge < 18) {
+          return fail(res, `Minimum age ${subject.companyMinimumAge} < 18`, 'Minimum age >= 18 years (Rule 8)', `minimumAge=${subject.companyMinimumAge}`);
+        }
+        if (subject.minimumFdShares != null && subject.minimumFdShares < 10) {
+          return fail(res, `Minimum FD shares ${subject.minimumFdShares} < 10`, 'Minimum FD shares >= 10 (Rule 7(3))', `minimumFdShares=${subject.minimumFdShares}`);
+        }
+        if (subject.minimumRdShares != null && subject.minimumRdShares < 1) {
+          return fail(res, `Minimum RD shares ${subject.minimumRdShares} < 1`, 'Minimum RD shares >= 1 (Rule 7(3))', `minimumRdShares=${subject.minimumRdShares}`);
+        }
+        if (subject.minimumSavingsShares != null && subject.minimumSavingsShares < 1) {
+          return fail(res, `Minimum Savings shares ${subject.minimumSavingsShares} < 1`, 'Minimum Savings shares >= 1 (Rule 7(3))', `minimumSavingsShares=${subject.minimumSavingsShares}`);
+        }
+        if (subject.minimumAdmissionShares != null && subject.minimumAdmissionShares < 0) {
+          return fail(res, `Minimum admission shares ${subject.minimumAdmissionShares} < 0`, 'Minimum admission shares >= 0', `minimumAdmissionShares=${subject.minimumAdmissionShares}`);
+        }
+        return { ...res, expected: 'Fully paid equity shares >= ₹10, zero issue fee, Rule 7(3) & Rule 8 compliant', observed: `Nominal ₹${subject.shareNominalValue ?? '10.00'}`, formulaTrace: 'Rule 7(1)-(3) & Rule 8 verified' };
+      }
+      if (facts.command === 'allotShares') {
         return { ...res, expected: 'Fully paid equity shares >= ₹10, zero issue fee', observed: `Nominal ₹${subject.shareNominalValue ?? '10.00'}`, formulaTrace: 'Rule 7(1)-(2) verified' };
+      }
+      if (facts.command === 'admitMember') {
+        const admMin = subject.requiredMinimumShares ?? 0;
+        if (admMin === 0) {
+          return { ...res, unit: 'shares', expected: '>= 0 admission shares (none required)', observed: `${subject.paidShareCount ?? 0} shares`, formulaTrace: 'minimumAdmissionShares=0' };
+        }
+        if (facts.stage !== 'EXECUTE') {
+          return { ...res, unit: 'shares', expected: `>= ${admMin} admission shares required before activation`, observed: `Pre-activation check (${subject.paidShareCount ?? 0} held)`, formulaTrace: `stage=${facts.stage}; required=${admMin}` };
+        }
       }
       const reqShares = subject.requiredMinimumShares ?? (subject.depositKind === 'RD' || subject.depositKind === 'SAVINGS' ? 1 : 10);
       if (subject.paidShareCount == null) {

@@ -11,11 +11,17 @@ import { evaluateStatutoryComplianceInTx, persistEvaluationSnapshotInTx } from '
 import { canonicalJsonHash, reviewWorkflowRequest, submitWorkflowRequest } from '../workflowOrchestrator';
 import { findMemberDuplicateCandidates, type DuplicateMatchCandidate } from './duplicateMatch';
 import { proposeNidhiNomineesWithProof } from './nominees';
-import { approveNidhiMembershipInTx, submitNidhiMembership } from './members';
+import { approveNidhiMembershipInTx, nidhiMemberShareCount, submitNidhiMembership } from './members';
+import { requestNidhiShares, shareSubscriptionReference } from './shares';
 import {
   onboardingDraft, reviewStages, terminalStages, type OnboardingCommand, type OnboardingDraft, type OnboardingUpload,
 } from './onboardingContract';
-import { documentBytes, loadOnboardingPolicy, onboardingEnabled, validateOnboardingDocument, type OnboardingPolicy } from './onboardingPolicy';
+import {
+  buildMemberLifecycle, buildMembershipEligibilitySummary, calculateApplicantAgeOn, documentBytes,
+  loadOnboardingPolicy, onboardingEnabled, resolveStageResponsibleRole, validateOnboardingDocument,
+  type MemberLifecycleSnapshot, type OnboardingPolicy,
+} from './onboardingPolicy';
+export type { MemberLifecycleSnapshot };
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -46,24 +52,30 @@ function checkContact(data: OnboardingDraft, policy: OnboardingPolicy | null) {
     (!policy?.requireAddress || (c.address && c.city && c.region && c.postalCode)));
 }
 
-function ageOn(date: string, today: string) {
-  return Number(today.slice(0, 4)) - Number(date.slice(0, 4)) - Number(today.slice(5) < date.slice(5));
+function isNominationValid(data: OnboardingDraft, policy: OnboardingPolicy) {
+  const nominees = data.membership?.nominees ?? [];
+  if (!nominees.length) return true;
+  const today = formatBusinessDate(new Date());
+  return !(!policy.nomineeAdultAge || data.membership?.nominationDeclinedReason ||
+      nominees.some((row) => row.birthDate > today || !new Prisma.Decimal(row.sharePct).gt(0) ||
+        !!row.guardian !== (calculateApplicantAgeOn(row.birthDate, today) < policy.nomineeAdultAge!)) ||
+      !nominees.reduce((sum, row) => sum.plus(row.sharePct), new Prisma.Decimal(0)).eq(100));
 }
 
 function checkMembership(data: OnboardingDraft, policy: OnboardingPolicy | null, kind: string) {
-  return kind !== 'ADMISSION' || !!(policy && data.membership?.acknowledgedTermsId === policy.termsId &&
+  if (kind !== 'ADMISSION') return true;
+  if (!policy) return false;
+  const today = formatBusinessDate(new Date());
+  if (!data.personal?.birthDate || data.personal.birthDate > today) return false;
+  if (calculateApplicantAgeOn(data.personal.birthDate, today) < policy.minimumAge) return false;
+  if (!isNominationValid(data, policy)) return false;
+  return !!(data.membership?.acknowledgedTermsId === policy.termsId &&
     (!policy.requireIntroducer || data.membership.introducerId) &&
-    (data.membership.nominees?.length || policy.allowNominationDeferral && data.membership.nominationDeclinedReason));
+    (data.membership.nominees?.length || policy.allowNominationDeferral));
 }
 
 function validateNomination(data: OnboardingDraft, policy: OnboardingPolicy) {
-  const nominees = data.membership?.nominees ?? [];
-  if (!nominees.length) return;
-  const today = formatBusinessDate(new Date());
-  if (!policy.nomineeAdultAge || data.membership?.nominationDeclinedReason ||
-      nominees.some((row) => row.birthDate > today || !new Prisma.Decimal(row.sharePct).gt(0) ||
-        !!row.guardian !== (ageOn(row.birthDate, today) < policy.nomineeAdultAge!)) ||
-      !nominees.reduce((sum, row) => sum.plus(row.sharePct), new Prisma.Decimal(0)).eq(100)) {
+  if (!isNominationValid(data, policy)) {
     throw new Error('NIDHI_ONBOARDING_FIELDS_REQUIRED');
   }
 }
@@ -351,7 +363,7 @@ async function advance(
       if (!application.customerId || !checkIdentity(data) || !checkContact(data, policy) ||
           !checkMembership(data, policy, application.kind)) throw new Error('NIDHI_ONBOARDING_FIELDS_REQUIRED');
       await ensureIntroducer(tx, actor, data);
-      if (application.kind === 'ADMISSION' && ageOn(data.personal!.birthDate, formatBusinessDate(new Date())) < policy.minimumAge) {
+      if (application.kind === 'ADMISSION' && calculateApplicantAgeOn(data.personal!.birthDate, formatBusinessDate(new Date())) < policy.minimumAge) {
         throw new Error('NIDHI_MEMBER_AGE');
       }
       validateNomination(data, policy);
@@ -581,31 +593,55 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
         task.stage !== expectedStage || task.checkerId !== actor.userId || task.revision !== workflow.revision + Number(!alreadyReviewed)) throw conflict();
 
     let stage = expectedStage;
+    let eventAction = 'MEMBERSHIP_' + stage;
+    let eventDetail: Prisma.InputJsonObject = { remarks: input.remarks, memberId: row.memberId, workflowId: task.id };
+
     if (input.outcome === 'admit') {
-      requireMatchingPolicy(current, await loadOnboardingPolicy(tx, scope(actor)));
+      const latestPolicy = await loadOnboardingPolicy(tx, scope(actor));
+      requireMatchingPolicy(current, latestPolicy);
+      if (row.kind === 'ADMISSION' && calculateApplicantAgeOn(draft(current.revision.data).personal!.birthDate, formatBusinessDate(new Date())) < latestPolicy.minimumAge) {
+        throw new Error('NIDHI_MEMBER_AGE');
+      }
       if (!task.policyDecisionId) throw conflict();
-      const evaluation = await evaluateStatutoryComplianceInTx(tx, actor, {
-        command: 'admitMember', targetKind: 'admitMember', stage: 'EXECUTE', subjectRef: row.memberId,
-        targetPayload: { kind: 'admitMember', memberId: row.memberId },
-        evidenceArtifactIds: revision.documents.map((document) => document.evidenceId),
-      });
-      if (evaluation.overallDisposition !== 'ALLOW') throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
-      const member = await approveNidhiMembershipInTx(tx, actor, row.memberId, task.policyDecisionId, row.id);
-      const executed = await tx.nidhiWorkflowRequest.update({
-        where: { ...scope(actor), id: task.id, revision: task.revision, stage: 'AUTHORIZED' },
-        data: { stage: 'EXECUTED', revision: { increment: 1 }, executionStatus: 'POSTED', executedAt: new Date() },
-      });
-      await tx.nidhiWorkflowRevision.create({ data: {
-        ...scope(actor), requestId: task.id, revision: executed.revision, eventType: 'EXECUTED',
-        actorId: actor.userId, actorRole: actor.role, payloadHash: executed.payloadHash,
-        snapshotJson: { memberId: member.id, financialEventId: null },
-      } });
-      await persistEvaluationSnapshotInTx(tx, {
-        actor, evaluation, workflowRequestId: executed.id, policyDecisionId: task.policyDecisionId,
-        payloadHash: executed.payloadHash, stage: 'EXECUTE', subjectRef: member.id,
-        makerId: row.makerId, checkerId: actor.userId,
-      });
-      stage = 'ADMITTED';
+      const existingShares = await nidhiMemberShareCount(tx, actor, row.memberId);
+      const additionalRequired = Math.max(0, latestPolicy.minimumAdmissionShares - existingShares);
+
+      if (additionalRequired > 0) {
+        stage = 'SHARE_SUBSCRIPTION_PENDING';
+        eventAction = 'MEMBERSHIP_APPLICATION_APPROVED';
+        eventDetail = {
+          remarks: input.remarks,
+          memberId: row.memberId,
+          workflowId: task.id,
+          requiredShares: latestPolicy.minimumAdmissionShares,
+          existingShares,
+          additionalRequired,
+        };
+      } else {
+        const evaluation = await evaluateStatutoryComplianceInTx(tx, actor, {
+          command: 'admitMember', targetKind: 'admitMember', stage: 'EXECUTE', subjectRef: row.memberId,
+          targetPayload: { kind: 'admitMember', memberId: row.memberId },
+          evidenceArtifactIds: revision.documents.map((document) => document.evidenceId),
+        });
+        if (evaluation.overallDisposition !== 'ALLOW') throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
+        const member = await approveNidhiMembershipInTx(tx, actor, row.memberId, task.policyDecisionId, row.id);
+        const executed = await tx.nidhiWorkflowRequest.update({
+          where: { ...scope(actor), id: task.id, revision: task.revision, stage: 'AUTHORIZED' },
+          data: { stage: 'EXECUTED', revision: { increment: 1 }, executionStatus: 'POSTED', executedAt: new Date() },
+        });
+        await tx.nidhiWorkflowRevision.create({ data: {
+          ...scope(actor), requestId: task.id, revision: executed.revision, eventType: 'EXECUTED',
+          actorId: actor.userId, actorRole: actor.role, payloadHash: executed.payloadHash,
+          snapshotJson: { memberId: member.id, financialEventId: null },
+        } });
+        await persistEvaluationSnapshotInTx(tx, {
+          actor, evaluation, workflowRequestId: executed.id, policyDecisionId: task.policyDecisionId,
+          payloadHash: executed.payloadHash, stage: 'EXECUTE', subjectRef: member.id,
+          makerId: row.makerId, checkerId: actor.userId,
+        });
+        stage = 'ADMITTED';
+        eventAction = 'MEMBERSHIP_ADMITTED';
+      }
     }
     if (stage === 'REJECTED') {
       await tx.nidhiMemberProfile.updateMany({
@@ -617,10 +653,143 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
       where: { ...scope(actor), id: row.id, version: input.version },
       data: { stage, version: { increment: 1 }, ...(terminalStages.includes(stage) ? { activeCustomerId: null } : {}) },
     });
-    await event(tx, actor, row.id, revision.id, 'MEMBERSHIP_' + stage, {
-      key: input.key, hash, detail: { remarks: input.remarks, memberId: row.memberId, workflowId: task.id },
+    await event(tx, actor, row.id, revision.id, eventAction, {
+      key: input.key, hash, detail: eventDetail,
     });
-    return { caseId: row.id, stage };
+    const refreshedMember = await tx.nidhiMemberProfile.findFirst({
+      where: { ...scope(actor), id: row.memberId },
+      select: { memberNumber: true, membershipStatus: true },
+    });
+    return {
+      caseId: row.id,
+      stage,
+      memberId: row.memberId,
+      memberReference: refreshedMember?.memberNumber ?? null,
+      memberStatus: refreshedMember?.membershipStatus ?? null,
+    };
+  });
+}
+
+async function createAdmissionShareRequest(actor: Actor, input: Extract<Action, { command: 'createAdmissionShareRequest' }>) {
+  const hash = canonicalJsonHash(input);
+  const prep = await runNidhiLedgerTransaction(async (tx) => {
+    await requireAccess(tx, actor, 'make');
+    const current = await load(tx, actor, input.caseId);
+    const { application: row, revision } = current;
+    if (row.makerId !== actor.userId) throw notFound();
+    const replay = await tx.nidhiOnboardingEvent.findFirst({
+      where: { application: scope(actor), caseId: row.id, commandKey: input.key },
+    });
+    if (replay) {
+      if (replay.commandHash !== hash || replay.actorId !== actor.userId) throw conflict();
+      return { replay: true as const, stage: row.stage };
+    }
+    if (row.stage !== 'SHARE_SUBSCRIPTION_PENDING' || row.kind !== 'ADMISSION' || !row.memberId || row.version !== input.version) {
+      throw conflict();
+    }
+    const policy = await loadOnboardingPolicy(tx, scope(actor));
+    requireMatchingPolicy(current, policy);
+    const existingShares = await nidhiMemberShareCount(tx, actor, row.memberId);
+    const additionalRequired = Math.max(0, policy.minimumAdmissionShares - existingShares);
+    if (additionalRequired === 0) {
+      await tx.nidhiOnboardingCase.update({
+        where: { ...scope(actor), id: row.id, version: input.version },
+        data: { stage: 'ACTIVATION_PENDING', version: { increment: 1 } },
+      });
+      await event(tx, actor, row.id, revision.id, 'ADMISSION_SHARES_ALLOTTED', {
+        key: input.key, hash, detail: { existingShares, requiredShares: policy.minimumAdmissionShares },
+      });
+      return { replay: true as const, stage: 'ACTIVATION_PENDING' };
+    }
+    return { replay: false as const, row, revision, additionalRequired };
+  });
+  if (prep.replay) return { caseId: input.caseId, stage: prep.stage };
+
+  const idempotencyKey = ('adm-' + prep.row.id.replace(/[^a-z0-9]/gi, '').slice(-16) + '-r' + prep.revision.number).toLowerCase();
+  const shareApp = await requestNidhiShares(actor, {
+    memberId: prep.row.memberId!,
+    shareCount: prep.additionalRequired,
+    idempotencyKey,
+  });
+
+  return runNidhiLedgerTransaction(async (tx) => {
+    await requireAccess(tx, actor, 'make');
+    const current = await load(tx, actor, input.caseId);
+    const { application: row, revision } = current;
+    const replay = await tx.nidhiOnboardingEvent.findFirst({
+      where: { application: scope(actor), caseId: row.id, commandKey: input.key },
+    });
+    if (replay) return { caseId: row.id, stage: row.stage };
+    if (row.version !== input.version || row.stage !== 'SHARE_SUBSCRIPTION_PENDING') throw conflict();
+    const updated = await tx.nidhiOnboardingCase.update({
+      where: { ...scope(actor), id: row.id, version: input.version },
+      data: { admissionShareAppId: shareApp.id, stage: 'SHARE_PAYMENT_PENDING', version: { increment: 1 } },
+      select: { id: true, stage: true },
+    });
+    await event(tx, actor, row.id, revision.id, 'ADMISSION_SHARE_REQUESTED', {
+      key: input.key, hash, detail: { applicationId: shareApp.id, shareCount: shareApp.shareCount },
+    });
+    return { caseId: updated.id, stage: updated.stage };
+  });
+}
+
+async function activateMembership(actor: Actor, input: Extract<Action, { command: 'activateMembership' }>) {
+  const hash = canonicalJsonHash(input);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await requireAccess(tx, actor, 'check');
+    const current = await load(tx, actor, input.caseId);
+    const { application: row, revision } = current;
+    if (actor.userId === row.makerId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    const replay = await tx.nidhiOnboardingEvent.findFirst({
+      where: { application: scope(actor), caseId: row.id, commandKey: input.key },
+    });
+    if (replay) {
+      if (replay.commandHash !== hash || replay.actorId !== actor.userId) throw conflict();
+      return { caseId: row.id, stage: row.stage };
+    }
+    const task = row.workflow;
+    if (!['ACTIVATION_PENDING', 'SHARE_SUBSCRIPTION_PENDING', 'SHARE_ALLOTMENT_PENDING'].includes(row.stage) ||
+        row.version !== input.version || !row.memberId || !task || task.stage !== 'AUTHORIZED' || !task.policyDecisionId) {
+      throw conflict();
+    }
+    const latestPolicy = await loadOnboardingPolicy(tx, scope(actor));
+    requireMatchingPolicy(current, latestPolicy);
+    if (calculateApplicantAgeOn(draft(revision.data).personal!.birthDate, formatBusinessDate(new Date())) < latestPolicy.minimumAge) {
+      throw new Error('NIDHI_MEMBER_AGE');
+    }
+    const heldShares = await nidhiMemberShareCount(tx, actor, row.memberId);
+    if (heldShares < latestPolicy.minimumAdmissionShares) {
+      throw new Error('NIDHI_ADMISSION_SHARES_REQUIRED');
+    }
+    const evaluation = await evaluateStatutoryComplianceInTx(tx, actor, {
+      command: 'admitMember', targetKind: 'admitMember', stage: 'EXECUTE', subjectRef: row.memberId,
+      targetPayload: { kind: 'admitMember', memberId: row.memberId },
+      evidenceArtifactIds: revision.documents.map((document) => document.evidenceId),
+    });
+    if (evaluation.overallDisposition !== 'ALLOW') throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
+    const member = await approveNidhiMembershipInTx(tx, actor, row.memberId, task.policyDecisionId, row.id);
+    const executed = await tx.nidhiWorkflowRequest.update({
+      where: { ...scope(actor), id: task.id, revision: task.revision, stage: 'AUTHORIZED' },
+      data: { stage: 'EXECUTED', revision: { increment: 1 }, executionStatus: 'POSTED', executedAt: new Date() },
+    });
+    await tx.nidhiWorkflowRevision.create({ data: {
+      ...scope(actor), requestId: task.id, revision: executed.revision, eventType: 'EXECUTED',
+      actorId: actor.userId, actorRole: actor.role, payloadHash: executed.payloadHash,
+      snapshotJson: { memberId: member.id, financialEventId: null },
+    } });
+    await persistEvaluationSnapshotInTx(tx, {
+      actor, evaluation, workflowRequestId: executed.id, policyDecisionId: task.policyDecisionId,
+      payloadHash: executed.payloadHash, stage: 'EXECUTE', subjectRef: member.id,
+      makerId: row.makerId, checkerId: actor.userId,
+    });
+    await tx.nidhiOnboardingCase.update({
+      where: { ...scope(actor), id: row.id, version: input.version },
+      data: { stage: 'ADMITTED', version: { increment: 1 }, activeCustomerId: null },
+    });
+    await event(tx, actor, row.id, revision.id, 'MEMBERSHIP_ADMITTED', {
+      key: input.key, hash, detail: { remarks: input.remarks, memberId: row.memberId, workflowId: task.id, heldShares },
+    });
+    return { caseId: row.id, stage: 'ADMITTED' };
   });
 }
 
@@ -648,7 +817,7 @@ async function prepareNominees(actor: Actor, input: Extract<Action, { command: '
     memberProfileId: memberId, revision: nomineeRevision, effectiveFrom,
     nominees: nominees.map((nominee, index) => ({
       nomineeRef: nomineeRevision + '-' + (index + 1), relationship: nominee.relation, sharePct: nominee.sharePct,
-      minor: ageOn(nominee.birthDate, effectiveFrom) < adultAge,
+      minor: calculateApplicantAgeOn(nominee.birthDate, effectiveFrom) < adultAge,
       guardianRef: nominee.guardian ? nomineeRevision + '-guardian-' + (index + 1) : undefined,
     })),
   }, bytes, mimeType);
@@ -674,6 +843,8 @@ export async function updateOnboarding(actor: Actor, input: OnboardingCommand) {
   if (input.command === 'start') return startOnboarding(actor, input);
   if (input.command === 'prepareNominees') return prepareNominees(actor, input);
   if (input.command === 'reviewMembership') return reviewMembership(actor, input);
+  if (input.command === 'createAdmissionShareRequest') return createAdmissionShareRequest(actor, input);
+  if (input.command === 'activateMembership') return activateMembership(actor, input);
   if (input.command === 'prepareMembership') {
     await prepareMembership(actor, input.caseId);
     return { caseId: input.caseId };
@@ -751,9 +922,91 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
   });
   const names = new Map(actors.map((person) => [person.id, person.name]));
   const { member, workflow } = application;
-  const submittedPolicy = revision.submittedAt && revision.policyId ? await prisma.nidhiPolicyVersion.findFirst({
-    where: { tenantId: actor.tenantId, appType: actor.appType, id: revision.policyId }, select: { versionCode: true },
-  }) : null;
+  const activePolicyId = revision.policyId ?? policy?.id ?? null;
+  const linkedShareProfiles = member
+    ? [member.id]
+    : application.customerId
+      ? (await prisma.nidhiMemberProfile.findMany({
+          where: { ...scope(actor), customerId: application.customerId, membershipStatus: { notIn: ['rejected', 'exited'] } },
+          select: { id: true },
+        })).map((m) => m.id)
+      : [];
+  const existingShareCounts = await Promise.all(
+    linkedShareProfiles.map((profileId) => nidhiMemberShareCount(prisma, actor, profileId)),
+  );
+  const existingQualifyingShares = existingShareCounts.reduce((acc, n) => acc + n, 0);
+
+  const [policyMeta, shareTermsMeta, shareAppRow] = await Promise.all([
+    activePolicyId ? prisma.nidhiPolicyVersion.findFirst({
+      where: { tenantId: actor.tenantId, appType: actor.appType, id: activePolicyId },
+      select: { versionCode: true, legalRegime: true },
+    }) : null,
+    policy?.termsId ? prisma.nidhiShareTerms.findFirst({
+      where: { ...scope(actor), id: policy.termsId },
+      select: { approvedAt: true },
+    }) : null,
+    application.admissionShareAppId ? prisma.nidhiShareApplication.findFirst({
+      where: { ...scope(actor), id: application.admissionShareAppId },
+      select: {
+        id: true, shareCount: true, nominalValue: true, totalAmount: true, subscriptionEventId: true,
+        subscriptionEvent: { select: { businessDate: true, reversal: { select: { id: true } } } },
+        allotment: { select: { id: true, certificateNo: true, distinctiveFrom: true, distinctiveTo: true, allotmentDate: true } },
+      },
+    }) : null,
+  ]);
+
+  const shareWorkflows = shareAppRow ? await prisma.nidhiWorkflowRequest.findMany({
+    where: {
+      ...scope(actor),
+      subjectRef: shareAppRow.id,
+      operationKind: { in: ['shareSubscription', 'shareAllotment'] },
+      stage: { notIn: ['CANCELLED', 'EXPIRED'] },
+    },
+    orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
+    select: { id: true, operationKind: true, stage: true, revision: true, policyDecisionId: true },
+  }) : [];
+
+  const today = formatBusinessDate(new Date());
+  const membershipSummary = buildMembershipEligibilitySummary({
+    birthDate: data.personal?.birthDate,
+    asOfDate: today,
+    policy,
+    existingQualifyingShares,
+    policyVersionCode: policyMeta?.versionCode ?? policy?.code ?? null,
+    policyDigest: revision.policyDigest ?? policy?.digest ?? null,
+    legalRegime: policyMeta?.legalRegime ?? null,
+    shareTermsApprovedAt: shareTermsMeta?.approvedAt?.toISOString().slice(0, 10) ?? null,
+  });
+
+  const subWf = shareWorkflows.find((w) => w.operationKind === 'shareSubscription');
+  const allotWf = shareWorkflows.find((w) => w.operationKind === 'shareAllotment');
+  const admissionShare = shareAppRow ? {
+    id: shareAppRow.id,
+    shareCount: shareAppRow.shareCount,
+    nominalValue: shareAppRow.nominalValue.toFixed(2),
+    totalAmount: shareAppRow.totalAmount.toFixed(2),
+    fundingReference: shareSubscriptionReference(shareAppRow.id),
+    funded: Boolean(shareAppRow.subscriptionEventId && !shareAppRow.subscriptionEvent?.reversal),
+    subscriptionWorkflow: subWf ? { id: subWf.id, stage: subWf.stage, decisionId: subWf.policyDecisionId } : null,
+    allotmentWorkflow: allotWf ? { id: allotWf.id, stage: allotWf.stage, decisionId: allotWf.policyDecisionId } : null,
+    allotment: shareAppRow.allotment ? {
+      id: shareAppRow.allotment.id,
+      certificateNo: shareAppRow.allotment.certificateNo,
+      range: `${shareAppRow.allotment.distinctiveFrom}–${shareAppRow.allotment.distinctiveTo}`,
+      date: formatBusinessDate(shareAppRow.allotment.allotmentDate),
+    } : null,
+  } : null;
+
+  const lifecycle = buildMemberLifecycle({
+    stage: application.stage,
+    minimumAdmissionShares: membershipSummary.membershipSharesRequired,
+    hasAdmissionShareApp: Boolean(admissionShare),
+    shareFunded: Boolean(admissionShare?.funded),
+    shareAllotted: Boolean(admissionShare?.allotment),
+    membershipApproved: member?.membershipStatus === 'approved',
+    netShareCount: existingQualifyingShares,
+  });
+
   return {
     id: application.id, reference: application.caseRef, stage: application.stage, kind: application.kind, version: application.version,
     customerRef: application.customer?.customerCode ?? null,
@@ -773,8 +1026,9 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
     data: { ...data,
       contact: data.contact && { ...data.contact, phone: canEdit ? data.contact.phone : mask(data.contact.phone) ?? '',
         email: canEdit ? data.contact.email : mask(data.contact.email) ?? '' } },
-    previous, policy, policyVersion: submittedPolicy?.versionCode ?? policy?.code,
+    previous, policy, policyVersion: membershipSummary.policyVersionCode ?? undefined, membershipSummary, admissionShare,
     stalePolicy: !!revision.submittedAt && (!policy || policy.id !== revision.policyId || policy.digest !== revision.policyDigest || policy.termsId !== revision.termsId),
+    lifecycle,
     screening: { id: screening?.id, status: duplicateStatus,
       candidates: pending.map(({ existingCustomerId, maskedName, maskedPhone, customerCode, memberNumber, reasons }) =>
         ({ id: existingCustomerId, maskedName, maskedPhone, customerCode, memberNumber, reasons })) },
@@ -836,11 +1090,15 @@ export async function listOnboarding(actor: Actor, access: OnboardingAccess,
     prisma.nidhiMemberProfile.count({ where: { ...scoped, membershipStatus: 'approved', customer: { ...scoped, deletedAt: null } } }),
     prisma.nidhiOnboardingCase.count({ where: { ...caseWhere, AND: [{ stage: { notIn: terminalStages } }] } }),
     access === 'checker' ? prisma.nidhiOnboardingCase.count({ where: { ...scoped, stage: 'KYC_REVIEW_REQUIRED', makerId: { not: actor.userId } } }) : 0,
-    access === 'maker' ? prisma.nidhiOnboardingCase.count({ where: { ...scoped, makerId: actor.userId, stage: { in: ['DRAFT', 'RETURNED'] } } }) : 0,
+    access === 'maker' ? prisma.nidhiOnboardingCase.count({ where: { ...scoped, makerId: actor.userId, stage: { in: ['DRAFT', 'RETURNED', 'SHARE_SUBSCRIPTION_PENDING'] } } }) : 0,
   ]);
   const results = customers ? candidates : roster ? members : rows;
   return { metrics: { active, applications, kyc, action },
-    rows: rows.slice(0, pageSize).map((row) => ({ ...row, owner: owners.find((person) => person.id === row.makerId)?.name ?? null })),
+    rows: rows.slice(0, pageSize).map((row) => ({
+      ...row,
+      owner: owners.find((person) => person.id === row.makerId)?.name ?? null,
+      responsibleRole: resolveStageResponsibleRole(row.stage),
+    })),
     members: members.slice(0, pageSize), candidates: candidates.slice(0, pageSize),
     next: results.length > pageSize ? results[pageSize - 1].id : null };
 }

@@ -17,7 +17,15 @@ import {
   onboardingError,
   stageLabel,
 } from '../app/nidhi/app/members/onboardingUi';
-import { validateOnboardingDocument } from '../lib/nidhi/membership/onboardingPolicy';
+import { buildShareTransactionLifecycle } from '../lib/nidhi/membership/shareLifecyclePolicy';
+import {
+  buildMemberLifecycle,
+  buildMembershipEligibilitySummary,
+  calculateApplicantAgeOn,
+  evaluateMemberServiceEligibility,
+  validateOnboardingDocument,
+  type OnboardingPolicy,
+} from '../lib/nidhi/membership/onboardingPolicy';
 import {
   onboardingCommand,
   onboardingContact,
@@ -51,6 +59,7 @@ test('MEM-AC-05,08,26: Zod onboarding contracts validate fields and reject injec
   assert.equal(onboardingContact.safeParse({ phone: '123', email: 'not-an-email', address: '', city: '', region: '', postalCode: '', correspondence: '' }).success, false);
 
   assert.equal(onboardingMembership.safeParse({ acknowledgedTermsId: 'term-1', nominationDeclinedReason: 'Deferred', nominees: [] }).success, true);
+  assert.equal(onboardingMembership.safeParse({ acknowledgedTermsId: 'term-1', nominees: [] }).success, true);
   assert.equal(onboardingMembership.safeParse({
     acknowledgedTermsId: 'term-1',
     nominees: [{ name: 'Training Olive', birthDate: '1993-04-07', relation: 'spouse', sharePct: '100' }],
@@ -116,6 +125,7 @@ test('MEM-AC-49,50: all 6 locales define complete memberOnboarding parity and UI
     assert.equal(typeof documentLabel(locale.nidhi, 'PAN'), 'string');
     assert.equal(typeof duplicateLabel(locale.nidhi, 'BLOCKED'), 'string');
     assert.equal(typeof onboardingError(locale.nidhi, 'NIDHI_ONBOARDING_STALE'), 'string');
+    assert.equal(onboardingError(locale.nidhi, 'NIDHI_ONBOARDING_FIELDS_REQUIRED'), locale.nidhi.memberOnboarding.invalid);
     assert.equal(onboardingError(locale.nidhi, 'NIDHI_MEMBER_AGE'), locale.nidhi.memberOnboarding.ageError);
   }
 
@@ -168,4 +178,236 @@ test('MEM-AC-13,49 & AGENTS UI rules: theme variables, 44px touch targets, zero 
     assert.match(migrationSql, new RegExp(`CREATE TABLE \\\`${table}\\\``));
   }
   assert.match(migrationSql, /nidhi_onboarding_event_no_update/);
+});
+
+test('Step 5 eligibility summary computes age gates, underage blocks, and INR share values on server', () => {
+  const samplePolicy: OnboardingPolicy = {
+    id: 'pol-1',
+    code: 'SANDBOX-POL-V1',
+    digest: 'd'.repeat(64),
+    requireAddress: false,
+    requireEmail: false,
+    requireIntroducer: false,
+    allowNominationDeferral: true,
+    nomineeAdultAge: 18,
+    memberNumberPrefix: 'TRAIN-MEM',
+    documents: [{ key: 'identity', types: ['PAN'], required: true }],
+    termsId: 'terms-1',
+    minimumAge: 18,
+    minimumAdmissionShares: 5,
+    minimumFdShares: 10,
+    minimumRdShares: 15,
+    minimumSavingsShares: 2,
+    nominalValue: '10.00',
+    sharePaymentCondition: 'FULLY_PAID_BANK_SETTLED',
+    termsRevision: 2,
+    isSyntheticTraining: true,
+    shareTermsApprovedAt: '2026-12-12',
+  };
+
+  assert.equal(calculateApplicantAgeOn('2008-12-13', '2026-12-13'), 18);
+  assert.equal(calculateApplicantAgeOn('2008-12-14', '2026-12-13'), 17);
+
+  const underage = buildMembershipEligibilitySummary({
+    birthDate: '2014-05-20',
+    asOfDate: '2026-12-13',
+    policy: samplePolicy,
+    existingQualifyingShares: 2,
+    legalRegime: 'NIDHI_RULES_2014',
+    shareTermsApprovedAt: '2026-12-12',
+  });
+  assert.equal(underage.applicantAge, 12);
+  assert.equal(underage.minimumAge, 18);
+  assert.equal(underage.ageStatus, 'UNDERAGE');
+  assert.equal(underage.ageEligible, false);
+  assert.equal(underage.membershipSharesRequired, 5);
+  assert.equal(underage.existingQualifyingShares, 2);
+  assert.equal(underage.additionalRequiredShares, 3);
+  assert.equal(underage.admissionSubscriptionAmount, '30.00');
+  assert.equal(underage.minimumFdValue, '100.00');
+  assert.equal(underage.minimumRdValue, '150.00');
+  assert.equal(underage.minimumSavingsShares, 2);
+  assert.equal(underage.minimumSavingsValue, '20.00');
+  assert.equal(underage.isSyntheticTraining, true);
+
+  const eligible = buildMembershipEligibilitySummary({
+    birthDate: '2008-12-13',
+    asOfDate: '2026-12-13',
+    policy: samplePolicy,
+  });
+  assert.equal(eligible.applicantAge, 18);
+  assert.equal(eligible.ageStatus, 'ELIGIBLE');
+  assert.equal(eligible.ageEligible, true);
+
+  const missingDob = buildMembershipEligibilitySummary({
+    birthDate: '',
+    asOfDate: '2026-12-13',
+    policy: samplePolicy,
+  });
+  assert.equal(missingDob.ageStatus, 'DOB_REQUIRED');
+  assert.equal(missingDob.ageEligible, false);
+});
+
+test('Member 360 canonical service eligibility enforces shares, nominees, products, and collateral', () => {
+  const baseInput = {
+    membershipApproved: true,
+    currentKyc: true,
+    hasOnboardingPolicy: true,
+    netShareCount: 0,
+    nominalValue: '10.00',
+    minimumFdShares: 10,
+    minimumRdShares: 10,
+    minimumSavingsShares: 2,
+    verifiedNomineeCount: 0,
+    hasApprovedFdProduct: true,
+    hasApprovedRdProduct: true,
+    approvedLendingClasses: ['FD_LIEN'],
+    hasEligibleFdCollateral: false,
+    hasPledgedGoldCollateral: false,
+    hasMortgagedPropertyCollateral: false,
+    pendingShareApplications: 0,
+  };
+
+  const zeroShares = evaluateMemberServiceEligibility(baseInput);
+  assert.equal(zeroShares.shares, true);
+  assert.equal(zeroShares.fd, false);
+  assert.equal(zeroShares.rd, false);
+  assert.equal(zeroShares.savings, false);
+  assert.equal(zeroShares.lending, false);
+  assert.equal(zeroShares.reasons.fd, 'INSUFFICIENT_SHARES');
+  assert.equal(zeroShares.reasons.savings, 'INSUFFICIENT_SHARES');
+  assert.equal(zeroShares.reasons.lending, 'COLLATERAL_REQUIRED');
+  assert.equal(zeroShares.minimumFdValue, '100.00');
+  assert.equal(zeroShares.minimumSavingsValue, '20.00');
+
+  const savingsOnlyReady = evaluateMemberServiceEligibility({ ...baseInput, netShareCount: 2 });
+  assert.equal(savingsOnlyReady.savings, true);
+  assert.equal(savingsOnlyReady.reasons.savings, 'ELIGIBLE');
+  assert.equal(savingsOnlyReady.fd, false);
+  assert.equal(savingsOnlyReady.reasons.fd, 'INSUFFICIENT_SHARES');
+
+  const missingNominee = evaluateMemberServiceEligibility({ ...baseInput, netShareCount: 10 });
+  assert.equal(missingNominee.fd, false);
+  assert.equal(missingNominee.reasons.fd, 'NOMINEE_REQUIRED');
+
+  const fdReady = evaluateMemberServiceEligibility({ ...baseInput, netShareCount: 10, verifiedNomineeCount: 1 });
+  assert.equal(fdReady.fd, true);
+  assert.equal(fdReady.rd, true);
+  assert.equal(fdReady.lending, false);
+  assert.equal(fdReady.reasons.lending, 'COLLATERAL_REQUIRED');
+
+  const allReady = evaluateMemberServiceEligibility({
+    ...baseInput,
+    netShareCount: 10,
+    verifiedNomineeCount: 1,
+    hasEligibleFdCollateral: true,
+  });
+  assert.equal(allReady.lending, true);
+  assert.equal(allReady.reasons.lending, 'ELIGIBLE');
+});
+
+test('Persistent 8-stage member lifecycle tracks responsible role, skipped steps, and share fulfillment', () => {
+  const waitingMembership = buildMemberLifecycle({
+    stage: 'MEMBERSHIP_REVIEW_REQUIRED',
+    minimumAdmissionShares: 5,
+    hasAdmissionShareApp: false,
+    shareFunded: false,
+    shareAllotted: false,
+    membershipApproved: false,
+    netShareCount: 0,
+  });
+  assert.equal(waitingMembership.responsibleRole, 'CHECKER');
+  assert.equal(waitingMembership.pendingActionCode, 'REVIEW_MEMBERSHIP');
+  assert.equal(waitingMembership.nextStageCode, 'SHARE_SUBSCRIPTION');
+  assert.equal(waitingMembership.steps.find((s) => s.key === 'kyc')?.status, 'DONE');
+  assert.equal(waitingMembership.steps.find((s) => s.key === 'membershipReview')?.status, 'CURRENT');
+
+  const zeroShareAdmitted = buildMemberLifecycle({
+    stage: 'ADMITTED',
+    minimumAdmissionShares: 0,
+    hasAdmissionShareApp: false,
+    shareFunded: false,
+    shareAllotted: false,
+    membershipApproved: true,
+    netShareCount: 0,
+  });
+  assert.equal(zeroShareAdmitted.responsibleRole, 'COMPLETED');
+  assert.equal(zeroShareAdmitted.steps.find((s) => s.key === 'shareSubscription')?.status, 'SKIPPED');
+  assert.equal(zeroShareAdmitted.steps.find((s) => s.key === 'activation')?.status, 'DONE');
+
+  const shareSubPending = buildMemberLifecycle({
+    stage: 'SHARE_SUBSCRIPTION_PENDING',
+    minimumAdmissionShares: 5,
+    hasAdmissionShareApp: false,
+    shareFunded: false,
+    shareAllotted: false,
+    membershipApproved: false,
+    netShareCount: 0,
+  });
+  assert.equal(shareSubPending.responsibleRole, 'MAKER');
+  assert.equal(shareSubPending.pendingActionCode, 'REQUEST_ADMISSION_SHARES');
+  assert.equal(shareSubPending.steps.find((s) => s.key === 'shareSubscription')?.status, 'CURRENT');
+});
+
+test('Persistent 6-stage share transaction lifecycle derives role, next stage, and payment readiness', () => {
+  const s1 = buildShareTransactionLifecycle({
+    funded: false,
+    allotted: false,
+    certificateIssued: false,
+    subscriptionWorkflowStage: null,
+    allotmentWorkflowStage: null,
+    hasConfirmedBankCredit: false,
+    hasStagedBankCredit: false,
+  });
+  assert.equal(s1.stage, 'SUBSCRIPTION_SUBMIT_PENDING');
+  assert.equal(s1.responsibleRole, 'MAKER');
+
+  const s2 = buildShareTransactionLifecycle({
+    funded: false,
+    allotted: false,
+    certificateIssued: false,
+    subscriptionWorkflowStage: 'SUBMITTED',
+    allotmentWorkflowStage: null,
+    hasConfirmedBankCredit: false,
+    hasStagedBankCredit: true,
+  });
+  assert.equal(s2.stage, 'SUBSCRIPTION_APPROVAL_PENDING');
+  assert.equal(s2.responsibleRole, 'CHECKER');
+  assert.equal(s2.nextStageCode, 'PAYMENT_RECEIPT');
+
+  const s3 = buildShareTransactionLifecycle({
+    funded: false,
+    allotted: false,
+    certificateIssued: false,
+    subscriptionWorkflowStage: 'AUTHORIZED',
+    allotmentWorkflowStage: null,
+    hasConfirmedBankCredit: false,
+    hasStagedBankCredit: true,
+  });
+  assert.equal(s3.stage, 'PAYMENT_SETTLEMENT_PENDING');
+  assert.equal(s3.responsibleRole, 'CHECKER');
+
+  const s4 = buildShareTransactionLifecycle({
+    funded: true,
+    allotted: false,
+    certificateIssued: false,
+    subscriptionWorkflowStage: 'EXECUTED',
+    allotmentWorkflowStage: null,
+    hasConfirmedBankCredit: true,
+    hasStagedBankCredit: false,
+  });
+  assert.equal(s4.stage, 'ALLOTMENT_SUBMIT_PENDING');
+  assert.equal(s4.responsibleRole, 'MAKER');
+
+  const s5 = buildShareTransactionLifecycle({
+    funded: true,
+    allotted: true,
+    certificateIssued: true,
+    subscriptionWorkflowStage: 'EXECUTED',
+    allotmentWorkflowStage: 'EXECUTED',
+    hasConfirmedBankCredit: true,
+    hasStagedBankCredit: false,
+  });
+  assert.equal(s5.stage, 'CERTIFICATE_ISSUED');
+  assert.equal(s5.responsibleRole, 'COMPLETED');
 });

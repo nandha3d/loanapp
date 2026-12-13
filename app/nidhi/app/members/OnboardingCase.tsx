@@ -6,12 +6,14 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { OnboardingCaseView } from '@/lib/nidhi/membership/onboarding';
 import { onboardingSteps, type OnboardingStep } from '@/lib/nidhi/membership/onboardingSteps';
-import { caseDocumentHref, documentLabel, duplicateLabel, membersHref, stageLabel, type Labels } from './onboardingUi';
+import { NIDHI_CUSTOMER_APPROVALS_PATH, NIDHI_CUSTOMER_SHARES_PATH } from '@/lib/nidhi/edition';
+import MemberLifecyclePanel from './MemberLifecyclePanel';
+import { caseDocumentHref, documentLabel, duplicateLabel, membersHref, paymentConditionLabel, stageLabel, type Labels } from './onboardingUi';
 import { OnboardingError, useOnboardingAction } from './OnboardingActions';
 
 type Case = OnboardingCaseView;
 type Document = Case['documents'][number];
-type Send = (command: string, value?: Record<string, unknown>, file?: File) => Promise<boolean>;
+type Send = (command: string, value?: Record<string, unknown>, file?: File, skipRefresh?: boolean) => Promise<boolean>;
 type Navigate = (step?: OnboardingStep) => void;
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -32,9 +34,13 @@ function Summary({ value, copy, edit }: { value: Case; copy: Labels; edit?: (ste
     ['documents', value.documents.map((doc) => [documentLabel(copy, doc.requirement),
       [doc.maskedReference, doc.fileName, doc.expiresOn].filter(Boolean).join(' · ')])],
     ['duplicates', [[m.duplicates, duplicateLabel(copy, value.screening.status)]]],
-    ...(value.kind === 'ADMISSION' ? [['membership', [[copy.customerShareTermsTitle, value.policyVersion],
-      [m.nomineeReason, membership?.nominationDeclinedReason], [copy.customerNomineesTitle,
-        membership?.nominees?.map((nominee) => nominee.name + ' · ' + nominee.sharePct + '%').join(', ')]]] as [OnboardingStep, [string, ReactNode][]]] : []),
+    ...(value.kind === 'ADMISSION' ? [['membership', [
+      [m.eligibilityResultLabel, value.membershipSummary.ageStatus === 'ELIGIBLE' ? m.eligibleStatus : value.membershipSummary.ageStatus === 'UNDERAGE' ? m.ineligibleUnderageStatus : m.incomplete],
+      [m.admissionSharesRequiredLabel, value.membershipSummary.membershipSharesRequired > 0
+        ? `${value.membershipSummary.membershipSharesRequired} ${m.sharesCountSuffix}` : m.noSharesUpfront],
+      [m.nomineeReason, membership?.nominationDeclinedReason],
+      [copy.customerNomineesTitle, membership?.nominees?.map((nominee) => nominee.name + ' · ' + nominee.sharePct + '%').join(', ')],
+    ]]] as [OnboardingStep, [string, ReactNode][]][] : []),
   ];
   return <div className="member-summary">
     {sections.map(([step, fields]) => <section key={step}>
@@ -88,11 +94,14 @@ function DocumentUpload({ value, requirement, copy, branch, send, busy }: {
   </section>;
 }
 
-function Fields({ value, step, copy, scope, introducer, send, busy, navigate }: {
-  value: Case; step: OnboardingStep; copy: Labels; scope: string; introducer?: string;
+function Fields({ value, step, copy, language, scope, introducer, send, busy, navigate }: {
+  value: Case; step: OnboardingStep; copy: Labels; language: string; scope: string; introducer?: string;
   send: Send; busy: boolean; navigate: Navigate;
 }) {
   const m = copy.memberOnboarding;
+  const inr = (amount: string) => new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(amount));
+  const summary = value.membershipSummary;
+  const ageBlocked = step === 'membership' && value.kind === 'ADMISSION' && !summary.ageEligible;
   const { personal, contact, membership } = value.data;
   const [dirty, setDirty] = useState(false);
   const [nominees, setNominees] = useState(() => (membership?.nominees ?? []).map((nominee, index) => ({ ...nominee, key: index })));
@@ -107,20 +116,27 @@ function Fields({ value, step, copy, scope, introducer, send, busy, navigate }: 
     const form = new FormData(event.currentTarget);
     const field = (key: string) => String(form.get(key) ?? '');
     let saved = false;
-    if (step === 'personal') saved = await send('savePersonal', { value: { name: field('name'), birthDate: field('birthDate'), applicantType: 'individual' } });
+    const isContinue = event.nativeEvent instanceof SubmitEvent && event.nativeEvent.submitter?.getAttribute('value') === 'continue';
+    if (step === 'personal') saved = await send('savePersonal', { value: { name: field('name'), birthDate: field('birthDate'), applicantType: 'individual' } }, undefined, isContinue);
     if (step === 'contact') saved = await send('saveContact', { value: {
       phone: field('phone'), email: field('email'), address: field('address'), city: field('city'), region: field('region'),
       postalCode: field('postalCode'), correspondence: field('correspondence'),
-    } });
+    } }, undefined, isContinue);
     if (step === 'membership') saved = await send('saveMembership', { value: {
       acknowledgedTermsId: form.has('terms') ? value.policy?.termsId : undefined,
-      nominees: nominees.map(({ name, birthDate, relation, sharePct, guardian }) => ({ name, birthDate, relation, sharePct, guardian })),
+      nominees: nominees.map(({ name, birthDate, relation, sharePct, guardian }) => {
+        const adultAge = value.policy?.nomineeAdultAge ?? 18;
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const isMinor = /^\d{4}-\d{2}-\d{2}$/.test(birthDate) && birthDate <= todayStr &&
+          (Number(todayStr.slice(0, 4)) - Number(birthDate.slice(0, 4)) - Number(todayStr.slice(5) < birthDate.slice(5))) < adultAge;
+        return { name, birthDate, relation, sharePct, guardian: isMinor ? guardian : undefined };
+      }),
       nominationDeclinedReason: nominees.length ? undefined : field('nomineeReason'), introducerId: introducer ?? membership?.introducerId,
-    } });
+    } }, undefined, isContinue);
     if (!saved) return;
     setDirty(false);
-    if (event.nativeEvent instanceof SubmitEvent && event.nativeEvent.submitter?.getAttribute('value') === 'continue') {
-      if (step === 'membership' && nominees.length && !value.documents.some((doc) => doc.requirement === 'nominee')) return;
+    if (isContinue) {
+      if (step === 'membership' && (!summary.ageEligible || (nominees.length && !value.documents.some((doc) => doc.requirement === 'nominee')))) return;
       navigate(step === 'personal' ? 'contact' : step === 'contact' ? 'documents' : 'submit');
     }
   }
@@ -141,14 +157,78 @@ function Fields({ value, step, copy, scope, introducer, send, busy, navigate }: 
     </>}
     {step === 'membership' && <>
       {value.kind !== 'ADMISSION' ? <p>{m.manual}</p> : <>
-        <div className="workspace-field--full"><Definition fields={[
-          [copy.customerDobLabel, personal?.birthDate], [copy.versionLabel, value.policyVersion],
-          [copy.customerShareNominalValue, value.policy?.nominalValue],
-          [copy.customerMinFdShares, value.policy?.minimumFdShares], [copy.customerMinRdShares, value.policy?.minimumRdShares],
-        ]} /></div>
+        <section className="workspace-field--full member-document" aria-labelledby="member-age-eligibility-heading">
+          <div className="member-row-heading">
+            <h3 id="member-age-eligibility-heading">{m.ageCheckHeading}</h3>
+            <span className={summary.ageEligible ? 'badge badge-approved' : 'badge badge-rejected'}>
+              {summary.ageStatus === 'ELIGIBLE' ? m.eligibleStatus : summary.ageStatus === 'UNDERAGE' ? m.ineligibleUnderageStatus : m.incomplete}
+            </span>
+          </div>
+          <Definition fields={[
+            [copy.customerDobLabel, personal?.birthDate],
+            [m.applicantAgeLabel, summary.applicantAge != null ? `${summary.applicantAge} ${m.yearsSuffix}` : '—'],
+            [m.minimumAgeLabel, summary.minimumAge != null ? `${summary.minimumAge} ${m.yearsSuffix}` : '—'],
+            [m.eligibilityResultLabel, summary.ageStatus === 'ELIGIBLE' ? m.eligibleStatus : summary.ageStatus === 'UNDERAGE' ? m.ineligibleUnderageStatus : m.incomplete],
+          ]} />
+          {(summary.ageStatus === 'UNDERAGE' || summary.ageStatus === 'DOB_REQUIRED') && (
+            <div role="alert" className="workspace-alert workspace-alert--error member-row-heading">
+              <span>{m.ageError}</span>
+              <button type="button" className="btn btn-secondary" onClick={() => navigate('personal')}>{m.updateDobLink}</button>
+            </div>
+          )}
+        </section>
+
+        <section className="workspace-field--full member-document" aria-labelledby="member-share-requirements-heading">
+          <div className="member-row-heading">
+            <h3 id="member-share-requirements-heading">{m.shareRequirementsTitle}</h3>
+            {summary.isSyntheticTraining && <span className="badge badge-pending">{m.syntheticPolicyBadge}</span>}
+          </div>
+          <p className="member-note"><strong>{m.membershipVsServicesTitle}:</strong> {m.membershipScopeNote}</p>
+          <Definition fields={[
+            [m.admissionShares, `${summary.membershipSharesRequired} ${m.sharesCountSuffix}`],
+            [m.existingHoldings, `${summary.existingQualifyingShares} ${m.sharesCountSuffix}`],
+            [m.additionalRequiredShares, `${summary.additionalRequiredShares} ${m.sharesCountSuffix}`],
+            [m.admissionSubscriptionValue, summary.additionalRequiredShares === 0
+              ? m.noSharesUpfront
+              : summary.admissionSubscriptionAmount != null ? inr(summary.admissionSubscriptionAmount) : '—'],
+            [m.sharePaymentConditionLabel, paymentConditionLabel(copy, summary.sharePaymentCondition)],
+            [copy.customerShareNominalValue, summary.nominalValue != null ? inr(summary.nominalValue) : '—'],
+            [copy.customerMinFdShares, summary.minimumFdShares != null ? `${summary.minimumFdShares} ${m.sharesCountSuffix}` : '—'],
+            [m.fdSubscriptionValueLabel, summary.minimumFdValue != null ? inr(summary.minimumFdValue) : '—'],
+            [copy.customerMinRdShares, summary.minimumRdShares != null ? `${summary.minimumRdShares} ${m.sharesCountSuffix}` : '—'],
+            [m.rdSubscriptionValueLabel, summary.minimumRdValue != null ? inr(summary.minimumRdValue) : '—'],
+            [m.minimumSavingsSharesLabel, summary.minimumSavingsShares != null ? `${summary.minimumSavingsShares} ${m.sharesCountSuffix}` : '—'],
+            [m.savingsSubscriptionValueLabel, summary.minimumSavingsValue != null ? inr(summary.minimumSavingsValue) : '—'],
+          ]} />
+        </section>
+
+        <section className="workspace-field--full member-document" aria-labelledby="member-services-prereq-heading">
+          <h3 id="member-services-prereq-heading">{m.availableServicesTitle}</h3>
+          <ul className="member-prereq-list">
+            <li><strong>{m.purchaseShares}</strong><span>{m.prereqPurchaseShares}</span></li>
+            <li><strong>{m.savings}</strong><span>{paymentConditionLabel(copy, summary.sharePaymentCondition)}</span></li>
+            <li><strong>{m.fd}</strong><span>{m.prereqFd}</span></li>
+            <li><strong>{m.rd}</strong><span>{m.prereqRd}</span></li>
+            <li><strong>{m.loan}</strong><span>{m.prereqLoan}</span></li>
+          </ul>
+          <details className="member-terms-details">
+            <summary>{m.termsDetailsToggle}</summary>
+            <Definition fields={[
+              [copy.versionLabel, summary.policyVersionCode],
+              [m.shareTermsRevisionLabel, summary.shareTermsRevision != null ? `#${summary.shareTermsRevision}` : '—'],
+              [m.legalRegimeLabel, summary.legalRegime],
+              [m.termsApprovedOnLabel, summary.shareTermsApprovedAt],
+              [m.nomineeAdultAgeLabel, summary.nomineeAdultAge != null ? `${summary.nomineeAdultAge} ${m.yearsSuffix}` : '—'],
+              [copy.memberNumber, summary.memberNumberPrefix ? `${summary.memberNumberPrefix}-...` : '—'],
+              [copy.fileChecksum, summary.policyDigest ? <code>{summary.policyDigest}</code> : '—'],
+            ]} />
+          </details>
+        </section>
+
         {(value.policy?.requireIntroducer || introducer || membership?.introducerId) && <Link className="btn btn-secondary"
           href={membersHref(scope, { tab: 'directory', stage: 'approved', introducerFor: value.id })}>{m.introducer}</Link>}
-        <label className="member-check"><input name="terms" type="checkbox" defaultChecked={!!value.policy && membership?.acknowledgedTermsId === value.policy.termsId} />{m.terms}</label>
+        <label className="member-check workspace-field--full"><input name="terms" type="checkbox" defaultChecked={!!value.policy && membership?.acknowledgedTermsId === value.policy.termsId} />{m.terms}</label>
+        <p className="workspace-field--full member-note">{m.nomineesOptionalNote}</p>
         {value.policy?.nomineeAdultAge && <div className="workspace-field--full member-summary">
           {nominees.map((nominee) => {
             function update(field: 'name' | 'birthDate' | 'sharePct' | 'relation' | 'guardian', value: string) {
@@ -160,7 +240,13 @@ function Fields({ value, step, copy, scope, introducer, send, busy, navigate }: 
               <Field label={copy.customerDobLabel}><input type="date" className="form-control" value={nominee.birthDate} required onChange={(e) => update('birthDate', e.target.value)} /></Field>
               <Field label={copy.customerRelationshipLabel}><input className="form-control" value={nominee.relation} required onChange={(e) => update('relation', e.target.value.toLowerCase())} /></Field>
               <Field label={copy.customerSharePctLabel}><input type="number" min="0.01" max="100" step="0.01" className="form-control" value={nominee.sharePct} required onChange={(e) => update('sharePct', e.target.value)} /></Field>
-              <Field label={m.guardianName}><input className="form-control" value={nominee.guardian ?? ''} onChange={(e) => update('guardian', e.target.value)} /></Field>
+              {(() => {
+                const adultAge = value.policy?.nomineeAdultAge ?? 18;
+                const todayStr = new Date().toISOString().slice(0, 10);
+                const isMinor = /^\d{4}-\d{2}-\d{2}$/.test(nominee.birthDate) && nominee.birthDate <= todayStr &&
+                  (Number(todayStr.slice(0, 4)) - Number(nominee.birthDate.slice(0, 4)) - Number(todayStr.slice(5) < nominee.birthDate.slice(5))) < adultAge;
+                return isMinor ? <Field label={m.guardianName}><input className="form-control" value={nominee.guardian ?? ''} required onChange={(e) => update('guardian', e.target.value)} /></Field> : null;
+              })()}
               <button type="button" className="btn btn-secondary" onClick={() => { setDirty(true); setNominees((rows) => rows.filter((row) => row.key !== nominee.key)); }}>{m.removeNominee}</button>
             </fieldset>;
           })}
@@ -177,7 +263,7 @@ function Fields({ value, step, copy, scope, introducer, send, busy, navigate }: 
     <div className="workspace-form-actions member-footer">
       <button type="button" className="btn btn-secondary" onClick={() => navigate(onboardingSteps[Math.max(0, onboardingSteps.indexOf(step) - 1)])}>{m.back}</button>
       <button className="btn btn-secondary" type="submit" value="save" disabled={busy}>{m.save}</button>
-      <button className="btn btn-primary" type="submit" value="continue" disabled={busy}>{m.continue}</button>
+      <button className="btn btn-primary" type="submit" value="continue" disabled={busy || ageBlocked}>{m.continue}</button>
     </div>
   </form>;
 }
@@ -215,7 +301,79 @@ function DocumentReview({ value, doc, copy, branch, set }: { value: Case; doc: D
   </section>;
 }
 
-function Checker({ value, copy, branch, send, busy }: { value: Case; copy: Labels; branch: string; send: Send; busy: boolean }) {
+function AdmissionShareTracker({ value, copy, branch, language, send, busy, reviewer }: {
+  value: Case; copy: Labels; branch: string; language: string; send: Send; busy: boolean; reviewer: boolean;
+}) {
+  const [remarks, setRemarks] = useState('');
+  const m = copy.memberOnboarding;
+  const s = value.membershipSummary;
+  const app = value.admissionShare;
+  const inr = (amount: string) => new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(amount));
+  const sharesLink = `${NIDHI_CUSTOMER_SHARES_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}`;
+  const approvalsLink = `${NIDHI_CUSTOMER_APPROVALS_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}`;
+
+  return <section className="member-document" aria-labelledby="admission-share-tracker-title">
+    <div className="member-row-heading">
+      <h3 id="admission-share-tracker-title">{m.admissionFulfillmentTitle}</h3>
+      <span className="badge badge-pending">{stageLabel(copy, value.stage)}</span>
+    </div>
+    <Definition fields={[
+      [m.admissionShares, `${s.membershipSharesRequired} ${m.sharesCountSuffix}`],
+      [m.existingHoldings, `${s.existingQualifyingShares} ${m.sharesCountSuffix}`],
+      [m.additionalRequiredShares, `${s.additionalRequiredShares} ${m.sharesCountSuffix}`],
+      [m.admissionSubscriptionValue, s.admissionSubscriptionAmount != null ? inr(s.admissionSubscriptionAmount) : '—'],
+      ...(app ? [
+        [copy.customerShareCountLabel, `${app.shareCount} (${inr(app.totalAmount)})`] as [string, ReactNode],
+        [copy.customerBankLineLabel, <code>{app.fundingReference}</code>] as [string, ReactNode],
+        [copy.customerCertificateLabel, app.allotment ? `${app.allotment.certificateNo} (${app.allotment.range})` : copy.policyPending] as [string, ReactNode],
+      ] : []),
+    ]} />
+
+    {!reviewer && value.stage === 'SHARE_SUBSCRIPTION_PENDING' && (
+      <div className="workspace-row-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void send('createAdmissionShareRequest')}>
+          {m.requestAdmissionSharesBtn}
+        </button>
+        {value.member?.id && (
+          <Link
+            className="btn btn-secondary"
+            href={`${NIDHI_CUSTOMER_SHARES_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}&member=${encodeURIComponent(value.member.id)}&shares=${encodeURIComponent(String(Math.max(1, s.additionalRequiredShares)))}`}
+          >
+            {m.purchaseShares}
+          </Link>
+        )}
+      </div>
+    )}
+
+    {(value.stage === 'SHARE_PAYMENT_PENDING' || value.stage === 'SHARE_ALLOTMENT_PENDING') && (
+      <div className="workspace-row-actions">
+        <Link className="btn btn-primary" href={sharesLink}>{copy.customerNavShares}</Link>
+        <Link className="btn btn-secondary" href={approvalsLink}>{copy.customerNavApprovals}</Link>
+      </div>
+    )}
+
+    {reviewer && value.stage === 'ACTIVATION_PENDING' && (
+      <>
+        <Field label={copy.notesLabel}>
+          <textarea className="form-control" value={remarks} maxLength={300} onChange={(e) => setRemarks(e.target.value)} />
+        </Field>
+        <small>{copy.wp28ReturnReasonRequired}</small>
+        <div className="member-footer">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy || remarks.trim().length < 8}
+            onClick={() => void send('activateMembership', { remarks })}
+          >
+            {m.activateMembershipBtn}
+          </button>
+        </div>
+      </>
+    )}
+  </section>;
+}
+
+function Checker({ value, copy, branch, language, send, busy }: { value: Case; copy: Labels; branch: string; language: string; send: Send; busy: boolean }) {
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [remarks, setRemarks] = useState('');
   const [affected, setAffected] = useState<OnboardingStep[]>([]);
@@ -223,6 +381,13 @@ function Checker({ value, copy, branch, send, busy }: { value: Case; copy: Label
   const isKyc = value.stage === 'KYC_REVIEW_REQUIRED';
   const isMembership = value.stage === 'MEMBERSHIP_REVIEW_REQUIRED';
   const isDuplicate = value.stage === 'DUPLICATE_REVIEW_REQUIRED';
+  const isAdmissionShareStage = ['SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(value.stage);
+  if (isAdmissionShareStage) {
+    return <div className="member-review">
+      <h2>{m.admissionFulfillmentTitle}</h2>
+      <AdmissionShareTracker value={value} copy={copy} branch={branch} language={language} send={send} busy={busy} reviewer />
+    </div>;
+  }
   const task = value.workflow;
   const kycDocuments = value.documents.filter((document) => document.requirement !== 'nominee');
   const attestations = kycDocuments.map((doc) => ({
@@ -257,7 +422,40 @@ function Checker({ value, copy, branch, send, busy }: { value: Case; copy: Label
       {kycDocuments.map((doc) => <DocumentReview value={value} doc={doc} branch={branch} copy={copy} key={doc.id}
         set={(name, state) => setChecks((current) => ({ ...current, [name]: state }))} />)}
     </>}
-    {isMembership && <><p className="badge badge-pending">{m.kycComplete}</p><Summary value={value} copy={copy} />
+    {isMembership && <>
+      <p className="badge badge-pending">{m.kycComplete}</p>
+      <section className="member-document" aria-labelledby="checker-eligibility-checklist-title">
+        <h3 id="checker-eligibility-checklist-title">{m.checkerChecklistTitle}</h3>
+        <ul className="member-prereq-list">
+          <li>
+            <strong>✓ {m.checkKycVerifiedItem}</strong>
+            <span>
+              {kycDocuments.map((doc) => `${documentLabel(copy, doc.type)} (${doc.maskedReference || doc.fileName})`).join(' · ')}
+            </span>
+          </li>
+          <li>
+            <strong>{value.membershipSummary.ageEligible ? '✓' : '!'} {m.checkAgeItem}</strong>
+            <span>
+              {value.membershipSummary.applicantAge ?? '—'} {m.yearsSuffix} / {value.membershipSummary.minimumAge ?? '—'} {m.yearsSuffix}
+            </span>
+          </li>
+          <li>
+            <strong>✓ {m.checkShareTermsItem}</strong>
+            <span>
+              {m.admissionShares}: {value.membershipSummary.membershipSharesRequired} {m.sharesCountSuffix} · {m.additionalRequiredShares}: {value.membershipSummary.additionalRequiredShares} {m.sharesCountSuffix}
+            </span>
+          </li>
+          <li>
+            <strong>✓ {m.checkNomineeItem}</strong>
+            <span>
+              {value.data.membership?.nominees?.length
+                ? value.data.membership.nominees.map((nominee) => `${nominee.name} (${nominee.sharePct}%)`).join(', ')
+                : m.checkNomineeDeferred}
+            </span>
+          </li>
+        </ul>
+      </section>
+      <Summary value={value} copy={copy} />
       {value.documents.filter((doc) => doc.requirement === 'nominee').map((doc) => <a key={doc.id} href={caseDocumentHref(branch, value.id, value.revision.id, doc.id, true)}>{copy.customerDownloadNomineeProof}</a>)}
     </>}
     {isDuplicate && <p>{m.blocking}</p>}
@@ -294,6 +492,8 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
 }) {
   const router = useRouter();
   const action = useOnboardingAction(copy, branch);
+  const [confirmedStage, setConfirmedStage] = useState<string | null>(null);
+  const [pendingVersion, setPendingVersion] = useState<number | null>(null);
   const m = copy.memberOnboarding;
   const dates = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   const found = onboardingSteps.find((step) => step === requestedStep);
@@ -301,12 +501,25 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
   function navigate(next?: OnboardingStep) {
     router.push(membersHref(scope, { view: review ? 'review' : 'case', caseId: value.id, step: next ?? '' }));
   }
-  const send: Send = async (command, input, file) => {
+  const send: Send = async (command, input, file, skipRefresh) => {
+    const sentVersion = value.version;
     const result = await action.send({ ...(command === 'upload' ? {} : { command }), caseId: value.id, version: value.version, ...input }, file);
-    if (result) router.refresh();
+    if (result) {
+      if ((command === 'reviewMembership' || command === 'activateMembership') && result.stage) {
+        setConfirmedStage(result.stage);
+      }
+      if (!skipRefresh) {
+        setPendingVersion(sentVersion);
+        router.refresh();
+      }
+    }
     return !!result;
   };
-  const reviewed = review && value.reviewer;
+  const isBusy = action.busy || pendingVersion === value.version;
+  const reviewed = !!value.reviewer && (
+    review ||
+    ['DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'MEMBERSHIP_REVIEW_REQUIRED', 'SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(value.stage)
+  );
   return <>
     <nav className="member-breadcrumb" aria-label={copy.customerNavMembers}>
       <Link href={membersHref(scope, { tab: review ? 'review' : 'cases' })}>{review ? m.reviewQueue : copy.customerNavMembers}</Link>
@@ -320,7 +533,13 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
     <OnboardingError message={action.error}>
       <button type="button" className="btn btn-secondary" onClick={() => router.refresh()}>{m.refresh}</button>
     </OnboardingError>
-    <div className="member-live" role="status">{action.busy ? m.busy : stageLabel(copy, value.stage)}</div>
+    {confirmedStage && confirmedStage === value.stage && ['SHARE_SUBSCRIPTION_PENDING', 'ADMITTED'].includes(value.stage) && (
+      <div role="status" className="workspace-alert">
+        <strong>{m.approvalConfirmedTitle}:</strong>{' '}
+        {value.stage === 'ADMITTED' ? m.memberActivatedMsg : m.applicationApprovedMsg}
+      </div>
+    )}
+    <div className="member-live" role="status">{isBusy ? m.busy : stageLabel(copy, value.stage)}</div>
     {value.editor && <div className="member-wizard">
       <nav className="card member-rail" aria-label={m.onboarding}>
         {onboardingSteps.map((id) => <button type="button" aria-current={id === step ? 'step' : undefined} key={id} onClick={() => navigate(id)}>
@@ -331,7 +550,7 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
         <h2>{m[step]}</h2>
         {!value.policy && !['personal', 'contact'].includes(step) && <p className="workspace-alert workspace-alert--warn">{m.policyBlock}</p>}
         {['personal', 'contact', 'membership'].includes(step) && <Fields key={step + value.revision.id} value={value} step={step}
-          copy={copy} scope={scope} introducer={introducer} send={send} busy={action.busy} navigate={navigate} />}
+          copy={copy} language={language} scope={scope} introducer={introducer} send={send} busy={action.busy} navigate={navigate} />}
         {step === 'membership' && !!value.data.membership?.nominees?.length &&
           <DocumentUpload key={value.documents.find((doc) => doc.requirement === 'nominee')?.evidenceId ?? 'nominee'}
             value={value} requirement={{ key: 'nominee', types: ['NOMINEE_PROOF'], required: true }}
@@ -342,7 +561,7 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
             value={value} requirement={slot} copy={copy} branch={branch} send={send} busy={action.busy} />)}
           <div className="member-footer"><button className="btn btn-secondary" type="button" onClick={() => navigate('contact')}>{m.back}</button>
             <button className="btn btn-primary" type="button" disabled={action.busy || !value.completeness.documents}
-              onClick={async () => { if (await send('screen')) navigate('duplicates'); }}>{m.continue}</button></div>
+              onClick={async () => { if (await send('screen', undefined, undefined, true)) navigate('duplicates'); }}>{m.continue}</button></div>
         </>}
         {step === 'duplicates' && <>
           <p>{duplicateLabel(copy, value.screening.status)}</p>
@@ -353,7 +572,7 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
         </>}
         {step === 'submit' && <>
           <Summary value={value} copy={copy} edit={navigate} />
-          {!value.submitReady && <p className="workspace-alert workspace-alert--warn">{!value.completeness.documents ? m.missing : m.invalid}</p>}
+          {!value.submitReady && <p className="workspace-alert workspace-alert--warn">{!value.completeness.documents ? m.missing : value.kind === 'ADMISSION' && !value.membershipSummary.ageEligible ? m.ageError : m.invalid}</p>}
           {value.submitReady && <p>{m.waiting}</p>}
           <button type="button" className="btn btn-primary" disabled={action.busy || !value.submitReady}
             onClick={() => void send('submit')}>{copy.wp28SubmitForReviewBtn}</button>
@@ -363,18 +582,53 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
         [copy.statusLabel, stageLabel(copy, value.stage)], [copy.customerRequestedByLabel, value.owner], [copy.createdAtLabel, dates.format(new Date(value.updatedAt))],
       ]} /></aside>
     </div>}
-    {!value.editor && <section className="card workspace-panel member-status">
-      {reviewed ? <Checker key={value.revision.id + value.stage} value={value} copy={copy} branch={branch} send={send} busy={action.busy} /> : <>
+    {!value.editor && <>
+      <MemberLifecyclePanel lifecycle={value.lifecycle} copy={copy} memberReference={value.member?.reference} />
+      <section className="card workspace-panel member-status">
+      {reviewed ? <>
+        <Checker key={value.revision.id + value.stage} value={value} copy={copy} branch={branch} language={language} send={send} busy={isBusy} />
+        {value.stage !== 'MEMBERSHIP_REVIEW_REQUIRED' && <details><summary>{m.submit}</summary><Summary value={value} copy={copy} /></details>}
+      </> : <>
         <h2>{m.status}</h2>
         <p>{stageLabel(copy, value.stage)}{value.owner && ' · ' + value.owner}</p>
-        {value.stage.endsWith('_REVIEW_REQUIRED') && <p>{m.waiting}</p>}
-        {value.canReopen && <button className="btn btn-primary" type="button" disabled={action.busy} onClick={async () => { if (await send('reopen')) navigate(); }}>{m.reopen}</button>}
-        {value.canPrepare && <button className="btn btn-primary" type="button" disabled={action.busy || value.stalePolicy} onClick={() => void send('prepareMembership')}>{m.prepare}</button>}
-        {value.canPrepareNominees && <button type="button" className="btn btn-primary" disabled={action.busy} onClick={() => void send('prepareNominees')}>{copy.customerProposeNomineesBtn}</button>}
-        {value.member?.status === 'approved' && <Link className="btn btn-primary" href={membersHref(scope, { view: 'profile', memberId: value.member.id })}>{m.profile}</Link>}
+        {value.stage === 'KYC_REVIEW_REQUIRED' && <p className="member-note">{m.makerWaitingKyc}</p>}
+        {value.stage === 'MEMBERSHIP_REVIEW_REQUIRED' && <p className="member-note">{m.makerWaitingMembership}</p>}
+        {value.stage === 'ACTIVATION_PENDING' && <p className="member-note">{m.makerWaitingActivation}</p>}
+        {value.stage === 'SHARE_SUBSCRIPTION_PENDING' && (
+          <div className="workspace-alert">
+            <p>{m.applicationApprovedMsg}</p>
+          </div>
+        )}
+        {['SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(value.stage) && (
+          <AdmissionShareTracker value={value} copy={copy} branch={branch} language={language} send={send} busy={isBusy} reviewer={false} />
+        )}
+        {value.stage === 'ADMITTED' && value.member?.status === 'approved' && (
+          <div className="member-document">
+            <div className="member-row-heading">
+              <h3>{m.approvalConfirmedTitle}</h3>
+              <span className="badge badge-approved">{value.member.reference}</span>
+            </div>
+            <p className="member-note">{m.memberActivatedMsg}</p>
+            <div className="workspace-row-actions">
+              <Link className="btn btn-primary" href={membersHref(scope, { view: 'profile', memberId: value.member.id })}>{m.profile}</Link>
+              {access === 'maker' && (
+                <Link
+                  className="btn btn-secondary"
+                  href={`${NIDHI_CUSTOMER_SHARES_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}&member=${encodeURIComponent(value.member.id)}`}
+                >
+                  {m.purchaseShares}
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
+        {value.canReopen && <button className="btn btn-primary" type="button" disabled={isBusy} onClick={async () => { if (await send('reopen')) navigate(); }}>{m.reopen}</button>}
+        {value.canPrepare && <button className="btn btn-primary" type="button" disabled={isBusy || value.stalePolicy} onClick={() => void send('prepareMembership')}>{m.prepare}</button>}
+        {value.canPrepareNominees && <button type="button" className="btn btn-primary" disabled={isBusy} onClick={() => void send('prepareNominees')}>{copy.customerProposeNomineesBtn}</button>}
         <details open={value.stage === 'RETURNED'}><summary>{m.submit}</summary><Summary value={value} copy={copy} /></details>
       </>}
-    </section>}
+    </section>
+    </>}
     {value.editor && <button type="button" className="btn btn-secondary member-cancel" disabled={action.busy}
       onClick={async () => {
         if (window.confirm(m.cancel) && await send('cancel')) router.push(membersHref(scope, { tab: 'cases' }));
@@ -397,6 +651,10 @@ function timelineLabel(copy: Labels, action: string) {
     STARTED: m.draft, DOCUMENT_UPLOADED: m.attach, DUPLICATE_SCREENED: m.screen, SUBMITTED: copy.wp28StageSubmitted,
     DUPLICATE_RESOLVED: m.cleared, KYC_RETURNED: copy.wp28StageReturned, KYC_REJECTED: copy.wp28StageRejected,
     REOPENED: m.reopen, KYC_VERIFIED: m.kycComplete, MEMBERSHIP_SUBMITTED: m.memberReview,
+    MEMBERSHIP_APPLICATION_APPROVED: m.stageShareSubscriptionPending,
+    ADMISSION_SHARE_REQUESTED: m.stageSharePaymentPending,
+    ADMISSION_SHARE_PAYMENT_CONFIRMED: m.stageShareAllotmentPending,
+    ADMISSION_SHARES_ALLOTTED: m.stageActivationPending,
     MEMBERSHIP_ADMITTED: m.admitted, MEMBERSHIP_RETURNED: copy.wp28StageReturned, MEMBERSHIP_REJECTED: copy.wp28StageRejected,
     CANCELLED: copy.wp28StageCancelled, NOMINEES_SUBMITTED: copy.customerProposeNomineesBtn,
   };

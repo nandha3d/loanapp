@@ -3800,24 +3800,51 @@ model NidhiEncryptedEvidence {
 }
 
 model NidhiShareTerms {
-  id              String    @id @default(cuid()) @db.VarChar(128)
-  tenantId        String    @map("tenant_id")
-  appType         String    @map("app_type") @db.VarChar(32)
-  branchId        String    @map("branch_id")
-  policyVersionId String    @map("policy_version_id")
-  nominalValue    Decimal   @map("nominal_value") @db.Decimal(18, 2)
-  minimumFdShares Int       @map("minimum_fd_shares")
-  minimumRdShares Int       @map("minimum_rd_shares")
-  minimumAge      Int       @map("minimum_age")
-  evidenceHash    String    @map("evidence_hash") @db.Char(64)
-  makerId         String    @map("maker_id")
-  checkerId       String?   @map("checker_id")
-  approvedAt      DateTime? @map("approved_at")
+  id                     String    @id @default(cuid()) @db.VarChar(128)
+  tenantId               String    @map("tenant_id")
+  appType                String    @map("app_type") @db.VarChar(32)
+  branchId               String    @map("branch_id")
+  policyVersionId        String    @map("policy_version_id")
+  revisionNumber         Int       @default(1) @map("revision_number")
+  nominalValue           Decimal   @map("nominal_value") @db.Decimal(18, 2)
+  minimumAdmissionShares Int       @default(0) @map("minimum_admission_shares")
+  minimumFdShares        Int       @map("minimum_fd_shares")
+  minimumRdShares        Int       @map("minimum_rd_shares")
+  minimumSavingsShares   Int       @default(1) @map("minimum_savings_shares")
+  minimumAge             Int       @map("minimum_age")
+  sharePaymentCondition  String    @default("NONE_AT_ADMISSION") @map("share_payment_condition") @db.VarChar(64)
+  effectiveFrom          DateTime? @map("effective_from") @db.Date
+  supersedesId           String?   @map("supersedes_id") @db.VarChar(128)
+  changeSummary          String?   @map("change_summary") @db.VarChar(300)
+  statutoryCheckDigest   String?   @map("statutory_check_digest") @db.Char(64)
+  isSyntheticTraining    Boolean   @default(false) @map("is_synthetic_training")
+  evidenceHash           String    @map("evidence_hash") @db.Char(64)
+  makerId                String    @map("maker_id")
+  checkerId              String?   @map("checker_id")
+  approvedAt             DateTime? @map("approved_at")
+  createdAt              DateTime  @default(now()) @map("created_at")
 
   applications NidhiShareApplication[]
+  events       NidhiShareTermsEvent[]
 
-  @@unique([tenantId, appType, branchId, policyVersionId], map: "nidhi_share_terms_policy_key")
+  @@unique([tenantId, appType, branchId, policyVersionId, revisionNumber], map: "nidhi_share_terms_policy_rev_key")
+  @@index([tenantId, appType, branchId, policyVersionId, approvedAt], map: "nidhi_share_terms_active_idx")
   @@map("nidhi_share_terms")
+}
+
+model NidhiShareTermsEvent {
+  id        String   @id @default(cuid()) @db.VarChar(128)
+  termsId   String   @map("terms_id") @db.VarChar(128)
+  action    String   @db.VarChar(32)
+  actorId   String   @map("actor_id")
+  actorRole String   @map("actor_role") @db.VarChar(32)
+  remarks   String?  @db.VarChar(300)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  terms NidhiShareTerms @relation(fields: [termsId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([termsId, createdAt, id], map: "nidhi_share_terms_event_idx")
+  @@map("nidhi_share_terms_events")
 }
 
 model NidhiShareApplication {
@@ -5071,10 +5098,11 @@ model NidhiOnboardingCase {
   memberId         String?  @map("member_id") @db.VarChar(128)
   makerId          String   @map("maker_id")
   personName       String   @default("") @map("person_name")
-  revisionNo       Int      @default(1) @map("revision_no")
-  version          Int      @default(1)
-  workflowId       String?  @unique @map("workflow_id") @db.VarChar(128)
-  createdAt        DateTime @default(now()) @map("created_at")
+  revisionNo          Int      @default(1) @map("revision_no")
+  version             Int      @default(1)
+  workflowId          String?  @unique @map("workflow_id") @db.VarChar(128)
+  admissionShareAppId String?  @map("admission_share_app_id") @db.VarChar(128)
+  createdAt           DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)

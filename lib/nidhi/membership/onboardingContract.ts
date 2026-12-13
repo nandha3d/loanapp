@@ -1,9 +1,17 @@
 import { z } from 'zod';
-import { nidhiReference } from '../approvalIntent';
 import { onboardingSteps } from './onboardingSteps';
+
+const nidhiReference = z.string().trim().regex(/^[a-z0-9][a-z0-9_.-]{0,127}$/);
 
 export const NIDHI_ONBOARDING_FLAG = 'nidhi_membership_onboarding';
 export const NIDHI_ONBOARDING_POLICY_PREFIX = 'nidhi_membership_kyc:';
+
+export const SHARE_PAYMENT_CONDITIONS = [
+  'NONE_AT_ADMISSION',
+  'FULLY_PAID_BANK_SETTLED',
+  'FULLY_PAID_BEFORE_SERVICE',
+] as const;
+export type SharePaymentCondition = (typeof SHARE_PAYMENT_CONDITIONS)[number];
 
 const text = (maximum: number) => z.string().trim().max(maximum);
 const date = z.union([z.literal(''), z.iso.date()]);
@@ -70,10 +78,15 @@ export type OnboardingDraft = z.infer<typeof onboardingDraft>;
 export type OnboardingDocumentType = z.infer<typeof documentType>;
 export const onboardingStages = [
   'DRAFT', 'RETURNED', 'DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED',
-  'KYC_COMPLETE', 'MEMBERSHIP_REVIEW_REQUIRED', 'ADMITTED', 'REJECTED', 'CANCELLED',
+  'KYC_COMPLETE', 'MEMBERSHIP_REVIEW_REQUIRED',
+  'SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING',
+  'ADMITTED', 'REJECTED', 'CANCELLED',
 ] as const;
 export const terminalStages = ['ADMITTED', 'REJECTED', 'CANCELLED'];
-export const reviewStages = ['DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'MEMBERSHIP_REVIEW_REQUIRED'];
+export const reviewStages = [
+  'DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'MEMBERSHIP_REVIEW_REQUIRED',
+  'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING',
+];
 
 export const commandKey = z.uuid();
 const commandVersion = {
@@ -120,6 +133,11 @@ export const onboardingCommand = z.discriminatedUnion('command', [
     command: z.literal('reviewMembership'), ...commandVersion, revisionId: nidhiReference,
     workflowId: nidhiReference, workflowRevision: z.number().int().positive(),
     remarks: text(300).pipe(z.string().min(8)), outcome: z.union([z.literal('admit'), disposition]),
+  }).strict(),
+  z.object({ command: z.literal('createAdmissionShareRequest'), ...commandVersion }).strict(),
+  z.object({
+    command: z.literal('activateMembership'), ...commandVersion,
+    remarks: text(300).pipe(z.string().min(8)),
   }).strict(),
 ]);
 

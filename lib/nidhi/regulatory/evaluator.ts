@@ -221,7 +221,7 @@ export async function evaluateStatutoryComplianceInTx(
     }),
     db.nidhiShareTerms.findFirst({
       where: { ...branchScope, approvedAt: { not: null } },
-      orderBy: { approvedAt: 'desc' },
+      orderBy: [{ revisionNumber: 'desc' }, { approvedAt: 'desc' }],
     }),
     db.nidhiDepositLimits.findFirst({
       where: { ...scope, approvedAt: { not: null } },
@@ -589,10 +589,20 @@ export async function evaluateStatutoryComplianceInTx(
     }
   }
 
+  const targetShareTermsId = asString(targetPayload.termsId) ?? (input.command === 'approveShareTerms' ? input.subjectRef : null);
+  const proposedTermsRow = targetShareTermsId
+    ? await db.nidhiShareTerms.findFirst({ where: { ...branchScope, id: targetShareTermsId } })
+    : null;
+  const effectiveShareTerms = proposedTermsRow ?? shareTerms;
+
   const reqMinShares =
-    depositKind === 'RD' || depositKind === 'SAVINGS'
-      ? (shareTerms?.minimumRdShares ?? 1)
-      : (shareTerms?.minimumFdShares ?? 10);
+    input.command === 'admitMember'
+      ? (effectiveShareTerms?.minimumAdmissionShares ?? 0)
+      : depositKind === 'SAVINGS'
+        ? (effectiveShareTerms?.minimumSavingsShares ?? 1)
+        : depositKind === 'RD'
+          ? (effectiveShareTerms?.minimumRdShares ?? 1)
+          : (effectiveShareTerms?.minimumFdShares ?? 10);
 
   const jointHoldersCount = depositAccount?.jointHolders.length ?? 0;
   const allArtifactsCleanAndVerified = uploadedEvidence.length === evidenceIdsInput.length &&
@@ -613,12 +623,17 @@ export async function evaluateStatutoryComplianceInTx(
           ? true
           : null,
     paidShareCount: memberPaidShares,
-    shareNominalValue: asMoneyString(shareTerms?.nominalValue) ?? asString(targetPayload.shareNominalValue),
+    shareNominalValue: asMoneyString(effectiveShareTerms?.nominalValue) ?? asString(targetPayload.shareNominalValue),
     issueChargeAmount: asMoneyString(targetPayload.issueChargeAmount as string | undefined) ?? '0.00',
     inceptionBaselineShares: allottedAgg?._sum.shareCount ?? memberPaidShares ?? null,
     cumulativeTransferredShares: transferredOutAgg?._sum.shares ?? 0,
     proposedTransferShares: asNumber(targetPayload.shares ?? targetPayload.shareCount),
     requiredMinimumShares: reqMinShares,
+    companyMinimumAge: effectiveShareTerms?.minimumAge ?? null,
+    minimumAdmissionShares: effectiveShareTerms?.minimumAdmissionShares ?? null,
+    minimumFdShares: effectiveShareTerms?.minimumFdShares ?? null,
+    minimumRdShares: effectiveShareTerms?.minimumRdShares ?? null,
+    minimumSavingsShares: effectiveShareTerms?.minimumSavingsShares ?? null,
     hasActiveObligations:
       typeof targetPayload.hasActiveObligations === 'boolean'
         ? targetPayload.hasActiveObligations

@@ -162,13 +162,14 @@ export default function CustomerDepositsClient({
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
   initialMember?: string;
-  initialKind?: 'FD' | 'RD';
+  initialKind?: 'FD' | 'RD' | 'SAVINGS';
   data: DepositsData;
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [activeTab, setActiveTab] = useState<'accounts' | 'maturity' | 'lifecycle' | 'products' | 'accruals'>('accounts');
   const [openDepositDrawer, setOpenDepositDrawer] = useState(Boolean(initialMember));
+  const [drawerMode, setDrawerMode] = useState<'TERM_DEPOSIT' | 'SAVINGS'>(initialKind === 'SAVINGS' ? 'SAVINGS' : 'TERM_DEPOSIT');
   const [kindFilter, setKindFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -359,11 +360,85 @@ export default function CustomerDepositsClient({
       <Drawer
         open={openDepositDrawer}
         onClose={() => setOpenDepositDrawer(false)}
-        title={copy.customerApplyDepositTitle}
+        title={drawerMode === 'SAVINGS' ? copy.memberOnboarding.savings : copy.customerApplyDepositTitle}
         wide
         closeLabel={copy.uiClose}
       >
         <div className="workspace-stack">
+        <div className="workspace-row-actions">
+          <button
+            type="button"
+            className={drawerMode === 'TERM_DEPOSIT' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            onClick={() => setDrawerMode('TERM_DEPOSIT')}
+          >
+            {copy.customerApplyDepositTitle}
+          </button>
+          <button
+            type="button"
+            className={drawerMode === 'SAVINGS' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            onClick={() => setDrawerMode('SAVINGS')}
+          >
+            {copy.memberOnboarding.savings}
+          </button>
+        </div>
+
+        {drawerMode === 'SAVINGS' ? (
+          <section className="card workspace-panel" aria-labelledby="customer-open-savings-title">
+            <div className="card-header">
+              <h2 id="customer-open-savings-title">{copy.memberOnboarding.savings}</h2>
+            </div>
+            {reviewerRole === 'maker' ? (
+              <form
+                className="workspace-form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  await sendDepositCommand(
+                    {
+                      command: 'openSavingsAccount',
+                      memberProfileId: String(fd.get('memberId') ?? ''),
+                      accountNumber: String(fd.get('accountNumber') ?? '').trim(),
+                      productCode: String(fd.get('productCode') ?? 'SAV-STD').trim(),
+                      initialDeposit: String(fd.get('initialDeposit') ?? '0.00').trim(),
+                      chequeFacilityRequested: false,
+                    },
+                    { onData: () => setOpenDepositDrawer(false) },
+                  );
+                }}
+              >
+                <label className="workspace-field">
+                  <span>{copy.members}</span>
+                  <select name="memberId" className="form-control" required defaultValue={initialMember ?? ""}>
+                    <option value="" disabled>{copy.customerSelectMemberLabel}</option>
+                    {data.approvedMembers.map((m) => (
+                      <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerAccountCodeLabel}</span>
+                  <input name="accountNumber" className="form-control" defaultValue={`SAV-${Date.now().toString().slice(-6)}`} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerDepositProductLabel}</span>
+                  <input name="productCode" className="form-control" defaultValue="SAV-STD" required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerInstallmentOrPrincipalLabel}</span>
+                  <input name="initialDeposit" className="form-control" defaultValue="0.00" required />
+                </label>
+                <div className="workspace-form-actions">
+                  <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                    {copy.memberOnboarding.savings}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="workspace-muted">{copy.customerMakerRequiredNote}</p>
+            )}
+          </section>
+        ) : (
+        <>
         <section className="card workspace-panel" aria-labelledby="customer-deposit-quote-title">
           <div className="card-header">
             <h2 id="customer-deposit-quote-title">{copy.customerDepositQuoteTitle}</h2>
@@ -447,6 +522,8 @@ export default function CustomerDepositsClient({
             <p className="workspace-muted">{copy.customerMakerRequiredNote}</p>
           )}
         </section>
+        </>
+        )}
         </div>
       </Drawer>
 

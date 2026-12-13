@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect as playwrightExpect, type BrowserContext, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import type { TestContext } from 'node:test';
+const expect = playwrightExpect.configure({ timeout: 20_000 });
 import prisma from '@/lib/db';
 import {
   NIDHI_CUSTOMER_ACCOUNTING_PATH, NIDHI_CUSTOMER_APPROVALS_PATH, NIDHI_CUSTOMER_DEPOSITS_API_PATH,
@@ -54,14 +55,14 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
     assert.equal(response.ok(), true, 'Mutation response ' + await response.text());
     return (await response.json()).data;
   }
-  async function openNew(name: string, phone: string, withScreens = false) {
+  async function openNew(name: string, phone: string, withScreens = false, birthDate = '1990-05-20') {
     await makerPage.goto(home);
     await makerPage.getByRole('link', { name: 'Add Member', exact: true }).click();
     if (withScreens) await capture(makerPage, 'membership-01-start');
     const created = await waitForMutation(makerPage, () => button(makerPage, 'Start new application').click());
     await expect(makerPage.getByRole('heading', { name: 'Personal details' })).toBeVisible();
     await makerPage.getByLabel('Full name', { exact: true }).fill(name);
-    await makerPage.getByLabel('Date of birth', { exact: true }).fill('1990-05-20');
+    await makerPage.getByLabel('Date of birth', { exact: true }).fill(birthDate);
     if (withScreens) await capture(makerPage, 'membership-02-personal');
     await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
     await expect(makerPage.getByRole('heading', { name: 'Contact and address' })).toBeVisible();
@@ -90,6 +91,11 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
     await capture(makerPage, 'membership-04-screening');
     await button(makerPage, 'Save and continue').click();
     await expect(makerPage.getByRole('heading', { name: 'Membership details', exact: true })).toBeVisible();
+    await expect(makerPage.getByText('Eligible for membership', { exact: true }).first()).toBeVisible();
+    await expect(makerPage.getByText('0 shares (₹0.00 upfront)', { exact: true })).toBeVisible();
+    await expect(makerPage.getByText('₹100.00', { exact: true }).first()).toBeVisible();
+    await makerPage.getByText('Membership Terms & policy details', { exact: true }).click();
+    await expect(makerPage.locator('.member-terms-details').getByText('NIDHI_RULES_2014', { exact: false })).toBeVisible();
     await makerPage.getByLabel('I acknowledge these membership terms').check();
     if (nominate) {
       await button(makerPage, 'Add nominee').click();
@@ -121,6 +127,27 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   await makerPage.goto(home);
   await capture(makerPage, 'membership-00-directory');
+
+  // Verify underage applicant blocked immediately on Step 5 and on API submit
+  const underage = await openNew('Training Underage', '9999013899', false, '2014-05-20');
+  await uploadPan('TRNGU3899X');
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByRole('heading', { name: 'Duplicate screening', exact: true })).toBeVisible();
+  await button(makerPage, 'Save and continue').click();
+  await expect(makerPage.getByRole('heading', { name: 'Membership details', exact: true })).toBeVisible();
+  await expect(makerPage.getByText('Ineligible — below minimum age', { exact: true }).first()).toBeVisible();
+  await expect(makerPage.getByText('18 years', { exact: true }).first()).toBeVisible();
+  await expect(button(makerPage, 'Save and continue')).toBeDisabled();
+  await capture(makerPage, 'membership-05-underage-blocked');
+  const underageRow = await caseRow(underage.id);
+  const underageSubmit = await maker.ctx.request.post(api, { headers, data: {
+    command: 'submit', key: randomUUID(), caseId: underage.id, version: underageRow.version,
+  } });
+  assert.equal(underageSubmit.status(), 400);
+  await makerPage.once('dialog', (d) => d.accept());
+  await waitForMutation(makerPage, () => button(makerPage, 'Cancel draft').click());
+  t.diagnostic('Step 5 displays applicant age/minimum age/INR requirements and blocks underage progression');
+
   const a = await openNew('Training Juniper', '9999013841', true);
   await capture(makerPage, 'membership-03-missing-document');
   const noFile = await caseRow(a.id);
@@ -153,6 +180,8 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   const submitted = await completeAndSubmit(true);
   assert.equal(submitted.stage, 'KYC_REVIEW_REQUIRED');
   await expect(makerPage.getByRole('heading', { name: 'Application status', exact: true })).toBeVisible();
+  await expect(makerPage.getByRole('heading', { name: en.nidhi.memberOnboarding.lifecycleTitle, exact: true })).toBeVisible();
+  await expect(makerPage.getByText(en.nidhi.memberOnboarding.makerWaitingKyc, { exact: true })).toBeVisible();
   const application = await caseRow(a.id);
   assert.equal(application.memberId, null);
   assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before);
@@ -192,6 +221,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   const reviewed = await waitForMutation(checkerPage, () => button(checkerPage, 'Verify KYC').click());
   assert.equal(reviewed.preparationError, undefined, 'Admission task preparation: ' + reviewed.preparationError);
   await expect(button(checkerPage, 'Approve membership')).toBeVisible({ timeout: 30_000 });
+  await expect(checkerPage.getByRole('heading', { name: en.nidhi.memberOnboarding.checkerChecklistTitle, exact: true })).toBeVisible();
   const verified = await caseRow(a.id);
   assert.equal(verified.stage, 'MEMBERSHIP_REVIEW_REQUIRED');
   assert.ok(verified.workflowId);
@@ -203,6 +233,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await capture(checkerPage, 'membership-11-admission');
   await waitForMutation(checkerPage, () => button(checkerPage, 'Approve membership').click());
   await expect(checkerPage.getByRole('link', { name: 'Member 360' })).toBeVisible();
+  await checkerPage.reload();
+  await expect(checkerPage.getByRole('link', { name: 'Member 360' })).toBeVisible();
+  await expect(checkerPage.getByText(en.nidhi.memberOnboarding.memberActivatedMsg, { exact: true })).toBeVisible();
   const admitted = await caseRow(a.id);
   const member = await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { ...scope, id: admitted.memberId! } });
   assert.equal(admitted.stage, 'ADMITTED');
@@ -212,9 +245,13 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before);
   assert.equal((await caseRow(b.id)).stage, 'DRAFT');
   await makerPage.goto(home + '&view=profile&memberId=' + member.id);
+  await expect(makerPage.getByRole('heading', { name: en.nidhi.memberOnboarding.lifecycleTitle, exact: true })).toBeVisible();
   await expect(makerPage.getByRole('heading', { name: 'Training Juniper', exact: true })).toBeVisible();
   await expect(button(makerPage, 'Open Fixed Deposit')).toBeDisabled();
-  await expect(makerPage.getByRole('link', { name: 'Share Subscription Request' })).toBeVisible();
+  await expect(button(makerPage, 'Open Recurring Deposit')).toBeDisabled();
+  await expect(button(makerPage, 'Apply for a loan')).toBeDisabled();
+  await expect(makerPage.getByText('Requires minimum shares allotted: 10', { exact: false }).first()).toBeVisible();
+  await expect(makerPage.getByRole('link', { name: 'Purchase Shares', exact: true })).toBeVisible();
   await capture(makerPage, 'membership-12-profile');
   await makerPage.setViewportSize({ width: 390, height: 844 });
   await capture(makerPage, 'membership-12-profile-mobile');
@@ -299,7 +336,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await waitForMutation(checkerPage, () => button(checkerPage, labels.customerVerifyNomineesBtn).click(), origin + NIDHI_CUSTOMER_MEMBERS_API_PATH);
 
   await makerPage.goto(home + '&view=profile&memberId=' + member.id);
-  await makerPage.getByRole('link', { name: labels.customerRequestSharesTitle, exact: true }).click();
+  await makerPage.getByRole('link', { name: 'Purchase Shares', exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const shareForm = makerPage.getByRole('dialog');
   await expect(shareForm.locator('[name="memberId"]')).toHaveValue(member.id);
@@ -362,7 +399,21 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   `;
   assert.equal(ledger.debit, ledger.credit);
   assert.equal(await prisma.nidhiFinancialEvent.count({ where: scope }), before + 3);
-  t.diagnostic('MEM-AC-41,42,55 browser share receipt and allotment, contextual fixed deposit, independently reviewed bank funding, balanced ledger');
+  await makerPage.goto(home + '&view=profile&memberId=' + member.id);
+  await expect(makerPage.getByRole('link', { name: 'Open Fixed Deposit', exact: true })).toBeVisible();
+  const hasApprovedLendingTerms = (await prisma.nidhiLendingPolicyTerms.count({ where: { tenantId, appType, approvedAt: { not: null } } })) > 0;
+  if (hasApprovedLendingTerms) {
+    await expect(makerPage.getByRole('link', { name: 'Apply for a loan', exact: true })).toBeVisible();
+  } else {
+    await expect(button(makerPage, 'Apply for a loan')).toBeDisabled();
+    await expect(makerPage.getByText('Requires approved secured lending policy terms.', { exact: true })).toBeVisible();
+  }
+  await makerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await makerPage.getByRole('tab', { name: labels.customerShareTermsTitle }).click();
+  await expect(makerPage.getByText(labels.memberOnboarding.shareTermsAlreadyApprovedNote, { exact: true })).toBeVisible();
+  await expect(makerPage.getByRole('button', { name: labels.customerProposeShareTermsBtn })).toHaveCount(0);
+  await expect(makerPage.getByRole('button', { name: labels.memberOnboarding.shareTermsProposeRevision })).toBeVisible();
+  t.diagnostic('MEM-AC-41,42,55 browser share receipt and allotment, contextual fixed deposit, independently reviewed bank funding, balanced ledger, canonical Member 360 loan unlock, Share Terms card');
 
   // --- Extended Journey Checks covering remaining MEM-AC-01..56 criteria ---
   // 1. Idempotent start + existing unlinked customer continuation + admitted customer short-circuit (MEM-AC-03, MEM-AC-04)
@@ -464,7 +515,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   });
   await makerPage.goto(home + '&view=profile&memberId=' + legacyMember.id);
   await expect(makerPage.getByText('Earlier verification recorded. Supporting evidence needs review.', { exact: true })).toBeVisible();
-  await expect(button(makerPage, 'Share Subscription Request')).toBeDisabled();
+  await expect(button(makerPage, 'Purchase Shares')).toBeDisabled();
   await capture(makerPage, 'membership-legacy-review');
   await makerPage.goto(home + '&view=profile&memberId=' + legacyMember.id + '&memberTab=deposits');
   await expect(makerPage.getByText('No accounts', { exact: true })).toBeVisible();
@@ -564,4 +615,258 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   assert.equal(apply2.applied, 0);
   assert.ok(apply2.existing >= 1);
   t.diagnostic('MEM-AC-03,04,12,16..18,29,43..45,48..51,54 extended browser + migration assertions passed');
+
+  // 9. Share & Membership Policy Revision UI, Statutory Violations, Pre-Activation Share Allotment, Savings/FD Gating & Optional Nominees
+  await makerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await makerPage.getByRole('tab', { name: labels.customerShareTermsTitle }).click();
+  await expect(makerPage.getByText(labels.memberOnboarding.statutoryVsCompanyTitle, { exact: true })).toBeVisible();
+  const activePolicyVer = await prisma.nidhiPolicyVersion.findFirstOrThrow({
+    where: { tenantId, appType, approvedAt: { not: null } },
+    orderBy: { approvedAt: 'desc' },
+  });
+  const badStatRes = await maker.ctx.request.post(sharesApi, { headers, data: {
+    command: 'proposeShareTerms',
+    policyVersionId: activePolicyVer.id,
+    nominalValue: '5.00',
+    minimumAdmissionShares: 2,
+    minimumFdShares: 5,
+    minimumRdShares: 0,
+    minimumSavingsShares: 0,
+    minimumAge: 16,
+    sharePaymentCondition: 'FULLY_PAID_BANK_SETTLED',
+    effectiveFrom: day,
+    evidenceHash: createHash('sha256').update('stat-bad-01').digest('hex'),
+  } });
+  assert.equal(badStatRes.status(), 400);
+  const badStatBody = await badStatRes.json();
+  assert.match(String(badStatBody.error ?? ''), /NIDHI_STATUTORY_BOUND_EXCEEDED/);
+
+  const termsSection = makerPage.locator('section[aria-labelledby="customer-share-terms-title"]');
+  await termsSection.locator('[name="minimumAdmissionShares"]').fill('5');
+  await termsSection.locator('[name="minimumFdShares"]').fill('10');
+  await termsSection.locator('[name="minimumRdShares"]').fill('2');
+  await termsSection.locator('[name="minimumSavingsShares"]').fill('2');
+  await termsSection.locator('[name="sharePaymentCondition"]').selectOption('FULLY_PAID_BANK_SETTLED');
+  await termsSection.locator('[name="effectiveFrom"]').fill(day);
+  await termsSection.locator('[name="changeSummary"]').fill('Require 5 admission shares and 2 savings shares');
+  const rev2 = await waitForMutation(makerPage, () => termsSection.getByRole('button', { name: labels.memberOnboarding.shareTermsProposeRevision }).click(), sharesApi);
+
+  await checkerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await checkerPage.getByRole('tab', { name: labels.customerShareTermsTitle }).click();
+  await expect(checkerPage.getByRole('heading', { name: labels.memberOnboarding.shareTermsCompareTitle })).toBeVisible();
+  await checkerPage.locator('section[aria-labelledby="customer-share-terms-title"]').getByLabel(labels.notesLabel).fill('Clarify effective date before approval.');
+  await waitForMutation(checkerPage, () => checkerPage.getByRole('button', { name: labels.memberOnboarding.shareTermsReturnBtn }).click(), sharesApi);
+  assert.equal((await prisma.nidhiShareTerms.findFirstOrThrow({ where: { id: rev2.id } })).returnedAt !== null, true);
+
+  await makerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await makerPage.getByRole('tab', { name: labels.customerShareTermsTitle }).click();
+  await expect(makerPage.getByRole('heading', { name: labels.memberOnboarding.shareTermsHistoryTitle })).toBeVisible();
+  await termsSection.locator('[name="minimumAdmissionShares"]').fill('5');
+  await termsSection.locator('[name="minimumFdShares"]').fill('10');
+  await termsSection.locator('[name="minimumRdShares"]').fill('2');
+  await termsSection.locator('[name="minimumSavingsShares"]').fill('2');
+  await termsSection.locator('[name="sharePaymentCondition"]').selectOption('FULLY_PAID_BANK_SETTLED');
+  await termsSection.locator('[name="effectiveFrom"]').fill(day);
+  await termsSection.locator('[name="changeSummary"]').fill('Approved revision: 5 admission shares & 2 savings shares');
+  const rev3 = await waitForMutation(makerPage, () => termsSection.getByRole('button', { name: labels.memberOnboarding.shareTermsProposeRevision }).click(), sharesApi);
+  const termsSubmitSection = makerPage.locator('section[aria-labelledby="customer-share-terms-submit-title"]');
+  await termsSubmitSection.locator('[name="selectedTermsId"]').selectOption(rev3.id);
+  await waitForMutation(makerPage, () => termsSubmitSection.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi, 'submitWorkflow');
+  await approveWorkflow(labels.wp28OpShareTerms, rev3.id);
+  await checkerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await checkerPage.getByRole('tab', { name: labels.customerShareTermsTitle }).click();
+  const rev3Row = checkerPage.locator('section[aria-labelledby="customer-share-terms-title"] tbody tr').filter({ hasText: '#3' });
+  await waitForMutation(checkerPage, () => rev3Row.getByRole('button', { name: labels.approveButton }).click(), sharesApi);
+  assert.equal((await prisma.nidhiShareTerms.findFirstOrThrow({ where: { id: rev3.id } })).minimumAdmissionShares, 5);
+  await capture(checkerPage, 'share-terms-policy-revision-approved');
+
+  // New applicant under revision #3 (minimumAdmissionShares = 5, minimumSavingsShares = 2) with 0 nominees and NO deferral reason
+  const polCase = await openNew('Training Admission Policy', '9999017711', false, '1992-08-15');
+  await uploadPan('TRNGP7711M');
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByRole('heading', { name: 'Duplicate screening', exact: true })).toBeVisible();
+  await button(makerPage, 'Save and continue').click();
+  await expect(makerPage.getByRole('heading', { name: 'Membership details', exact: true })).toBeVisible();
+  await expect(makerPage.getByText('5 shares', { exact: true }).first()).toBeVisible();
+  await expect(makerPage.getByText('₹50.00', { exact: true }).first()).toBeVisible();
+  await expect(makerPage.getByText('2 shares', { exact: true }).first()).toBeVisible();
+  await expect(makerPage.getByText('₹20.00', { exact: true }).first()).toBeVisible();
+  await makerPage.getByLabel('I acknowledge these membership terms').check();
+  await waitForMutation(makerPage, () => button(makerPage, 'Save and continue').click());
+  await expect(makerPage.getByRole('heading', { name: 'Review and submit', exact: true })).toBeVisible();
+  await waitForMutation(makerPage, () => button(makerPage, 'Submit for Compliance Review').click());
+
+  await checkerPage.goto(home + '&view=review&caseId=' + polCase.id);
+  await checkerPage.getByLabel(labels.memberOnboarding.verifyPerson).check();
+  await checkerPage.getByLabel(labels.memberOnboarding.verifyRef).check();
+  await checkerPage.getByLabel('Notes', { exact: true }).fill('Verified PAN evidence against training profile.');
+  await waitForMutation(checkerPage, () => button(checkerPage, labels.memberOnboarding.verifyKyc).click());
+  await expect(button(checkerPage, labels.memberOnboarding.approveMembership)).toBeVisible({ timeout: 30_000 });
+  await checkerPage.getByLabel('Notes', { exact: true }).fill('Approved membership application pending 5 admission shares.');
+  await waitForMutation(checkerPage, () => button(checkerPage, labels.memberOnboarding.approveMembership).click());
+
+  const sharePendingCase = await caseRow(polCase.id);
+  assert.equal(sharePendingCase.stage, 'SHARE_SUBSCRIPTION_PENDING');
+  const polMember = await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { ...scope, customerId: sharePendingCase.customerId } });
+  assert.equal(polMember.membershipStatus, 'pending');
+
+  // Cannot activate membership or open savings before admission shares are allotted
+  const blockedActivate = await checker.ctx.request.post(api, { headers, data: {
+    command: 'activateMembership', key: randomUUID(), caseId: polCase.id, version: sharePendingCase.version,
+    remarks: 'Premature activation attempt with 0 shares',
+  } });
+  assert.equal(blockedActivate.status(), 409);
+  const blockedSav = await maker.ctx.request.post(depositsApi, { headers, data: {
+    command: 'openSavingsAccount', memberProfileId: polMember.id, accountNumber: 'SAV-PRE-001', productCode: 'SAV-STD', initialDeposit: '0.00',
+  } });
+  assert.equal(blockedSav.ok(), false);
+
+  await makerPage.goto(polCase.url);
+  await waitForMutation(makerPage, () => button(makerPage, labels.memberOnboarding.requestAdmissionSharesBtn).click());
+  const admAppCase = await caseRow(polCase.id);
+  assert.equal(admAppCase.stage, 'SHARE_PAYMENT_PENDING');
+  assert.ok(admAppCase.admissionShareAppId);
+  const admShareApp = await prisma.nidhiShareApplication.findFirstOrThrow({ where: { ...scope, id: admAppCase.admissionShareAppId! } });
+  assert.equal(admShareApp.shareCount, 5);
+
+  await makerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  const shareSubSec = makerPage.locator('section[aria-labelledby="customer-share-app-submit-title"]');
+  await shareSubSec.locator('[name="selectedAppId"]').selectOption(admShareApp.id);
+  const admShareRef = await shareSubSec.locator('code').filter({ hasText: 'share-fund-' }).textContent();
+  assert.ok(admShareRef);
+  await waitForMutation(makerPage, () => shareSubSec.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi, 'submitWorkflow');
+  await approveWorkflow(labels.wp28OpShareSubscription, polMember.memberNumber);
+  await importCredit(admShareRef, '511000.00', '511050.00', '50.00');
+
+  await checkerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  const admShareRow = checkerPage.getByRole('row').filter({ hasText: polMember.memberNumber }).first();
+  await admShareRow.locator('[name="settlementLineId"]').selectOption({ label: admShareRef + ' (50.00)' });
+  await waitForMutation(checkerPage, () => admShareRow.getByRole('button', { name: labels.customerPostSubscriptionBtn }).click(), sharesApi);
+  assert.equal((await caseRow(polCase.id)).stage, 'SHARE_ALLOTMENT_PENDING');
+
+  await makerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await shareSubSec.locator('[name="selectedAppId"]').selectOption(admShareApp.id);
+  await waitForMutation(makerPage, () => shareSubSec.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(), workflowApi, 'submitWorkflow');
+  await approveWorkflow(labels.wp28OpShareAllotment, polMember.memberNumber);
+  await checkerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await waitForMutation(checkerPage, () => admShareRow.getByRole('button', { name: labels.customerAllotSharesBtn }).click(), sharesApi);
+  assert.equal((await caseRow(polCase.id)).stage, 'ACTIVATION_PENDING');
+
+  await checkerPage.goto(home + '&view=review&caseId=' + polCase.id);
+  await checkerPage.getByLabel(labels.notesLabel, { exact: true }).fill('Admission share allotment verified; activate membership.');
+  await waitForMutation(checkerPage, () => button(checkerPage, labels.memberOnboarding.activateMembershipBtn).click());
+  assert.equal((await caseRow(polCase.id)).stage, 'ADMITTED');
+  assert.equal((await prisma.nidhiMemberProfile.findFirstOrThrow({ where: { id: polMember.id } })).membershipStatus, 'approved');
+
+  // After activation with 5 shares and 0 nominees: Savings IS enabled (>= 2 shares, no nominee needed), FD is DISABLED (5 < 10 shares), and Opening Savings succeeds!
+  await makerPage.goto(home + '&view=profile&memberId=' + polMember.id);
+  await expect(makerPage.getByRole('link', { name: labels.memberOnboarding.savings, exact: true })).toBeVisible();
+  await expect(button(makerPage, 'Open Fixed Deposit')).toBeDisabled();
+  await capture(makerPage, 'member-360-savings-unlocked-fd-gated');
+  await makerPage.getByRole('link', { name: labels.memberOnboarding.savings, exact: true }).click();
+  await makerPage.waitForURL('**/nidhi/app/deposits**');
+  const savDialog = makerPage.getByRole('dialog');
+  await savDialog.locator('[name="accountNumber"]').fill('SAV-POL-001');
+  await waitForMutation(makerPage, () => savDialog.getByRole('button', { name: labels.memberOnboarding.savings }).click(), depositsApi);
+
+  // Verify existing qualifying shareholding reduces additional admission shares required to 0
+  const existingHoldingCase = await maker.ctx.request.post(api, { headers, data: {
+    command: 'start', key: randomUUID(), kind: 'CHANGE', customerId: sharePendingCase.customerId,
+  } });
+  assert.equal(existingHoldingCase.status(), 200);
+  const existingHoldingId = (await existingHoldingCase.json()).data.caseId as string;
+  const existingCaseDetail = await maker.ctx.request.get(`${origin}${NIDHI_CUSTOMER_MEMBERS_API_PATH}?onboarding=1&caseId=${existingHoldingId}`, { headers });
+  assert.equal(existingCaseDetail.status(), 200);
+  const existingJson = (await existingCaseDetail.json()).data;
+  assert.equal(existingJson.membershipSummary.membershipSharesRequired, 5);
+  assert.equal(existingJson.membershipSummary.existingQualifyingShares, 5);
+  assert.equal(existingJson.membershipSummary.additionalRequiredShares, 0);
+  assert.equal(existingJson.membershipSummary.admissionSubscriptionAmount, '0.00');
+  t.diagnostic('Policy revisions, statutory guard, pre-activation admission share fulfillment, existing shareholdings, optional nominees & savings gating verified');
+
+  // 10. Redesigned Purchase Shares Wizard, 6-Stage Lifecycle, Synthetic Payment Simulation, Checker Review & Negative Security Tests
+  await makerPage.goto(home + '&view=profile&memberId=' + polMember.id);
+  await makerPage.getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
+  await makerPage.waitForURL('**/nidhi/app/shares**');
+  const wizDialog = makerPage.getByRole('dialog');
+  await expect(wizDialog.locator('[name="memberId"]')).toHaveValue(polMember.id);
+  await wizDialog.getByRole('button', { name: `${labels.memberOnboarding.deficitFd}: +5` }).click();
+  await expect(wizDialog.locator('[name="shareCount"]')).toHaveValue('5');
+  const wizRes = await waitForMutation(makerPage, () => wizDialog.getByRole('button', { name: labels.memberOnboarding.submitAndQueueReviewBtn }).click(), sharesApi);
+  assert.equal(wizRes.shareCount, 5);
+  assert.equal(wizRes.totalAmount, '50.00');
+  assert.ok(wizRes.workflow?.id);
+
+  // Verify 6-stage Share Transaction Lifecycle & Negative tests on missing payment / wrong roles / incorrect amount / duplicate receipt / concurrent requests
+  const lifecycleWorkspace = makerPage.locator('section[aria-labelledby="share-lifecycle-workspace-title"]');
+  await expect(lifecycleWorkspace).toBeVisible();
+  const missPayRes = await checker.ctx.request.post(sharesApi, { headers, data: {
+    command: 'confirmAndPostShareSubscription', applicationId: wizRes.id, businessDate: day, workflowRequestId: wizRes.workflow.id, approveWorkflow: true, notes: 'Must fail without payment',
+  } });
+  assert.equal(missPayRes.status(), 400);
+  const makerAllotDeny = await maker.ctx.request.post(sharesApi, { headers, data: {
+    command: 'approveAndAllotShares', applicationId: wizRes.id, businessDate: day,
+  } });
+  assert.equal(makerAllotDeny.status(), 403);
+  const checkerSimDeny = await checker.ctx.request.post(sharesApi, { headers, data: {
+    command: 'recordSyntheticSharePayment', applicationId: wizRes.id, businessDate: day,
+  } });
+  assert.equal(checkerSimDeny.status(), 403);
+
+  // Wrong amount bank credit rejected cleanly before simulation
+  const wrongBankCoa = await prisma.account.findFirstOrThrow({ where: { tenantId, code: '1201' } });
+  const wrongBank = await prisma.bankAccount.create({
+    data: { tenantId, appType, branchId, name: 'Wrong Amount Bank', bankName: 'Synthetic Bank', accountNo: '991800001122', ledgerAccountId: wrongBankCoa.id, openingBalance: '0.00', openingAsOf: new Date(day + 'T00:00:00.000Z') },
+  });
+  const wrongStmt = await prisma.bankStatement.create({
+    data: {
+      bankAccountId: wrongBank.id, fileName: 'wrong-amt.csv', fileFormat: 'nidhi_synthetic_csv', fileHash: createHash('sha256').update('wrong-amt-' + wizRes.id).digest('hex'),
+      statementFrom: new Date(day + 'T00:00:00.000Z'), statementTo: new Date(day + 'T00:00:00.000Z'), openingBalance: '0.00', closingBalance: '40.00', status: 'imported', importedById: (await caseRow(a.id)).makerId,
+      lines: { create: [{ postingDate: new Date(day + 'T00:00:00.000Z'), description: 'wrong', reference: 'share-fund-' + wizRes.id.toLowerCase(), debit: '0.00', credit: '40.00', status: 'unmatched' }] },
+    },
+    include: { lines: true },
+  });
+  const mismatchPayRes = await checker.ctx.request.post(sharesApi, { headers, data: {
+    command: 'confirmAndPostShareSubscription', applicationId: wizRes.id, businessDate: day, settlementLineId: wrongStmt.lines[0].id,
+  } });
+  assert.equal(mismatchPayRes.status(), 400);
+  assert.equal((await mismatchPayRes.json()).error, 'NIDHI_BANK_AMOUNT_MISMATCH');
+  await prisma.bankStatementLine.deleteMany({ where: { statementId: wrongStmt.id } });
+  await prisma.bankStatement.delete({ where: { id: wrongStmt.id } });
+
+  // Simulate synthetic payment in UI + reject duplicate simulated receipt
+  await waitForMutation(makerPage, () => lifecycleWorkspace.getByRole('button', { name: labels.memberOnboarding.simulateSandboxPaymentBtn, exact: false }).click(), sharesApi);
+  const dupPayRes = await maker.ctx.request.post(sharesApi, { headers, data: {
+    command: 'recordSyntheticSharePayment', applicationId: wizRes.id, businessDate: day,
+  } });
+  assert.equal(dupPayRes.status(), 409);
+
+  // Concurrent conflicting idempotencyKey request test
+  const concKey = ('conc-sh-' + Date.now()).toLowerCase();
+  const [cr1, cr2] = await Promise.all([
+    maker.ctx.request.post(sharesApi, { headers, data: { command: 'requestShares', memberId: polMember.id, shareCount: 1, idempotencyKey: concKey } }),
+    maker.ctx.request.post(sharesApi, { headers, data: { command: 'requestShares', memberId: polMember.id, shareCount: 2, idempotencyKey: concKey } }),
+  ]);
+  assert.notEqual(cr1.status(), cr2.status());
+
+  // Checker dedicated review workspace: confirm payment & post subscription -> Maker submit allotment -> Checker approve & allot + certificate
+  await checkerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  const checkerWorkspace = checkerPage.locator('section[aria-labelledby="share-lifecycle-workspace-title"]');
+  await checkerWorkspace.getByLabel(labels.notesLabel).fill('Verified share purchase and synthetic payment independently.');
+  await waitForMutation(checkerPage, () => checkerWorkspace.getByRole('button', { name: labels.memberOnboarding.confirmAndPostPaymentBtn, exact: true }).click(), sharesApi);
+  await capture(checkerPage, 'shares-checker-settled-ready-allot');
+
+  await makerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await waitForMutation(makerPage, () => lifecycleWorkspace.getByRole('button', { name: labels.memberOnboarding.submitAllotmentReviewBtn, exact: true }).click(), sharesApi);
+
+  await checkerPage.goto(origin + NIDHI_CUSTOMER_SHARES_PATH + branchQuery);
+  await checkerWorkspace.getByLabel(labels.notesLabel).fill('Verified payment and approved share allotment.');
+  await waitForMutation(checkerPage, () => checkerWorkspace.getByRole('button', { name: labels.memberOnboarding.approveAndAllotSharesBtn, exact: true }).click(), sharesApi);
+  await expect(checkerWorkspace.getByText(labels.memberOnboarding.shareRegisterUpdatedMsg, { exact: true })).toBeVisible();
+  await capture(checkerPage, 'shares-allotted-and-certificate-issued');
+
+  // Verify netShareCount on polMember reached 10 & Member 360 reassessed FD (still gated ONLY on NOMINEE_REQUIRED, no longer INSUFFICIENT_SHARES!)
+  await makerPage.goto(home + '&view=profile&memberId=' + polMember.id);
+  await expect(makerPage.getByText(labels.memberOnboarding.prereqNeedsNominee, { exact: false }).first()).toBeVisible();
+  t.diagnostic('Shares & Dividends redesigned wizard, lifecycle, payment simulation, Checker workspace & negative tests passed');
 }

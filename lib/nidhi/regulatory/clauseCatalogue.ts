@@ -240,7 +240,7 @@ export const STARTER_STATUTORY_CLAUSES: readonly StatutoryClauseSeed[] = [
     effectiveFrom: '2014-04-01',
     effectiveTo: null,
     applicableCohorts: ALL_COMPANY_COHORTS,
-    commands: ['approveShareTerms', 'allotShares', 'openDeposit', 'acceptDeposit', 'renewDeposit', 'sanctionSecuredLoan', 'fundSecuredLoan'],
+    commands: ['approveShareTerms', 'admitMember', 'allotShares', 'openDeposit', 'acceptDeposit', 'renewDeposit', 'sanctionSecuredLoan', 'fundSecuredLoan'],
     handlerKey: 'D03_SHARE_DENOMINATION_HOLDINGS',
     handlerVersion: '1.0.0',
     parameters: { minNominalValue: '10.00', statutoryMinFdShares: 10, statutoryMinRdShares: 1, forbidIssueCharge: true },

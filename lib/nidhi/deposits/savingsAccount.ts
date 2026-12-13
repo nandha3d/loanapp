@@ -4,6 +4,8 @@ import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/n
 import prisma from '@/lib/db';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import { requireNidhiBranchAuthority } from '../branchAuthority';
+import { requireNidhiDepositShareEligibility } from '../membership/members';
+import { onboardingEnabled } from '../membership/onboardingPolicy';
 import type { NidhiPolicyActor } from '../policyStore';
 
 type Actor = NidhiPolicyActor;
@@ -87,6 +89,17 @@ export async function openSavingsAccount(
       select: { id: true },
     });
     if (!member) throw new Error('NIDHI_MEMBER_NOT_APPROVED');
+
+    const [hasShareTerms, hasOnboarding] = await Promise.all([
+      tx.nidhiShareTerms.findFirst({
+        where: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, approvedAt: { not: null }, checkerId: { not: null } },
+        select: { id: true },
+      }),
+      onboardingEnabled(tx, actor.tenantId),
+    ]);
+    if (hasShareTerms || hasOnboarding) {
+      await requireNidhiDepositShareEligibility(tx, actor, parsed.memberProfileId, 'SAVINGS');
+    }
 
     const key = `nidhi_sav:${parsed.accountNumber}`;
     const existing = await tx.appSetting.findUnique({

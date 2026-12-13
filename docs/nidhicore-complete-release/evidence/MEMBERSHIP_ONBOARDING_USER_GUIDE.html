@@ -353,8 +353,8 @@
         </li>
         <li>
           <strong>Membership Admission (M-S11):</strong> Once KYC is verified, the case transitions to <em>Awaiting membership review</em>.
-          Review the full summary, nominee proof, and active policy checks, enter notes, and click <strong>Approve membership</strong>.
-          Admitting the member allocates a canonical membership number without posting any journal/ledger entries.
+          Review the consolidated eligibility checklist (KYC verification, age check, admission shares, and nominee status), enter notes, and click <strong>Approve membership</strong>.
+          If approved Share Terms require admission shares (&gt; 0), the application moves through <em>Share Subscription &rarr; Payment &rarr; Allotment</em> before final Checker <strong>Activate membership</strong>. If 0 admission shares are required, membership is activated directly.
         </li>
       </ul>
     </section>
@@ -377,12 +377,16 @@
         </thead>
         <tbody>
           <tr>
-            <td><strong>Share Subscription Request</strong></td>
-            <td>Requires active approved membership and current verified onboarding KYC evidence.</td>
+            <td><strong>Purchase Shares</strong></td>
+            <td>Requires approved membership application and current verified KYC; pre-fills Member ID and deficit share counts into the Purchase Shares wizard.</td>
+          </tr>
+          <tr>
+            <td><strong>Open Savings Account</strong></td>
+            <td>Requires active approved membership, verified KYC, and allotted Savings minimum shares (flexible: no nominee mandatory for Savings).</td>
           </tr>
           <tr>
             <td><strong>Open Fixed Deposit (FD) / Recurring Deposit (RD)</strong></td>
-            <td>Remains disabled with an explicit helper label until minimum qualifying shares (e.g., 10 shares for FD) are allotted and funded.</td>
+            <td>Remains disabled with an explicit helper label until minimum qualifying shares (e.g., 10 shares for FD) are allotted and at least 1 verified nominee is recorded.</td>
           </tr>
           <tr>
             <td><strong>Apply for a Loan</strong></td>
@@ -453,6 +457,24 @@
           </tr>
         </tbody>
       </table>
+    </section>
+
+    <section id="shares-workflow" class="section">
+      <h2>7. Membership &amp; Share Policy, Purchase Shares &amp; Settlement Lifecycle</h2>
+      <p class="section-subtitle">
+        Ordinary employees never manually manage decision IDs, evidence hashes, or raw bank references across modules.
+      </p>
+      <ul class="checklist">
+        <li>
+          <strong>Versioned Share &amp; Membership Terms (Shares &amp; Dividends &rarr; Share Terms):</strong> Configure Share Face Value (&ge; ₹10 statutory floor), Minimum Age (&ge; 18 statutory floor), Minimum Admission Shares, Minimum FD Shares (&ge; 10 statutory floor), Minimum RD Shares (&ge; 1), Minimum Savings Shares (&ge; 1), and Share Payment Condition. Revisions support Compare Versions, Return, Approve, and immutable audit history. Sandbox policies display the <em>Synthetic training configuration</em> badge.
+        </li>
+        <li>
+          <strong>Dedicated Purchase Shares Wizard:</strong> Selecting a member (or arriving from Member 360 / Onboarding) displays current shares held, Admission/Savings/FD/RD deficits, quick-fill buttons, and server-computed INR subscription amounts. Makers can submit the purchase and compliance review in one step.
+        </li>
+        <li>
+          <strong>Integrated Sandbox Payment Simulation &amp; Checker Settlement:</strong> In Sandbox mode, Makers can record a synthetic bank credit without leaving Shares &amp; Dividends (strictly blocked for duplicate references or wrong amounts and disabled in production). Checkers review the member, subscription amount, bank payment evidence, and WP29 compliance result directly in the Checker workspace, click <strong>Confirm payment &amp; post subscription</strong>, and then <strong>Approve &amp; allot shares (+ certificate)</strong> to update the Share Register, issue the certificate, and unlock Member 360 services automatically.
+        </li>
+      </ul>
     </section>
 
     <footer>

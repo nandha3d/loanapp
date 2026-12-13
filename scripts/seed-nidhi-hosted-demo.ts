@@ -771,23 +771,26 @@ async function main() {
     },
   });
 
-  let shareTerms = await prisma.nidhiShareTerms.findUnique({
+  let shareTerms = await prisma.nidhiShareTerms.findFirst({
     where: {
-      tenantId_appType_branchId_policyVersionId: {
-        tenantId,
-        appType: NIDHI_APP_TYPE,
-        branchId: bootstrap.hoBranch.id,
-        policyVersionId: bootstrap.policyVersion.id,
-      },
+      tenantId,
+      appType: NIDHI_APP_TYPE,
+      branchId: bootstrap.hoBranch.id,
+      policyVersionId: bootstrap.policyVersion.id,
     },
+    orderBy: [{ revisionNumber: 'desc' }, { createdAt: 'desc' }],
   });
   if (!shareTerms) {
     shareTerms = await proposeNidhiShareTerms(makerActor, {
       policyVersionId: bootstrap.policyVersion.id,
       nominalValue: '10.00',
+      minimumAdmissionShares: 0,
       minimumFdShares: 10,
       minimumRdShares: 10,
+      minimumSavingsShares: 1,
       minimumAge: 18,
+      sharePaymentCondition: 'NONE_AT_ADMISSION',
+      isSyntheticTraining: true,
       evidenceHash: computeSyntheticFixtureDigest('DEMO_SHARE_TERMS', { nominalValue: '10.00', minimumFdShares: 10, minimumRdShares: 10 }),
     });
   }

@@ -40,7 +40,7 @@ export default async function NidhiCustomerDepositsPage({
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
         initialMember={selected}
-        initialKind={params.kind === 'FD' || params.kind === 'RD' ? params.kind : undefined}
+        initialKind={params.kind === 'FD' || params.kind === 'RD' || params.kind === 'SAVINGS' ? params.kind : undefined}
       />
     </CustomerWorkspaceFrame>
   );

@@ -11,7 +11,7 @@ import {
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { nidhiCount, nidhiEvidenceHash, nidhiReference } from '../approvalIntent';
 import type { NidhiPolicyActor } from '../policyStore';
-import { currentNidhiShareTerms, requireNidhiMember } from './members';
+import { currentNidhiShareTerms, nidhiMemberShareCount, requireNidhiMember, requireNidhiMemberForSharePurchase } from './members';
 import {
   authorizedCapitalCeilingSchema,
   evaluateAuthorizedCapitalCeiling,
@@ -163,7 +163,7 @@ export function requestNidhiShares(actor: Actor, input: z.input<typeof applicati
       }
       return prior;
     }
-    const member = await requireNidhiMember(tx, actor, memberId);
+    const member = await requireNidhiMemberForSharePurchase(tx, actor, memberId);
     await requireCurrentOnboardingKyc(tx, actor, member.customerId);
     const terms = await currentNidhiShareTerms(tx, actor);
     await assertWithinAuthorizedCapitalInTx(tx, actor, shareCount);
@@ -239,7 +239,7 @@ export function postNidhiShareSubscription(
     const application = await scopedApplication(tx, actor, id);
     await assertApplicationNotCancelledInTx(tx, tenantId, application.id);
     if (!application.subscriptionEventId) {
-      await requireNidhiMember(tx, actor, application.memberProfileId);
+      await requireNidhiMemberForSharePurchase(tx, actor, application.memberProfileId);
       const terms = await currentNidhiShareTerms(tx, actor);
       if (terms.id !== application.termsId) throw new Error('NIDHI_SHARE_TERMS_CHANGED');
     }
@@ -249,6 +249,30 @@ export function postNidhiShareSubscription(
     if (application.subscriptionEventId && application.subscriptionEventId !== event.id) throw new Error('NIDHI_SHARE_SUBSCRIPTION_CONFLICT');
     if (!application.subscriptionEventId) {
       await tx.nidhiShareApplication.update({ where: { id, tenantId, appType, branchId }, data: { subscriptionEventId: event.id } });
+      const onboarding = await tx.nidhiOnboardingCase.findFirst({
+        where: { tenantId, appType, branchId, admissionShareAppId: id, stage: 'SHARE_PAYMENT_PENDING' },
+        select: { id: true, revisionNo: true },
+      });
+      if (onboarding) {
+        const rev = await tx.nidhiOnboardingRevision.findFirstOrThrow({
+          where: { caseId: onboarding.id, number: onboarding.revisionNo },
+          select: { id: true },
+        });
+        await tx.nidhiOnboardingCase.update({
+          where: { id: onboarding.id },
+          data: { stage: 'SHARE_ALLOTMENT_PENDING', version: { increment: 1 } },
+        });
+        await tx.nidhiOnboardingEvent.create({
+          data: {
+            caseId: onboarding.id,
+            revisionId: rev.id,
+            action: 'ADMISSION_SHARE_PAYMENT_CONFIRMED',
+            actorId: actor.userId,
+            actorRole: actor.role,
+            detail: { applicationId: id, financialEventId: event.id },
+          },
+        });
+      }
     }
     return event;
   });
@@ -265,7 +289,7 @@ export function allotNidhiShares(
     const application = await scopedApplication(tx, actor, id);
     await assertApplicationNotCancelledInTx(tx, tenantId, application.id);
     if (!application.allotment) {
-      await requireNidhiMember(tx, actor, application.memberProfileId);
+      await requireNidhiMemberForSharePurchase(tx, actor, application.memberProfileId);
       if (!application.subscriptionEvent || application.subscriptionEvent.reversal || application.subscriptionEvent.businessDate > date) {
         throw new Error('NIDHI_SHARE_SUBSCRIPTION_REQUIRED');
       }
@@ -291,6 +315,36 @@ export function allotNidhiShares(
       tenantId, appType, branchId, memberProfileId: row.memberProfileId, txnType: 'allotment', shareCount: row.shareCount,
       amount: row.paidAmount, eventId: event.id,
     } });
+    const onboarding = await tx.nidhiOnboardingCase.findFirst({
+      where: { tenantId, appType, branchId, admissionShareAppId: id, stage: 'SHARE_ALLOTMENT_PENDING' },
+      select: { id: true, revisionNo: true },
+    });
+    if (onboarding) {
+      const [terms, held, rev] = await Promise.all([
+        currentNidhiShareTerms(tx, actor),
+        nidhiMemberShareCount(tx, actor, row.memberProfileId),
+        tx.nidhiOnboardingRevision.findFirstOrThrow({
+          where: { caseId: onboarding.id, number: onboarding.revisionNo },
+          select: { id: true },
+        }),
+      ]);
+      if (held >= terms.minimumAdmissionShares) {
+        await tx.nidhiOnboardingCase.update({
+          where: { id: onboarding.id },
+          data: { stage: 'ACTIVATION_PENDING', version: { increment: 1 } },
+        });
+        await tx.nidhiOnboardingEvent.create({
+          data: {
+            caseId: onboarding.id,
+            revisionId: rev.id,
+            action: 'ADMISSION_SHARES_ALLOTTED',
+            actorId: actor.userId,
+            actorRole: actor.role,
+            detail: { applicationId: id, allotmentId: row.id, certificateNo: row.certificateNo, heldShares: held },
+          },
+        });
+      }
+    }
     return row;
   });
 }

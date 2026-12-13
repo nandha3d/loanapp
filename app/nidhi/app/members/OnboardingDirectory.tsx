@@ -21,7 +21,8 @@ export default function OnboardingDirectory({ copy, scope, branch, language, acc
     ['renewals', m.renewals], ['nominees', copy.customerNomineesTitle], ['exit', copy.customerMemberExitTitle],
   ];
   const stages = isRoster ? ['approved', 'verification_pending', 'exited'] :
-    ['DRAFT', 'DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'RETURNED', 'KYC_COMPLETE', 'MEMBERSHIP_REVIEW_REQUIRED', 'ADMITTED', 'REJECTED'];
+    ['DRAFT', 'DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'RETURNED', 'KYC_COMPLETE', 'MEMBERSHIP_REVIEW_REQUIRED',
+      'SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING', 'ADMITTED', 'REJECTED'];
   const view: Record<string, string> = isStart ? { view: 'start' } : { tab };
   return <>
     <header className="workspace-dashboard-heading member-heading">
@@ -77,9 +78,13 @@ export default function OnboardingDirectory({ copy, scope, branch, language, acc
         </li>)}
         {data.rows.map((row) => <li key={row.id}>
           <div><strong>{row.personName || row.caseRef}</strong><small>{row.caseRef} {row.customer?.customerCode && ' · ' + row.customer.customerCode}</small></div>
-          <div><span className="badge badge-pending">{stageLabel(copy, row.stage)}</span>
+          <div><span className="badge badge-pending">{stageLabel(copy, row.stage)}</span>{' '}
+            <span className="badge badge-approved">{row.responsibleRole === 'MAKER' ? m.roleMaker : row.responsibleRole === 'CHECKER' ? m.roleChecker : m.roleCompleted}</span>
             <small>{row.owner && row.owner + ' · '}{dates.format(row.updatedAt)}</small></div>
-          <Link className="btn btn-secondary" href={membersHref(scope, { view: tab === 'review' ? 'review' : 'case', caseId: row.id, tab, q: search })}>
+          <Link className="btn btn-secondary" href={membersHref(scope, {
+            view: access === 'checker' && (tab === 'review' || ['DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'MEMBERSHIP_REVIEW_REQUIRED', 'SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(row.stage)) ? 'review' : 'case',
+            caseId: row.id, tab, q: search,
+          })}>
             {row.stage === 'RETURNED' && access === 'maker' ? m.reopen : row.stage === 'DRAFT' ? m.resume : m.open}
           </Link>
         </li>)}

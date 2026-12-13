@@ -1,3 +1,4 @@
+import { buildShareTransactionLifecycle } from './membership/shareLifecyclePolicy';
 import { shareSubscriptionReference } from './membership/shares';
 import 'server-only';
 
@@ -7,6 +8,7 @@ import { effectiveAccrualsByCutoff } from '@/lib/nidhi/deposits/accrual';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { findMemberDuplicateCandidates } from '@/lib/nidhi/membership/duplicateMatch';
 import { isLegacyKycMissingEvidence, validateKycDocumentFormat } from '@/lib/nidhi/membership/kycRules';
+import { validateCompanyPolicyAgainstStatutoryBounds } from '@/lib/nidhi/regulatory/bundleService';
 
 export type CustomerScopeActor = {
   tenantId: string;
@@ -757,33 +759,65 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     bankLines,
     capitalApprovals,
     issuedShareSum,
+    memberShareSums,
+    shareWorkflows,
+    bankAccounts,
+    stagedLinesRaw,
+    onboardingLinks,
+    nomineeCounts,
   ] = await Promise.all([
     prisma.nidhiMemberProfile.findMany({
-      where: { ...scope, membershipStatus: 'approved', customer: { ...scope, status: 'active', deletedAt: null } },
+      where: {
+        ...scope,
+        customer: { ...scope, status: 'active', deletedAt: null },
+        OR: [
+          { membershipStatus: 'approved' },
+          {
+            onboardingCases: {
+              some: {
+                stage: {
+                  in: ['SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'],
+                },
+              },
+            },
+          },
+        ],
+      },
       orderBy: { memberNumber: 'asc' },
       take: 100,
       select: {
         id: true,
         memberNumber: true,
+        membershipStatus: true,
         customer: { select: { name: true, customerCode: true } },
       },
     }),
     prisma.nidhiShareTerms.findFirst({
-      where: { ...scope, approvedAt: { not: null } },
-      orderBy: { approvedAt: 'desc' },
-      select: { id: true, nominalValue: true, minimumFdShares: true, minimumRdShares: true, minimumAge: true },
-    }),
-    prisma.nidhiShareTerms.findMany({
-      where: { ...scope, approvedAt: null },
-      orderBy: { id: 'desc' },
-      take: 10,
+      where: { ...scope, approvedAt: { not: null }, checkerId: { not: null } },
+      orderBy: [{ revisionNumber: 'desc' }, { approvedAt: 'desc' }],
       select: {
         id: true,
-        policyVersionId: true,
+        revisionNumber: true,
         nominalValue: true,
+        minimumAdmissionShares: true,
         minimumFdShares: true,
         minimumRdShares: true,
+        minimumSavingsShares: true,
         minimumAge: true,
+        sharePaymentCondition: true,
+        effectiveFrom: true,
+        changeSummary: true,
+        isSyntheticTraining: true,
+        approvedAt: true,
+        policyVersionId: true,
+      },
+    }),
+    prisma.nidhiShareTerms.findMany({
+      where: { ...scope },
+      orderBy: [{ revisionNumber: 'desc' }, { createdAt: 'desc' }],
+      take: 30,
+      include: {
+        events: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 5 },
       },
     }),
     prisma.nidhiPolicyVersion.findFirst({
@@ -889,6 +923,49 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
       },
       _sum: { shareCount: true },
     }),
+    prisma.nidhiShareTransaction.groupBy({
+      by: ['memberProfileId'],
+      where: { ...scope, event: { reversal: { is: null } } },
+      _sum: { shareCount: true },
+    }),
+    prisma.nidhiWorkflowRequest.findMany({
+      where: { ...scope, operationKind: { in: ['shareSubscription', 'shareAllotment'] }, stage: { notIn: ['CANCELLED', 'EXPIRED'] } },
+      orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
+      select: { id: true, operationKind: true, subjectRef: true, stage: true, revision: true, policyDecisionId: true, checksJson: true },
+    }),
+    prisma.bankAccount.findMany({
+      where: { ...scope, isActive: true },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, bankName: true, accountNo: true },
+    }),
+    prisma.bankStatementLine.findMany({
+      where: {
+        status: 'staged',
+        credit: { gt: 0 },
+        matchedJournalLineId: null,
+        statement: {
+          bankAccount: { ...scope, isActive: true },
+          status: 'staged',
+        },
+      },
+      orderBy: [{ postingDate: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        reference: true,
+        credit: true,
+        postingDate: true,
+        statement: { select: { id: true, fileHash: true, bankAccount: { select: { name: true } } } },
+      },
+    }),
+    prisma.nidhiOnboardingCase.findMany({
+      where: { ...scope, admissionShareAppId: { not: null } },
+      select: { id: true, admissionShareAppId: true },
+    }),
+    prisma.nidhiMemberNominee.groupBy({
+      by: ['memberProfileId'],
+      where: { ...scope, verifiedAt: { not: null } },
+      _count: { id: true },
+    }),
   ]);
 
   const approvedCap = capitalApprovals.find((row) => row.status === 'approved');
@@ -915,43 +992,110 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     }
   })();
 
-  return {
-    shareTerms: shareTerms
-      ? {
-          id: shareTerms.id,
-          nominalValue: shareTerms.nominalValue.toFixed(2),
-          minimumFdShares: shareTerms.minimumFdShares,
-          minimumRdShares: shareTerms.minimumRdShares,
-          minimumAge: shareTerms.minimumAge,
-        }
+  const [activePolicyTerms, shareTermsPolicyMeta] = await Promise.all([
+    activePolicyVersion
+      ? prisma.nidhiShareTerms.findFirst({
+          where: { ...scope, policyVersionId: activePolicyVersion.id },
+          select: { id: true },
+        })
       : null,
-    pendingShareTerms: pendingShareTerms.map((t) => ({
+    shareTerms
+      ? prisma.nidhiPolicyVersion.findFirst({
+          where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, id: shareTerms.policyVersionId },
+          select: { versionCode: true },
+        })
+      : null,
+  ]);
+
+  const activeApprovedId = shareTerms?.id ?? null;
+  const shareTermsHistory = pendingShareTerms.map((t) => {
+    const latestEvt = t.events[0];
+    const derivedStatus = t.approvedAt
+      ? (t.id === activeApprovedId ? 'approved' : 'superseded')
+      : latestEvt?.action === 'RETURNED'
+        ? 'returned'
+        : 'pending_approval';
+    return {
       id: t.id,
       policyVersionId: t.policyVersionId,
+      revisionNumber: t.revisionNumber,
+      status: derivedStatus as 'approved' | 'superseded' | 'returned' | 'pending_approval',
       nominalValue: t.nominalValue.toFixed(2),
+      minimumAdmissionShares: t.minimumAdmissionShares,
       minimumFdShares: t.minimumFdShares,
       minimumRdShares: t.minimumRdShares,
+      minimumSavingsShares: t.minimumSavingsShares,
       minimumAge: t.minimumAge,
-    })),
-    activePolicyVersionId: activePolicyVersion?.id ?? null,
-    policyDecisions,
-    bankLines,
-    approvedMembers: approvedMembers.map((m) => ({
-      id: m.id,
-      memberNumber: m.memberNumber,
-      name: m.customer.name,
-      customerCode: m.customer.customerCode,
-    })),
-    applications: applications.map((a) => ({
+      sharePaymentCondition: t.sharePaymentCondition,
+      effectiveFrom: t.effectiveFrom?.toISOString().slice(0, 10) ?? null,
+      changeSummary: t.changeSummary ?? null,
+      supersedesId: t.supersedesId ?? null,
+      isSyntheticTraining: t.isSyntheticTraining,
+      approvedAt: t.approvedAt?.toISOString().slice(0, 10) ?? null,
+      returnReason: latestEvt?.action === 'RETURNED' ? (latestEvt.remarks ?? null) : null,
+      returnedAt: latestEvt?.action === 'RETURNED' ? latestEvt.createdAt.toISOString().slice(0, 10) : null,
+      createdAt: t.createdAt.toISOString().slice(0, 10),
+    };
+  });
+  const activePendingShareTerms = shareTermsHistory.filter((t) => t.status === 'pending_approval');
+
+  const statutoryComparison = shareTerms
+    ? validateCompanyPolicyAgainstStatutoryBounds({
+        shareNominalValue: shareTerms.nominalValue.toFixed(2),
+        minimumMemberAge: shareTerms.minimumAge,
+        minimumAdmissionShares: shareTerms.minimumAdmissionShares,
+        minimumFdShares: shareTerms.minimumFdShares,
+        minimumRdShares: shareTerms.minimumRdShares,
+        minimumSavingsShares: shareTerms.minimumSavingsShares,
+      })
+    : null;
+
+  const netSharesByMember = new Map(memberShareSums.map((s) => [s.memberProfileId, s._sum.shareCount ?? 0]));
+  const nomineesByMember = new Map(nomineeCounts.map((n) => [n.memberProfileId, n._count.id]));
+  const certByAllotmentId = new Map(certificates.filter((c) => c.status === 'ACTIVE').map((c) => [c.allotmentId, { id: c.id, serialNumber: c.serialNumber }]));
+  const caseByShareAppId = new Map(onboardingLinks.filter((c) => c.admissionShareAppId).map((c) => [c.admissionShareAppId!, c.id]));
+
+  const creditBankLines = bankLines.filter((l) => l.direction === 'CREDIT');
+  const enrichedApps = applications.map((a) => {
+    const fundingRef = shareSubscriptionReference(a.id);
+    const totalAmtStr = a.totalAmount.toFixed(2);
+    const subWf = shareWorkflows.find((w) => w.subjectRef === a.id && w.operationKind === 'shareSubscription') ?? null;
+    const allotWf = shareWorkflows.find((w) => w.subjectRef === a.id && w.operationKind === 'shareAllotment') ?? null;
+    const matchedLine = creditBankLines.find((l) => l.reference.toLowerCase() === fundingRef.toLowerCase() && l.amount === totalAmtStr) ?? null;
+    const mismatchLines = creditBankLines.filter((l) => l.reference.toLowerCase() === fundingRef.toLowerCase() && l.amount !== totalAmtStr);
+    const stagedLine = stagedLinesRaw.find((l) => (l.reference ?? '').toLowerCase() === fundingRef.toLowerCase() && l.credit.toFixed(2) === totalAmtStr) ?? null;
+    const cert = a.allotment ? (certByAllotmentId.get(a.allotment.id) ?? null) : null;
+    const lifecycle = buildShareTransactionLifecycle({
+      funded: Boolean(a.subscriptionEventId),
+      allotted: Boolean(a.allotment),
+      certificateIssued: Boolean(cert),
+      subscriptionWorkflowStage: subWf?.stage ?? null,
+      allotmentWorkflowStage: allotWf?.stage ?? null,
+      hasConfirmedBankCredit: Boolean(matchedLine),
+      hasStagedBankCredit: Boolean(stagedLine),
+    });
+    const toWfMeta = (wf: typeof subWf) => {
+      if (!wf) return null;
+      const checks = Array.isArray(wf.checksJson) ? (wf.checksJson as Array<{ status?: string }>) : [];
+      return {
+        id: wf.id,
+        stage: wf.stage,
+        revision: wf.revision,
+        decisionId: wf.policyDecisionId,
+        passedChecks: checks.filter((c) => c.status === 'PASSED').length,
+        blockedChecks: checks.filter((c) => c.status === 'FAILED').length,
+      };
+    };
+    return {
       id: a.id,
-      fundingReference: shareSubscriptionReference(a.id),
+      fundingReference: fundingRef,
       memberProfileId: a.memberProfile.id,
       memberNumber: a.memberProfile.memberNumber,
       memberName: a.memberProfile.customer.name,
       shareClass: a.shareClass,
       shareCount: a.shareCount,
       nominalValue: a.nominalValue.toFixed(2),
-      totalAmount: a.totalAmount.toFixed(2),
+      totalAmount: totalAmtStr,
       funded: Boolean(a.subscriptionEventId),
       allotment: a.allotment
         ? {
@@ -961,8 +1105,101 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
             date: a.allotment.allotmentDate.toISOString().slice(0, 10),
           }
         : null,
+      certificate: cert,
+      onboardingCaseId: caseByShareAppId.get(a.id) ?? null,
+      subscriptionWorkflow: toWfMeta(subWf),
+      allotmentWorkflow: toWfMeta(allotWf),
+      matchedBankLine: matchedLine ? { id: matchedLine.id, bankLabel: matchedLine.bankLabel, amount: matchedLine.amount, postingDate: matchedLine.postingDate } : null,
+      amountMismatchLines: mismatchLines.map((m) => ({ id: m.id, amount: m.amount, reference: m.reference })),
+      stagedPayment: stagedLine ? {
+        lineId: stagedLine.id,
+        statementId: stagedLine.statement.id,
+        fileHash: stagedLine.statement.fileHash,
+        bankName: stagedLine.statement.bankAccount.name,
+        amount: stagedLine.credit.toFixed(2),
+        postingDate: stagedLine.postingDate.toISOString().slice(0, 10),
+      } : null,
+      lifecycle,
       createdAt: a.createdAt.toISOString().slice(0, 10),
-    })),
+    };
+  });
+
+  const allottedApps = enrichedApps.filter((a) => a.allotment);
+  const pendingSubApps = enrichedApps.filter((a) => !a.funded);
+  const paymentsReceivedApps = enrichedApps.filter((a) => a.funded && !a.allotment);
+  const pendingAllotApps = enrichedApps.filter((a) => a.funded && !a.allotment && Boolean(a.allotmentWorkflow));
+
+  const sumApps = (rows: typeof enrichedApps) =>
+    rows.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0).toFixed(2);
+
+  return {
+    shareTerms: shareTerms
+      ? {
+          id: shareTerms.id,
+          revisionNumber: shareTerms.revisionNumber,
+          nominalValue: shareTerms.nominalValue.toFixed(2),
+          minimumAdmissionShares: shareTerms.minimumAdmissionShares,
+          minimumFdShares: shareTerms.minimumFdShares,
+          minimumRdShares: shareTerms.minimumRdShares,
+          minimumSavingsShares: shareTerms.minimumSavingsShares,
+          minimumAge: shareTerms.minimumAge,
+          sharePaymentCondition: shareTerms.sharePaymentCondition,
+          effectiveFrom: shareTerms.effectiveFrom?.toISOString().slice(0, 10) ?? null,
+          changeSummary: shareTerms.changeSummary ?? null,
+          isSyntheticTraining: shareTerms.isSyntheticTraining,
+          approvedAt: shareTerms.approvedAt?.toISOString().slice(0, 10) ?? null,
+          policyVersionCode: shareTermsPolicyMeta?.versionCode ?? null,
+        }
+      : null,
+    activePolicyHasShareTerms: Boolean(activePolicyTerms),
+    hasPendingShareTerms: activePendingShareTerms.length > 0,
+    pendingShareTerms: activePendingShareTerms,
+    shareTermsHistory,
+    statutoryComparison: statutoryComparison?.valid ? statutoryComparison.labels : [],
+    statutoryBaseline: {
+      minNominalValue: '10.00',
+      minAge: 18,
+      minAdmissionShares: 0,
+      minFdShares: 10,
+      minRdShares: 1,
+      minSavingsShares: 1,
+    },
+    activePolicyVersionId: activePolicyVersion?.id ?? null,
+    activePolicyVersionCode: activePolicyVersion?.versionCode ?? null,
+    policyDecisions,
+    bankLines,
+    bankAccounts,
+    metricsSummary: {
+      allottedShares: issuedShareSum._sum.shareCount ?? 0,
+      paidUpCapital: sumApps(allottedApps),
+      pendingSubscriptionsCount: pendingSubApps.length,
+      pendingSubscriptionsAmount: sumApps(pendingSubApps),
+      paymentsReceivedCount: paymentsReceivedApps.length,
+      paymentsReceivedAmount: sumApps(paymentsReceivedApps),
+      pendingAllotmentsCount: pendingAllotApps.length,
+      pendingAllotmentsAmount: sumApps(pendingAllotApps),
+    },
+    approvedMembers: approvedMembers.map((m) => {
+      const existingShares = netSharesByMember.get(m.id) ?? 0;
+      const minAdm = shareTerms?.minimumAdmissionShares ?? 0;
+      const minSav = shareTerms?.minimumSavingsShares ?? 1;
+      const minFd = shareTerms?.minimumFdShares ?? 10;
+      const minRd = shareTerms?.minimumRdShares ?? 1;
+      return {
+        id: m.id,
+        memberNumber: m.memberNumber,
+        name: m.customer.name,
+        customerCode: m.customer.customerCode,
+        membershipStatus: m.membershipStatus,
+        existingShares,
+        verifiedNominees: nomineesByMember.get(m.id) ?? 0,
+        admissionDeficit: Math.max(0, minAdm - existingShares),
+        savingsDeficit: Math.max(0, minSav - existingShares),
+        fdDeficit: Math.max(0, minFd - existingShares),
+        rdDeficit: Math.max(0, minRd - existingShares),
+      };
+    }),
+    applications: enrichedApps,
     certificates: certificates.map((c) => ({
       id: c.id,
       allotmentId: c.allotmentId,

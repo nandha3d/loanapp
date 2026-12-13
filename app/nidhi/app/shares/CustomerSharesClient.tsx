@@ -22,25 +22,66 @@ import {
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_SHARES_API_PATH } from '@/lib/nidhi/edition';
 
+import { SHARE_PAYMENT_CONDITIONS } from '@/lib/nidhi/membership/onboardingContract';
+import { paymentConditionLabel } from '@/app/nidhi/app/members/onboardingUi';
+import ShareTransactionWorkspace, { type ShareApplicationItem } from './ShareTransactionWorkspace';
+
 const subscribeToHydration = () => () => {};
+
+type ShareTermsRevisionRow = {
+  id: string;
+  policyVersionId: string;
+  revisionNumber: number;
+  status: 'approved' | 'superseded' | 'returned' | 'pending_approval';
+  nominalValue: string;
+  minimumAdmissionShares: number;
+  minimumFdShares: number;
+  minimumRdShares: number;
+  minimumSavingsShares: number;
+  minimumAge: number;
+  sharePaymentCondition: string;
+  effectiveFrom: string | null;
+  changeSummary: string | null;
+  supersedesId: string | null;
+  isSyntheticTraining: boolean;
+  approvedAt: string | null;
+  returnReason: string | null;
+  returnedAt: string | null;
+  createdAt: string;
+};
 
 type SharesData = {
   shareTerms: {
     id: string;
+    revisionNumber?: number;
     nominalValue: string;
+    minimumAdmissionShares?: number;
     minimumFdShares: number;
     minimumRdShares: number;
+    minimumSavingsShares?: number;
     minimumAge: number;
+    sharePaymentCondition?: string;
+    effectiveFrom?: string | null;
+    changeSummary?: string | null;
+    isSyntheticTraining?: boolean;
+    approvedAt?: string | null;
+    policyVersionCode?: string | null;
   } | null;
-  pendingShareTerms: {
-    id: string;
-    policyVersionId: string;
-    nominalValue: string;
-    minimumFdShares: number;
-    minimumRdShares: number;
-    minimumAge: number;
-  }[];
+  activePolicyHasShareTerms?: boolean;
+  hasPendingShareTerms?: boolean;
+  pendingShareTerms: ShareTermsRevisionRow[];
+  shareTermsHistory?: ShareTermsRevisionRow[];
+  statutoryComparison?: Array<{ controlClass: string; label: string; statutoryCap: string; companyCap: string }>;
+  statutoryBaseline?: {
+    minNominalValue: string;
+    minAge: number;
+    minAdmissionShares: number;
+    minFdShares: number;
+    minRdShares: number;
+    minSavingsShares: number;
+  };
   activePolicyVersionId: string | null;
+  activePolicyVersionCode?: string | null;
   policyDecisions: {
     id: string;
     command: string;
@@ -58,21 +99,31 @@ type SharesData = {
     amount: string;
     bankLabel: string;
   }[];
-  approvedMembers: { id: string; memberNumber: string; name: string; customerCode: string }[];
-  applications: {
+  bankAccounts?: { id: string; name: string; bankName: string; accountNo: string }[];
+  metricsSummary?: {
+    allottedShares: number;
+    paidUpCapital: string;
+    pendingSubscriptionsCount: number;
+    pendingSubscriptionsAmount: string;
+    paymentsReceivedCount: number;
+    paymentsReceivedAmount: string;
+    pendingAllotmentsCount: number;
+    pendingAllotmentsAmount: string;
+  };
+  approvedMembers: {
     id: string;
-    fundingReference: string;
-    memberProfileId: string;
     memberNumber: string;
-    memberName: string;
-    shareClass: string;
-    shareCount: number;
-    nominalValue: string;
-    totalAmount: string;
-    funded: boolean;
-    allotment: { id: string; certificateNo: string; range: string; date: string } | null;
-    createdAt: string;
+    name: string;
+    customerCode: string;
+    membershipStatus?: string;
+    existingShares?: number;
+    verifiedNominees?: number;
+    admissionDeficit?: number;
+    savingsDeficit?: number;
+    fdDeficit?: number;
+    rdDeficit?: number;
   }[];
+  applications: ShareApplicationItem[];
   certificates: {
     id: string;
     allotmentId: string;
@@ -152,6 +203,7 @@ export default function CustomerSharesClient({
   reviewerRole,
   data,
   initialMember,
+  initialShares,
 }: {
   copy: typeof en.nidhi;
   language: string;
@@ -159,6 +211,7 @@ export default function CustomerSharesClient({
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
   initialMember?: string;
+  initialShares?: number;
   data: SharesData;
 }) {
   const router = useRouter();
@@ -170,9 +223,15 @@ export default function CustomerSharesClient({
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [certPreview, setCertPreview] = useState<CertificatePreview | null>(null);
   const [selectedTermsId, setSelectedTermsId] = useState(data.pendingShareTerms[0]?.id ?? '');
+  const [termsReturnNotes, setTermsReturnNotes] = useState('');
+  const historyList = useMemo(() => data.shareTermsHistory ?? [], [data.shareTermsHistory]);
+  const [compareLeftId, setCompareLeftId] = useState(historyList[1]?.id ?? historyList[0]?.id ?? '');
+  const [compareRightId, setCompareRightId] = useState(historyList[0]?.id ?? '');
+  const latestRevision = historyList[0] ?? data.shareTerms;
   const [selectedAppId, setSelectedAppId] = useState(data.applications[0]?.id ?? '');
   const [decisionDate, setDecisionDate] = useState(businessDate);
   const transferKey = useWorkflowRequestKey();
+  const wizardSubmitKey = useWorkflowRequestKey();
   const [transferFromId, setTransferFromId] = useState(data.approvedMembers[0]?.id ?? '');
   const [transferToId, setTransferToId] = useState(data.approvedMembers[1]?.id ?? '');
   const [transferShares, setTransferShares] = useState('');
@@ -194,6 +253,16 @@ export default function CustomerSharesClient({
     () => data.applications.find((a) => a.id === selectedAppId) ?? data.applications[0] ?? null,
     [data.applications, selectedAppId],
   );
+  const [wizardMemberId, setWizardMemberId] = useState(initialMember ?? '');
+  const [wizardShareCount, setWizardShareCount] = useState(initialShares ? String(initialShares) : '');
+  const selectedWizardMember = useMemo(
+    () => data.approvedMembers.find((m) => m.id === wizardMemberId) ?? null,
+    [data.approvedMembers, wizardMemberId],
+  );
+  const nominalValNum = Number(data.shareTerms?.nominalValue ?? '10');
+  const wizardAmount = wizardShareCount && Number(wizardShareCount) > 0
+    ? (Number(wizardShareCount) * nominalValNum).toFixed(2)
+    : '0.00';
   const pendingAppOperationKind = selectedApp?.funded ? 'shareAllotment' : 'shareSubscription';
 
   const filteredApps = useMemo(() => {
@@ -217,7 +286,19 @@ export default function CustomerSharesClient({
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.readError);
+      if (!res.ok) {
+        const errCode = String(json?.error || '');
+        const msg = errCode === 'NIDHI_SHARE_TERMS_CONFLICT'
+          ? copy.memberOnboarding.shareTermsConflictError
+          : errCode === 'NIDHI_SHARE_PAYMENT_REQUIRED'
+            ? copy.memberOnboarding.paymentMissingWarning
+            : errCode === 'NIDHI_BANK_AMOUNT_MISMATCH'
+              ? copy.memberOnboarding.paymentMismatchWarning
+              : errCode.startsWith('NIDHI_STATUTORY_BOUND_EXCEEDED')
+                ? copy.memberOnboarding.statutoryViolationError + ' ' + errCode.replace('NIDHI_STATUTORY_BOUND_EXCEEDED:', '')
+                : errCode || copy.readError;
+        throw new Error(msg);
+      }
       setNotice({ error: false, message: copy.dividendSaved });
       onSuccess?.();
       router.refresh();
@@ -236,7 +317,19 @@ export default function CustomerSharesClient({
         headers: { 'x-branch-id': activeBranchId },
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.readError);
+      if (!res.ok) {
+        const errCode = String(json?.error || '');
+        const msg = errCode === 'NIDHI_SHARE_TERMS_CONFLICT'
+          ? copy.memberOnboarding.shareTermsConflictError
+          : errCode === 'NIDHI_SHARE_PAYMENT_REQUIRED'
+            ? copy.memberOnboarding.paymentMissingWarning
+            : errCode === 'NIDHI_BANK_AMOUNT_MISMATCH'
+              ? copy.memberOnboarding.paymentMismatchWarning
+              : errCode.startsWith('NIDHI_STATUTORY_BOUND_EXCEEDED')
+                ? copy.memberOnboarding.statutoryViolationError + ' ' + errCode.replace('NIDHI_STATUTORY_BOUND_EXCEEDED:', '')
+                : errCode || copy.readError;
+        throw new Error(msg);
+      }
       setCertPreview(json.data as CertificatePreview);
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
@@ -258,17 +351,21 @@ export default function CustomerSharesClient({
     });
   }
 
-  const pendingAppsCount = data.applications.filter((a) => !a.allotment).length;
-  const totalCapital = data.applications
-    .filter((a) => a.funded)
-    .reduce((sum, a) => sum + Number(a.totalAmount || 0), 0);
-
-  const metrics: MetricItem[] = [
-    { id: 'share-capital', label: copy.shares, value: totalCapital.toFixed(2), icon: 'pie_chart' },
-    { id: 'pending-apps', label: copy.customerShareApplicationsTitle, value: numbers.format(pendingAppsCount), icon: 'pending_actions' },
-    { id: 'certificates', label: copy.customerCertificateLabel, value: numbers.format(data.certificates.length), icon: 'workspace_premium' },
-    { id: 'dividends', label: copy.dividendPayments, value: numbers.format(data.dividends.length), icon: 'payments' },
-  ];
+  const summary = data.metricsSummary;
+  const metrics: MetricItem[] = summary
+    ? [
+        { id: 'allotted-shares', label: copy.memberOnboarding.allottedSharesMetric, value: numbers.format(summary.allottedShares), icon: 'pie_chart' },
+        { id: 'paid-up-capital', label: copy.memberOnboarding.paidUpCapitalMetric, value: summary.paidUpCapital, icon: 'account_balance_wallet' },
+        { id: 'pending-subscriptions', label: copy.memberOnboarding.pendingSubscriptionsMetric, value: `${numbers.format(summary.pendingSubscriptionsCount)} (${summary.pendingSubscriptionsAmount})`, icon: 'pending_actions' },
+        { id: 'payments-received', label: copy.memberOnboarding.paymentsReceivedMetric, value: `${numbers.format(summary.paymentsReceivedCount)} (${summary.paymentsReceivedAmount})`, icon: 'payments' },
+        { id: 'pending-allotments', label: copy.memberOnboarding.pendingAllotmentsMetric, value: `${numbers.format(summary.pendingAllotmentsCount)} (${summary.pendingAllotmentsAmount})`, icon: 'workspace_premium' },
+      ]
+    : [
+        { id: 'share-capital', label: copy.shares, value: '0.00', icon: 'pie_chart' },
+        { id: 'pending-apps', label: copy.customerShareApplicationsTitle, value: '0', icon: 'pending_actions' },
+        { id: 'certificates', label: copy.customerCertificateLabel, value: numbers.format(data.certificates.length), icon: 'workspace_premium' },
+        { id: 'dividends', label: copy.dividendPayments, value: numbers.format(data.dividends.length), icon: 'payments' },
+      ];
 
   const appColumns: DataColumn<SharesData['applications'][number]>[] = [
     {
@@ -438,6 +535,20 @@ export default function CustomerSharesClient({
 
       {activeTab === 'applications' && (
         <div className="workspace-stack">
+          <ShareTransactionWorkspace
+            copy={copy}
+            language={language}
+            activeBranchId={activeBranchId}
+            businessDate={businessDate}
+            reviewerRole={reviewerRole}
+            applications={data.applications}
+            selectedAppId={selectedApp?.id ?? ''}
+            onSelectAppId={setSelectedAppId}
+            bankAccounts={data.bankAccounts ?? []}
+            busy={busy}
+            ready={ready}
+            sendShareCommand={sendShareCommand}
+          />
           <section aria-labelledby="customer-share-applications-title">
             <h2 id="customer-share-applications-title" className="sr-only">{copy.customerShareApplicationsTitle}</h2>
             <DataTable
@@ -828,78 +939,197 @@ export default function CustomerSharesClient({
       )}
 
       {activeTab === 'terms' && (
+        <div className="workspace-stack">
         <div className="workspace-grid-2">
           <section className="card workspace-panel" aria-labelledby="customer-share-terms-title">
             <div className="card-header">
-              <h2 id="customer-share-terms-title">{copy.customerShareTermsTitle}</h2>
+              <div>
+                <h2 id="customer-share-terms-title">{copy.customerShareTermsTitle}</h2>
+                {data.shareTerms?.isSyntheticTraining && (
+                  <span className="badge badge-pending">{copy.memberOnboarding.syntheticPolicyBadge}</span>
+                )}
+              </div>
+              {data.shareTerms && (
+                <StatusBadge
+                  status="APPROVED"
+                  label={`${copy.policyApproved} · ${copy.memberOnboarding.shareTermsRevisionLabel} ${data.shareTerms.revisionNumber ?? 1}`}
+                />
+              )}
             </div>
-            {reviewerRole === 'maker' && data.activePolicyVersionId && (
+            {data.shareTerms && (
+              <>
+                <p className="workspace-muted">{copy.memberOnboarding.shareTermsAlreadyApprovedNote}</p>
+                <dl className="workspace-kv-list workspace-subtable">
+                  <div><dt>{copy.customerShareNominalValue}</dt><dd>{data.shareTerms.nominalValue}</dd></div>
+                  <div><dt>{copy.customerMinAgeLabel}</dt><dd>{data.shareTerms.minimumAge}</dd></div>
+                  <div><dt>{copy.memberOnboarding.admissionShares}</dt><dd>{data.shareTerms.minimumAdmissionShares ?? 0}</dd></div>
+                  <div><dt>{copy.customerMinFdShares}</dt><dd>{data.shareTerms.minimumFdShares}</dd></div>
+                  <div><dt>{copy.customerMinRdShares}</dt><dd>{data.shareTerms.minimumRdShares}</dd></div>
+                  <div><dt>{copy.memberOnboarding.minimumSavingsSharesLabel}</dt><dd>{data.shareTerms.minimumSavingsShares ?? 1}</dd></div>
+                  <div><dt>{copy.memberOnboarding.sharePaymentConditionLabel}</dt><dd>{paymentConditionLabel(copy, data.shareTerms.sharePaymentCondition)}</dd></div>
+                  {data.shareTerms.effectiveFrom && <div><dt>{copy.memberOnboarding.shareTermsEffectiveFrom}</dt><dd>{data.shareTerms.effectiveFrom}</dd></div>}
+                  {data.shareTerms.policyVersionCode && <div><dt>{copy.versionLabel}</dt><dd>{data.shareTerms.policyVersionCode}</dd></div>}
+                  {data.shareTerms.approvedAt && <div><dt>{copy.memberOnboarding.termsApprovedOnLabel}</dt><dd>{data.shareTerms.approvedAt}</dd></div>}
+                </dl>
+              </>
+            )}
+
+            {(data.statutoryComparison?.length ?? 0) > 0 && (
+              <div className="workspace-subtable">
+                <h3>{copy.memberOnboarding.statutoryVsCompanyTitle}</h3>
+                <div className="nidhi-table-scroll">
+                  <table className="nidhi-table">
+                    <thead>
+                      <tr>
+                        <th>{copy.wp29RuleOrControlCol}</th>
+                        <th>{copy.memberOnboarding.statutoryLimitCol}</th>
+                        <th>{copy.memberOnboarding.companyLimitCol}</th>
+                        <th>{copy.memberOnboarding.controlClassCol}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.statutoryComparison!.map((row) => (
+                        <tr key={row.label}>
+                          <td>{row.label}</td>
+                          <td>{row.statutoryCap}</td>
+                          <td>{row.companyCap}</td>
+                          <td>
+                            <StatusBadge
+                              status={row.controlClass === 'COMPANY_POLICY' ? 'PENDING' : 'APPROVED'}
+                              label={row.controlClass === 'COMPANY_POLICY' ? copy.memberOnboarding.companyPolicyTag : copy.memberOnboarding.statutoryRuleTag}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {reviewerRole === 'maker' && data.activePolicyVersionId && !data.hasPendingShareTerms && (
               <form
-                className="workspace-form-grid"
+                className="workspace-form-grid workspace-subtable"
                 onSubmit={(e) =>
                   void submitFormCommand(e, (fd) => ({
                     command: 'proposeShareTerms',
                     policyVersionId: String(fd.get('policyVersionId') ?? ''),
                     nominalValue: String(fd.get('nominalValue') ?? '').trim(),
-                    minimumFdShares: Number(fd.get('minimumFdShares') ?? 1),
+                    minimumAdmissionShares: Number(fd.get('minimumAdmissionShares') ?? 0),
+                    minimumFdShares: Number(fd.get('minimumFdShares') ?? 10),
                     minimumRdShares: Number(fd.get('minimumRdShares') ?? 1),
+                    minimumSavingsShares: Number(fd.get('minimumSavingsShares') ?? 1),
                     minimumAge: Number(fd.get('minimumAge') ?? 18),
+                    sharePaymentCondition: String(fd.get('sharePaymentCondition') ?? 'NONE_AT_ADMISSION'),
+                    effectiveFrom: String(fd.get('effectiveFrom') ?? businessDate),
+                    changeSummary: String(fd.get('changeSummary') ?? '').trim() || undefined,
+                    ...(data.shareTerms ? { supersedesId: data.shareTerms.id } : {}),
                   }))
                 }
               >
                 <input type="hidden" name="policyVersionId" value={data.activePolicyVersionId} />
                 <label className="workspace-field">
                   <span>{copy.customerShareNominalValue}</span>
-                  <input name="nominalValue" className="form-control" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerMinFdShares}</span>
-                  <input name="minimumFdShares" type="number" min={1} className="form-control" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerMinRdShares}</span>
-                  <input name="minimumRdShares" type="number" min={1} className="form-control" required />
+                  <input name="nominalValue" className="form-control" defaultValue={latestRevision?.nominalValue ?? '10.00'} required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerMinAgeLabel}</span>
-                  <input name="minimumAge" type="number" min={18} max={120} className="form-control" required />
+                  <input name="minimumAge" type="number" min={1} max={120} className="form-control" defaultValue={latestRevision?.minimumAge ?? 18} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.memberOnboarding.admissionShares}</span>
+                  <input name="minimumAdmissionShares" type="number" min={0} max={100000} className="form-control" defaultValue={latestRevision?.minimumAdmissionShares ?? 0} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerMinFdShares}</span>
+                  <input name="minimumFdShares" type="number" min={1} className="form-control" defaultValue={latestRevision?.minimumFdShares ?? 10} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.customerMinRdShares}</span>
+                  <input name="minimumRdShares" type="number" min={1} className="form-control" defaultValue={latestRevision?.minimumRdShares ?? 1} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.memberOnboarding.minimumSavingsSharesLabel}</span>
+                  <input name="minimumSavingsShares" type="number" min={1} className="form-control" defaultValue={latestRevision?.minimumSavingsShares ?? 1} required />
+                </label>
+                <label className="workspace-field workspace-field--full">
+                  <span>{copy.memberOnboarding.sharePaymentConditionLabel}</span>
+                  <select name="sharePaymentCondition" className="form-control" defaultValue={latestRevision?.sharePaymentCondition ?? 'NONE_AT_ADMISSION'}>
+                    {SHARE_PAYMENT_CONDITIONS.map((cond) => (
+                      <option key={cond} value={cond}>{paymentConditionLabel(copy, cond)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.memberOnboarding.shareTermsEffectiveFrom}</span>
+                  <input name="effectiveFrom" type="date" className="form-control" defaultValue={latestRevision?.effectiveFrom ?? businessDate} required />
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.memberOnboarding.shareTermsChangeSummary}</span>
+                  <input name="changeSummary" className="form-control" maxLength={300} />
                 </label>
                 <div className="workspace-form-actions">
-                  <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
-                    {copy.customerProposeShareTermsBtn}
+                  <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                    {data.activePolicyHasShareTerms ? copy.memberOnboarding.shareTermsProposeRevision : copy.customerProposeShareTermsBtn}
                   </button>
                 </div>
               </form>
             )}
+
             {reviewerRole === 'checker' && data.pendingShareTerms.length > 0 && (
               <div className="nidhi-table-scroll workspace-subtable">
+                <label className="workspace-field">
+                  <span>{copy.notesLabel}</span>
+                  <input
+                    className="form-control"
+                    value={termsReturnNotes}
+                    maxLength={300}
+                    onChange={(e) => setTermsReturnNotes(e.target.value)}
+                    placeholder={copy.wp28ReturnReasonRequired}
+                  />
+                </label>
                 <table className="nidhi-table">
                   <thead>
                     <tr>
+                      <th>{copy.memberOnboarding.shareTermsRevisionLabel}</th>
                       <th>{copy.customerShareNominalValue}</th>
+                      <th>{copy.customerMinAgeLabel}</th>
+                      <th>{copy.memberOnboarding.admissionShares}</th>
                       <th>{copy.customerMinFdShares}</th>
                       <th>{copy.customerMinRdShares}</th>
+                      <th>{copy.memberOnboarding.minimumSavingsSharesLabel}</th>
                       <th>{copy.customerActionsLabel}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.pendingShareTerms.map((term) => (
                       <tr key={term.id}>
+                        <td>#{term.revisionNumber}</td>
                         <td>{term.nominalValue}</td>
+                        <td>{term.minimumAge}</td>
+                        <td>{term.minimumAdmissionShares}</td>
                         <td>{term.minimumFdShares}</td>
                         <td>{term.minimumRdShares}</td>
+                        <td>{term.minimumSavingsShares}</td>
                         <td>
-                          <form
-                            className="workspace-inline-form"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              void sendShareCommand({ command: 'approveShareTerms', termsId: term.id });
-                            }}
-                          >
-                            <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !ready}>
+                          <div className="workspace-row-actions">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={busy || !ready}
+                              onClick={() => void sendShareCommand({ command: 'approveShareTerms', termsId: term.id })}
+                            >
                               {copy.approveButton}
                             </button>
-                          </form>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={busy || !ready || termsReturnNotes.trim().length < 8}
+                              onClick={() => void sendShareCommand({ command: 'returnShareTerms', termsId: term.id, remarks: termsReturnNotes })}
+                            >
+                              {copy.memberOnboarding.shareTermsReturnBtn}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -925,7 +1155,9 @@ export default function CustomerSharesClient({
                   >
                     <option value="">{copy.customerNone}</option>
                     {data.pendingShareTerms.map((t) => (
-                      <option key={t.id} value={t.id}>{t.nominalValue} ({t.minimumFdShares}/{t.minimumRdShares})</option>
+                      <option key={t.id} value={t.id}>
+                        #{t.revisionNumber} · {t.nominalValue} (Adm {t.minimumAdmissionShares} / FD {t.minimumFdShares} / RD {t.minimumRdShares} / Sav {t.minimumSavingsShares})
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -948,6 +1180,113 @@ export default function CustomerSharesClient({
             </section>
           )}
         </div>
+
+        {historyList.length >= 2 && (() => {
+          const left = historyList.find((r) => r.id === compareLeftId) ?? historyList[1];
+          const right = historyList.find((r) => r.id === compareRightId) ?? historyList[0];
+          const compareFields: [string, string | number | null, string | number | null][] = [
+            [copy.customerShareNominalValue, left.nominalValue, right.nominalValue],
+            [copy.customerMinAgeLabel, left.minimumAge, right.minimumAge],
+            [copy.memberOnboarding.admissionShares, left.minimumAdmissionShares, right.minimumAdmissionShares],
+            [copy.customerMinFdShares, left.minimumFdShares, right.minimumFdShares],
+            [copy.customerMinRdShares, left.minimumRdShares, right.minimumRdShares],
+            [copy.memberOnboarding.minimumSavingsSharesLabel, left.minimumSavingsShares, right.minimumSavingsShares],
+            [copy.memberOnboarding.sharePaymentConditionLabel, paymentConditionLabel(copy, left.sharePaymentCondition), paymentConditionLabel(copy, right.sharePaymentCondition)],
+            [copy.memberOnboarding.shareTermsStatusLabel, left.status, right.status],
+          ];
+          return (
+            <section className="card workspace-panel" aria-labelledby="customer-share-terms-compare-title">
+              <div className="card-header">
+                <h2 id="customer-share-terms-compare-title">{copy.memberOnboarding.shareTermsCompareTitle}</h2>
+              </div>
+              <div className="workspace-form-grid">
+                <label className="workspace-field">
+                  <span>{copy.memberOnboarding.shareTermsCompareLeft}</span>
+                  <select className="form-control" value={left.id} onChange={(e) => setCompareLeftId(e.target.value)}>
+                    {historyList.map((r) => <option key={r.id} value={r.id}>#{r.revisionNumber} ({r.status})</option>)}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>{copy.memberOnboarding.shareTermsCompareRight}</span>
+                  <select className="form-control" value={right.id} onChange={(e) => setCompareRightId(e.target.value)}>
+                    {historyList.map((r) => <option key={r.id} value={r.id}>#{r.revisionNumber} ({r.status})</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="nidhi-table-scroll workspace-subtable">
+                <table className="nidhi-table">
+                  <thead>
+                    <tr>
+                      <th>{copy.wp29RuleOrControlCol}</th>
+                      <th>#{left.revisionNumber} ({left.status})</th>
+                      <th>#{right.revisionNumber} ({right.status})</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {compareFields.map(([label, v1, v2]) => (
+                      <tr key={label}>
+                        <td>{label}</td>
+                        <td>{String(v1 ?? '—')}</td>
+                        <td>{String(v2 ?? '—')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          );
+        })()}
+
+        {historyList.length > 0 && (
+          <section className="card workspace-panel" aria-labelledby="customer-share-terms-history-title">
+            <div className="card-header">
+              <h2 id="customer-share-terms-history-title">{copy.memberOnboarding.shareTermsHistoryTitle}</h2>
+            </div>
+            <div className="nidhi-table-scroll">
+              <table className="nidhi-table">
+                <thead>
+                  <tr>
+                    <th>{copy.memberOnboarding.shareTermsRevisionLabel}</th>
+                    <th>{copy.statusLabel}</th>
+                    <th>{copy.customerShareNominalValue}</th>
+                    <th>{copy.customerMinAgeLabel}</th>
+                    <th>{copy.memberOnboarding.admissionShares}</th>
+                    <th>{copy.customerMinFdShares}</th>
+                    <th>{copy.customerMinRdShares}</th>
+                    <th>{copy.memberOnboarding.minimumSavingsSharesLabel}</th>
+                    <th>{copy.memberOnboarding.sharePaymentConditionLabel}</th>
+                    <th>{copy.notesLabel}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyList.map((rev) => (
+                    <tr key={rev.id}>
+                      <td>
+                        #{rev.revisionNumber}
+                        {rev.isSyntheticTraining && <div><small>{copy.memberOnboarding.syntheticPolicyBadge}</small></div>}
+                      </td>
+                      <td>
+                        <StatusBadge
+                          status={rev.status === 'approved' ? 'APPROVED' : rev.status === 'returned' ? 'RETURNED' : 'PENDING'}
+                          label={rev.status}
+                        />
+                      </td>
+                      <td>{rev.nominalValue}</td>
+                      <td>{rev.minimumAge}</td>
+                      <td>{rev.minimumAdmissionShares}</td>
+                      <td>{rev.minimumFdShares}</td>
+                      <td>{rev.minimumRdShares}</td>
+                      <td>{rev.minimumSavingsShares}</td>
+                      <td>{paymentConditionLabel(copy, rev.sharePaymentCondition)}</td>
+                      <td>{rev.returnReason ?? rev.changeSummary ?? rev.approvedAt ?? rev.createdAt}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+        </div>
       )}
 
       <Drawer
@@ -958,6 +1297,13 @@ export default function CustomerSharesClient({
       >
         <section aria-labelledby="customer-request-shares-title">
           <h3 id="customer-request-shares-title" className="sr-only">{copy.customerRequestSharesTitle}</h3>
+          {data.shareTerms && (
+            <dl className="workspace-kv-list workspace-subtable">
+              <div><dt>{copy.customerShareNominalValue}</dt><dd>{data.shareTerms.nominalValue}</dd></div>
+              <div><dt>{copy.customerMinFdShares}</dt><dd>{data.shareTerms.minimumFdShares}</dd></div>
+              <div><dt>{copy.customerMinRdShares}</dt><dd>{data.shareTerms.minimumRdShares}</dd></div>
+            </dl>
+          )}
           {data.approvedMembers.length === 0 ? (
             <p className="workspace-muted">{copy.noMembers}</p>
           ) : (
@@ -978,20 +1324,79 @@ export default function CustomerSharesClient({
             >
               <label className="workspace-field workspace-field--full">
                 <span>{copy.members}</span>
-                <select name="memberId" className="form-control" required defaultValue={initialMember ?? ""}>
+                <select
+                  name="memberId"
+                  className="form-control"
+                  required
+                  value={wizardMemberId}
+                  onChange={(e) => setWizardMemberId(e.target.value)}
+                >
                   <option value="" disabled>{copy.customerSelectMemberLabel}</option>
                   {data.approvedMembers.map((m) => (
                     <option key={m.id} value={m.id}>{m.memberNumber} &middot; {m.name}</option>
                   ))}
                 </select>
               </label>
+              {selectedWizardMember && (
+                <div className="workspace-field workspace-field--full member-document">
+                  <dl className="workspace-kv-list">
+                    <div><dt>{copy.memberOnboarding.existingHoldingsShort}</dt><dd>{selectedWizardMember.existingShares ?? 0}</dd></div>
+                    <div><dt>{copy.memberOnboarding.deficitAdmission}</dt><dd>{selectedWizardMember.admissionDeficit ?? 0}</dd></div>
+                    <div><dt>{copy.memberOnboarding.deficitSavings}</dt><dd>{selectedWizardMember.savingsDeficit ?? 0}</dd></div>
+                    <div><dt>{copy.memberOnboarding.deficitFd}</dt><dd>{selectedWizardMember.fdDeficit ?? 0}</dd></div>
+                    <div><dt>{copy.memberOnboarding.deficitRd}</dt><dd>{selectedWizardMember.rdDeficit ?? 0}</dd></div>
+                    <div><dt>{copy.memberOnboarding.calculatedSubAmount}</dt><dd><strong>{wizardAmount}</strong></dd></div>
+                  </dl>
+                  <div className="workspace-row-actions">
+                    {(selectedWizardMember.fdDeficit ?? 0) > 0 && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWizardShareCount(String(selectedWizardMember.fdDeficit))}>
+                        {copy.memberOnboarding.deficitFd}: +{selectedWizardMember.fdDeficit}
+                      </button>
+                    )}
+                    {(selectedWizardMember.rdDeficit ?? 0) > 0 && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWizardShareCount(String(selectedWizardMember.rdDeficit))}>
+                        {copy.memberOnboarding.deficitRd}: +{selectedWizardMember.rdDeficit}
+                      </button>
+                    )}
+                    {(selectedWizardMember.savingsDeficit ?? 0) > 0 && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWizardShareCount(String(selectedWizardMember.savingsDeficit))}>
+                        {copy.memberOnboarding.deficitSavings}: +{selectedWizardMember.savingsDeficit}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               <label className="workspace-field">
                 <span>{copy.customerShareCountLabel}</span>
-                <input name="shareCount" type="number" min={1} step={1} className="form-control" required />
+                <input
+                  name="shareCount"
+                  type="number"
+                  min={1}
+                  step={1}
+                  className="form-control"
+                  value={wizardShareCount}
+                  onChange={(e) => setWizardShareCount(e.target.value)}
+                  required
+                />
               </label>
               <div className="workspace-form-actions">
                 <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                   {copy.customerRequestSharesBtn}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy || !ready || !wizardMemberId || !(Number(wizardShareCount) > 0)}
+                  onClick={() => void sendShareCommand({
+                    command: 'requestShares',
+                    memberId: wizardMemberId,
+                    shareCount: Number(wizardShareCount),
+                    idempotencyKey: wizardSubmitKey,
+                    autoSubmitWorkflow: true,
+                    businessDate,
+                  }, () => setRequestOpen(false))}
+                >
+                  {copy.memberOnboarding.submitAndQueueReviewBtn}
                 </button>
               </div>
             </form>

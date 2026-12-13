@@ -1,11 +1,47 @@
 import Link from 'next/link';
-import type { getMemberWorkspace } from '@/lib/nidhi/membership/memberWorkspace';
+import type { getMemberWorkspace, MemberServiceBlocker } from '@/lib/nidhi/membership/memberWorkspace';
 import type { OnboardingAccess } from '@/lib/nidhi/membership/onboarding';
 import { NIDHI_CUSTOMER_DEPOSITS_PATH, NIDHI_CUSTOMER_LENDING_PATH, NIDHI_CUSTOMER_MEMBERS_API_PATH, NIDHI_CUSTOMER_SHARES_PATH } from '@/lib/nidhi/edition';
+import MemberLifecyclePanel from './MemberLifecyclePanel';
 import { membersHref, stageLabel, type Labels } from './onboardingUi';
 import { StartOnboardingButton } from './OnboardingActions';
 
 type Data = Awaited<ReturnType<typeof getMemberWorkspace>>;
+
+function serviceRequirementCopy(
+  copy: Labels,
+  data: Data,
+  reason: MemberServiceBlocker,
+  minShares?: number | null,
+  minValue?: string | null,
+  money?: Intl.NumberFormat,
+) {
+  const m = copy.memberOnboarding;
+  switch (reason) {
+    case 'ELIGIBLE':
+      return minShares != null && minValue && money
+        ? `${m.shares}: ${data.netShareCount} / ${minShares} (${money.format(minValue as `${number}`)})`
+        : null;
+    case 'MEMBERSHIP_REQUIRED':
+      return stageLabel(copy, data.membershipStatus);
+    case 'KYC_REQUIRED':
+      return copy.wp28CheckKycRequired;
+    case 'POLICY_REQUIRED':
+      return m.policyBlock;
+    case 'INSUFFICIENT_SHARES': {
+      const valueText = minValue && money ? ` · ${money.format(minValue as `${number}`)}` : '';
+      return `${m.prereqNeedsSharesPrefix} ${minShares ?? '—'}${valueText} (${m.shares}: ${data.netShareCount})`;
+    }
+    case 'NOMINEE_REQUIRED':
+      return m.prereqNeedsNominee;
+    case 'PRODUCT_REQUIRED':
+      return m.prereqNeedsProduct;
+    case 'LENDING_TERMS_REQUIRED':
+      return m.prereqNeedsLendingTerms;
+    case 'COLLATERAL_REQUIRED':
+      return m.prereqNeedsCollateral;
+  }
+}
 
 export default function MemberWorkspace({ copy, data, language, scope, branch, access, tab }: {
   copy: Labels; data: Data; language: string; scope: string; branch: string; access: OnboardingAccess; tab?: string;
@@ -28,6 +64,46 @@ export default function MemberWorkspace({ copy, data, language, scope, branch, a
   const amount = (value: string | null) => value == null ? m.noAccounts : money.format(value as `${number}`);
   const canManage = data.membershipStatus === 'approved' && access === 'maker';
   const overview = selected === 'overview';
+  const services = [
+    {
+      key: 'shares',
+      label: m.purchaseShares,
+      eligible: data.eligibility.shares,
+      path: service(NIDHI_CUSTOMER_SHARES_PATH),
+      note: data.eligibility.reasons.shares === 'ELIGIBLE'
+        ? (data.eligibility.nominalValue ? `${copy.customerShareNominalValue}: ${money.format(data.eligibility.nominalValue as `${number}`)}` : null)
+        : serviceRequirementCopy(copy, data, data.eligibility.reasons.shares, null, null, money),
+    },
+    {
+      key: 'fd',
+      label: m.fd,
+      eligible: data.eligibility.fd,
+      path: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'FD' }),
+      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.fd, data.eligibility.minimumFd, data.eligibility.minimumFdValue, money),
+    },
+    {
+      key: 'rd',
+      label: m.rd,
+      eligible: data.eligibility.rd,
+      path: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'RD' }),
+      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.rd, data.eligibility.minimumRd, data.eligibility.minimumRdValue, money),
+    },
+    {
+      key: 'savings',
+      label: m.savings,
+      eligible: data.eligibility.savings,
+      path: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'SAVINGS' }),
+      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.savings, data.eligibility.minimumSavings, data.eligibility.minimumSavingsValue, money),
+    },
+    {
+      key: 'lending',
+      label: m.loan,
+      eligible: data.eligibility.lending,
+      path: service(NIDHI_CUSTOMER_LENDING_PATH),
+      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.lending, null, null, money),
+    },
+  ] as const;
+
   return <>
     <nav className="member-breadcrumb" aria-label={copy.customerNavMembers}><Link href={membersHref(scope)}>{copy.customerNavMembers}</Link> / {m.profile}</nav>
     <header className="workspace-dashboard-heading member-heading">
@@ -45,18 +121,14 @@ export default function MemberWorkspace({ copy, data, language, scope, branch, a
         {[[m.shares, data.netShareCount], [m.deposits, amount(data.totals.depositPrincipal)], [m.loans, amount(data.totals.loanOutstanding)]].map(([label, value]) =>
           <div className="card workspace-metric" key={label}><div><span>{label}</span><strong className="stat-value">{value}</strong><small>{data.asOf}</small></div></div>)}
       </div>
+      <MemberLifecyclePanel lifecycle={data.lifecycle} copy={copy} memberReference={data.memberNumber} />
       {canManage && <section className="card workspace-panel member-status"><h2>{m.services}</h2>
         <div className="member-services">
-          {([
-            [copy.customerRequestSharesTitle, data.eligibility.shares, service(NIDHI_CUSTOMER_SHARES_PATH), null],
-            [m.fd, data.eligibility.fd, service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'FD' }), data.eligibility.minimumFd],
-            [m.rd, data.eligibility.rd, service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'RD' }), data.eligibility.minimumRd],
-            [m.loan, data.eligibility.lending, service(NIDHI_CUSTOMER_LENDING_PATH), null],
-          ] as const).map(([label, eligible, path, shares]) => <div key={label}>
-            {eligible ? <Link className="btn btn-primary" href={path}>{label}</Link> : <>
-              <button className="btn btn-secondary" type="button" disabled>{label}</button>
-              <small>{!data.currentKyc ? copy.wp28CheckKycRequired : shares == null ? m.policyBlock : copy.customerShareCountLabel + ' · ' + shares}</small>
-            </>}
+          {services.map((item) => <div key={item.key}>
+            {item.eligible ? <Link className="btn btn-primary" href={item.path}>{item.label}</Link> : (
+              <button className="btn btn-secondary" type="button" disabled>{item.label}</button>
+            )}
+            {item.note && <small>{item.note}</small>}
           </div>)}
         </div>
       </section>}

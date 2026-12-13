@@ -43,6 +43,12 @@ export type CompanyPolicyFloorCandidate = {
   propertyMaxTenureMonths?: number | null;
   loanMaxRateSpreadPct?: string | null;
   proposedDividendRatePct?: string | null;
+  shareNominalValue?: string | null;
+  minimumMemberAge?: number | null;
+  minimumAdmissionShares?: number | null;
+  minimumFdShares?: number | null;
+  minimumRdShares?: number | null;
+  minimumSavingsShares?: number | null;
 };
 
 /**
@@ -152,6 +158,85 @@ export function validateCompanyPolicyAgainstStatutoryBounds(
     const div = Number(candidate.proposedDividendRatePct);
     if (Number.isFinite(div) && div > 25) {
       violations.push(`Dividend rate ${div.toFixed(2)}% exceeds statutory 25.00% ceiling (Rule 18).`);
+    }
+  }
+
+  if (candidate.shareNominalValue != null) {
+    const nominal = Number(candidate.shareNominalValue);
+    if (!Number.isFinite(nominal) || nominal < 10) {
+      violations.push(`Share nominal value ₹${candidate.shareNominalValue} is below statutory ₹10.00 minimum (Rule 7(1)).`);
+    } else {
+      labels.push({
+        controlClass: nominal > 10 ? 'COMPANY_POLICY' : 'STATUTORY_RULE',
+        label: 'Equity share nominal value (Rule 7(1))',
+        statutoryCap: '₹10.00',
+        companyCap: `₹${nominal.toFixed(2)}`,
+      });
+    }
+  }
+
+  if (candidate.minimumMemberAge != null) {
+    if (!Number.isInteger(candidate.minimumMemberAge) || candidate.minimumMemberAge < 18) {
+      violations.push(`Minimum member age ${candidate.minimumMemberAge} years is below statutory 18-year minimum (Rule 8).`);
+    } else {
+      labels.push({
+        controlClass: candidate.minimumMemberAge > 18 ? 'COMPANY_POLICY' : 'STATUTORY_RULE',
+        label: 'Minimum member admission age (Rule 8)',
+        statutoryCap: '18 years',
+        companyCap: `${candidate.minimumMemberAge} years`,
+      });
+    }
+  }
+
+  if (candidate.minimumAdmissionShares != null) {
+    if (!Number.isInteger(candidate.minimumAdmissionShares) || candidate.minimumAdmissionShares < 0) {
+      violations.push(`Minimum admission shares ${candidate.minimumAdmissionShares} cannot be negative.`);
+    } else {
+      labels.push({
+        controlClass: candidate.minimumAdmissionShares > 0 ? 'COMPANY_POLICY' : 'STATUTORY_RULE',
+        label: 'Minimum shares for membership admission',
+        statutoryCap: '0 shares (company policy)',
+        companyCap: `${candidate.minimumAdmissionShares} shares`,
+      });
+    }
+  }
+
+  if (candidate.minimumFdShares != null) {
+    if (!Number.isInteger(candidate.minimumFdShares) || candidate.minimumFdShares < 10) {
+      violations.push(`Minimum FD shares ${candidate.minimumFdShares} is below statutory 10-share minimum (Rule 7(3)).`);
+    } else {
+      labels.push({
+        controlClass: candidate.minimumFdShares > 10 ? 'COMPANY_POLICY' : 'STATUTORY_RULE',
+        label: 'Minimum shares for Fixed Deposit (Rule 7(3))',
+        statutoryCap: '10 shares',
+        companyCap: `${candidate.minimumFdShares} shares`,
+      });
+    }
+  }
+
+  if (candidate.minimumRdShares != null) {
+    if (!Number.isInteger(candidate.minimumRdShares) || candidate.minimumRdShares < 1) {
+      violations.push(`Minimum RD shares ${candidate.minimumRdShares} is below statutory 1-share minimum (Rule 7(3)).`);
+    } else {
+      labels.push({
+        controlClass: candidate.minimumRdShares > 1 ? 'COMPANY_POLICY' : 'STATUTORY_RULE',
+        label: 'Minimum shares for Recurring Deposit (Rule 7(3))',
+        statutoryCap: '1 share',
+        companyCap: `${candidate.minimumRdShares} shares`,
+      });
+    }
+  }
+
+  if (candidate.minimumSavingsShares != null) {
+    if (!Number.isInteger(candidate.minimumSavingsShares) || candidate.minimumSavingsShares < 1) {
+      violations.push(`Minimum Savings shares ${candidate.minimumSavingsShares} is below statutory 1-share minimum (Rule 7(3)).`);
+    } else {
+      labels.push({
+        controlClass: candidate.minimumSavingsShares > 1 ? 'COMPANY_POLICY' : 'STATUTORY_RULE',
+        label: 'Minimum shares for Savings Account (Rule 7(3))',
+        statutoryCap: '1 share',
+        companyCap: `${candidate.minimumSavingsShares} shares`,
+      });
     }
   }
 

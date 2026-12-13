@@ -1031,10 +1031,9 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       assert.deepEqual(http500s, [], `HTTP 500s detected: ${http500s.join('; ')}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(
-        `${msg}\nurl=${makerSession.page.url()}\nhttp500s=${JSON.stringify(http500s)}\nconsoleErrors=${JSON.stringify(consoleErrors)}\nserverLogs=\n${serverLogs.slice(-2500)}`,
-        { cause: err },
-      );
+      const formatted = `${msg}\nurl=${makerSession.page.url()}\nhttp500s=${JSON.stringify(http500s)}\nconsoleErrors=${JSON.stringify(consoleErrors)}\nserverLogs=\n${serverLogs.slice(-2500)}`;
+      console.error(formatted);
+      throw new Error(formatted, { cause: err });
     } finally {
       await makerSession.ctx.close();
       await checker1Session.ctx.close();
@@ -1043,5 +1042,6 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
     }
   } finally {
     await browser.close();
+    await prisma.$disconnect().catch(() => {});
   }
 });

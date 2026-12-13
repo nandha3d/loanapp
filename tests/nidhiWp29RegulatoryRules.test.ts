@@ -281,6 +281,19 @@ test('WP29: Legal-floor guard, catalogue gate, URL validation & taxonomy repair'
   assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ goldMaxLtvPct: '85.00' }).valid, false);
   assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ goldMaxLtvPct: '70.00', minimumFdMonths: 6, minimumRdMonths: 12, maximumDepositMonths: 60 }).valid, true);
   assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ loanMaxRateSpreadPct: '8.00' }).valid, false);
+  assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ shareNominalValue: '5.00' }).valid, false);
+  assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ minimumMemberAge: 17 }).valid, false);
+  assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ minimumFdShares: 9 }).valid, false);
+  assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ minimumRdShares: 0 }).valid, false);
+  assert.equal(validateCompanyPolicyAgainstStatutoryBounds({ minimumSavingsShares: 0 }).valid, false);
+  assert.equal(validateCompanyPolicyAgainstStatutoryBounds({
+    shareNominalValue: '10.00',
+    minimumMemberAge: 18,
+    minimumAdmissionShares: 5,
+    minimumFdShares: 10,
+    minimumRdShares: 1,
+    minimumSavingsShares: 1,
+  }).valid, true);
 
   assert.equal(classifyRegulatoryUrlDefect('https://example.invalid/doc'), 'RESERVED_EXAMPLE_DOMAIN');
   assert.equal(classifyRegulatoryUrlDefect('https://www.mca.gov.in/nidhi-rules-2014'), 'BROKEN_LEGACY_MCA_PATH');

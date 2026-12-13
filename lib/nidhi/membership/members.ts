@@ -1,21 +1,39 @@
+import { createHash } from 'node:crypto';
 import { Prisma, type NidhiMemberProfile, type NidhiShareTerms } from '@prisma/client';
 import { z } from 'zod';
 import { startOfBusinessDayUtc } from '@/lib/businessTime';
 import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransaction, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
 import { nidhiApprovalIntentRef, nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import type { NidhiPolicyActor } from '../policyStore';
+import { validateCompanyPolicyAgainstStatutoryBounds } from '../regulatory/bundleService';
 import { prepareEncryptedEvidence, readEncryptedEvidence, storeEncryptedEvidenceInTx } from '../evidenceStorage';
 
+import {
+  NIDHI_ONBOARDING_FLAG,
+  NIDHI_ONBOARDING_POLICY_PREFIX,
+  SHARE_PAYMENT_CONDITIONS,
+  type SharePaymentCondition,
+  onboardingPolicyDefinition,
+} from './onboardingContract';
 import { requireCurrentOnboardingKyc } from './onboardingPolicy';
+
+export { SHARE_PAYMENT_CONDITIONS, type SharePaymentCondition };
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
 const termsSchema = z.object({
   policyVersionId: nidhiReference,
   nominalValue: nidhiMoney,
+  minimumAdmissionShares: z.number().int().min(0).max(100000).default(0),
   minimumFdShares: nidhiCount,
   minimumRdShares: nidhiCount,
+  minimumSavingsShares: nidhiCount.default(1),
   minimumAge: nidhiCount.max(120),
+  sharePaymentCondition: z.enum(SHARE_PAYMENT_CONDITIONS).optional(),
+  effectiveFrom: z.iso.date().optional(),
+  changeSummary: z.string().trim().max(300).optional(),
+  supersedesId: nidhiReference.optional(),
+  isSyntheticTraining: z.boolean().default(false),
   evidenceHash: nidhiEvidenceHash,
 }).strict();
 const memberSchema = z.object({
@@ -30,8 +48,9 @@ const memberSchema = z.object({
 
 export function shareTermsIntent(actor: Actor, terms: NidhiShareTerms) {
   return nidhiApprovalIntentRef(actor, 'approveShareTerms', terms.id, [
-    terms.policyVersionId, terms.nominalValue.toFixed(2), terms.minimumFdShares,
-    terms.minimumRdShares, terms.minimumAge, terms.evidenceHash, terms.makerId,
+    terms.policyVersionId, terms.revisionNumber, terms.nominalValue.toFixed(2),
+    terms.minimumAdmissionShares, terms.minimumFdShares, terms.minimumRdShares, terms.minimumSavingsShares,
+    terms.minimumAge, terms.sharePaymentCondition, terms.evidenceHash, terms.makerId,
   ]);
 }
 
@@ -55,47 +74,202 @@ export async function requireCurrentPolicyVersion(
 }
 
 export function proposeNidhiShareTerms(actor: Actor, input: z.input<typeof termsSchema>) {
-  const { tenantId, appType, branchId, userId: makerId } = actor;
+  const { tenantId, appType, branchId, userId: makerId, role } = actor;
   const proposed = termsSchema.parse(input);
   const nominalValue = new Prisma.Decimal(proposed.nominalValue);
   if (!nominalValue.gt(0)) throw new Error('NIDHI_SHARE_NOMINAL_VALUE');
+
+  const resolvedPaymentCondition: SharePaymentCondition = proposed.sharePaymentCondition ?? (
+    proposed.minimumAdmissionShares > 0 ? 'FULLY_PAID_BANK_SETTLED' : 'NONE_AT_ADMISSION'
+  );
+  if (proposed.minimumAdmissionShares > 0 && resolvedPaymentCondition === 'NONE_AT_ADMISSION') {
+    throw new Error('NIDHI_SHARE_PAYMENT_CONDITION_INVALID');
+  }
+
+  const statutory = validateCompanyPolicyAgainstStatutoryBounds({
+    shareNominalValue: nominalValue.toFixed(2),
+    minimumMemberAge: proposed.minimumAge,
+    minimumAdmissionShares: proposed.minimumAdmissionShares,
+    minimumFdShares: proposed.minimumFdShares,
+    minimumRdShares: proposed.minimumRdShares,
+    minimumSavingsShares: proposed.minimumSavingsShares,
+  });
+  if (!statutory.valid) {
+    throw new Error(`${statutory.code}: ${statutory.violations.join(' ')}`);
+  }
+  const statutoryCheckDigest = createHash('sha256').update(JSON.stringify(statutory.labels)).digest('hex');
+
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     await requireCurrentPolicyVersion(tx, actor, proposed.policyVersionId);
-    const where = { tenantId_appType_branchId_policyVersionId: { tenantId, appType, branchId, policyVersionId: proposed.policyVersionId } };
-    const prior = await tx.nidhiShareTerms.findUnique({ where });
-    if (prior) {
-      if (prior.makerId !== makerId || !prior.nominalValue.eq(nominalValue) || prior.evidenceHash !== proposed.evidenceHash ||
-          prior.minimumFdShares !== proposed.minimumFdShares || prior.minimumRdShares !== proposed.minimumRdShares ||
-          prior.minimumAge !== proposed.minimumAge) throw new Error('NIDHI_SHARE_TERMS_CONFLICT');
-      return prior;
+    const revisions = await tx.nidhiShareTerms.findMany({
+      where: { tenantId, appType, branchId, policyVersionId: proposed.policyVersionId },
+      orderBy: [{ revisionNumber: 'desc' }, { createdAt: 'desc' }],
+      include: { events: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } },
+    });
+    const latest = revisions[0] ?? null;
+    const latestIsPending = Boolean(latest && !latest.approvedAt && latest.events[0]?.action !== 'RETURNED');
+    if (latestIsPending && latest) {
+      if (latest.makerId === makerId && latest.nominalValue.eq(nominalValue) && latest.evidenceHash === proposed.evidenceHash &&
+          latest.minimumAdmissionShares === proposed.minimumAdmissionShares &&
+          latest.minimumFdShares === proposed.minimumFdShares && latest.minimumRdShares === proposed.minimumRdShares &&
+          latest.minimumSavingsShares === proposed.minimumSavingsShares &&
+          latest.minimumAge === proposed.minimumAge && latest.sharePaymentCondition === resolvedPaymentCondition) {
+        return latest;
+      }
+      throw new Error('NIDHI_SHARE_TERMS_CONFLICT');
     }
-    return tx.nidhiShareTerms.create({ data: { ...proposed, tenantId, appType, branchId, makerId } });
+
+    const revisionNumber = (latest?.revisionNumber ?? 0) + 1;
+    const created = await tx.nidhiShareTerms.create({
+      data: {
+        tenantId,
+        appType,
+        branchId,
+        policyVersionId: proposed.policyVersionId,
+        revisionNumber,
+        nominalValue,
+        minimumAdmissionShares: proposed.minimumAdmissionShares,
+        minimumFdShares: proposed.minimumFdShares,
+        minimumRdShares: proposed.minimumRdShares,
+        minimumSavingsShares: proposed.minimumSavingsShares,
+        minimumAge: proposed.minimumAge,
+        sharePaymentCondition: resolvedPaymentCondition,
+        effectiveFrom: proposed.effectiveFrom ? sandboxLedgerBusinessDay(proposed.effectiveFrom) : startOfBusinessDayUtc(),
+        supersedesId: proposed.supersedesId ?? latest?.id ?? null,
+        changeSummary: proposed.changeSummary || null,
+        statutoryCheckDigest,
+        isSyntheticTraining: proposed.isSyntheticTraining,
+        evidenceHash: proposed.evidenceHash,
+        makerId,
+      },
+    });
+    await tx.nidhiShareTermsEvent.create({
+      data: {
+        termsId: created.id,
+        action: 'PROPOSED',
+        actorId: makerId,
+        actorRole: role,
+        remarks: proposed.changeSummary || null,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId: makerId,
+        action: 'nidhi_share_terms_proposed',
+        entityType: 'nidhi_share_terms',
+        entityId: created.id,
+        newValue: JSON.stringify({
+          revisionNumber,
+          minimumAdmissionShares: created.minimumAdmissionShares,
+          minimumFdShares: created.minimumFdShares,
+          minimumRdShares: created.minimumRdShares,
+          minimumSavingsShares: created.minimumSavingsShares,
+          minimumAge: created.minimumAge,
+          sharePaymentCondition: created.sharePaymentCondition,
+          branchId,
+        }),
+      },
+    });
+    return created;
   });
 }
 
 export function approveNidhiShareTerms(actor: Actor, id: string, decisionId: string) {
-  const { tenantId, appType, branchId, userId: checkerId } = actor;
+  const { tenantId, appType, branchId, userId: checkerId, role } = actor;
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor);
-    const terms = await tx.nidhiShareTerms.findFirst({ where: { tenantId, appType, branchId, id } });
+    const terms = await tx.nidhiShareTerms.findFirst({
+      where: { tenantId, appType, branchId, id },
+      include: { events: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } },
+    });
     if (!terms) throw new Error('NIDHI_SHARE_TERMS_REQUIRED');
     await requireCurrentPolicyVersion(tx, actor, terms.policyVersionId);
+    if (terms.events[0]?.action === 'RETURNED') throw new Error('NIDHI_SHARE_TERMS_RETURNED');
+    const statutory = validateCompanyPolicyAgainstStatutoryBounds({
+      shareNominalValue: terms.nominalValue.toFixed(2),
+      minimumMemberAge: terms.minimumAge,
+      minimumAdmissionShares: terms.minimumAdmissionShares,
+      minimumFdShares: terms.minimumFdShares,
+      minimumRdShares: terms.minimumRdShares,
+      minimumSavingsShares: terms.minimumSavingsShares,
+    });
+    if (!statutory.valid) {
+      throw new Error(`${statutory.code}: ${statutory.violations.join(' ')}`);
+    }
     const makerId = await requireNidhiSandboxDecision(tx, actor, decisionId, id, 'approveShareTerms', shareTermsIntent(actor, terms));
     if (makerId !== terms.makerId) throw new Error('NIDHI_SHARE_TERMS_MAKER');
     if (terms.approvedAt) return terms;
-    return tx.nidhiShareTerms.update({
+    const approved = await tx.nidhiShareTerms.update({
       where: { id, tenantId, appType, branchId },
       data: { checkerId, approvedAt: new Date() },
     });
+    await tx.nidhiShareTermsEvent.create({
+      data: {
+        termsId: approved.id,
+        action: 'APPROVED',
+        actorId: checkerId,
+        actorRole: role,
+        remarks: `Revision ${approved.revisionNumber} approved`,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId: checkerId,
+        action: 'nidhi_share_terms_approved',
+        entityType: 'nidhi_share_terms',
+        entityId: approved.id,
+        newValue: JSON.stringify({ revisionNumber: approved.revisionNumber, branchId }),
+      },
+    });
+    return approved;
+  });
+}
+
+export function returnNidhiShareTerms(actor: Actor, id: string, remarks: string) {
+  const { tenantId, appType, branchId, userId: checkerId, role } = actor;
+  const cleanRemarks = z.string().trim().min(8).max(300).parse(remarks);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const terms = await tx.nidhiShareTerms.findFirst({
+      where: { tenantId, appType, branchId, id },
+      include: { events: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } },
+    });
+    if (!terms) throw new Error('NIDHI_SHARE_TERMS_REQUIRED');
+    if (terms.makerId === checkerId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    if (terms.approvedAt || terms.events[0]?.action === 'RETURNED') throw new Error('NIDHI_SHARE_TERMS_CONFLICT');
+    const event = await tx.nidhiShareTermsEvent.create({
+      data: {
+        termsId: terms.id,
+        action: 'RETURNED',
+        actorId: checkerId,
+        actorRole: role,
+        remarks: cleanRemarks,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId: checkerId,
+        action: 'nidhi_share_terms_returned',
+        entityType: 'nidhi_share_terms',
+        entityId: terms.id,
+        newValue: JSON.stringify({ revisionNumber: terms.revisionNumber, remarks: cleanRemarks, branchId }),
+      },
+    });
+    return { ...terms, returnedAt: event.createdAt.toISOString(), returnReason: cleanRemarks };
   });
 }
 
 export async function currentNidhiShareTerms(tx: Tx, actor: Actor) {
   const { tenantId, appType, branchId } = actor;
   const policy = await requireCurrentPolicyVersion(tx, actor);
-  const terms = await tx.nidhiShareTerms.findUnique({
-    where: { tenantId_appType_branchId_policyVersionId: { tenantId, appType, branchId, policyVersionId: policy.id } },
+  const now = new Date();
+  const terms = await tx.nidhiShareTerms.findFirst({
+    where: { tenantId, appType, branchId, policyVersionId: policy.id, approvedAt: { lte: now }, checkerId: { not: null } },
+    orderBy: [{ revisionNumber: 'desc' }, { approvedAt: 'desc' }],
   });
   if (!terms?.approvedAt || !terms.checkerId || terms.checkerId === terms.makerId) throw new Error('NIDHI_SHARE_TERMS_REQUIRED');
   return terms;
@@ -196,6 +370,10 @@ export async function approveNidhiMembershipInTx(tx: Tx, actor: Actor, id: strin
   });
   if (prior) return prior;
   const { member, terms } = await readNidhiMembershipAdmission(tx, actor, id);
+  if (terms.minimumAdmissionShares > 0) {
+    const held = await nidhiMemberShareCount(tx, actor, member.id);
+    if (held < terms.minimumAdmissionShares) throw new Error('NIDHI_ADMISSION_SHARES_REQUIRED');
+  }
   const dupNumber = await tx.nidhiMemberProfile.findFirst({
     where: { tenantId, appType, memberNumber: member.memberNumber, NOT: { id } },
     select: { id: true },
@@ -242,12 +420,51 @@ export async function nidhiMemberShareCount(tx: Tx, { tenantId, appType, branchI
   return (totals._sum.shareCount ?? 0) + (transfersIn._sum.shares ?? 0) - (transfersOut._sum.shares ?? 0);
 }
 
-export async function requireNidhiDepositShareEligibility(tx: Tx, actor: Actor, memberId: string, kind: 'FD' | 'RD', existingObligation = false) {
+export async function requireNidhiMemberForSharePurchase(tx: Tx, actor: Actor, id: string) {
+  const { tenantId, appType, branchId } = actor;
+  const member = await tx.nidhiMemberProfile.findFirst({
+    where: {
+      id, tenantId, appType, branchId,
+      customer: {
+        tenantId, appType, branchId, status: 'active', deletedAt: null, kycStatus: 'verified',
+        kycVerifiedAt: { not: null }, kycVerifiedById: { not: null },
+      },
+    },
+  });
+  if (!member) throw new Error('NIDHI_APPROVED_MEMBER_REQUIRED');
+  if (member.membershipStatus === 'approved') return member;
+  if (member.membershipStatus !== 'verification_pending') throw new Error('NIDHI_APPROVED_MEMBER_REQUIRED');
+  const admission = await tx.nidhiOnboardingCase.findFirst({
+    where: {
+      tenantId, appType, branchId, memberId: member.id, kind: 'ADMISSION',
+      stage: { in: ['SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'] },
+      workflow: { is: { stage: 'AUTHORIZED', checkerId: { not: null } } },
+    },
+    select: { id: true },
+  });
+  if (!admission) throw new Error('NIDHI_APPROVED_MEMBER_REQUIRED');
+  return member;
+}
+
+export async function requireNidhiDepositShareEligibility(
+  tx: Tx,
+  actor: Actor,
+  memberId: string,
+  kind: 'FD' | 'RD' | 'SAVINGS',
+  existingObligation = false,
+) {
   const member = await requireNidhiMember(tx, actor, memberId);
   if (!existingObligation) await requireCurrentOnboardingKyc(tx, actor, member.customerId);
   const terms = await currentNidhiShareTerms(tx, actor);
   const shares = await nidhiMemberShareCount(tx, actor, member.id);
-  if (shares < (kind === 'FD' ? terms.minimumFdShares : terms.minimumRdShares)) throw new Error('NIDHI_DEPOSIT_SHARES_REQUIRED');
+  const required = kind === 'FD'
+    ? terms.minimumFdShares
+    : kind === 'RD'
+      ? terms.minimumRdShares
+      : terms.minimumSavingsShares;
+  if (shares < required) {
+    throw new Error(kind === 'SAVINGS' ? 'NIDHI_SAVINGS_SHARES_REQUIRED' : 'NIDHI_DEPOSIT_SHARES_REQUIRED');
+  }
   return { member, shares, termsId: terms.id };
 }
 

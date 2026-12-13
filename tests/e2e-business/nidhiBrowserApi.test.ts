@@ -2487,15 +2487,14 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
           status: 'active',
         },
       });
-      const existingShareTerms = await prisma.nidhiShareTerms.findUnique({
+      const existingShareTerms = await prisma.nidhiShareTerms.findFirst({
         where: {
-          tenantId_appType_branchId_policyVersionId: {
-            tenantId,
-            appType,
-            branchId: branch.id,
-            policyVersionId: policyVer.id,
-          },
+          tenantId,
+          appType,
+          branchId: branch.id,
+          policyVersionId: policyVer.id,
         },
+        orderBy: { revisionNumber: 'desc' },
       });
       if (!existingShareTerms) {
         const proposeShareRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
