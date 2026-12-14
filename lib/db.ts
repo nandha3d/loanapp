@@ -10,8 +10,13 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
+const cachedPrisma =
+  globalForPrisma.prisma && 'nidhiNomineeEvidenceLink' in globalForPrisma.prisma
+    ? globalForPrisma.prisma
+    : undefined;
+
 const prismaInstance =
-  globalForPrisma.prisma ??
+  cachedPrisma ??
   new PrismaClient({
     log: process.env.NODE_ENV === 'production'
       ? [{ level: 'warn', emit: 'stdout' }, { level: 'error', emit: 'stdout' }]

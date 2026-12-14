@@ -163,7 +163,40 @@ export type MemberServiceBlocker =
   | 'NOMINEE_REQUIRED'
   | 'PRODUCT_REQUIRED'
   | 'LENDING_TERMS_REQUIRED'
-  | 'COLLATERAL_REQUIRED';
+  | 'COLLATERAL_REQUIRED'
+  | 'UNSUPPORTED'
+  | 'UNAUTHORIZED';
+
+export type MemberServiceKey =
+  | 'shares'
+  | 'fd'
+  | 'rd'
+  | 'savings'
+  | 'lending'
+  | 'statements'
+  | 'collections';
+
+export type DepositProductLifecycleStatus =
+  | 'ACTIVE'
+  | 'PENDING_REVIEW'
+  | 'DRAFT'
+  | 'APPROVED_FUTURE'
+  | 'EXPIRED'
+  | 'RETIRED'
+  | 'MISSING';
+
+export interface MemberServiceEvaluation {
+  key: MemberServiceKey;
+  eligible: boolean;
+  initiationAllowed?: boolean;
+  reason: MemberServiceBlocker;
+  blockingRequirement: MemberServiceBlocker;
+  observedValue: string;
+  requiredValue: string;
+  responsibleRole: 'MAKER' | 'CHECKER' | 'NONE';
+  correctiveActionCode: string;
+  productLifecycleStatus?: DepositProductLifecycleStatus;
+}
 
 export function evaluateMemberServiceEligibility(input: {
   membershipApproved: boolean;
@@ -175,8 +208,15 @@ export function evaluateMemberServiceEligibility(input: {
   minimumRdShares: number | null;
   minimumSavingsShares?: number | null;
   verifiedNomineeCount: number;
+  unverifiedNomineeCount?: number;
+  pendingNomineeRevision?: string | null;
+  nominationDeferralReason?: string | null;
   hasApprovedFdProduct: boolean;
   hasApprovedRdProduct: boolean;
+  fdProductStatus?: DepositProductLifecycleStatus;
+  rdProductStatus?: DepositProductLifecycleStatus;
+  savingsSupported?: boolean;
+  collectionsAuthorized?: boolean;
   approvedLendingClasses: string[];
   hasEligibleFdCollateral: boolean;
   hasPledgedGoldCollateral: boolean;
@@ -188,6 +228,9 @@ export function evaluateMemberServiceEligibility(input: {
   const minimumRdValue = nominal && input.minimumRdShares != null ? nominal.mul(input.minimumRdShares).toFixed(2) : null;
   const minSavShares = input.minimumSavingsShares ?? (input.hasOnboardingPolicy ? 1 : null);
   const minimumSavingsValue = nominal && minSavShares != null ? nominal.mul(minSavShares).toFixed(2) : null;
+  const savingsSupported = input.savingsSupported ?? true;
+  const collectionsAuthorized = input.collectionsAuthorized ?? true;
+  const unverifiedNominees = input.unverifiedNomineeCount ?? 0;
 
   const baseReason = (): Exclude<MemberServiceBlocker, 'ELIGIBLE'> | null => {
     if (!input.membershipApproved) return 'MEMBERSHIP_REQUIRED';
@@ -196,10 +239,58 @@ export function evaluateMemberServiceEligibility(input: {
     return null;
   };
 
+  const productLifecycleFor = (key: MemberServiceKey): DepositProductLifecycleStatus | undefined =>
+    key === 'fd' ? input.fdProductStatus : key === 'rd' ? input.rdProductStatus : undefined;
+
+  const roleForBlocker = (blocker: MemberServiceBlocker, key?: MemberServiceKey): 'MAKER' | 'CHECKER' | 'NONE' => {
+    switch (blocker) {
+      case 'ELIGIBLE':
+        return 'NONE';
+      case 'KYC_REQUIRED':
+      case 'INSUFFICIENT_SHARES':
+        return 'MAKER';
+      case 'NOMINEE_REQUIRED':
+        return unverifiedNominees > 0 ? 'CHECKER' : 'MAKER';
+      case 'PRODUCT_REQUIRED': {
+        const status = key ? productLifecycleFor(key) : undefined;
+        return status === 'PENDING_REVIEW' || status === 'APPROVED_FUTURE' ? 'CHECKER' : 'MAKER';
+      }
+      case 'MEMBERSHIP_REQUIRED':
+      case 'POLICY_REQUIRED':
+      case 'LENDING_TERMS_REQUIRED':
+        return 'CHECKER';
+      case 'COLLATERAL_REQUIRED':
+        return 'MAKER';
+      default:
+        return 'NONE';
+    }
+  };
+
+  const actionForBlocker = (key: MemberServiceKey, blocker: MemberServiceBlocker): string => {
+    if (blocker === 'ELIGIBLE') return 'NONE';
+    if (blocker === 'NOMINEE_REQUIRED') {
+      return unverifiedNominees > 0 ? 'VERIFY_NOMINEE' : 'SUBMIT_NOMINEE';
+    }
+    if (blocker === 'INSUFFICIENT_SHARES') return 'PURCHASE_SHARES';
+    if (blocker === 'KYC_REQUIRED') return 'RENEW_KYC';
+    if (blocker === 'MEMBERSHIP_REQUIRED') return 'COMPLETE_ONBOARDING';
+    if (blocker === 'COLLATERAL_REQUIRED') return 'REGISTER_COLLATERAL';
+    if (blocker === 'PRODUCT_REQUIRED') return 'CONFIGURE_DEPOSIT_PRODUCT';
+    if (blocker === 'LENDING_TERMS_REQUIRED') return 'CONFIGURE_LENDING_TERMS';
+    if (blocker === 'POLICY_REQUIRED') return 'CONFIGURE_POLICY';
+    return `UNBLOCK_${key.toUpperCase()}`;
+  };
+
   const sharesBlocker = baseReason();
   const shares = sharesBlocker === null;
 
-  const evaluateDeposit = (minShares: number | null, hasProduct: boolean, requireNominee = true): { eligible: boolean; reason: MemberServiceBlocker } => {
+  const evaluateDeposit = (
+    minShares: number | null,
+    hasProduct: boolean,
+    requireNominee = true,
+    supported = true,
+  ): { eligible: boolean; reason: MemberServiceBlocker } => {
+    if (!supported) return { eligible: false, reason: 'UNSUPPORTED' };
     const base = baseReason();
     if (base) return { eligible: false, reason: base };
     if (minShares == null) return { eligible: false, reason: 'POLICY_REQUIRED' };
@@ -209,9 +300,9 @@ export function evaluateMemberServiceEligibility(input: {
     return { eligible: true, reason: 'ELIGIBLE' };
   };
 
-  const fdCheck = evaluateDeposit(input.minimumFdShares, input.hasApprovedFdProduct, true);
-  const rdCheck = evaluateDeposit(input.minimumRdShares, input.hasApprovedRdProduct, true);
-  const savingsCheck = evaluateDeposit(minSavShares, true, false);
+  const fdCheck = evaluateDeposit(input.minimumFdShares, input.hasApprovedFdProduct, true, true);
+  const rdCheck = evaluateDeposit(input.minimumRdShares, input.hasApprovedRdProduct, true, true);
+  const savingsCheck = evaluateDeposit(minSavShares, true, false, savingsSupported);
 
   const classes = new Set(input.approvedLendingClasses);
   const hasCollateral =
@@ -225,12 +316,157 @@ export function evaluateMemberServiceEligibility(input: {
   else if (classes.size === 0) lendingReason = 'LENDING_TERMS_REQUIRED';
   else if (!hasCollateral) lendingReason = 'COLLATERAL_REQUIRED';
 
+  const lendingCanInitiate = input.membershipApproved && input.currentKyc && classes.size > 0;
+  const statementsReason: MemberServiceBlocker = !input.membershipApproved
+    ? 'MEMBERSHIP_REQUIRED'
+    : 'ELIGIBLE';
+  const collectionsReason: MemberServiceBlocker = !input.membershipApproved
+    ? 'MEMBERSHIP_REQUIRED'
+    : !input.currentKyc
+      ? 'KYC_REQUIRED'
+      : !collectionsAuthorized
+        ? 'UNAUTHORIZED'
+        : 'ELIGIBLE';
+
+  const nomineeObserved =
+    input.verifiedNomineeCount > 0
+      ? `${input.verifiedNomineeCount} verified`
+      : unverifiedNominees > 0
+        ? `${unverifiedNominees} pending verification`
+        : input.nominationDeferralReason
+          ? `Deferred`
+          : '0 verified';
+
+  const observedFor = (key: MemberServiceKey, blocker: MemberServiceBlocker, minReqShares?: number | null): string => {
+    if (blocker === 'MEMBERSHIP_REQUIRED') return 'Pending membership';
+    if (blocker === 'KYC_REQUIRED') return 'KYC incomplete/expired';
+    if (blocker === 'POLICY_REQUIRED') return 'No approved policy';
+    if (blocker === 'INSUFFICIENT_SHARES') return `${input.netShareCount} shares`;
+    if (blocker === 'NOMINEE_REQUIRED') return nomineeObserved;
+    if (blocker === 'PRODUCT_REQUIRED') {
+      const status = productLifecycleFor(key);
+      if (status === 'PENDING_REVIEW') return 'Pending Checker review';
+      if (status === 'DRAFT') return 'Draft saved (not submitted)';
+      if (status === 'APPROVED_FUTURE') return 'Approved (future effective date)';
+      if (status === 'EXPIRED') return 'Scheme expired';
+      if (status === 'RETIRED') return 'Scheme retired';
+      return 'No active approved product';
+    }
+    if (blocker === 'LENDING_TERMS_REQUIRED') return 'No approved lending terms';
+    if (blocker === 'COLLATERAL_REQUIRED') return 'No pledged/mortgaged collateral';
+    if (blocker === 'UNAUTHORIZED') return 'Role not authorized';
+    if (blocker === 'UNSUPPORTED') return 'Disabled';
+    if (minReqShares != null) return `${input.netShareCount} shares · ${input.verifiedNomineeCount} verified nominees`;
+    if (key === 'lending') return `Eligible collateral (${input.approvedLendingClasses.join(', ')})`;
+    return 'Active';
+  };
+
+  const requiredFor = (key: MemberServiceKey, blocker: MemberServiceBlocker, minReqShares?: number | null): string => {
+    if (blocker === 'MEMBERSHIP_REQUIRED') return 'Approved member';
+    if (blocker === 'KYC_REQUIRED') return 'Verified current KYC';
+    if (blocker === 'POLICY_REQUIRED') return 'Approved onboarding policy';
+    if (blocker === 'INSUFFICIENT_SHARES') return `${minReqShares ?? 0} shares`;
+    if (blocker === 'NOMINEE_REQUIRED') return '>= 1 verified nominee';
+    if (blocker === 'PRODUCT_REQUIRED') return 'Approved deposit product';
+    if (blocker === 'LENDING_TERMS_REQUIRED') return 'Approved lending policy terms';
+    if (blocker === 'COLLATERAL_REQUIRED') return 'Eligible FD, Gold, or Property collateral';
+    if (blocker === 'UNAUTHORIZED') return 'Authorized collection role';
+    if (blocker === 'UNSUPPORTED') return 'Enabled deposit capability';
+    if (minReqShares != null) return `>= ${minReqShares} shares`;
+    if (key === 'lending') return 'Membership, KYC, terms & collateral';
+    return 'Active membership';
+  };
+
+  const services: MemberServiceEvaluation[] = [
+    {
+      key: 'shares',
+      eligible: shares,
+      reason: sharesBlocker ?? 'ELIGIBLE',
+      blockingRequirement: sharesBlocker ?? 'ELIGIBLE',
+      observedValue: observedFor('shares', sharesBlocker ?? 'ELIGIBLE', 0),
+      requiredValue: requiredFor('shares', sharesBlocker ?? 'ELIGIBLE', 0),
+      responsibleRole: roleForBlocker(sharesBlocker ?? 'ELIGIBLE'),
+      correctiveActionCode: actionForBlocker('shares', sharesBlocker ?? 'ELIGIBLE'),
+    },
+    {
+      key: 'fd',
+      eligible: fdCheck.eligible,
+      reason: fdCheck.reason,
+      blockingRequirement: fdCheck.reason,
+      observedValue: observedFor('fd', fdCheck.reason, input.minimumFdShares),
+      requiredValue: requiredFor('fd', fdCheck.reason, input.minimumFdShares),
+      responsibleRole: roleForBlocker(fdCheck.reason, 'fd'),
+      correctiveActionCode: actionForBlocker('fd', fdCheck.reason),
+      ...(input.fdProductStatus ? { productLifecycleStatus: input.fdProductStatus } : {}),
+    },
+    {
+      key: 'rd',
+      eligible: rdCheck.eligible,
+      reason: rdCheck.reason,
+      blockingRequirement: rdCheck.reason,
+      observedValue: observedFor('rd', rdCheck.reason, input.minimumRdShares),
+      requiredValue: requiredFor('rd', rdCheck.reason, input.minimumRdShares),
+      responsibleRole: roleForBlocker(rdCheck.reason, 'rd'),
+      correctiveActionCode: actionForBlocker('rd', rdCheck.reason),
+      ...(input.rdProductStatus ? { productLifecycleStatus: input.rdProductStatus } : {}),
+    },
+    {
+      key: 'savings',
+      eligible: savingsCheck.eligible,
+      reason: savingsCheck.reason,
+      blockingRequirement: savingsCheck.reason,
+      observedValue: observedFor('savings', savingsCheck.reason, minSavShares),
+      requiredValue: requiredFor('savings', savingsCheck.reason, minSavShares),
+      responsibleRole: roleForBlocker(savingsCheck.reason),
+      correctiveActionCode: actionForBlocker('savings', savingsCheck.reason),
+    },
+    {
+      key: 'lending',
+      eligible: lendingReason === 'ELIGIBLE',
+      initiationAllowed: lendingCanInitiate,
+      reason: lendingReason,
+      blockingRequirement: lendingReason,
+      observedValue: observedFor('lending', lendingReason),
+      requiredValue: requiredFor('lending', lendingReason),
+      responsibleRole: roleForBlocker(lendingReason),
+      correctiveActionCode: actionForBlocker('lending', lendingReason),
+    },
+    {
+      key: 'statements',
+      eligible: statementsReason === 'ELIGIBLE',
+      reason: statementsReason,
+      blockingRequirement: statementsReason,
+      observedValue: observedFor('statements', statementsReason),
+      requiredValue: requiredFor('statements', statementsReason),
+      responsibleRole: roleForBlocker(statementsReason),
+      correctiveActionCode: actionForBlocker('statements', statementsReason),
+    },
+    {
+      key: 'collections',
+      eligible: collectionsReason === 'ELIGIBLE',
+      reason: collectionsReason,
+      blockingRequirement: collectionsReason,
+      observedValue: observedFor('collections', collectionsReason),
+      requiredValue: requiredFor('collections', collectionsReason),
+      responsibleRole: roleForBlocker(collectionsReason),
+      correctiveActionCode: actionForBlocker('collections', collectionsReason),
+    },
+  ];
+
+  const overallEligible = services.every((s) => s.eligible);
+
   return {
     shares,
     fd: fdCheck.eligible,
     rd: rdCheck.eligible,
     savings: savingsCheck.eligible,
     lending: lendingReason === 'ELIGIBLE',
+    overallEligible,
+    lendingEntry: {
+      canInitiate: lendingCanInitiate,
+      reason: lendingReason,
+    },
+    services,
     minimumFd: input.minimumFdShares ?? undefined,
     minimumRd: input.minimumRdShares ?? undefined,
     minimumSavings: minSavShares ?? undefined,
@@ -240,6 +476,7 @@ export function evaluateMemberServiceEligibility(input: {
     minimumSavingsValue,
     netShareCount: input.netShareCount,
     verifiedNomineeCount: input.verifiedNomineeCount,
+    unverifiedNomineeCount: unverifiedNominees,
     pendingShareApplications: input.pendingShareApplications,
     reasons: {
       shares: sharesBlocker ?? ('ELIGIBLE' as const),
@@ -270,6 +507,12 @@ export type MemberLifecycleSnapshot = {
   pendingActionCode: string;
   nextStageCode: string;
   hasActiveServices: boolean;
+  shareBreakdown?: {
+    admissionSharesRequired: number;
+    additionalShareAppsCount: number;
+    additionalAllottedShares: number;
+    totalQualifyingShares: number;
+  };
   steps: Array<{
     key: MemberLifecycleStepKey;
     status: MemberLifecycleStepStatus;
@@ -308,13 +551,18 @@ export function buildMemberLifecycle(input: {
   membershipApproved: boolean;
   netShareCount: number;
   hasActiveServices?: boolean;
+  additionalShareAppsCount?: number;
+  additionalAllottedShares?: number;
 }): MemberLifecycleSnapshot {
   const { stage, membershipApproved, minimumAdmissionShares } = input;
   const admitted = membershipApproved || stage === 'ADMITTED' || stage === 'approved';
+  const additionalApps = input.additionalShareAppsCount ?? 0;
+  const additionalAllottedShares = input.additionalAllottedShares ?? (additionalApps > 0 ? input.netShareCount : 0);
   const shareFlowRequired =
     minimumAdmissionShares > 0 ||
     input.hasAdmissionShareApp ||
     ['SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(stage);
+  const completedAdditionalPurchase = !shareFlowRequired && (additionalApps > 0 || input.netShareCount > 0);
   const kycDone = !['DRAFT', 'RETURNED', 'DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'REJECTED', 'CANCELLED'].includes(stage);
   const reviewDone =
     admitted ||
@@ -419,35 +667,41 @@ export function buildMemberLifecycle(input: {
     },
     {
       key: 'shareSubscription',
-      status: !shareFlowRequired
-        ? 'SKIPPED'
-        : input.hasAdmissionShareApp || ['SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(stage) || admitted
-          ? 'DONE'
-          : stage === 'SHARE_SUBSCRIPTION_PENDING'
-            ? 'CURRENT'
-            : 'PENDING',
+      status: completedAdditionalPurchase
+        ? 'DONE'
+        : !shareFlowRequired
+          ? 'SKIPPED'
+          : input.hasAdmissionShareApp || ['SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(stage) || admitted
+            ? 'DONE'
+            : stage === 'SHARE_SUBSCRIPTION_PENDING'
+              ? 'CURRENT'
+              : 'PENDING',
       responsibleRole: 'MAKER',
     },
     {
       key: 'sharePayment',
-      status: !shareFlowRequired
-        ? 'SKIPPED'
-        : input.shareFunded || ['SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(stage) || admitted
-          ? 'DONE'
-          : stage === 'SHARE_PAYMENT_PENDING'
-            ? 'CURRENT'
-            : 'PENDING',
+      status: completedAdditionalPurchase
+        ? 'DONE'
+        : !shareFlowRequired
+          ? 'SKIPPED'
+          : input.shareFunded || ['SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(stage) || admitted
+            ? 'DONE'
+            : stage === 'SHARE_PAYMENT_PENDING'
+              ? 'CURRENT'
+              : 'PENDING',
       responsibleRole: 'CHECKER',
     },
     {
       key: 'shareAllotment',
-      status: !shareFlowRequired
-        ? 'SKIPPED'
-        : input.shareAllotted || stage === 'ACTIVATION_PENDING' || admitted
-          ? 'DONE'
-          : stage === 'SHARE_ALLOTMENT_PENDING'
-            ? 'CURRENT'
-            : 'PENDING',
+      status: completedAdditionalPurchase
+        ? (input.netShareCount > 0 || additionalAllottedShares > 0 ? 'DONE' : 'CURRENT')
+        : !shareFlowRequired
+          ? 'SKIPPED'
+          : input.shareAllotted || stage === 'ACTIVATION_PENDING' || admitted
+            ? 'DONE'
+            : stage === 'SHARE_ALLOTMENT_PENDING'
+              ? 'CURRENT'
+              : 'PENDING',
       responsibleRole: 'CHECKER',
     },
     {
@@ -468,6 +722,12 @@ export function buildMemberLifecycle(input: {
     pendingActionCode,
     nextStageCode,
     hasActiveServices: Boolean(input.hasActiveServices),
+    shareBreakdown: {
+      admissionSharesRequired: minimumAdmissionShares,
+      additionalShareAppsCount: additionalApps,
+      additionalAllottedShares,
+      totalQualifyingShares: input.netShareCount,
+    },
     steps,
   };
 }

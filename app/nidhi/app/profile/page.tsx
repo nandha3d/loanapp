@@ -25,7 +25,6 @@ export default async function NidhiCustomerProfilePage({
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavProfile} activePath={NIDHI_CUSTOMER_PROFILE_PATH}>
       <header className="workspace-dashboard-heading">
-        <span className="badge badge-pending">{label.customerDemo}</span>
         <h1>{label.customerNavProfile}</h1>
         <p>{ownProfile.user.name} &middot; {workspace.activeBranch.name}</p>
       </header>

@@ -47,6 +47,13 @@ import {
   loanRescheduleSchema,
   proposeNidhiLoanReschedule,
 } from '@/lib/nidhi/loanReschedules';
+import {
+  approveLoanSchemeRetirement,
+  approveNidhiLoanScheme,
+  proposeLoanSchemeRetirement,
+  proposeNidhiLoanScheme,
+} from '@/lib/nidhi/loanSchemes';
+import { loanSchemeInputSchema } from '@/lib/nidhi/deposits/productLifecycleRules';
 
 const collateralClassSchema = z.enum(['GOLD', 'PROPERTY', 'FD_LIEN']);
 
@@ -210,6 +217,48 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('approveCollateralDisposal'),
     approvalId: nidhiReference,
   }).strict(),
+  z.object({
+    command: z.literal('saveLoanApplicationDraft'),
+    draftId: nidhiReference.optional(),
+    loanCode: nidhiReference,
+    customerId: nidhiReference,
+    collateralClass: collateralClassSchema,
+    requestedPrincipal: nidhiMoney,
+    tenureMonths: z.number().int().positive().max(120),
+    annualRatePct: z.number().nonnegative().max(50),
+    purpose: z.string().trim().max(240).optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('attachCollateralToLoanDraft'),
+    draftId: nidhiReference,
+    collateralClass: collateralClassSchema,
+    collateralId: nidhiReference,
+  }).strict(),
+  loanSchemeInputSchema.extend({
+    command: z.literal('proposeLoanScheme'),
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('proposeLoanScheme'),
+    scheme: loanSchemeInputSchema.extend({ evidenceHash: nidhiEvidenceHash.optional() }),
+    evidenceArtifactId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('approveLoanScheme'),
+    approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('proposeLoanSchemeRetirement'),
+    schemeId: nidhiReference,
+    reason: z.string().trim().min(3).max(255),
+    evidenceHash: nidhiEvidenceHash.optional(),
+    evidenceArtifactId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('approveLoanSchemeRetirement'),
+    approvalId: nidhiReference,
+  }).strict(),
 ]);
 
 const READ_COMMANDS = new Set(['quoteLoan', 'quoteForeclosure', 'getClosureCertificate']);
@@ -222,6 +271,10 @@ const MAKER_COMMANDS = new Set([
   'proposeLoanReschedule',
   'proposeCollateralRelease',
   'proposeCollateralDisposal',
+  'saveLoanApplicationDraft',
+  'attachCollateralToLoanDraft',
+  'proposeLoanScheme',
+  'proposeLoanSchemeRetirement',
 ]);
 
 function withNoStore(res: Response) {
@@ -535,6 +588,125 @@ export async function POST(request: Request) {
       const { command: _cmd, ...payload } = input;
       const approval = await proposeCollateralDisposal(actor, payload);
       return withNoStore(ok({ approvalId: approval.id, status: approval.status }));
+    }
+    if (input.command === 'saveLoanApplicationDraft') {
+      const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+      const member = await prisma.nidhiMemberProfile.findFirst({
+        where: {
+          ...scope,
+          customerId: input.customerId,
+          membershipStatus: 'approved',
+          customer: { ...scope, status: 'active', kycStatus: 'verified', deletedAt: null },
+        },
+        select: { id: true, memberNumber: true, customer: { select: { name: true } } },
+      });
+      if (!member) return withNoStore(fail('NIDHI_MEMBER_KYC_REQUIRED', 400));
+      const approvedTerms = await prisma.nidhiLendingPolicyTerms.findFirst({
+        where: { tenantId: actor.tenantId, appType: actor.appType, collateralClass: input.collateralClass, approvedAt: { not: null } },
+        select: { id: true },
+      });
+      if (!approvedTerms) return withNoStore(fail('NIDHI_LENDING_TERMS_REQUIRED', 400));
+
+      const draftId = input.draftId?.trim() || `ld_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const key = `nidhi_loan_draft:${actor.branchId}:${draftId}`;
+      const existing = await prisma.appSetting.findUnique({ where: { tenantId_key: { tenantId: actor.tenantId, key } } });
+      const prev = existing?.value ? (JSON.parse(existing.value) as Record<string, unknown>) : null;
+      const nowIso = new Date().toISOString();
+      const draftRecord = {
+        draftId,
+        loanCode: input.loanCode,
+        customerId: input.customerId,
+        memberNumber: member.memberNumber,
+        memberName: member.customer.name,
+        collateralClass: input.collateralClass,
+        ...(prev?.collateralId ? { collateralId: prev.collateralId, collateralLabel: prev.collateralLabel } : {}),
+        requestedPrincipal: input.requestedPrincipal,
+        tenureMonths: input.tenureMonths,
+        annualRatePct: input.annualRatePct,
+        purpose: input.purpose ?? '',
+        status: prev?.collateralId ? 'COLLATERAL_LINKED' : 'DRAFT_ENTRY',
+        createdAt: (prev?.createdAt as string | undefined) ?? nowIso,
+        updatedAt: nowIso,
+      };
+      await prisma.appSetting.upsert({
+        where: { tenantId_key: { tenantId: actor.tenantId, key } },
+        create: { tenantId: actor.tenantId, key, group: 'nidhi_loan_drafts', value: JSON.stringify(draftRecord) },
+        update: { value: JSON.stringify(draftRecord) },
+      });
+      return withNoStore(ok(draftRecord));
+    }
+    if (input.command === 'attachCollateralToLoanDraft') {
+      const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+      const key = `nidhi_loan_draft:${actor.branchId}:${input.draftId}`;
+      const existing = await prisma.appSetting.findUnique({ where: { tenantId_key: { tenantId: actor.tenantId, key } } });
+      if (!existing) return withNoStore(fail('NIDHI_LOAN_DRAFT_NOT_FOUND', 404));
+      const draft = JSON.parse(existing.value) as {
+        draftId: string;
+        customerId: string;
+        collateralClass: string;
+        [k: string]: unknown;
+      };
+      let collateralLabel = input.collateralId;
+      if (input.collateralClass === 'FD_LIEN') {
+        const fd = await prisma.nidhiDepositAccount.findFirst({
+          where: {
+            ...scope,
+            id: input.collateralId,
+            kind: 'FD',
+            status: 'active',
+            memberProfile: { customerId: draft.customerId },
+            reservations: { none: { ...scope, releasedAt: null } },
+          },
+          select: { accountNumber: true, contractedAmount: true },
+        });
+        if (!fd) return withNoStore(fail('NIDHI_COLLATERAL_REQUIRED', 400));
+        collateralLabel = `${fd.accountNumber} (${fd.contractedAmount.toFixed(2)})`;
+      } else if (input.collateralClass === 'GOLD') {
+        const g = await prisma.goldLoanCollateral.findFirst({
+          where: { tenantId: actor.tenantId, branchId: actor.branchId, id: input.collateralId, customerId: draft.customerId, releaseStatus: { notIn: ['released', 'disposed'] } },
+          select: { packetNo: true },
+        });
+        if (!g) return withNoStore(fail('NIDHI_COLLATERAL_REQUIRED', 400));
+        collateralLabel = g.packetNo || input.collateralId;
+      } else {
+        const p = await prisma.propertyCollateral.findFirst({
+          where: { tenantId: actor.tenantId, branchId: actor.branchId, id: input.collateralId, customerId: draft.customerId, mortgageStatus: { notIn: ['released', 'disposed'] } },
+          select: { registrationNo: true, surveyNo: true },
+        });
+        if (!p) return withNoStore(fail('NIDHI_COLLATERAL_REQUIRED', 400));
+        collateralLabel = p.registrationNo || p.surveyNo || input.collateralId;
+      }
+      const updated = {
+        ...draft,
+        collateralClass: input.collateralClass,
+        collateralId: input.collateralId,
+        collateralLabel,
+        status: 'COLLATERAL_LINKED',
+        updatedAt: new Date().toISOString(),
+      };
+      await prisma.appSetting.update({ where: { tenantId_key: { tenantId: actor.tenantId, key } }, data: { value: JSON.stringify(updated) } });
+      return withNoStore(ok(updated));
+    }
+    if (input.command === 'proposeLoanScheme') {
+      const raw = 'scheme' in input ? input.scheme : (({ command: _cmd, evidenceArtifactId: _ea, ...rest }) => rest)(input);
+      const evidenceHash = await resolveServerEvidenceHash(actor, {
+        evidenceHash: raw.evidenceHash,
+        evidenceArtifactId: input.evidenceArtifactId,
+        fallbackPayload: raw,
+      });
+      return withNoStore(ok(await proposeNidhiLoanScheme(actor, { ...raw, evidenceHash })));
+    }
+    if (input.command === 'approveLoanScheme') {
+      return withNoStore(ok(await approveNidhiLoanScheme(actor, input.approvalId)));
+    }
+    if (input.command === 'proposeLoanSchemeRetirement') {
+      const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
+      void _cmd;
+      const evidenceHash = await resolveServerEvidenceHash(actor, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });
+      return withNoStore(ok(await proposeLoanSchemeRetirement(actor, { ...rest, evidenceHash })));
+    }
+    if (input.command === 'approveLoanSchemeRetirement') {
+      return withNoStore(ok(await approveLoanSchemeRetirement(actor, input.approvalId)));
     }
     const disposed = await approveCollateralDisposal(actor, input.approvalId);
     return withNoStore(ok(disposed));

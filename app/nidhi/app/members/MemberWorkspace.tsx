@@ -1,7 +1,13 @@
 import Link from 'next/link';
 import type { getMemberWorkspace, MemberServiceBlocker } from '@/lib/nidhi/membership/memberWorkspace';
 import type { OnboardingAccess } from '@/lib/nidhi/membership/onboarding';
-import { NIDHI_CUSTOMER_DEPOSITS_PATH, NIDHI_CUSTOMER_LENDING_PATH, NIDHI_CUSTOMER_MEMBERS_API_PATH, NIDHI_CUSTOMER_SHARES_PATH } from '@/lib/nidhi/edition';
+import {
+  NIDHI_CUSTOMER_COLLECTIONS_PATH,
+  NIDHI_CUSTOMER_DEPOSITS_PATH,
+  NIDHI_CUSTOMER_LENDING_PATH,
+  NIDHI_CUSTOMER_MEMBERS_API_PATH,
+  NIDHI_CUSTOMER_SHARES_PATH,
+} from '@/lib/nidhi/edition';
 import MemberLifecyclePanel from './MemberLifecyclePanel';
 import { membersHref, stageLabel, type Labels } from './onboardingUi';
 import { StartOnboardingButton } from './OnboardingActions';
@@ -40,6 +46,9 @@ function serviceRequirementCopy(
       return m.prereqNeedsLendingTerms;
     case 'COLLATERAL_REQUIRED':
       return m.prereqNeedsCollateral;
+    case 'UNSUPPORTED':
+    case 'UNAUTHORIZED':
+      return copy.statusBlockedLabel;
   }
 }
 
@@ -64,45 +73,59 @@ export default function MemberWorkspace({ copy, data, language, scope, branch, a
   const amount = (value: string | null) => value == null ? m.noAccounts : money.format(value as `${number}`);
   const canManage = data.membershipStatus === 'approved' && access === 'maker';
   const overview = selected === 'overview';
-  const services = [
-    {
-      key: 'shares',
-      label: m.purchaseShares,
-      eligible: data.eligibility.shares,
-      path: service(NIDHI_CUSTOMER_SHARES_PATH),
-      note: data.eligibility.reasons.shares === 'ELIGIBLE'
-        ? (data.eligibility.nominalValue ? `${copy.customerShareNominalValue}: ${money.format(data.eligibility.nominalValue as `${number}`)}` : null)
-        : serviceRequirementCopy(copy, data, data.eligibility.reasons.shares, null, null, money),
-    },
-    {
-      key: 'fd',
-      label: m.fd,
-      eligible: data.eligibility.fd,
-      path: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'FD' }),
-      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.fd, data.eligibility.minimumFd, data.eligibility.minimumFdValue, money),
-    },
-    {
-      key: 'rd',
-      label: m.rd,
-      eligible: data.eligibility.rd,
-      path: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'RD' }),
-      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.rd, data.eligibility.minimumRd, data.eligibility.minimumRdValue, money),
-    },
-    {
-      key: 'savings',
-      label: m.savings,
-      eligible: data.eligibility.savings,
-      path: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'SAVINGS' }),
-      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.savings, data.eligibility.minimumSavings, data.eligibility.minimumSavingsValue, money),
-    },
-    {
-      key: 'lending',
-      label: m.loan,
-      eligible: data.eligibility.lending,
-      path: service(NIDHI_CUSTOMER_LENDING_PATH),
-      note: serviceRequirementCopy(copy, data, data.eligibility.reasons.lending, null, null, money),
-    },
-  ] as const;
+  const nomineesWorkspaceHref = membersHref(scope, { view: 'nominees', memberId: data.id });
+  const serviceTitleMap: Record<string, string> = {
+    shares: m.purchaseShares,
+    fd: m.fd,
+    rd: m.rd,
+    savings: m.savings,
+    lending: m.loan,
+    statements: m.statements,
+    collections: copy.customerNavCollections,
+  };
+  const serviceActionMap: Record<string, string | null> = {
+    shares: service(NIDHI_CUSTOMER_SHARES_PATH),
+    fd: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'FD' }),
+    rd: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'RD' }),
+    savings: service(NIDHI_CUSTOMER_DEPOSITS_PATH, { kind: 'SAVINGS' }),
+    lending: service(NIDHI_CUSTOMER_LENDING_PATH),
+    statements: href('statements'),
+    collections: `${NIDHI_CUSTOMER_COLLECTIONS_PATH}?${scope}&member=${encodeURIComponent(data.id)}`,
+  };
+  const correctiveActionMap = (item: Data['eligibility']['services'][number]): { label: string; href: string } | null => {
+    if (item.eligible) return null;
+    if (item.blockingRequirement === 'NOMINEE_REQUIRED') {
+      return {
+        label: item.responsibleRole === 'CHECKER' ? copy.customerVerifyNomineesBtn : copy.customerNomineesTitle,
+        href: nomineesWorkspaceHref,
+      };
+    }
+    if (item.blockingRequirement === 'INSUFFICIENT_SHARES') {
+      const needed = item.key === 'fd' ? data.eligibility.minimumFd : item.key === 'rd' ? data.eligibility.minimumRd : data.eligibility.minimumSavings;
+      const gap = needed != null ? Math.max(1, needed - data.netShareCount) : 1;
+      return {
+        label: `${m.actionNeeded}: ${m.purchaseShares} (+${gap})`,
+        href: service(NIDHI_CUSTOMER_SHARES_PATH, { shares: String(gap) }),
+      };
+    }
+    if (item.blockingRequirement === 'KYC_REQUIRED') {
+      return { label: m.renew, href: href('documents') };
+    }
+    if (item.blockingRequirement === 'PRODUCT_REQUIRED' && (item.key === 'fd' || item.key === 'rd')) {
+      return {
+        label: item.responsibleRole === 'CHECKER' ? copy.customerNavApprovals : `${m.actionNeeded}: ${serviceTitleMap[item.key]}`,
+        href: `${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scope}&tab=schemes&kind=${item.key.toUpperCase()}`,
+      };
+    }
+    if (item.blockingRequirement === 'COLLATERAL_REQUIRED' && item.initiationAllowed) {
+      return {
+        label: m.initiateLoanApplicationBtn,
+        href: service(NIDHI_CUSTOMER_LENDING_PATH, { mode: 'entry' }),
+      };
+    }
+    return null;
+  };
+  const eligibleCount = data.eligibility.services.filter((s) => s.eligible).length;
 
   return <>
     <nav className="member-breadcrumb" aria-label={copy.customerNavMembers}><Link href={membersHref(scope)}>{copy.customerNavMembers}</Link> / {m.profile}</nav>
@@ -122,16 +145,78 @@ export default function MemberWorkspace({ copy, data, language, scope, branch, a
           <div className="card workspace-metric" key={label}><div><span>{label}</span><strong className="stat-value">{value}</strong><small>{data.asOf}</small></div></div>)}
       </div>
       <MemberLifecyclePanel lifecycle={data.lifecycle} copy={copy} memberReference={data.memberNumber} />
-      {canManage && <section className="card workspace-panel member-status"><h2>{m.services}</h2>
-        <div className="member-services">
-          {services.map((item) => <div key={item.key}>
-            {item.eligible ? <Link className="btn btn-primary" href={item.path}>{item.label}</Link> : (
-              <button className="btn btn-secondary" type="button" disabled>{item.label}</button>
+      {data.nominationSummary.pendingCount > 0 && (
+        <div role="status" className="workspace-alert workspace-alert--warn member-row-heading">
+          <span>
+            <strong>{copy.wp28OpVerifyNominees}:</strong>{' '}
+            {data.nominationSummary.nominationRef ?? data.nominationSummary.pendingRevision} ({data.nominationSummary.pendingStatus})
+          </span>
+          <div className="workspace-row-actions">
+            <Link className="btn btn-primary" href={nomineesWorkspaceHref}>{copy.customerNomineesTitle}</Link>
+            {data.nominationSummary.onboardingCaseId && (
+              <Link className="btn btn-secondary" href={membersHref(scope, { view: 'case', caseId: data.nominationSummary.onboardingCaseId })}>
+                {m.open}
+              </Link>
             )}
-            {item.note && <small>{item.note}</small>}
-          </div>)}
+          </div>
         </div>
-      </section>}
+      )}
+      <section className="card workspace-panel member-status" aria-labelledby="member-services-eligibility-heading">
+        <div className="member-row-heading">
+          <h2 id="member-services-eligibility-heading">{m.services}</h2>
+          <span className={data.eligibility.overallEligible ? 'badge badge-approved' : 'badge badge-pending'}>
+            {eligibleCount} / {data.eligibility.services.length}
+          </span>
+        </div>
+        <div className="member-services">
+          {data.eligibility.services.map((item) => {
+            const targetHref = serviceActionMap[item.key];
+            const minReq = item.key === 'fd' ? data.eligibility.minimumFd : item.key === 'rd' ? data.eligibility.minimumRd : item.key === 'savings' ? data.eligibility.minimumSavings : null;
+            const minVal = item.key === 'fd' ? data.eligibility.minimumFdValue : item.key === 'rd' ? data.eligibility.minimumRdValue : item.key === 'savings' ? data.eligibility.minimumSavingsValue : null;
+            const blockerMsg = serviceRequirementCopy(copy, data, item.blockingRequirement, minReq, minVal, money);
+            const corrective = correctiveActionMap(item);
+            return (
+              <div key={item.key} className="member-service-card">
+                <div className="member-row-heading">
+                  <strong>{serviceTitleMap[item.key] ?? item.key}</strong>
+                  <span className={item.eligible ? 'badge badge-approved' : item.initiationAllowed ? 'badge badge-pending' : 'badge badge-rejected'}>
+                    {item.eligible ? m.eligibleStatus : item.initiationAllowed ? m.initiationPermittedBadge : copy.statusBlockedLabel}
+                  </span>
+                </div>
+                {blockerMsg && <small>{blockerMsg}</small>}
+                <dl className="workspace-kv-list">
+                  <div>
+                    <dt>{m.observedStatusLabel}</dt>
+                    <dd>{item.observedValue}</dd>
+                  </div>
+                  <div>
+                    <dt>{m.requiredStatusLabel}</dt>
+                    <dd>{item.requiredValue}</dd>
+                  </div>
+                  {item.responsibleRole !== 'NONE' && (
+                    <div>
+                      <dt>{m.responsibleRoleLabel}</dt>
+                      <dd>{item.responsibleRole === 'CHECKER' ? m.roleChecker : m.roleMaker}</dd>
+                    </div>
+                  )}
+                </dl>
+                <div className="workspace-row-actions">
+                  {item.eligible && targetHref && (canManage || item.key === 'statements') ? (
+                    <Link className="btn btn-primary" href={targetHref}>{serviceTitleMap[item.key] ?? item.key}</Link>
+                  ) : (
+                    <>
+                      <button className="btn btn-secondary" type="button" disabled>{serviceTitleMap[item.key] ?? item.key}</button>
+                      {corrective && (access === 'maker' || (access === 'checker' && (corrective.href === nomineesWorkspaceHref || item.blockingRequirement === 'PRODUCT_REQUIRED'))) && (
+                        <Link className="btn btn-secondary" href={corrective.href}>{corrective.label}</Link>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </>}
     {selected === 'personal' && <section className="card workspace-panel member-status">
       <h2>{m.contact}</h2><dl className="workspace-kv-list">

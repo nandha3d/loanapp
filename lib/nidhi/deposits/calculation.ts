@@ -91,6 +91,16 @@ export function calculateDepositPreview(
 ) {
   const tenure = depositMonths.parse(input.tenureMonths);
   const amount = new DepositDecimal(nidhiMoney.parse(input.amount));
+  if (terms.allowedTenures && !terms.allowedTenures.includes(tenure)) {
+    throw new Error('NIDHI_DEPOSIT_QUOTE_OUTSIDE_TERMS');
+  }
+  if (terms.amountIncrement) {
+    const step = new DepositDecimal(terms.amountIncrement);
+    const minAmt = new DepositDecimal(terms.minimumAmount);
+    if (amount.lt(minAmt) || !amount.minus(minAmt).mod(step).eq(0)) {
+      throw new Error('NIDHI_DEPOSIT_QUOTE_OUTSIDE_TERMS');
+    }
+  }
   const band = terms.rateBands.find((item) => item.minMonths <= tenure && tenure <= item.maxMonths &&
     amount.gte(item.minAmount) && amount.lte(item.maxAmount));
   if (!band) throw new Error('NIDHI_DEPOSIT_QUOTE_OUTSIDE_TERMS');

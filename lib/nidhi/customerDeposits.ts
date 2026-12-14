@@ -2,10 +2,12 @@ import { fixedDepositFundingReference } from './deposits/accounts';
 import 'server-only';
 
 import prisma from '@/lib/db';
+import { formatBusinessDate } from '@/lib/businessTime';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { calculateDepositPreview, depositCalendarDay, depositQuoteHash } from '@/lib/nidhi/deposits/calculation';
 import { listStoredFdCertificates } from '@/lib/nidhi/deposits/fdLifecycle';
-import { depositTerms } from '@/lib/nidhi/deposits/terms';
+import { getDepositReadiness, syncEffectivePolicyRevisionToLimitsInTx } from '@/lib/nidhi/deposits/policyRevisions';
+import { DepositDecimal, depositTerms } from '@/lib/nidhi/deposits/terms';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { listApprovedLoanSchemes } from '@/lib/nidhi/loanSchemes';
 import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
@@ -20,10 +22,22 @@ export type DepositScopeActor = {
 
 export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+  const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
   const now = new Date();
+  const businessDate = formatBusinessDate(now);
+  const businessDateUtc = depositCalendarDay(businessDate);
+  const dueSoonEnd = new Date(businessDateUtc.getTime() + 30 * 86_400_000);
   const reviewer = await resolveNidhiAuthorityRole(actor);
 
-  const [products, accounts, approvedMembers, corrections, settlements, contributions, activePolicyVersion, policyDecisions, bankLines, limits, productVersions, fdCertificates, loanSchemes, pendingGov] = await Promise.all([
+  await prisma.$transaction((tx) => syncEffectivePolicyRevisionToLimitsInTx(tx, actor, businessDate)).catch(() => null);
+
+  const [
+    products, accounts, approvedMembers, corrections, settlements, contributions,
+    activePolicyVersion, policyDecisions, bankLines, limits, productVersions,
+    fdCertificates, loanSchemes, pendingGov, shareTerms, shareSums, verifiedNominees, branchRow,
+    readiness, policyRevisions, chartImports, migrationBatches, certificates, bankAccounts,
+    payoutBatches, withholdingPolicies, openRdInstallments, openRdAllocations, applicability, stagedSyntheticLines,
+  ] = await Promise.all([
     prisma.nidhiDepositProductVersion.findMany({
       where: {
         ...scope,
@@ -35,6 +49,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       select: {
         id: true,
         versionCode: true,
+        name: true,
         effectiveFrom: true,
         effectiveTo: true,
         terms: true,
@@ -44,23 +59,37 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
     prisma.nidhiDepositAccount.findMany({
       where: scope,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 100,
+      take: 150,
       select: {
         id: true,
         accountNumber: true,
+        requestKey: true,
         kind: true,
         status: true,
+        revision: true,
+        returnReason: true,
         openedOn: true,
         maturityDate: true,
         tenureMonths: true,
         contractedAmount: true,
         annualRate: true,
+        payoutOption: true,
+        paymentModePreference: true,
+        maturityInstruction: true,
+        workflowRequestId: true,
+        makerId: true,
+        checkerId: true,
+        memberProfileId: true,
         memberProfile: { select: { memberNumber: true, customer: { select: { name: true } } } },
-        productVersion: { select: { versionCode: true, product: { select: { code: true } } } },
+        productVersion: { select: { id: true, versionCode: true, name: true, product: { select: { code: true } } } },
         reservations: {
           where: { ...scope, releasedAt: null },
           select: { id: true, reservationType: true, status: true },
           take: 1,
+        },
+        contributions: {
+          where: { ...scope, event: { ...scope, reversal: { is: null } } },
+          select: { amount: true },
         },
       },
     }),
@@ -68,7 +97,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       where: { ...scope, membershipStatus: 'approved', customer: { ...scope, status: 'active', deletedAt: null } },
       orderBy: { memberNumber: 'asc' },
       take: 100,
-      select: { id: true, memberNumber: true, customer: { select: { name: true } } },
+      select: { id: true, memberNumber: true, customer: { select: { name: true, customerCode: true, kycStatus: true } } },
     }),
     prisma.nidhiDepositAccrualCorrection.findMany({
       where: scope,
@@ -86,19 +115,20 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
     prisma.nidhiDepositSettlement.findMany({
       where: scope,
       orderBy: [{ businessDate: 'desc' }, { id: 'desc' }],
-      take: 25,
+      take: 50,
       select: {
         id: true,
         accountId: true,
         settlementType: true,
         status: true,
         businessDate: true,
+        requestedDate: true,
         quoteHash: true,
         fundedPrincipal: true,
         grossEarnedInterest: true,
         netPayable: true,
         reviewReason: true,
-        account: { select: { accountNumber: true } },
+        account: { select: { accountNumber: true, kind: true } },
       },
     }),
     prisma.nidhiDepositContribution.findMany({
@@ -124,7 +154,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
         appliesUntil: { gt: now },
       },
       orderBy: { appliesFrom: 'desc' },
-      select: { id: true },
+      select: { id: true, versionCode: true },
     }),
     listCustomerPolicyDecisions(actor, [
       'openDeposit', 'acceptDeposit', 'correctFinancialEvent', 'closeDeposit', 'renewDeposit',
@@ -147,34 +177,207 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       take: 30,
       select: { id: true, entityType: true, entityId: true, status: true, reviewNote: true },
     }),
+    prisma.nidhiShareTerms.findFirst({
+      where: { ...scope, approvedAt: { not: null }, checkerId: { not: null } },
+      orderBy: [{ revisionNumber: 'desc' }, { approvedAt: 'desc' }],
+      select: { minimumFdShares: true, minimumRdShares: true, minimumSavingsShares: true },
+    }),
+    prisma.nidhiShareTransaction.groupBy({
+      by: ['memberProfileId'],
+      where: { ...scope, event: { reversal: { is: null } } },
+      _sum: { shareCount: true },
+    }),
+    prisma.nidhiMemberNominee.groupBy({
+      by: ['memberProfileId'],
+      where: {
+        ...scope,
+        verifiedAt: { not: null },
+        status: { notIn: ['SUPERSEDED', 'RETURNED', 'REJECTED'] },
+        scopeType: 'MEMBER',
+      },
+      _count: { id: true },
+    }),
+    prisma.branch.findFirst({
+      where: { tenantId: actor.tenantId, id: actor.branchId },
+      select: { name: true, code: true },
+    }),
+    getDepositReadiness(actor, businessDate),
+    !reviewer ? [] : prisma.nidhiDepositPolicyRevision.findMany({
+      where: tenantScope,
+      orderBy: [{ revisionNumber: 'desc' }, { createdAt: 'desc' }],
+      take: 25,
+    }),
+    !reviewer ? [] : prisma.nidhiDepositChartImport.findMany({
+      where: scope,
+      orderBy: { createdAt: 'desc' },
+      take: 15,
+      include: { rows: { orderBy: [{ rowIndex: 'asc' }, { tenureMonths: 'asc' }] } },
+    }),
+    !reviewer ? [] : prisma.nidhiDepositMigrationBatch.findMany({
+      where: scope,
+      orderBy: { createdAt: 'desc' },
+      take: 15,
+    }),
+    prisma.nidhiDepositCertificate.findMany({
+      where: scope,
+      orderBy: [{ issuedAt: 'desc' }],
+      take: 100,
+    }),
+    prisma.bankAccount.findMany({
+      where: { ...scope, isActive: true },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, bankName: true, accountNo: true },
+    }),
+    prisma.nidhiPayoutBatch.findMany({
+      where: { ...scope, payoutType: 'PERIODIC_INTEREST' },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      include: {
+        attempts: {
+          orderBy: { attemptNo: 'asc' },
+          select: { id: true, obligationId: true, status: true, grossAmount: true, taxAmount: true, netAmount: true },
+        },
+      },
+    }),
+    prisma.nidhiWithholdingPolicy.findMany({
+      where: { ...tenantScope, approvedAt: { not: null } },
+      orderBy: { appliesFrom: 'desc' },
+      take: 10,
+      select: { id: true, policyCode: true, residencyType: true, ratePct: true, thresholdAmount: true, appliesFrom: true, appliesUntil: true },
+    }),
+    prisma.nidhiDepositInstallment.findMany({
+      where: { ...scope, dueDate: { lte: businessDateUtc }, account: { ...scope, status: 'active', kind: 'RD' } },
+      select: { id: true, accountId: true, dueDate: true, amount: true },
+      take: 500,
+    }),
+    prisma.nidhiDepositAllocation.groupBy({
+      by: ['installmentId'],
+      where: { ...scope, contribution: { ...scope, event: { ...scope, reversal: { is: null } } } },
+      _sum: { amount: true },
+    }),
+    prisma.nidhiCompanyApplicabilityProfile.findFirst({
+      where: { ...tenantScope, approvedAt: { not: null } },
+      orderBy: { revision: 'desc' },
+      select: { externalDepositRateCapPct: true, auditedPaidUpCapital: true, auditedFreeReserves: true, accumulatedLosses: true, intangibleAssets: true },
+    }),
+    prisma.bankStatementLine.findMany({
+      where: {
+        status: 'staged',
+        matchedJournalLineId: null,
+        nidhiEvent: { is: null },
+        reference: { startsWith: 'fd-fund-' },
+        statement: {
+          status: 'staged',
+          fileFormat: 'nidhi_synthetic_csv',
+          bankAccount: { ...scope, isActive: true },
+        },
+      },
+      orderBy: [{ postingDate: 'desc' }, { id: 'desc' }],
+      take: 30,
+      select: {
+        id: true,
+        postingDate: true,
+        reference: true,
+        description: true,
+        debit: true,
+        credit: true,
+        statement: { select: { bankAccount: { select: { bankName: true, accountNo: true } } } },
+      },
+    }),
   ]);
+  const stagedBankLines = stagedSyntheticLines.map((line) => {
+    const acct = line.statement.bankAccount.accountNo;
+    const maskedAcct = acct.length > 4 ? `****${acct.slice(-4)}` : acct;
+    return {
+      id: line.id,
+      postingDate: line.postingDate.toISOString().slice(0, 10),
+      reference: line.reference ?? '',
+      description: line.description ?? '',
+      direction: line.credit.gt(0) ? ('CREDIT' as const) : ('DEBIT' as const),
+      amount: line.credit.gt(0) ? line.credit.toFixed(2) : line.debit.toFixed(2),
+      bankLabel: `${line.statement.bankAccount.bankName} ${maskedAcct}`.trim(),
+    };
+  });
+  const shareMap = new Map(shareSums.map((s) => [s.memberProfileId, s._sum.shareCount ?? 0]));
+  const nomineeMap = new Map(verifiedNominees.map((n) => [n.memberProfileId, n._count.id]));
+  const minFdShares = shareTerms?.minimumFdShares ?? 10;
+  const minRdShares = shareTerms?.minimumRdShares ?? 1;
+  const minSavShares = shareTerms?.minimumSavingsShares ?? 1;
   const retiredDepositVersionIds = new Set(
     pendingGov.filter((g) => g.entityType === 'nidhi_deposit_product_retire' && g.status === 'approved').map((g) => g.entityId),
   );
 
   const activeFds = accounts.filter((a) => a.kind === 'FD' && a.status === 'active').length;
   const activeRds = accounts.filter((a) => a.kind === 'RD' && a.status === 'active').length;
+  const activeFdPrincipal = accounts
+    .filter((a) => a.kind === 'FD' && a.status === 'active')
+    .reduce((sum, a) => sum.plus(a.contributions.reduce((s, c) => s.plus(c.amount), new DepositDecimal(0))), new DepositDecimal(0));
+  const activeRdPrincipal = accounts
+    .filter((a) => a.kind === 'RD' && a.status === 'active')
+    .reduce((sum, a) => sum.plus(a.contributions.reduce((s, c) => s.plus(c.amount), new DepositDecimal(0))), new DepositDecimal(0));
+  const totalPostedPrincipal = activeFdPrincipal.plus(activeRdPrincipal);
+  const activePolicyRev = policyRevisions.find((r) => r.status === 'ACTIVE') ?? null;
+  const currentLimit = activePolicyVersion
+    ? limits.find((l) => l.policyVersionId === activePolicyVersion.id && l.approvedAt)
+    : undefined;
+  const companyDepositCap = activePolicyRev
+    ? activePolicyRev.maximumDepositLiability.toFixed(2)
+    : currentLimit
+      ? currentLimit.maximumDepositLiability.toFixed(2)
+      : null;
+
+  const allocMap = new Map(openRdAllocations.map((a) => [a.installmentId, new DepositDecimal(a._sum.amount ?? 0)]));
+  const rdDuesToday = openRdInstallments.filter((inst) => {
+    const paid = allocMap.get(inst.id) ?? new DepositDecimal(0);
+    return paid.lt(inst.amount);
+  }).length;
+  const applicationsAwaitingReview = accounts.filter((a) => a.status === 'approval_pending').length;
+  const maturingNext30d = accounts.filter(
+    (a) => a.status === 'active' && a.maturityDate >= businessDateUtc && a.maturityDate <= dueSoonEnd,
+  ).length;
 
   return {
     summary: {
       activeFds,
       activeRds,
-      approvedProducts: products.length,
-      pendingSettlements: settlements.filter((s) => s.status === 'REVIEW_REQUIRED' || s.status === 'PENDING').length,
+      activeFdPrincipal: activeFdPrincipal.toFixed(2),
+      activeRdPrincipal: activeRdPrincipal.toFixed(2),
+      totalPostedPrincipal: totalPostedPrincipal.toFixed(2),
+      companyDepositCap,
+      availableHeadroom: companyDepositCap
+        ? DepositDecimal.max(0, new DepositDecimal(companyDepositCap).minus(totalPostedPrincipal)).toFixed(2)
+        : null,
+      approvedProducts: products.filter((p) => !retiredDepositVersionIds.has(p.id) && p.effectiveFrom <= businessDateUtc).length,
+      pendingSettlements: settlements.filter((s) => s.status === 'REVIEW_REQUIRED' || s.status === 'PENDING' || s.status === 'PAYMENT_PENDING').length,
+      applicationsAwaitingReview,
+      rdDuesToday,
+      maturingNext30d,
     },
-    products: products.map((p) => {
-      const parsed = depositTerms.safeParse(p.terms);
-      return {
-        versionId: p.id,
-        productCode: p.product.code,
-        kind: p.product.kind,
-        versionCode: p.versionCode,
-        effectiveFrom: p.effectiveFrom.toISOString().slice(0, 10),
-        effectiveTo: p.effectiveTo.toISOString().slice(0, 10),
-        calculation: parsed.success ? parsed.data.calculation : '-',
-        payoutFrequency: parsed.success ? parsed.data.payoutFrequency : '-',
-      };
-    }),
+    readiness,
+    activePolicyVersionCode: activePolicyVersion?.versionCode ?? null,
+    externalRateCapPct: applicability?.externalDepositRateCapPct?.toFixed(2) ?? null,
+    products: products
+      .filter((p) => !retiredDepositVersionIds.has(p.id) && p.effectiveFrom <= businessDateUtc && p.effectiveTo > businessDateUtc)
+      .map((p) => {
+        const parsed = depositTerms.safeParse(p.terms);
+        return {
+          versionId: p.id,
+          productCode: p.product.code,
+          name: p.name ?? p.product.code,
+          kind: p.product.kind,
+          versionCode: p.versionCode,
+          effectiveFrom: p.effectiveFrom.toISOString().slice(0, 10),
+          effectiveTo: p.effectiveTo.toISOString().slice(0, 10),
+          calculation: parsed.success ? parsed.data.calculation : '-',
+          payoutFrequency: parsed.success ? parsed.data.payoutFrequency : '-',
+          minimumMonths: parsed.success ? parsed.data.minimumMonths : 12,
+          maximumMonths: parsed.success ? parsed.data.maximumMonths : 60,
+          allowedTenures: parsed.success ? parsed.data.allowedTenures ?? null : null,
+          minimumAmount: parsed.success ? parsed.data.minimumAmount : '1000.00',
+          maximumAmount: parsed.success ? parsed.data.maximumAmount : '500000.00',
+          rateBands: parsed.success ? parsed.data.rateBands : [],
+        };
+      }),
     limits: limits.map((limit) => ({
       id: limit.id, policyVersionId: limit.policyVersionId,
       minimumFdMonths: limit.minimumFdMonths, minimumRdMonths: limit.minimumRdMonths,
@@ -182,33 +385,178 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       maximumDepositLiability: limit.maximumDepositLiability.toFixed(2),
       evidenceHash: limit.evidenceHash, approved: Boolean(limit.approvedAt),
     })),
-    productVersions: productVersions.map((version) => ({
-      id: version.id, code: version.product.code, kind: version.product.kind, versionCode: version.versionCode,
-      effectiveFrom: version.effectiveFrom.toISOString().slice(0, 10), effectiveTo: version.effectiveTo.toISOString().slice(0, 10),
-      evidenceHash: version.evidenceHash, approved: Boolean(version.approvedAt),
-      rateBands: depositTerms.parse(version.terms).rateBands,
+    policyRevisions: policyRevisions.map((r) => ({
+      id: r.id,
+      policyVersionId: r.policyVersionId,
+      revisionNumber: r.revisionNumber,
+      status: r.status,
+      effectiveFrom: r.effectiveFrom.toISOString().slice(0, 10),
+      effectiveTo: r.effectiveTo.toISOString().slice(0, 10),
+      minimumFdMonths: r.minimumFdMonths,
+      minimumRdMonths: r.minimumRdMonths,
+      maximumMonths: r.maximumMonths,
+      maximumRate: r.maximumRate.toFixed(6),
+      maximumDepositLiability: r.maximumDepositLiability.toFixed(2),
+      branchAllocations: Array.isArray(r.branchAllocations) ? r.branchAllocations : [],
+      notes: r.notes,
+      returnReason: r.returnReason,
+      evidenceHash: r.evidenceHash,
+      workflowRequestId: r.workflowRequestId,
+      makerId: r.makerId,
+      checkerId: r.checkerId,
+      approvedAt: r.approvedAt?.toISOString() ?? null,
     })),
+    productVersions: productVersions.map((version) => {
+      const parsed = depositTerms.parse(version.terms);
+      return {
+        id: version.id,
+        code: version.product.code,
+        name: version.name ?? version.product.code,
+        description: version.description,
+        kind: version.product.kind,
+        versionCode: version.versionCode,
+        status: retiredDepositVersionIds.has(version.id)
+          ? 'RETIRED'
+          : version.approvedAt
+            ? (version.effectiveFrom > businessDateUtc ? 'APPROVED_FUTURE' : version.effectiveTo <= businessDateUtc ? 'EXPIRED' : 'APPROVED')
+            : version.status,
+        revisionNumber: version.revisionNumber,
+        supersedesVersionId: version.supersedesVersionId,
+        policyRevisionId: version.policyRevisionId,
+        workflowRequestId: version.workflowRequestId,
+        returnReason: version.returnReason,
+        effectiveFrom: version.effectiveFrom.toISOString().slice(0, 10),
+        effectiveTo: version.effectiveTo.toISOString().slice(0, 10),
+        evidenceHash: version.evidenceHash,
+        approved: Boolean(version.approvedAt),
+        makerId: version.makerId,
+        checkerId: version.checkerId,
+        terms: parsed,
+        rateBands: parsed.rateBands,
+      };
+    }),
     approvedMembers: approvedMembers.map((m) => ({
       id: m.id,
       memberNumber: m.memberNumber,
       name: m.customer.name,
+      customerCode: m.customer.customerCode,
+      kycVerified: m.customer.kycStatus === 'verified',
+      netShareCount: shareMap.get(m.id) ?? 0,
+      verifiedNomineesCount: nomineeMap.get(m.id) ?? 0,
+      minimumFdShares: minFdShares,
+      minimumRdShares: minRdShares,
+      minimumSavingsShares: minSavShares,
+      branchName: branchRow?.name ?? actor.branchId,
     })),
     accounts: accounts.map((a) => ({
       id: a.id,
       fundingReference: a.kind === 'FD' ? fixedDepositFundingReference(a.id) : null,
       accountNumber: a.accountNumber,
+      requestKey: a.requestKey,
       kind: a.kind,
       status: a.status,
+      revision: a.revision,
+      returnReason: a.returnReason,
+      responsibleRole: a.status === 'approval_pending' || a.status === 'funding_pending' ? 'CHECKER' as const : 'COMPLETED' as const,
+      memberId: a.memberProfileId,
       memberNumber: a.memberProfile.memberNumber,
       memberName: a.memberProfile.customer.name,
       productCode: a.productVersion.product.code,
+      productName: a.productVersion.name ?? a.productVersion.product.code,
       versionCode: a.productVersion.versionCode,
       openedOn: a.openedOn.toISOString().slice(0, 10),
       maturityDate: a.maturityDate.toISOString().slice(0, 10),
       tenureMonths: a.tenureMonths,
       contractedAmount: a.contractedAmount.toFixed(2),
+      postedPrincipal: a.contributions.reduce((s, c) => s.plus(c.amount), new DepositDecimal(0)).toFixed(2),
       annualRate: a.annualRate.toFixed(2),
+      payoutOption: a.payoutOption,
+      paymentModePreference: a.paymentModePreference,
+      maturityInstruction: a.maturityInstruction,
+      workflowRequestId: a.workflowRequestId,
+      makerId: a.makerId,
+      checkerId: a.checkerId,
       encumbered: a.reservations.length > 0,
+    })),
+    chartImports: chartImports.map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      fileName: c.fileName,
+      sheetName: c.sheetName,
+      fileHash: c.fileHash,
+      status: c.status,
+      totalRows: c.totalRows,
+      matchedRows: c.matchedRows,
+      varianceRows: c.varianceRows,
+      exceptionCount: c.exceptionCount,
+      exceptions: Array.isArray(c.exceptionsJson) ? c.exceptionsJson : [],
+      reconciliationNotes: c.reconciliationNotes,
+      createdAt: c.createdAt.toISOString(),
+      rows: c.rows.map((r) => ({
+        id: r.id,
+        rowIndex: r.rowIndex,
+        sourceCell: r.sourceCell,
+        monthlyAmount: r.monthlyAmount.toFixed(2),
+        tenureMonths: r.tenureMonths,
+        annualRate: r.annualRate.toFixed(2),
+        chartMaturityAmount: r.chartMaturityAmount.toFixed(2),
+        engineMaturityAmount: r.engineMaturityAmount.toFixed(2),
+        varianceAmount: r.varianceAmount.toFixed(2),
+        status: r.status,
+        note: r.note,
+      })),
+    })),
+    migrationBatches: migrationBatches.map((m) => ({
+      id: m.id,
+      batchRef: m.batchRef,
+      fileHash: m.fileHash,
+      status: m.status,
+      totalRows: m.totalRows,
+      matchedRows: m.matchedRows,
+      quarantinedRows: m.quarantinedRows,
+      exceptions: Array.isArray(m.exceptionsJson) ? m.exceptionsJson : [],
+      createdAt: m.createdAt.toISOString(),
+      approvedAt: m.approvedAt?.toISOString() ?? null,
+    })),
+    certificates: certificates.map((c) => ({
+      id: c.id,
+      accountId: c.accountId,
+      kind: c.kind,
+      serialNumber: c.serialNumber,
+      versionNo: c.versionNo,
+      status: c.status,
+      reprintCount: c.reprintCount,
+      renderedBytesChecksum: c.renderedBytesChecksum,
+      issuedAt: c.issuedAt.toISOString(),
+      snapshot: c.snapshotJson,
+    })),
+    bankAccounts,
+    payoutBatches: payoutBatches.map((b) => ({
+      id: b.id,
+      batchKey: b.batchKey,
+      businessDate: b.businessDate.toISOString().slice(0, 10),
+      status: b.status,
+      payloadHash: b.payloadHash,
+      itemCount: b.itemCount,
+      totalGross: b.totalGross.toFixed(2),
+      totalTax: b.totalTax.toFixed(2),
+      totalNet: b.totalNet.toFixed(2),
+      attempts: b.attempts.map((att) => ({
+        id: att.id,
+        status: att.status,
+        grossAmount: att.grossAmount.toFixed(2),
+        taxAmount: att.taxAmount.toFixed(2),
+        netAmount: att.netAmount.toFixed(2),
+      })),
+    })),
+    withholdingPolicies: withholdingPolicies.map((w) => ({
+      id: w.id,
+      policyCode: w.policyCode,
+      residencyType: w.residencyType,
+      ratePct: w.ratePct.toFixed(2),
+      thresholdAmount: w.thresholdAmount.toFixed(2),
+      appliesFrom: w.appliesFrom.toISOString().slice(0, 10),
+      appliesUntil: w.appliesUntil.toISOString().slice(0, 10),
     })),
     corrections: corrections.map((c) => ({
       id: c.id,
@@ -220,7 +568,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
     })),
     activePolicyVersionId: activePolicyVersion?.id ?? null,
     policyDecisions,
-    bankLines,
+    bankLines: [...stagedBankLines, ...bankLines],
     contributions: contributions.map((c) => ({
       id: c.id,
       accountId: c.accountId,
@@ -235,9 +583,11 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
       id: s.id,
       accountId: s.accountId,
       accountNumber: s.account.accountNumber,
+      kind: s.account.kind,
       settlementType: s.settlementType,
       status: s.status,
       businessDate: s.businessDate.toISOString().slice(0, 10),
+      requestedDate: s.requestedDate.toISOString().slice(0, 10),
       quoteHash: s.quoteHash,
       fundedPrincipal: s.fundedPrincipal.toFixed(2),
       grossEarnedInterest: s.grossEarnedInterest.toFixed(2),
@@ -287,9 +637,12 @@ export async function quoteNidhiCustomerDeposit(
   });
   return {
     productCode: version.product.code,
+    name: version.name ?? version.product.code,
     kind: version.product.kind,
     versionId: version.id,
     versionCode: version.versionCode,
+    payoutFrequency: terms.payoutFrequency,
+    calculation: terms.calculation,
     expiresAt: `${input.openedOn}T23:59:59.999Z`,
     quoteHash: depositQuoteHash(version.id, quote),
     quoteOnlyDisclaimer: true as const,

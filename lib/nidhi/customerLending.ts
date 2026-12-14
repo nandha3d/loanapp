@@ -5,6 +5,7 @@ import { resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
 import { listCollateralCustodyRecords } from '@/lib/nidhi/collateralCustody';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { listApprovedLoanSchemes } from '@/lib/nidhi/loanSchemes';
 
 export type LendingScopeActor = {
   tenantId: string;
@@ -30,7 +31,10 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
     staffCandidates,
     collateralCustody,
     pendingLifecycleApprovals,
-  ] = await Promise.all([
+    loanDrafts,
+    loanSchemes,
+    pendingLoanSchemes,
+] = await Promise.all([
     prisma.nidhiSecuredLoan.findMany({
       where: scope,
       orderBy: { createdAt: 'desc' },
@@ -125,6 +129,27 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
+    }),
+    prisma.appSetting.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        group: 'nidhi_loan_drafts',
+        key: { startsWith: `nidhi_loan_draft:${actor.branchId}:` },
+      },
+      orderBy: { key: 'desc' },
+      take: 50,
+    }),
+    listApprovedLoanSchemes(actor.tenantId),
+    prisma.accountingApproval.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        entityType: 'nidhi_loan_scheme',
+        status: 'pending',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { id: true, entityId: true, requestedById: true, reviewNote: true, createdAt: true },
     }),
   ]);
 
@@ -240,6 +265,48 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       maturityDate: fd.maturityDate.toISOString().slice(0, 10),
     })),
     collateralCustody,
+    loanDrafts: loanDrafts.flatMap((row) => {
+      try {
+        const parsed = JSON.parse(row.value) as {
+          draftId: string;
+          loanCode: string;
+          customerId: string;
+          memberNumber: string;
+          memberName: string;
+          collateralClass: 'GOLD' | 'PROPERTY' | 'FD_LIEN';
+          collateralId?: string;
+          collateralLabel?: string;
+          requestedPrincipal: string;
+          tenureMonths: number;
+          annualRatePct: number;
+          purpose?: string;
+          status: 'DRAFT_ENTRY' | 'COLLATERAL_LINKED' | 'SANCTIONED';
+          createdAt: string;
+          updatedAt: string;
+        };
+        return [parsed];
+      } catch {
+        return [];
+      }
+    }),
+    loanSchemes,
+    pendingLoanSchemes: pendingLoanSchemes.map((p) => {
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(p.reviewNote ?? '{}') as Record<string, unknown>;
+      } catch {}
+      return {
+        approvalId: p.id,
+        schemeId: p.entityId,
+        requestedById: p.requestedById,
+        createdAt: p.createdAt.toISOString(),
+        code: String(parsed.code ?? ''),
+        versionCode: String(parsed.versionCode ?? ''),
+        collateralClass: String(parsed.collateralClass ?? ''),
+        effectiveFrom: String(parsed.effectiveFrom ?? ''),
+        effectiveTo: String(parsed.effectiveTo ?? ''),
+      };
+    }),
     pendingLifecycleApprovals: pendingLifecycleApprovals.map((a) => ({
       id: a.id,
       entityType: a.entityType,

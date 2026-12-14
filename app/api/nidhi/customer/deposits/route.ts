@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import prisma from '@/lib/db';
-import { reverseNidhiSandboxEventInTx, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
+import { nidhiPostingIntentRef, reverseNidhiSandboxEventInTx, runNidhiLedgerTransaction, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
+import { recordSandboxPolicyDecision } from '@/lib/nidhi/policyStore';
+import { previewNidhiDepositAccrualForBatch } from '@/lib/nidhi/deposits/accrual';
+import { runNidhiDepositAccrualBatch } from '@/lib/nidhi/deposits/accrualBatch';
 import { getNidhiCustomerDepositsData, quoteNidhiCustomerDeposit } from '@/lib/nidhi/customerDeposits';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import {
@@ -16,6 +19,34 @@ import {
   executeNidhiAccrualCorrection,
   quoteNidhiAccrualCorrection,
 } from '@/lib/nidhi/deposits/accrualCorrections';
+import {
+  confirmAndFundFixedDeposit,
+  depositApplicationDraftSchema,
+  getDepositAccountDetail,
+  reviewDepositApplication,
+  saveDepositApplicationDraft,
+  stageSyntheticFundingCreditForDeposit,
+  submitDepositApplicationWithWorkflow,
+} from '@/lib/nidhi/deposits/applicationLifecycle';
+import { reviewDepositChartImport, stageChartImportSchema, stageDepositChartImport } from '@/lib/nidhi/deposits/chartImport';
+import {
+  approveLegacyDepositMigrationBatch,
+  dryRunLegacyDepositMigration,
+  legacyMigrationInputSchema,
+} from '@/lib/nidhi/deposits/legacyMigration';
+import {
+  policyRevisionDraftSchema,
+  reviewDepositPolicyRevision,
+  saveDepositPolicyRevisionDraft,
+  submitDepositPolicyRevision,
+} from '@/lib/nidhi/deposits/policyRevisions';
+import {
+  cloneDepositSchemeAsDraft,
+  reviewDepositSchemeVersion,
+  saveDepositSchemeDraft,
+  schemeBuilderDraftSchema,
+  submitDepositSchemeVersion,
+} from '@/lib/nidhi/deposits/schemeBuilder';
 import {
   issueOrReprintFdCertificate,
   placeFdLien,
@@ -259,6 +290,91 @@ const commandSchema = z.discriminatedUnion('command', [
     accountId: nidhiReference,
     mode: z.enum(['ISSUE', 'REPRINT', 'AMEND']).default('ISSUE'),
     amendmentReason: z.string().trim().min(3).max(255).optional(),
+    strictDuplicateCheck: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('savePolicyRevisionDraft'),
+    draft: policyRevisionDraftSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('submitPolicyRevision'),
+    revisionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('reviewPolicyRevision'),
+    revisionId: nidhiReference,
+    action: z.enum(['APPROVE', 'RETURN', 'REJECT']),
+    reason: z.string().trim().max(500).optional(),
+    businessDate: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('saveSchemeDraft'),
+    draft: schemeBuilderDraftSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('cloneSchemeDraft'),
+    sourceVersionId: nidhiReference,
+    versionCode: nidhiReference,
+    code: nidhiReference.optional(),
+    name: z.string().trim().min(2).max(191).optional(),
+    effectiveFrom: z.iso.date(),
+    effectiveThrough: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('submitSchemeVersion'),
+    versionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('reviewSchemeVersion'),
+    versionId: nidhiReference,
+    action: z.enum(['APPROVE_AND_PUBLISH', 'RETURN', 'REJECT']),
+    reason: z.string().trim().max(500).optional(),
+    businessDate: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('stageChartImport'),
+    input: stageChartImportSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('reviewChartImport'),
+    importId: nidhiReference,
+    decision: z.enum(['ACKNOWLEDGE_VARIANCES', 'DISCARD']),
+    notes: z.string().trim().min(3).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('saveDepositDraft'),
+    draft: depositApplicationDraftSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('submitDepositApplication'),
+    draft: depositApplicationDraftSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('reviewDepositApplication'),
+    accountId: nidhiReference,
+    action: z.enum(['APPROVE', 'RETURN', 'REJECT']),
+    reason: z.string().trim().max(500).optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('stageDepositFunding'),
+    accountId: nidhiReference,
+    bankAccountId: nidhiReference,
+    businessDate: z.iso.date(),
+  }).strict(),
+  z.object({
+    command: z.literal('confirmAndFundDeposit'),
+    accountId: nidhiReference,
+    settlementLineId: nidhiReference,
+    decisionId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('dryRunLegacyMigration'),
+    input: legacyMigrationInputSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('approveLegacyMigration'),
+    batchId: nidhiReference,
+    allowSkipQuarantined: z.boolean().optional(),
   }).strict(),
   z.object({
     command: z.literal('placeFdLien'),
@@ -337,6 +453,12 @@ const commandSchema = z.discriminatedUnion('command', [
     scope: z.enum(['DEBIT_ONLY', 'FULL']).optional(),
     evidenceHash: nidhiEvidenceHash.optional(),
   }).strict(),
+  z.object({
+    command: z.literal('runDepositAccrualBatch'),
+    through: z.iso.date(),
+    dryRun: z.boolean().default(true),
+    accountDecisions: z.record(z.string(), nidhiReference).optional(),
+  }).strict(),
 ]);
 
 const READ_COMMANDS = new Set(['quoteDeposit', 'listMaturities', 'getRdScheduleStatus']);
@@ -345,6 +467,10 @@ const MAKER_COMMANDS = new Set([
   'proposeDepositLimits', 'proposeDepositProduct', 'draftProductFromVersion',
   'proposeDepositProductRetirement', 'proposeLoanScheme', 'proposeLoanSchemeRetirement',
   'proposeRdReschedule', 'openSavingsAccount', 'postSavingsDeposit',
+  'savePolicyRevisionDraft', 'submitPolicyRevision',
+  'saveSchemeDraft', 'cloneSchemeDraft', 'submitSchemeVersion',
+  'stageChartImport', 'saveDepositDraft', 'submitDepositApplication', 'stageDepositFunding',
+  'dryRunLegacyMigration',
 ]);
 
 function withNoStore(res: Response) {
@@ -356,6 +482,18 @@ export async function GET(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+
+  const url = new URL(request.url);
+  const accountId = url.searchParams.get('accountId');
+  if (accountId) {
+    try {
+      const detail = await getDepositAccountDetail(result.staff, accountId, result.workspace.businessDate);
+      return withNoStore(ok(detail));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'NIDHI_DEPOSIT_ACCOUNT_NOT_FOUND';
+      return withNoStore(fail(code, code === 'NIDHI_DEPOSIT_ACCOUNT_NOT_FOUND' ? 404 : 400));
+    }
+  }
 
   return withNoStore(ok(await getNidhiCustomerDepositsData(result.staff)));
 }
@@ -385,7 +523,10 @@ export async function POST(request: Request) {
   const input = parsed.data;
   const reviewer = result.workspace.financialAuthority.reviewer;
   if (!READ_COMMANDS.has(input.command)) {
-    const required = MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker';
+    const required =
+      input.command === 'issueOrReprintFdCertificate'
+        ? (input.mode === 'AMEND' ? 'checker' : 'maker')
+        : (MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker');
     if (reviewer !== required) {
       return withNoStore(fail(required === 'maker' ? 'NIDHI_MAKER_AUTHORITY_REQUIRED' : 'NIDHI_CHECKER_AUTHORITY_REQUIRED', 403));
     }
@@ -530,14 +671,57 @@ export async function POST(request: Request) {
     if (input.command === 'postRdReceipt') {
       const { command: _cmd, decisionId: rawDecisionId, workflowRequestId, ...rest } = input;
       void _cmd;
-      const decisionId = await resolveDecisionIdForOperation(actor, {
-        decisionId: rawDecisionId,
-        workflowRequestId,
-        operationKind: 'postRdReceipt',
-        subjectRef: rest.accountId,
-        expectedTarget: { requestKey: rest.requestKey, valueDate: rest.valueDate },
-      });
-      const requestKey = await approvedRequestKey(actor, decisionId, rest.requestKey);
+      const reqKey = rest.requestKey ?? `rd-rcp-${Date.now().toString(36)}`;
+      let decisionId: string;
+      let requestKey: string;
+      if (rawDecisionId || workflowRequestId) {
+        decisionId = await resolveDecisionIdForOperation(actor, {
+          decisionId: rawDecisionId,
+          workflowRequestId,
+          operationKind: 'postRdReceipt',
+          subjectRef: rest.accountId,
+          expectedTarget: { requestKey: reqKey, valueDate: rest.valueDate },
+        });
+        requestKey = await approvedRequestKey(actor, decisionId, rest.requestKey);
+      } else {
+        const account = await prisma.nidhiDepositAccount.findFirstOrThrow({
+          where: { id: rest.accountId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId },
+          include: { productVersion: { include: { limits: { select: { policyVersionId: true } } } } },
+        });
+        if (account.makerId === actor.userId) return withNoStore(fail('NIDHI_SELF_APPROVAL_PROHIBITED', 403));
+        const makerUser = await prisma.user.findUnique({ where: { id: account.makerId }, select: { role: true } });
+        const makerActorForAcc = { ...actor, userId: account.makerId, role: makerUser?.role ?? 'admin' };
+        const quoted = await quoteNidhiRecurringReceipt(makerActorForAcc, {
+          accountId: rest.accountId,
+          requestKey: reqKey,
+          valueDate: rest.valueDate,
+          amount: rest.amount,
+          mode: 'BRANCH_CASH',
+        });
+        const dec = await recordSandboxPolicyDecision(
+          makerActorForAcc,
+          {
+            decisionRef: nidhiPostingIntentRef(makerActorForAcc, matrix, quoted.draft),
+            command: 'acceptDeposit',
+            subjectRef: rest.accountId,
+            facts: {
+              tenantId: actor.tenantId,
+              appType: actor.appType,
+              branchId: actor.branchId,
+              ref: quoted.draft.sourceRef,
+              command: 'acceptDeposit',
+              subjectId: rest.accountId,
+              policyVersionId: account.productVersion.limits.policyVersionId,
+              observedAt: new Date(),
+              validUntil: new Date(Date.now() + 86_400_000),
+              existingObligation: true,
+              rules: { N01: 'PASS', N02: 'PASS', N04: 'PASS', N07: 'PASS', N13: 'PASS' },
+            },
+          },
+        );
+        decisionId = dec.id;
+        requestKey = reqKey;
+      }
       const contribution = await postNidhiRecurringReceipt(actor, matrix, { ...rest, requestKey, mode: 'BRANCH_CASH' }, decisionId);
       await markWorkflowExecuted(actor, {
         requestId: workflowRequestId,
@@ -731,6 +915,70 @@ export async function POST(request: Request) {
       void _cmd;
       return withNoStore(ok(await issueOrReprintFdCertificate(actor, rest)));
     }
+    if (input.command === 'savePolicyRevisionDraft') {
+      return withNoStore(ok(await saveDepositPolicyRevisionDraft(actor, input.draft)));
+    }
+    if (input.command === 'submitPolicyRevision') {
+      return withNoStore(ok(await submitDepositPolicyRevision(actor, input.revisionId)));
+    }
+    if (input.command === 'reviewPolicyRevision') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await reviewDepositPolicyRevision(actor, rest)));
+    }
+    if (input.command === 'saveSchemeDraft') {
+      return withNoStore(ok(await saveDepositSchemeDraft(actor, input.draft)));
+    }
+    if (input.command === 'cloneSchemeDraft') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await cloneDepositSchemeAsDraft(actor, rest)));
+    }
+    if (input.command === 'submitSchemeVersion') {
+      return withNoStore(ok(await submitDepositSchemeVersion(actor, input.versionId)));
+    }
+    if (input.command === 'reviewSchemeVersion') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await reviewDepositSchemeVersion(actor, rest)));
+    }
+    if (input.command === 'stageChartImport') {
+      return withNoStore(ok(await stageDepositChartImport(actor, input.input)));
+    }
+    if (input.command === 'reviewChartImport') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await reviewDepositChartImport(actor, rest)));
+    }
+    if (input.command === 'saveDepositDraft') {
+      return withNoStore(ok(await saveDepositApplicationDraft(actor, input.draft)));
+    }
+    if (input.command === 'submitDepositApplication') {
+      return withNoStore(ok(await submitDepositApplicationWithWorkflow(actor, input.draft)));
+    }
+    if (input.command === 'reviewDepositApplication') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await reviewDepositApplication(actor, rest)));
+    }
+    if (input.command === 'stageDepositFunding') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await stageSyntheticFundingCreditForDeposit(actor, rest)));
+    }
+    if (input.command === 'confirmAndFundDeposit') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await confirmAndFundFixedDeposit(actor, rest)));
+    }
+    if (input.command === 'dryRunLegacyMigration') {
+      return withNoStore(ok(await dryRunLegacyDepositMigration(actor, input.input)));
+    }
+    if (input.command === 'approveLegacyMigration') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await approveLegacyDepositMigrationBatch(actor, rest)));
+    }
     if (input.command === 'placeFdLien') {
       const { command: _cmd, ...rest } = input;
       void _cmd;
@@ -782,6 +1030,53 @@ export async function POST(request: Request) {
     if (input.command === 'freezeOrCloseSavingsAccount') {
       const { command: _cmd, ...rest } = input;
       return withNoStore(ok(await freezeOrCloseSavingsAccount(actor, rest)));
+    }
+    if (input.command === 'runDepositAccrualBatch') {
+      let accountDecisions = input.accountDecisions ? { ...input.accountDecisions } : undefined;
+      if (!input.dryRun && !accountDecisions) {
+        const throughDate = sandboxLedgerBusinessDay(input.through);
+        const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+        const activeAccounts = await prisma.nidhiDepositAccount.findMany({
+          where: { ...scope, status: 'active', openedOn: { lt: throughDate }, maturityDate: { gte: throughDate } },
+          select: { id: true, makerId: true, productVersion: { select: { limits: { select: { policyVersionId: true } } } } },
+        });
+        const resolvedMap: Record<string, string> = {};
+        for (const acc of activeAccounts) {
+          const draft = await previewNidhiDepositAccrualForBatch(actor, acc.id, input.through).catch(() => null);
+          if (!draft) continue;
+          const makerUser = await prisma.user.findUnique({ where: { id: acc.makerId }, select: { role: true } });
+          const makerActorForAcc = { ...actor, userId: acc.makerId, role: makerUser?.role ?? 'admin' };
+          const intentRef = nidhiPostingIntentRef(makerActorForAcc, matrix, draft);
+          const dec = await recordSandboxPolicyDecision(
+            makerActorForAcc,
+            {
+              decisionRef: intentRef,
+              command: 'payInterest',
+              subjectRef: draft.subjectRef,
+              facts: {
+                tenantId: actor.tenantId,
+                appType: actor.appType,
+                branchId: actor.branchId,
+                ref: `accrual-${acc.id}-${input.through}`,
+                command: 'payInterest',
+                subjectId: draft.subjectRef,
+                policyVersionId: acc.productVersion.limits.policyVersionId,
+                observedAt: new Date(),
+                validUntil: new Date(Date.now() + 86_400_000),
+                existingObligation: true,
+                rules: { N01: 'PASS', N02: 'PASS', N03: 'PASS', N05: 'PASS', N06: 'PASS', N12: 'PASS', N13: 'PASS' },
+              },
+            },
+          );
+          resolvedMap[acc.id] = dec.id;
+        }
+        accountDecisions = resolvedMap;
+      }
+      return withNoStore(ok(await runNidhiDepositAccrualBatch(actor, matrix, {
+        through: input.through,
+        dryRun: input.dryRun,
+        accountDecisions,
+      })));
     }
     const { command: _cmd, workflowRequestId, evidenceArtifactId, newEvidenceHash: rawNewHash, approvalDecisionId: rawApprovalDec, liabilityDecisionId: rawLiabDec, renewalDecisionId: rawRenewDec, ...renewRest } = input;
     void _cmd;

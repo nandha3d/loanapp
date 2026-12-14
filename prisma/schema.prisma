@@ -3721,6 +3721,7 @@ model NidhiMemberProfile {
   introduced   NidhiMemberProfile[]   @relation("NidhiIntroducer")
   nominees     NidhiMemberNominee[]
   nomineeProofs NidhiNomineeProof[]
+  nomineeEvidenceLinks NidhiNomineeEvidenceLink[]
   applications NidhiShareApplication[]
   allotments   NidhiShareAllotment[]
   shareEntries NidhiShareTransaction[]
@@ -3734,27 +3735,92 @@ model NidhiMemberProfile {
 }
 
 model NidhiMemberNominee {
-  id              String    @id @default(cuid()) @db.VarChar(128)
-  tenantId        String    @map("tenant_id")
-  appType         String    @map("app_type") @db.VarChar(32)
-  branchId        String    @map("branch_id")
-  memberProfileId String    @map("member_profile_id") @db.VarChar(128)
-  revision        String
-  nomineeNumber   Int       @map("nominee_number")
-  relationship    String
-  sharePct        Decimal   @map("share_pct") @db.Decimal(5, 2)
-  nomineeRef      String    @map("nominee_ref")
-  guardianRef     String?   @map("guardian_ref")
-  effectiveFrom   DateTime  @map("effective_from") @db.Date
-  evidenceHash    String    @map("evidence_hash") @db.Char(64)
-  makerId         String    @map("maker_id")
-  checkerId       String?   @map("checker_id")
-  verifiedAt      DateTime? @map("verified_at")
+  id                   String    @id @default(cuid()) @db.VarChar(128)
+  tenantId             String    @map("tenant_id")
+  appType              String    @map("app_type") @db.VarChar(32)
+  branchId             String    @map("branch_id")
+  memberProfileId      String    @map("member_profile_id") @db.VarChar(128)
+  revision             String
+  nominationRef        String?   @map("nomination_ref") @db.VarChar(64)
+  revisionNumber       Int       @default(1) @map("revision_number")
+  status               String    @default("DRAFT") @db.VarChar(32)
+  scopeType            String    @default("MEMBER") @map("scope_type") @db.VarChar(24)
+  depositAccountId     String?   @map("deposit_account_id") @db.VarChar(128)
+  nomineeNumber        Int       @map("nominee_number")
+  nomineeName          String?   @map("nominee_name") @db.VarChar(191)
+  relationship         String
+  dateOfBirth          DateTime? @map("date_of_birth") @db.Date
+  contactPhone         String?   @map("contact_phone") @db.VarChar(32)
+  contactEmail         String?   @map("contact_email") @db.VarChar(191)
+  contactAddress       String?   @map("contact_address") @db.VarChar(255)
+  identityType         String?   @map("identity_type") @db.VarChar(32)
+  identityRef          String?   @map("identity_ref") @db.Text
+  isMinor              Boolean   @default(false) @map("is_minor")
+  sharePct             Decimal   @map("share_pct") @db.Decimal(5, 2)
+  nomineeRef           String    @map("nominee_ref")
+  guardianRef          String?   @map("guardian_ref")
+  guardianName         String?   @map("guardian_name") @db.VarChar(191)
+  guardianRelation     String?   @map("guardian_relation") @db.VarChar(64)
+  guardianDob          DateTime? @map("guardian_dob") @db.Date
+  guardianPhone        String?   @map("guardian_phone") @db.VarChar(32)
+  guardianIdentityType String?   @map("guardian_identity_type") @db.VarChar(32)
+  guardianIdentityRef  String?   @map("guardian_identity_ref") @db.Text
+  declarationAccepted  Boolean   @default(false) @map("declaration_accepted")
+  onboardingCaseId     String?   @map("onboarding_case_id") @db.VarChar(128)
+  workflowRequestId    String?   @map("workflow_request_id") @db.VarChar(128)
+  effectiveFrom        DateTime  @map("effective_from") @db.Date
+  evidenceHash         String    @map("evidence_hash") @db.Char(64)
+  makerId              String    @map("maker_id")
+  checkerId            String?   @map("checker_id")
+  verifiedAt           DateTime? @map("verified_at")
+  reviewNotes          String?   @map("review_notes") @db.VarChar(500)
+  returnReason         String?   @map("return_reason") @db.VarChar(500)
+  reviewedById         String?   @map("reviewed_by_id")
+  reviewedAt           DateTime? @map("reviewed_at")
+  supersededAt         DateTime? @map("superseded_at")
+  supersededByRevision String?   @map("superseded_by_revision")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at")
 
   memberProfile NidhiMemberProfile @relation(fields: [tenantId, appType, branchId, memberProfileId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
 
   @@unique([tenantId, appType, branchId, memberProfileId, revision, nomineeNumber], map: "nidhi_nominee_revision_key")
+  @@index([tenantId, appType, branchId, memberProfileId, status], map: "nidhi_nominee_status_idx")
   @@map("nidhi_member_nominees")
+}
+
+model NidhiNomineeEvidenceLink {
+  id                   String    @id @default(cuid()) @db.VarChar(128)
+  tenantId             String    @map("tenant_id")
+  appType              String    @map("app_type") @db.VarChar(32)
+  branchId             String    @map("branch_id")
+  memberProfileId      String    @map("member_profile_id") @db.VarChar(128)
+  revision             String    @db.VarChar(64)
+  nominationRef        String?   @map("nomination_ref") @db.VarChar(64)
+  evidencePurpose      String    @map("evidence_purpose") @db.VarChar(40)
+  personRole           String    @map("person_role") @db.VarChar(24)
+  personRef            String    @map("person_ref") @db.VarChar(64)
+  documentType         String    @map("document_type") @db.VarChar(32)
+  encryptedEvidenceId  String?   @map("encrypted_evidence_id") @db.VarChar(128)
+  nomineeProofId       String?   @map("nominee_proof_id") @db.VarChar(128)
+  reusedFromEvidenceId String?   @map("reused_from_evidence_id") @db.VarChar(128)
+  fileName             String    @map("file_name") @db.VarChar(150)
+  mimeType             String    @map("mime_type") @db.VarChar(32)
+  sizeBytes            Int       @map("size_bytes")
+  checksumSha256       String    @map("checksum_sha256") @db.Char(64)
+  scanner              String    @db.VarChar(48)
+  scannedAt            DateTime  @map("scanned_at")
+  uploadStatus         String    @default("VALIDATED") @map("upload_status") @db.VarChar(32)
+  purposeDescription   String?   @map("purpose_description") @db.VarChar(255)
+  linkedById           String    @map("linked_by_id")
+  replacedAt           DateTime? @map("replaced_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+
+  memberProfile NidhiMemberProfile @relation(fields: [tenantId, appType, branchId, memberProfileId], references: [tenantId, appType, branchId, id], onDelete: Restrict, map: "nidhi_nominee_ev_member_fkey")
+
+  @@unique([tenantId, appType, branchId, memberProfileId, revision, evidencePurpose, personRef], map: "nidhi_nominee_evidence_slot_key")
+  @@index([tenantId, appType, branchId, memberProfileId, revision], map: "nidhi_nominee_evidence_rev_idx")
+  @@map("nidhi_nominee_evidence_links")
 }
 
 model NidhiNomineeProof {
@@ -3957,20 +4023,32 @@ model NidhiDepositProduct {
 }
 
 model NidhiDepositProductVersion {
-  id            String    @id @default(cuid()) @db.VarChar(128)
-  tenantId      String    @map("tenant_id")
-  appType       String    @map("app_type") @db.VarChar(32)
-  branchId      String    @map("branch_id")
-  productId     String    @map("product_id") @db.VarChar(128)
-  limitsId      String    @map("limits_id") @db.VarChar(128)
-  versionCode   String    @map("version_code") @db.VarChar(128)
-  effectiveFrom DateTime  @map("effective_from") @db.Date
-  effectiveTo   DateTime  @map("effective_to") @db.Date
-  terms         Json
-  evidenceHash  String    @map("evidence_hash") @db.Char(64)
-  makerId       String    @map("maker_id")
-  checkerId     String?   @map("checker_id")
-  approvedAt    DateTime? @map("approved_at")
+  id                  String    @id @default(cuid()) @db.VarChar(128)
+  tenantId            String    @map("tenant_id")
+  appType             String    @map("app_type") @db.VarChar(32)
+  branchId            String    @map("branch_id")
+  productId           String    @map("product_id") @db.VarChar(128)
+  limitsId            String    @map("limits_id") @db.VarChar(128)
+  versionCode         String    @map("version_code") @db.VarChar(128)
+  name                String?   @db.VarChar(191)
+  description         String?   @db.VarChar(500)
+  status              String    @default("DRAFT") @db.VarChar(32)
+  revisionNumber      Int       @default(1) @map("revision_number")
+  supersedesVersionId String?   @map("supersedes_version_id") @db.VarChar(128)
+  policyRevisionId    String?   @map("policy_revision_id") @db.VarChar(128)
+  workflowRequestId   String?   @map("workflow_request_id") @db.VarChar(128)
+  returnReason        String?   @map("return_reason") @db.VarChar(500)
+  effectiveFrom       DateTime  @map("effective_from") @db.Date
+  effectiveTo         DateTime  @map("effective_to") @db.Date
+  terms               Json
+  evidenceHash        String    @map("evidence_hash") @db.Char(64)
+  makerId             String    @map("maker_id")
+  checkerId           String?   @map("checker_id")
+  reviewedAt          DateTime? @map("reviewed_at")
+  approvedAt          DateTime? @map("approved_at")
+  retiredAt           DateTime? @map("retired_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at")
 
   product NidhiDepositProduct @relation(fields: [tenantId, appType, branchId, productId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
   limits  NidhiDepositLimits  @relation(fields: [limitsId], references: [id], onDelete: Restrict)
@@ -3982,31 +4060,42 @@ model NidhiDepositProductVersion {
 }
 
 model NidhiDepositAccount {
-  id                 String    @id @default(cuid()) @db.VarChar(128)
-  tenantId           String    @map("tenant_id")
-  appType            String    @map("app_type") @db.VarChar(32)
-  branchId           String    @map("branch_id")
-  memberProfileId    String    @map("member_profile_id") @db.VarChar(128)
-  productVersionId   String    @map("product_version_id") @db.VarChar(128)
-  shareTermsId       String    @map("share_terms_id") @db.VarChar(128)
-  eligibleShareCount Int      @map("eligible_share_count")
-  accountNumber      String    @map("account_number") @db.VarChar(128)
-  requestKey         String    @map("request_key") @db.VarChar(128)
-  kind               String    @db.VarChar(2)
-  status             String
-  openedOn           DateTime  @map("opened_on") @db.Date
-  maturityDate       DateTime  @map("maturity_date") @db.Date
-  tenureMonths       Int       @map("tenure_months")
-  contractedAmount   Decimal   @map("contracted_amount") @db.Decimal(18, 2)
-  annualRate         Decimal   @map("annual_rate") @db.Decimal(9, 6)
-  quoteHash          String    @map("quote_hash") @db.Char(64)
-  evidenceHash       String    @map("evidence_hash") @db.Char(64)
-  nomineeRevision    String    @map("nominee_revision")
-  makerId            String    @map("maker_id")
-  checkerId          String?   @map("checker_id")
-  approvalDecisionId String?   @unique @map("approval_decision_id")
-  approvedAt         DateTime? @map("approved_at")
-  createdAt          DateTime  @default(now()) @map("created_at")
+  id                    String    @id @default(cuid()) @db.VarChar(128)
+  tenantId              String    @map("tenant_id")
+  appType               String    @map("app_type") @db.VarChar(32)
+  branchId              String    @map("branch_id")
+  memberProfileId       String    @map("member_profile_id") @db.VarChar(128)
+  productVersionId      String    @map("product_version_id") @db.VarChar(128)
+  shareTermsId          String    @map("share_terms_id") @db.VarChar(128)
+  eligibleShareCount    Int       @map("eligible_share_count")
+  accountNumber         String    @map("account_number") @db.VarChar(128)
+  requestKey            String    @map("request_key") @db.VarChar(128)
+  kind                  String    @db.VarChar(2)
+  status                String
+  revision              Int       @default(1)
+  returnReason          String?   @map("return_reason") @db.VarChar(500)
+  payoutOption          String?   @map("payout_option") @db.VarChar(32)
+  paymentModePreference String?   @map("payment_mode_preference") @db.VarChar(32)
+  maturityInstruction   String?   @map("maturity_instruction") @db.VarChar(48)
+  payoutDestination     Json?     @map("payout_destination")
+  disclosuresAcceptedAt DateTime? @map("disclosures_accepted_at")
+  submittedAt           DateTime? @map("submitted_at")
+  workflowRequestId     String?   @map("workflow_request_id") @db.VarChar(128)
+  applicationMetadata   Json?     @map("application_metadata")
+  openedOn              DateTime  @map("opened_on") @db.Date
+  maturityDate          DateTime  @map("maturity_date") @db.Date
+  tenureMonths          Int       @map("tenure_months")
+  contractedAmount      Decimal   @map("contracted_amount") @db.Decimal(18, 2)
+  annualRate            Decimal   @map("annual_rate") @db.Decimal(9, 6)
+  quoteHash             String    @map("quote_hash") @db.Char(64)
+  evidenceHash          String    @map("evidence_hash") @db.Char(64)
+  nomineeRevision       String    @map("nominee_revision")
+  makerId               String    @map("maker_id")
+  checkerId             String?   @map("checker_id")
+  approvalDecisionId    String?   @unique @map("approval_decision_id")
+  approvedAt            DateTime? @map("approved_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at")
 
   memberProfile NidhiMemberProfile @relation(fields: [tenantId, appType, branchId, memberProfileId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
   productVersion NidhiDepositProductVersion @relation(fields: [productVersionId], references: [id], onDelete: Restrict)
@@ -4020,6 +4109,7 @@ model NidhiDepositAccount {
   renewedFrom        NidhiDepositSettlement?        @relation("NidhiSettlementRenewedAccount")
   payoutObligations  NidhiPayoutObligation[]
   jointHolders       NidhiDepositJointHolder[]
+  certificates       NidhiDepositCertificate[]
 
   @@unique([tenantId, appType, accountNumber], map: "nidhi_deposit_account_number_key")
   @@unique([tenantId, appType, branchId, requestKey], map: "nidhi_deposit_account_request_key")
@@ -5191,4 +5281,136 @@ model NidhiOnboardingEvent {
   @@unique([caseId, commandKey], map: "nidhi_onboarding_command_key")
   @@index([revisionId, action, createdAt], map: "nidhi_onboarding_event_idx")
   @@map("nidhi_onboarding_events")
+}
+
+model NidhiDepositPolicyRevision {
+  id                      String    @id @default(cuid()) @db.VarChar(128)
+  tenantId                String    @map("tenant_id")
+  appType                 String    @map("app_type") @db.VarChar(32)
+  branchId                String    @map("branch_id")
+  policyVersionId         String    @map("policy_version_id")
+  revisionNumber          Int       @map("revision_number")
+  status                  String    @default("DRAFT") @db.VarChar(32)
+  effectiveFrom           DateTime  @map("effective_from") @db.Date
+  effectiveTo             DateTime  @map("effective_to") @db.Date
+  minimumFdMonths         Int       @map("minimum_fd_months")
+  minimumRdMonths         Int       @map("minimum_rd_months")
+  maximumMonths           Int       @map("maximum_months")
+  maximumRate             Decimal   @map("maximum_rate") @db.Decimal(9, 6)
+  maximumDepositLiability Decimal   @map("maximum_deposit_liability") @db.Decimal(18, 2)
+  branchAllocations       Json?     @map("branch_allocations")
+  notes                   String?   @db.VarChar(500)
+  returnReason            String?   @map("return_reason") @db.VarChar(500)
+  evidenceHash            String    @map("evidence_hash") @db.Char(64)
+  supersedesId            String?   @map("supersedes_id") @db.VarChar(128)
+  workflowRequestId       String?   @map("workflow_request_id") @db.VarChar(128)
+  makerId                 String    @map("maker_id")
+  checkerId               String?   @map("checker_id")
+  submittedAt             DateTime? @map("submitted_at")
+  reviewedAt              DateTime? @map("reviewed_at")
+  approvedAt              DateTime? @map("approved_at")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([tenantId, appType, policyVersionId, revisionNumber], map: "nidhi_deposit_policy_rev_key")
+  @@index([tenantId, appType, status, effectiveFrom, effectiveTo], map: "nidhi_deposit_policy_rev_eff_idx")
+  @@map("nidhi_deposit_policy_revisions")
+}
+
+model NidhiDepositChartImport {
+  id                  String    @id @default(cuid()) @db.VarChar(128)
+  tenantId            String    @map("tenant_id")
+  appType             String    @map("app_type") @db.VarChar(32)
+  branchId            String    @map("branch_id")
+  productVersionId    String?   @map("product_version_id") @db.VarChar(128)
+  kind                String    @db.VarChar(8)
+  fileName            String    @map("file_name") @db.VarChar(191)
+  sheetName           String    @map("sheet_name") @db.VarChar(64)
+  fileHash            String    @map("file_hash") @db.Char(64)
+  status              String    @default("STAGED") @db.VarChar(32)
+  totalRows           Int       @map("total_rows")
+  matchedRows         Int       @map("matched_rows")
+  varianceRows        Int       @map("variance_rows")
+  exceptionCount      Int       @map("exception_count")
+  exceptionsJson      Json?     @map("exceptions_json")
+  reconciliationNotes String?   @map("reconciliation_notes") @db.VarChar(500)
+  makerId             String    @map("maker_id")
+  checkerId           String?   @map("checker_id")
+  reviewedAt          DateTime? @map("reviewed_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  rows NidhiDepositChartImportRow[]
+
+  @@index([tenantId, appType, branchId, createdAt], map: "nidhi_deposit_chart_imp_idx")
+  @@map("nidhi_deposit_chart_imports")
+}
+
+model NidhiDepositChartImportRow {
+  id                   String  @id @default(cuid()) @db.VarChar(128)
+  importId             String  @map("import_id") @db.VarChar(128)
+  rowIndex             Int     @map("row_index")
+  sourceCell           String  @map("source_cell") @db.VarChar(48)
+  monthlyAmount        Decimal @map("monthly_amount") @db.Decimal(18, 2)
+  tenureMonths         Int     @map("tenure_months")
+  annualRate           Decimal @map("annual_rate") @db.Decimal(9, 6)
+  chartMaturityAmount  Decimal @map("chart_maturity_amount") @db.Decimal(18, 2)
+  engineMaturityAmount Decimal @map("engine_maturity_amount") @db.Decimal(18, 2)
+  varianceAmount       Decimal @map("variance_amount") @db.Decimal(18, 2)
+  status               String  @db.VarChar(32)
+  note                 String? @db.VarChar(255)
+
+  importBatch NidhiDepositChartImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, rowIndex, tenureMonths], map: "nidhi_deposit_chart_row_key")
+  @@map("nidhi_deposit_chart_import_rows")
+}
+
+model NidhiDepositCertificate {
+  id                    String    @id @default(cuid()) @db.VarChar(128)
+  tenantId              String    @map("tenant_id")
+  appType               String    @map("app_type") @db.VarChar(32)
+  branchId              String    @map("branch_id")
+  accountId             String    @map("account_id") @db.VarChar(128)
+  kind                  String    @db.VarChar(24)
+  serialNumber          String    @map("serial_number") @db.VarChar(64)
+  versionNo             Int       @default(1) @map("version_no")
+  status                String    @default("ACTIVE") @db.VarChar(24)
+  snapshotJson          Json      @map("snapshot_json")
+  renderedBytesChecksum String    @map("rendered_bytes_checksum") @db.Char(64)
+  reprintCount          Int       @default(0) @map("reprint_count")
+  amendmentReason       String?   @map("amendment_reason") @db.VarChar(255)
+  supersedesId          String?   @map("supersedes_id") @db.VarChar(128)
+  issuedById            String    @map("issued_by_id")
+  authorizedById        String?   @map("authorized_by_id")
+  issuedAt              DateTime  @default(now()) @map("issued_at")
+  supersededAt          DateTime? @map("superseded_at")
+
+  account NidhiDepositAccount @relation(fields: [tenantId, appType, branchId, accountId], references: [tenantId, appType, branchId, id], onDelete: Restrict)
+
+  @@unique([tenantId, appType, branchId, serialNumber], map: "nidhi_deposit_cert_serial_key")
+  @@index([tenantId, appType, branchId, accountId, status], map: "nidhi_deposit_cert_acc_idx")
+  @@map("nidhi_deposit_certificates")
+}
+
+model NidhiDepositMigrationBatch {
+  id              String    @id @default(cuid()) @db.VarChar(128)
+  tenantId        String    @map("tenant_id")
+  appType         String    @map("app_type") @db.VarChar(32)
+  branchId        String    @map("branch_id")
+  batchRef        String    @map("batch_ref") @db.VarChar(64)
+  fileHash        String    @map("file_hash") @db.Char(64)
+  status          String    @default("DRY_RUN") @db.VarChar(32)
+  totalRows       Int       @map("total_rows")
+  matchedRows     Int       @map("matched_rows")
+  quarantinedRows Int       @map("quarantined_rows")
+  payloadJson     Json      @map("payload_json")
+  exceptionsJson  Json      @map("exceptions_json")
+  makerId         String    @map("maker_id")
+  checkerId       String?   @map("checker_id")
+  approvedAt      DateTime? @map("approved_at")
+  appliedAt       DateTime? @map("applied_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, branchId, batchRef], map: "nidhi_deposit_mig_batch_key")
+  @@map("nidhi_deposit_migration_batches")
 }

@@ -121,6 +121,24 @@ export default function MemberLifecyclePanel({
           </li>
         ))}
       </ol>
+      {lifecycle.shareBreakdown && (
+        <dl className="workspace-kv-list">
+          <div>
+            <dt>{m.admissionShares}</dt>
+            <dd>{lifecycle.shareBreakdown.admissionSharesRequired} {m.sharesCountSuffix}</dd>
+          </div>
+          <div>
+            <dt>{m.additionalPurchasedSharesLabel}</dt>
+            <dd>
+              {lifecycle.shareBreakdown.additionalAllottedShares} {m.sharesCountSuffix} ({lifecycle.shareBreakdown.additionalShareAppsCount})
+            </dd>
+          </div>
+          <div>
+            <dt>{m.existingHoldings}</dt>
+            <dd>{lifecycle.shareBreakdown.totalQualifyingShares} {m.sharesCountSuffix}</dd>
+          </div>
+        </dl>
+      )}
     </section>
   );
 }

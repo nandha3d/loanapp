@@ -74,3 +74,15 @@
   .member-step .workspace-form-grid { grid-template-columns: minmax(0,1fr); }
   .member-records > li > :first-child { flex-basis: 100%; }
 }
+.member-service-card {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border: var(--surface-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.nominee-workspace {
+  display: grid;
+  gap: 1rem;
+}

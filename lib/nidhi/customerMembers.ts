@@ -1,5 +1,6 @@
 import { buildShareTransactionLifecycle } from './membership/shareLifecyclePolicy';
 import { shareSubscriptionReference } from './membership/shares';
+import { selectBestShareWorkflow } from './workflowOrchestrator';
 import 'server-only';
 
 import prisma from '@/lib/db';
@@ -765,6 +766,8 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     stagedLinesRaw,
     onboardingLinks,
     nomineeCounts,
+    tenantMeta,
+    companyProfileSetting,
   ] = await Promise.all([
     prisma.nidhiMemberProfile.findMany({
       where: {
@@ -858,8 +861,11 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
         distinctiveFrom: true,
         distinctiveTo: true,
         shareCount: true,
+        templateVersion: true,
+        artifactHash: true,
         status: true,
         issuedAt: true,
+        issuedBy: true,
       },
     }),
     prisma.nidhiShareTransfer.findMany({
@@ -917,11 +923,10 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     }),
     prisma.nidhiShareAllotment.aggregate({
       where: {
-        tenantId: actor.tenantId,
-        appType: NIDHI_APP_TYPE,
+        ...scope,
         event: { reversal: { is: null } },
       },
-      _sum: { shareCount: true },
+      _sum: { shareCount: true, paidAmount: true },
     }),
     prisma.nidhiShareTransaction.groupBy({
       by: ['memberProfileId'],
@@ -931,7 +936,18 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     prisma.nidhiWorkflowRequest.findMany({
       where: { ...scope, operationKind: { in: ['shareSubscription', 'shareAllotment'] }, stage: { notIn: ['CANCELLED', 'EXPIRED'] } },
       orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
-      select: { id: true, operationKind: true, subjectRef: true, stage: true, revision: true, policyDecisionId: true, checksJson: true },
+      select: {
+        id: true,
+        operationKind: true,
+        subjectRef: true,
+        stage: true,
+        revision: true,
+        policyDecisionId: true,
+        checksJson: true,
+        payloadJson: true,
+        expiresAt: true,
+        updatedAt: true,
+      },
     }),
     prisma.bankAccount.findMany({
       where: { ...scope, isActive: true },
@@ -963,10 +979,28 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     }),
     prisma.nidhiMemberNominee.groupBy({
       by: ['memberProfileId'],
-      where: { ...scope, verifiedAt: { not: null } },
+      where: { ...scope, verifiedAt: { not: null }, status: { notIn: ['SUPERSEDED', 'RETURNED', 'REJECTED'] }, scopeType: 'MEMBER' },
       _count: { id: true },
     }),
+    prisma.tenant.findFirst({
+      where: { id: actor.tenantId },
+      select: { name: true },
+    }),
+    prisma.appSetting.findUnique({
+      where: { tenantId_key: { tenantId: actor.tenantId, key: 'nidhi_company_profile' } },
+      select: { value: true },
+    }),
   ]);
+  const companyProfile = (() => {
+    try {
+      return companyProfileSetting?.value ? (JSON.parse(companyProfileSetting.value) as { legalName?: string; cin?: string; registeredOffice?: string }) : {};
+    } catch {
+      return {};
+    }
+  })();
+  const companyName = companyProfile.legalName?.trim() || tenantMeta?.name || 'NidhiCore Finance';
+  const companyCin = companyProfile.cin?.trim() || null;
+  const companyAddress = companyProfile.registeredOffice?.trim() || null;
 
   const approvedCap = capitalApprovals.find((row) => row.status === 'approved');
   const pendingCaps = capitalApprovals
@@ -1055,12 +1089,16 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
   const certByAllotmentId = new Map(certificates.filter((c) => c.status === 'ACTIVE').map((c) => [c.allotmentId, { id: c.id, serialNumber: c.serialNumber }]));
   const caseByShareAppId = new Map(onboardingLinks.filter((c) => c.admissionShareAppId).map((c) => [c.admissionShareAppId!, c.id]));
 
+  const subWorkflows = shareWorkflows.filter((w) => w.operationKind === 'shareSubscription');
+  const allotWorkflows = shareWorkflows.filter((w) => w.operationKind === 'shareAllotment');
   const creditBankLines = bankLines.filter((l) => l.direction === 'CREDIT');
   const enrichedApps = applications.map((a) => {
     const fundingRef = shareSubscriptionReference(a.id);
     const totalAmtStr = a.totalAmount.toFixed(2);
-    const subWf = shareWorkflows.find((w) => w.subjectRef === a.id && w.operationKind === 'shareSubscription') ?? null;
-    const allotWf = shareWorkflows.find((w) => w.subjectRef === a.id && w.operationKind === 'shareAllotment') ?? null;
+    const subSelection = selectBestShareWorkflow(subWorkflows, a.id);
+    const allotSelection = selectBestShareWorkflow(allotWorkflows, a.id);
+    const subWf = subSelection.best;
+    const allotWf = allotSelection.best;
     const matchedLine = creditBankLines.find((l) => l.reference.toLowerCase() === fundingRef.toLowerCase() && l.amount === totalAmtStr) ?? null;
     const mismatchLines = creditBankLines.filter((l) => l.reference.toLowerCase() === fundingRef.toLowerCase() && l.amount !== totalAmtStr);
     const stagedLine = stagedLinesRaw.find((l) => (l.reference ?? '').toLowerCase() === fundingRef.toLowerCase() && l.credit.toFixed(2) === totalAmtStr) ?? null;
@@ -1127,10 +1165,13 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
   const allottedApps = enrichedApps.filter((a) => a.allotment);
   const pendingSubApps = enrichedApps.filter((a) => !a.funded);
   const paymentsReceivedApps = enrichedApps.filter((a) => a.funded && !a.allotment);
+  const historicalFundedApps = enrichedApps.filter((a) => a.funded);
   const pendingAllotApps = enrichedApps.filter((a) => a.funded && !a.allotment && Boolean(a.allotmentWorkflow));
 
   const sumApps = (rows: typeof enrichedApps) =>
     rows.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0).toFixed(2);
+  const reconciledPaidUpCapital = issuedShareSum._sum.paidAmount?.toFixed(2) ?? sumApps(allottedApps);
+  const activeCertificatesCount = certificates.filter((c) => c.status === 'ACTIVE').length;
 
   return {
     shareTerms: shareTerms
@@ -1171,13 +1212,17 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     bankAccounts,
     metricsSummary: {
       allottedShares: issuedShareSum._sum.shareCount ?? 0,
-      paidUpCapital: sumApps(allottedApps),
+      paidUpCapital: reconciledPaidUpCapital,
       pendingSubscriptionsCount: pendingSubApps.length,
       pendingSubscriptionsAmount: sumApps(pendingSubApps),
       paymentsReceivedCount: paymentsReceivedApps.length,
       paymentsReceivedAmount: sumApps(paymentsReceivedApps),
+      historicalReceiptsCount: historicalFundedApps.length,
+      historicalReceiptsAmount: sumApps(historicalFundedApps),
       pendingAllotmentsCount: pendingAllotApps.length,
       pendingAllotmentsAmount: sumApps(pendingAllotApps),
+      activeCertificatesCount,
+      reconciledWithRegister: (issuedShareSum._sum.shareCount ?? 0) === allottedApps.reduce((s, r) => s + r.shareCount, 0),
     },
     approvedMembers: approvedMembers.map((m) => {
       const existingShares = netSharesByMember.get(m.id) ?? 0;
@@ -1206,6 +1251,11 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
       serialNumber: c.serialNumber,
       range: `${c.distinctiveFrom}-${c.distinctiveTo}`,
       shareCount: c.shareCount,
+      templateVersion: c.templateVersion,
+      verificationRef: `SCV-${c.serialNumber}-${c.artifactHash.slice(0, 8).toUpperCase()}`,
+      companyName,
+      companyCin,
+      companyAddress,
       status: c.status,
       issuedAt: c.issuedAt.toISOString().slice(0, 10),
     })),

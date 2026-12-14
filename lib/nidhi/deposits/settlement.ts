@@ -26,7 +26,7 @@ import {
 } from './accountLocks';
 import { assertNidhiDepositCapacity, contractedDepositQuote, scopedDepositAccount } from './accounts';
 import { effectiveAccrualsByCutoff } from './accrual';
-import { actualDepositInterest, depositCalendarDay } from './calculation';
+import { actualDepositInterest, compoundQuarterlyDepositInterest, depositCalendarDay } from './calculation';
 import { quoteNidhiDepositInTx } from './products';
 import { DepositDecimal, depositMonths } from './terms';
 
@@ -179,12 +179,21 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
     if (reqDate < pos.account.maturityDate) throw new Error('NIDHI_SETTLEMENT_NOT_MATURED');
     grossEarned = pos.terms.calculation === 'SIMPLE_EQUAL_MONTHS'
       ? new DepositDecimal(pos.quote.grossInterest)
-      : actualDepositInterest(
-          pos.contributions,
-          pos.quote.maturityDate,
-          eligibleRate.toFixed(6),
-          pos.terms.rounding,
-        );
+      : pos.terms.calculation === 'COMPOUND_QUARTERLY_ACTUAL_365'
+        ? compoundQuarterlyDepositInterest(
+            pos.quote.openedOn,
+            pos.quote.maturityDate,
+            fundedPrincipal.toFixed(2),
+            eligibleRate.toFixed(6),
+            pos.terms.rounding,
+            pos.terms.monthEnd === 'PRESERVE_END',
+          )
+        : actualDepositInterest(
+            pos.contributions,
+            pos.quote.maturityDate,
+            eligibleRate.toFixed(6),
+            pos.terms.rounding,
+          );
   } else if (input.settlementType === 'PREMATURE_CLOSURE') {
     if (reqDate >= pos.account.maturityDate) throw new Error('NIDHI_SETTLEMENT_ALREADY_MATURED');
     const closure = policy?.prematureClosure;

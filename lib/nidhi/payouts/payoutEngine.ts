@@ -163,7 +163,9 @@ async function requirePeriodicPayoutBacking(tx: Tx, actor: Actor, accountId: str
   const position = await getNidhiDepositPositionInTx(tx, actor, accountId, asOf);
   const gross = new DepositDecimal(grossAmount);
   const accruals = await effectiveAccrualsByCutoff(tx, actor, accountId);
-  const earned = accruals.find(({ through }) => through === cutoff);
+  const earned = accruals.find(({ through }) =>
+    through === cutoff || (cutoff === position.quote.maturityPayoutDate && through === position.quote.maturityDate),
+  );
   if (position.account.status !== 'active' || position.activeReservation ||
       !earned || earned.effectiveAmount.lt(gross) ||
       new DepositDecimal(position.recognizedGrossAccrual).minus(position.interestAlreadyPaid).lt(gross)) {

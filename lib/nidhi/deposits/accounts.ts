@@ -53,9 +53,21 @@ export function contractedDepositQuote(account: NidhiDepositAccount & { productV
   return { terms, quote };
 }
 
-async function effectiveNomineeRevision(tx: Tx, { tenantId, appType, branchId }: Actor, memberId: string, date: Date) {
+async function effectiveNomineeRevision(tx: Tx, { tenantId, appType, branchId }: Actor, memberId: string, date: Date, depositAccountId?: string) {
+  const scopeFilter = depositAccountId
+    ? { OR: [{ scopeType: 'ACCOUNT', depositAccountId }, { scopeType: 'MEMBER' }] }
+    : { scopeType: 'MEMBER' };
   const row = await tx.nidhiMemberNominee.findFirst({
-    where: { tenantId, appType, branchId, memberProfileId: memberId, verifiedAt: { not: null }, effectiveFrom: { lte: date } },
+    where: {
+      tenantId,
+      appType,
+      branchId,
+      memberProfileId: memberId,
+      verifiedAt: { not: null },
+      status: { notIn: ['SUPERSEDED', 'RETURNED', 'REJECTED'] },
+      effectiveFrom: { lte: date },
+      ...scopeFilter,
+    },
     orderBy: [{ effectiveFrom: 'desc' }, { nomineeNumber: 'asc' }], select: { revision: true },
   });
   if (!row) throw new Error('NIDHI_DEPOSIT_VERIFIED_NOMINEE_REQUIRED');
@@ -71,6 +83,32 @@ export function applyNidhiDepositAccount(actor: Actor, input: z.input<typeof app
     const where = { tenantId_appType_branchId_requestKey: { tenantId, appType, branchId, requestKey: application.requestKey } };
     const prior = await tx.nidhiDepositAccount.findUnique({ where, include: { productVersion: { include: { product: true } } } });
     if (prior) {
+      if (prior.status === 'draft' && prior.makerId === makerId) {
+        const quoted = await quoteNidhiDepositInTx(tx, actor, application.productCode, application);
+        if (application.quoteHash !== quoted.quoteHash) throw new Error('NIDHI_DEPOSIT_REQUOTE');
+        const { shares, termsId } = await requireNidhiDepositShareEligibility(tx, actor, application.memberId, quoted.kind);
+        const nomineeRevision = await effectiveNomineeRevision(tx, actor, application.memberId, openedOn);
+        return tx.nidhiDepositAccount.update({
+          where: { id: prior.id },
+          data: {
+            productVersionId: quoted.versionId,
+            shareTermsId: termsId,
+            eligibleShareCount: shares,
+            nomineeRevision,
+            kind: quoted.kind,
+            status: 'approval_pending',
+            openedOn,
+            maturityDate: depositCalendarDay(quoted.quote.maturityDate),
+            tenureMonths: application.tenureMonths,
+            contractedAmount: application.amount,
+            annualRate: quoted.quote.annualRate,
+            quoteHash: quoted.quoteHash,
+            evidenceHash: application.evidenceHash,
+            submittedAt: new Date(),
+            returnReason: null,
+          },
+        });
+      }
       if (prior.makerId !== makerId || prior.memberProfileId !== application.memberId || prior.quoteHash !== application.quoteHash ||
           prior.evidenceHash !== application.evidenceHash || prior.openedOn.getTime() !== openedOn.getTime() ||
           prior.productVersion.product.code !== application.productCode || prior.tenureMonths !== application.tenureMonths ||
@@ -81,13 +119,13 @@ export function applyNidhiDepositAccount(actor: Actor, input: z.input<typeof app
     if (application.quoteHash !== quoted.quoteHash) throw new Error('NIDHI_DEPOSIT_REQUOTE');
     const { shares, termsId } = await requireNidhiDepositShareEligibility(tx, actor, application.memberId, quoted.kind);
     const nomineeRevision = await effectiveNomineeRevision(tx, actor, application.memberId, openedOn);
-    const accountNumber = randomUUID();
+    const accountNumber = `${quoted.kind}-${application.openedOn.replace(/-/g, '').slice(0, 6)}-${randomUUID().slice(0, 8).toUpperCase()}`;
     return tx.nidhiDepositAccount.create({ data: {
       tenantId, appType, branchId, memberProfileId: application.memberId, productVersionId: quoted.versionId,
       shareTermsId: termsId, eligibleShareCount: shares, nomineeRevision, accountNumber, requestKey: application.requestKey,
       kind: quoted.kind, status: 'approval_pending', openedOn, maturityDate: depositCalendarDay(quoted.quote.maturityDate),
       tenureMonths: application.tenureMonths, contractedAmount: application.amount, annualRate: quoted.quote.annualRate,
-      quoteHash: quoted.quoteHash, evidenceHash: application.evidenceHash, makerId,
+      quoteHash: quoted.quoteHash, evidenceHash: application.evidenceHash, makerId, submittedAt: new Date(),
     } });
   });
 }

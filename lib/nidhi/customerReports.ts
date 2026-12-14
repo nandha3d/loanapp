@@ -197,6 +197,197 @@ async function buildNidhiCustomerReportCsvBody(
         ),
       };
     }
+    case 'RD_ARREARS_AGEING': {
+      const installments = await prisma.nidhiDepositInstallment.findMany({
+        where: {
+          ...scope,
+          dueDate: { lte: asOfDay },
+          account: { kind: 'RD', status: { in: ['active', 'matured_unpaid'] } },
+        },
+        include: {
+          account: {
+            select: {
+              accountNumber: true,
+              memberProfile: { select: { memberNumber: true, customer: { select: { name: true } } } },
+            },
+          },
+          allocations: {
+            where: {
+              contribution: {
+                event: { businessDate: { lte: asOfDay }, reversal: { is: null } },
+              },
+            },
+            select: { amount: true },
+          },
+        },
+        orderBy: [{ dueDate: 'asc' }, { sequence: 'asc' }],
+      });
+      const rows = installments.flatMap((inst) => {
+        const allocated = inst.allocations.reduce((s, al) => s.add(al.amount), new Prisma.Decimal(0));
+        const shortfall = inst.amount.minus(allocated);
+        if (shortfall.lte(0)) return [];
+        const daysPastDue = Math.max(0, Math.floor((asOfDay.getTime() - inst.dueDate.getTime()) / 86_400_000));
+        const bucket = daysPastDue <= 0 ? 'DUE_TODAY' : daysPastDue <= 30 ? '1_30_DAYS' : daysPastDue <= 60 ? '31_60_DAYS' : daysPastDue <= 90 ? '61_90_DAYS' : '90_PLUS_DAYS';
+        return [[
+          inst.account.accountNumber,
+          inst.account.memberProfile.memberNumber,
+          inst.account.memberProfile.customer.name,
+          inst.sequence,
+          inst.dueDate.toISOString().slice(0, 10),
+          inst.amount.toFixed(2),
+          allocated.toFixed(2),
+          shortfall.toFixed(2),
+          daysPastDue,
+          bucket,
+        ]];
+      });
+      return {
+        filename: `nidhi-rd-arrears-ageing-${asOf}.csv`,
+        csv: formatCsvRows(
+          ['accountNumber', 'memberNumber', 'memberName', 'sequence', 'dueDate', 'dueAmount', 'allocatedAmount', 'shortfall', 'daysPastDue', 'ageingBucket'],
+          rows,
+        ),
+      };
+    }
+    case 'UPCOMING_MATURITIES': {
+      const horizon = new Date(asOfDay.getTime() + 90 * 86_400_000);
+      const accounts = await prisma.nidhiDepositAccount.findMany({
+        where: {
+          ...scope,
+          status: { in: ['active', 'matured_unpaid'] },
+          maturityDate: { lte: horizon },
+        },
+        orderBy: { maturityDate: 'asc' },
+        include: {
+          memberProfile: { select: { memberNumber: true, customer: { select: { name: true } } } },
+          productVersion: { select: { versionCode: true, product: { select: { code: true } } } },
+          reservations: { where: { releasedAt: null }, select: { id: true } },
+        },
+      });
+      return {
+        filename: `nidhi-upcoming-maturities-${asOf}.csv`,
+        csv: formatCsvRows(
+          ['accountNumber', 'kind', 'memberNumber', 'memberName', 'scheme', 'openedOn', 'maturityDate', 'contractedAmount', 'annualRate', 'activeLiens', 'status'],
+          accounts.map((a) => [
+            a.accountNumber,
+            a.kind,
+            a.memberProfile.memberNumber,
+            a.memberProfile.customer.name,
+            `${a.productVersion.product.code}:${a.productVersion.versionCode}`,
+            a.openedOn.toISOString().slice(0, 10),
+            a.maturityDate.toISOString().slice(0, 10),
+            a.contractedAmount.toFixed(2),
+            a.annualRate.toFixed(2),
+            a.reservations.length,
+            a.status,
+          ]),
+        ),
+      };
+    }
+    case 'DEPOSIT_INTEREST_SUMMARY': {
+      const accruals = await prisma.nidhiDepositAccrual.findMany({
+        where: {
+          ...scope,
+          through: { lte: asOfDay },
+          event: { reversal: { is: null } },
+        },
+        include: {
+          account: {
+            select: {
+              accountNumber: true,
+              kind: true,
+              status: true,
+              annualRate: true,
+              memberProfile: { select: { memberNumber: true } },
+            },
+          },
+        },
+        orderBy: { through: 'asc' },
+      });
+      const byAccount = new Map<string, {
+        accountNumber: string;
+        kind: string;
+        memberNumber: string;
+        annualRate: string;
+        status: string;
+        lastAccruedThrough: string;
+        totalAccrued: Prisma.Decimal;
+      }>();
+      for (const row of accruals) {
+        const cur = byAccount.get(row.accountId) ?? {
+          accountNumber: row.account.accountNumber,
+          kind: row.account.kind,
+          memberNumber: row.account.memberProfile.memberNumber,
+          annualRate: row.account.annualRate.toFixed(2),
+          status: row.account.status,
+          lastAccruedThrough: row.through.toISOString().slice(0, 10),
+          totalAccrued: new Prisma.Decimal(0),
+        };
+        cur.totalAccrued = cur.totalAccrued.add(row.amount);
+        const dt = row.through.toISOString().slice(0, 10);
+        if (dt > cur.lastAccruedThrough) cur.lastAccruedThrough = dt;
+        byAccount.set(row.accountId, cur);
+      }
+      return {
+        filename: `nidhi-deposit-interest-summary-${asOf}.csv`,
+        csv: formatCsvRows(
+          ['accountNumber', 'kind', 'memberNumber', 'annualRatePct', 'totalAccruedInterest', 'lastAccruedThrough', 'status'],
+          Array.from(byAccount.values()).map((r) => [
+            r.accountNumber,
+            r.kind,
+            r.memberNumber,
+            r.annualRate,
+            r.totalAccrued.toFixed(2),
+            r.lastAccruedThrough,
+            r.status,
+          ]),
+        ),
+      };
+    }
+    case 'PRODUCT_VERSION_USAGE': {
+      const [versions, accounts] = await Promise.all([
+        prisma.nidhiDepositProductVersion.findMany({
+          where: scope,
+          include: {
+            product: { select: { code: true, kind: true } },
+          },
+          orderBy: [{ effectiveFrom: 'desc' }, { versionCode: 'desc' }],
+        }),
+        prisma.nidhiDepositAccount.findMany({
+          where: scope,
+          select: { productVersionId: true, status: true, contractedAmount: true },
+        }),
+      ]);
+      const byVersion = new Map<string, { total: number; active: number; volume: Prisma.Decimal }>();
+      for (const acc of accounts) {
+        const cur = byVersion.get(acc.productVersionId) ?? { total: 0, active: 0, volume: new Prisma.Decimal(0) };
+        cur.total += 1;
+        if (acc.status === 'active') cur.active += 1;
+        cur.volume = cur.volume.add(acc.contractedAmount);
+        byVersion.set(acc.productVersionId, cur);
+      }
+      return {
+        filename: `nidhi-product-version-usage-${asOf}.csv`,
+        csv: formatCsvRows(
+          ['productCode', 'kind', 'versionCode', 'name', 'status', 'effectiveFrom', 'effectiveTo', 'totalAccounts', 'activeAccounts', 'contractedVolume'],
+          versions.map((v) => {
+            const stats = byVersion.get(v.id) ?? { total: 0, active: 0, volume: new Prisma.Decimal(0) };
+            return [
+              v.product.code,
+              v.product.kind,
+              v.versionCode,
+              v.name || v.product.code,
+              v.status,
+              v.effectiveFrom.toISOString().slice(0, 10),
+              v.effectiveTo.toISOString().slice(0, 10),
+              stats.total,
+              stats.active,
+              stats.volume.toFixed(2),
+            ];
+          }),
+        ),
+      };
+    }
     case 'LOAN_OUTSTANDING_AND_OVERDUE': {
       return prisma.$transaction(async (tx) => {
         const secured = await tx.nidhiSecuredLoan.findMany({

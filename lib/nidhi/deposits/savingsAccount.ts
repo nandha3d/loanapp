@@ -5,7 +5,7 @@ import prisma from '@/lib/db';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent';
 import { requireNidhiBranchAuthority } from '../branchAuthority';
 import { requireNidhiDepositShareEligibility } from '../membership/members';
-import { onboardingEnabled } from '../membership/onboardingPolicy';
+import { onboardingEnabled, requireCurrentOnboardingKyc } from '../membership/onboardingPolicy';
 import type { NidhiPolicyActor } from '../policyStore';
 
 type Actor = NidhiPolicyActor;
@@ -86,9 +86,10 @@ export async function openSavingsAccount(
         branchId: actor.branchId,
         membershipStatus: 'approved',
       },
-      select: { id: true },
+      select: { id: true, customerId: true },
     });
     if (!member) throw new Error('NIDHI_MEMBER_NOT_APPROVED');
+    await requireCurrentOnboardingKyc(tx, actor, member.customerId);
 
     const [hasShareTerms, hasOnboarding] = await Promise.all([
       tx.nidhiShareTerms.findFirst({

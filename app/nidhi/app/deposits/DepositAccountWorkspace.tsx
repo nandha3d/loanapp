@@ -1,0 +1,611 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { StatusBadge } from '@/components/nidhi/ui';
+import { NIDHI_CUSTOMER_DEPOSITS_API_PATH } from '@/lib/nidhi/edition';
+import {
+  formatDepositInr,
+  type DepositCommandRunner,
+  type DepositCopy,
+  type DepositsWorkspaceData,
+} from './depositTypes';
+
+type AccountDetailPayload = {
+  account: {
+    id: string;
+    accountNumber: string;
+    requestKey: string;
+    kind: string;
+    status: string;
+    revision: number;
+    returnReason: string | null;
+    openedOn: string;
+    maturityDate: string;
+    maturityPayoutDate: string;
+    tenureMonths: number;
+    contractedAmount: string;
+    annualRate: string;
+    calculation: string;
+    payoutFrequency: string;
+    payoutOption: string | null;
+    paymentModePreference: string | null;
+    maturityInstruction: string | null;
+    submittedAt?: string | null;
+    approvedAt?: string | null;
+    makerId: string;
+    checkerId: string | null;
+  };
+  member: {
+    id: string;
+    memberNumber: string;
+    customerCode: string;
+    name: string;
+    kycStatus: string;
+    eligibleShareCount: number;
+  };
+  product: {
+    code: string;
+    name: string;
+    versionCode: string;
+  };
+  nominee: {
+    revision: number;
+    nominationRef: string | null;
+    nomineeName: string | null;
+    relationship: string | null;
+    sharePct: string | null;
+    status: string;
+  };
+  metrics: {
+    postedPrincipal: string;
+    scheduledTotal: string;
+    recognizedGrossAccrual: string;
+    interestAlreadyPaid: string;
+    contractualGrossInterest: string;
+    actualProjectedInterest: string;
+    overdueAmount: string;
+    paidInstallmentCount: number;
+    totalInstallmentCount: number;
+    nextDueDate: string | null;
+    nextDueAmount: string | null;
+  };
+  payoutSchedule: Array<{ date: string; grossInterest: string }>;
+  installments: Array<{
+    id: string;
+    sequence: number;
+    dueDate: string;
+    expectedAmount: string;
+    paidAmount: string;
+    unpaidAmount: string;
+    status: string;
+    daysPastDue: number;
+    lateFeeAccrued: string;
+  }>;
+  contributions: Array<{
+    id: string;
+    requestKey: string;
+    amount: string;
+    valueDate: string;
+    eventId: string;
+    eventKind: string;
+    reversed: boolean;
+  }>;
+  activeLien: { id: string; referenceId: string; amount: string; status: string } | null;
+  activeCertificate: Record<string, unknown> | null;
+  certificateHistory: Array<{
+    id: string;
+    kind: string;
+    serialNumber: string;
+    versionNo: number;
+    status: string;
+    reprintCount: number;
+    renderedBytesChecksum: string;
+    amendmentReason: string | null;
+    issuedAt: string;
+  }>;
+  ledgerEvents: Array<{
+    id: string;
+    kind: string;
+    sourceRef: string;
+    businessDate: string;
+    reversed: boolean;
+  }>;
+};
+
+export default function DepositAccountWorkspace({
+  copy,
+  language,
+  activeBranchId,
+  businessDate,
+  companyName,
+  reviewerRole,
+  accountId,
+  bankAccounts,
+  bankLines,
+  busy,
+  runCommand,
+  onBack,
+  onGoToMaturity,
+}: {
+  copy: DepositCopy;
+  language: string;
+  activeBranchId: string;
+  businessDate: string;
+  companyName: string;
+  reviewerRole: 'maker' | 'checker' | null;
+  accountId: string;
+  bankAccounts: DepositsWorkspaceData['bankAccounts'];
+  bankLines: DepositsWorkspaceData['bankLines'];
+  busy: boolean;
+  runCommand: DepositCommandRunner;
+  onBack: () => void;
+  onGoToMaturity: (accountId: string) => void;
+}) {
+  const d = copy.dep;
+  const [detail, setDetail] = useState<AccountDetailPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [reviewReason, setReviewReason] = useState('');
+  const [stagedLineId, setStagedLineId] = useState('');
+  const [rdAmount, setRdAmount] = useState('');
+  const [rdDate, setRdDate] = useState(businessDate);
+  const [rdQuote, setRdQuote] = useState<Record<string, unknown> | null>(null);
+  const [lienRef, setLienRef] = useState('LOAN-LIEN-01');
+  const [lienAmt, setLienAmt] = useState('');
+  const [amendReason, setAmendReason] = useState('');
+  const [showCertModal, setShowCertModal] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        const res = await fetch(`${NIDHI_CUSTOMER_DEPOSITS_API_PATH}?accountId=${encodeURIComponent(accountId)}`, {
+          headers: { 'x-branch-id': activeBranchId },
+        });
+        const json = await res.json();
+        if (!cancelled && res.ok && json?.data) {
+          const payload = json.data as AccountDetailPayload;
+          setDetail(payload);
+          setRdAmount(payload.metrics.nextDueAmount ?? payload.account.contractedAmount);
+          setLienAmt(payload.account.contractedAmount);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [accountId, activeBranchId, reloadTick]);
+
+  async function refreshCommand(payload: Record<string, unknown>, msg?: string) {
+    const res = await runCommand(payload, msg ? { successMessage: msg } : { silent: false });
+    if (res) setReloadTick((t) => t + 1);
+    return res;
+  }
+
+  if (loading && !detail) {
+    return <div className="dep-card"><p>{copy.uiUnavailableLabel}...</p></div>;
+  }
+  if (!detail) {
+    return (
+      <div className="dep-card">
+        <p>{copy.readError}</p>
+        <button type="button" className="btn btn-secondary" onClick={onBack}>{d.backBtn}</button>
+      </div>
+    );
+  }
+
+  const acc = detail.account;
+  const isFd = acc.kind === 'FD';
+  const creditBankLines = bankLines.filter((l) => l.direction === 'CREDIT');
+  const matchingFdLine = creditBankLines.find((l) => l.reference === `fd-fund-${acc.id}`);
+  const effectiveLineId = stagedLineId || matchingFdLine?.id || creditBankLines[0]?.id || '';
+  const rdProgressPct = detail.metrics.totalInstallmentCount > 0
+    ? Math.min(100, Math.round((detail.metrics.paidInstallmentCount / detail.metrics.totalInstallmentCount) * 100))
+    : 0;
+  const lastActiveContrib = [...detail.contributions].reverse().find((c) => !c.reversed);
+
+  return (
+    <div className="workspace-stack">
+      <div className="dep-cardhead">
+        <div>
+          <div className="dep-eyebrow">{d.account360Title}</div>
+          <h2>{acc.accountNumber} · {detail.product.name}</h2>
+          <p className="workspace-cell-secondary">
+            {detail.member.memberNumber} — {detail.member.name} · {detail.product.code}:{detail.product.versionCode}
+          </p>
+        </div>
+        <div className="workspace-row-actions">
+          <StatusBadge status={acc.status === 'active' ? 'APPROVED' : 'PENDING'} label={acc.status} />
+          <button type="button" className="btn btn-secondary" onClick={onBack}>{d.backBtn}</button>
+        </div>
+      </div>
+
+      {/* Horizontal Lifecycle Timeline */}
+      <div className="dep-timeline">
+        {[
+          ['submitted', '1. Submitted', acc.submittedAt ? acc.openedOn : acc.status],
+          ['approval', '2. Checker review', acc.approvedAt ? 'Approved' : acc.status === 'approval_pending' ? 'Awaiting Checker' : acc.status],
+          ['funded', '3. Funded', Number(detail.metrics.postedPrincipal) > 0 ? formatDepositInr(language, detail.metrics.postedPrincipal) : 'Pending'],
+          ['active', '4. Active', acc.status === 'active' ? 'Live' : acc.status],
+          ['maturity', '5. Maturity', acc.maturityDate],
+        ].map(([key, title, sub]) => (
+          <div
+            key={key}
+            className={`dep-timeline-node${
+              (key === 'approval' && acc.status === 'approval_pending') ||
+              (key === 'funded' && ['approved', 'funding_pending'].includes(acc.status)) ||
+              (key === 'active' && acc.status === 'active')
+                ? ' is-current'
+                : ''
+            }`}
+          >
+            <strong>{title}</strong>
+            <div className="workspace-cell-secondary">{sub}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Application Review & Bank Settlement */}
+      {(acc.status === 'approval_pending' || acc.status === 'returned' || acc.status === 'approved' || acc.status === 'funding_pending') && (
+        <div className="dep-card">
+          <h3>{d.applicationTimelineTitle}</h3>
+          {acc.returnReason && (
+            <div className="dep-callout dep-callout--warn">
+              <span>{acc.returnReason}</span>
+            </div>
+          )}
+
+          {acc.status === 'approval_pending' && (
+            reviewerRole === 'checker' ? (
+              <div className="workspace-stack">
+                <label className="workspace-field"><span>{d.reviewNotesLabel}</span>
+                  <input className="form-control" value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} /></label>
+                <div className="workspace-row-actions">
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void refreshCommand({ command: 'reviewDepositApplication', accountId: acc.id, action: 'APPROVE', reason: reviewReason.trim() || undefined }, d.approvalRecordedBadge)}>
+                    {copy.approveButton}
+                  </button>
+                  <button type="button" className="btn btn-secondary" disabled={busy || reviewReason.trim().length < 2} onClick={() => void refreshCommand({ command: 'reviewDepositApplication', accountId: acc.id, action: 'RETURN', reason: reviewReason.trim() }, d.approvalRecordedBadge)}>
+                    {d.returnForCorrectionBtn}
+                  </button>
+                  <button type="button" className="btn btn-secondary" disabled={busy || reviewReason.trim().length < 2} onClick={() => void refreshCommand({ command: 'reviewDepositApplication', accountId: acc.id, action: 'REJECT', reason: reviewReason.trim() }, d.approvalRecordedBadge)}>
+                    {d.rejectRevisionBtn}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="workspace-muted">{d.approvalRequiredNote}</p>
+            )
+          )}
+
+          {['approved', 'funding_pending'].includes(acc.status) && isFd && (
+            <div className="workspace-stack">
+              {reviewerRole === 'maker' && bankAccounts[0] && (
+                <div className="workspace-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={async () => {
+                      const res = await refreshCommand({
+                        command: 'stageDepositFunding',
+                        accountId: acc.id,
+                        bankAccountId: bankAccounts[0].id,
+                        businessDate,
+                      }, copy.dividendSaved);
+                      if (res && typeof res.statementLineId === 'string') setStagedLineId(res.statementLineId);
+                    }}
+                  >
+                    {d.stageFundingBtn}
+                  </button>
+                </div>
+              )}
+              {reviewerRole === 'checker' && (
+                <div className="workspace-form-grid">
+                  <label className="workspace-field"><span>{copy.customerBankLineLabel}</span>
+                    <select className="form-control" value={effectiveLineId} onChange={(e) => setStagedLineId(e.target.value)}>
+                      <option value="">{copy.customerNone}</option>
+                      {creditBankLines.map((l) => (
+                        <option key={l.id} value={l.id}>{l.reference} · {l.amount} ({l.bankLabel})</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="workspace-form-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy || !effectiveLineId}
+                      onClick={() => void refreshCommand({ command: 'confirmAndFundDeposit', accountId: acc.id, settlementLineId: effectiveLineId }, d.approvalRecordedBadge)}
+                    >
+                      {d.confirmFundBtn}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Top 3 Account KPIs */}
+      <div className="dep-grid-3">
+        <div className="dep-card">
+          <span className="dep-eyebrow">{isFd ? copy.customerPostedPrincipalLabel : d.amountLabel}</span>
+          <div className="dep-metric">{formatDepositInr(language, isFd ? detail.metrics.postedPrincipal : acc.contractedAmount)}</div>
+          <span className="workspace-cell-secondary">
+            {d.annualRateShort}: {acc.annualRate}% · {acc.tenureMonths}M
+          </span>
+        </div>
+
+        <div className="dep-card">
+          <span className="dep-eyebrow">{isFd ? d.accrualBatchTitle : d.rdProgressLabel}</span>
+          <div className="dep-metric">
+            {isFd
+              ? formatDepositInr(language, detail.metrics.recognizedGrossAccrual)
+              : `${detail.metrics.paidInstallmentCount} / ${detail.metrics.totalInstallmentCount}`}
+          </div>
+          {!isFd && (
+            <div className="dep-progress-track">
+              <span className="dep-progress-fill" style={{ width: `${rdProgressPct}%` }} />
+            </div>
+          )}
+          <span className="workspace-cell-secondary">
+            {copy.customerPostedPrincipalLabel}: {formatDepositInr(language, detail.metrics.postedPrincipal)} / {formatDepositInr(language, detail.metrics.scheduledTotal)}
+          </span>
+        </div>
+
+        <div className="dep-card">
+          <span className="dep-eyebrow">{d.maturityDateLabel}</span>
+          <div className="dep-metric">{acc.maturityDate}</div>
+          <span className="workspace-cell-secondary">
+            {copy.quoteInterestDue}: {formatDepositInr(language, detail.metrics.actualProjectedInterest)}
+          </span>
+        </div>
+      </div>
+
+      {/* Contract Details & Actions */}
+      <div className="dep-grid-2">
+        <div className="dep-card">
+          <h3>Contract & Nominee</h3>
+          <div className="dep-kv-rows">
+            <div className="dep-kv-row"><span>{d.selectSchemeLabel}</span><strong>{detail.product.name} ({detail.product.code}:{detail.product.versionCode})</strong></div>
+            <div className="dep-kv-row"><span>{copy.customerCalcTraceTab}</span><strong>{acc.calculation} · {acc.payoutFrequency}</strong></div>
+            <div className="dep-kv-row"><span>{copy.customerNomineesTitle}</span><strong>{detail.nominee.nomineeName ?? 'Verified'} ({detail.nominee.nominationRef ?? `rev ${detail.nominee.revision}`})</strong></div>
+            <div className="dep-kv-row"><span>{d.maturityInstructionLabel}</span><strong>{acc.maturityInstruction ?? 'PAYOUT_TO_BANK'}</strong></div>
+          </div>
+        </div>
+
+        <div className="dep-card">
+          <h3>{copy.customerActionsLabel}</h3>
+          <div className="workspace-row-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setShowCertModal((v) => !v)}>
+              {d.viewCertPassbookBtn}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => onGoToMaturity(acc.id)}>
+              {d.maturitySettlementTitle}
+            </button>
+          </div>
+          {isFd && acc.status === 'active' && reviewerRole === 'checker' && (
+            <div className="workspace-form-grid">
+              <label className="workspace-field"><span>{d.lienSummaryTitle} Ref</span>
+                <input className="form-control" value={lienRef} onChange={(e) => setLienRef(e.target.value)} /></label>
+              <label className="workspace-field"><span>{d.amountLabel}</span>
+                <input className="form-control" value={lienAmt} onChange={(e) => setLienAmt(e.target.value)} /></label>
+              <div className="workspace-row-actions">
+                {!detail.activeLien ? (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void refreshCommand({ command: 'placeFdLien', accountId: acc.id, referenceId: lienRef, amount: lienAmt, reason: 'Lien placed in Sandbox' }, d.approvalRecordedBadge)}>
+                    {d.placeLienBtn}
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void refreshCommand({ command: 'releaseFdLien', accountId: acc.id, referenceId: detail.activeLien!.referenceId, reason: 'Lien released in Sandbox' }, d.approvalRecordedBadge)}>
+                    {d.releaseLienBtn} ({detail.activeLien.referenceId})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* RD Collect Instalment & Schedule (D-S13) */}
+      {!isFd && (
+        <div className="dep-card">
+          <div className="dep-cardhead">
+            <h3>{d.tabRdCollections}</h3>
+            {['funding_pending', 'active'].includes(acc.status) && (
+              <div className="workspace-row-actions">
+                <input type="date" className="form-control" value={rdDate} onChange={(e) => setRdDate(e.target.value)} style={{ width: 'auto' }} />
+                <input className="form-control" value={rdAmount} onChange={(e) => setRdAmount(e.target.value)} style={{ width: '130px' }} />
+                {reviewerRole === 'maker' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={busy}
+                    onClick={async () => {
+                      const res = await runCommand({
+                        command: 'quoteRdReceipt',
+                        accountId: acc.id,
+                        requestKey: `rd-q-${Date.now()}`,
+                        valueDate: rdDate,
+                        amount: rdAmount,
+                      }, { silent: true });
+                      if (res) setRdQuote(res);
+                    }}
+                  >
+                    {d.quoteInstallmentBtn}
+                  </button>
+                )}
+                {reviewerRole === 'checker' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={busy}
+                    onClick={() => void refreshCommand({
+                      command: 'postRdReceipt',
+                      accountId: acc.id,
+                      requestKey: `rd-rcp-${Date.now()}`,
+                      valueDate: rdDate,
+                      amount: rdAmount,
+                    }, d.approvalRecordedBadge)}
+                  >
+                    {d.collectInstallmentBtn}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {rdQuote && (
+            <div className="dep-callout">
+              <span>{JSON.stringify(rdQuote)}</span>
+            </div>
+          )}
+          <div className="nidhi-table-scroll">
+            <table className="nidhi-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{copy.opsValueDate}</th>
+                  <th className="nidhi-num">Expected</th>
+                  <th className="nidhi-num">Paid</th>
+                  <th className="nidhi-num">Late Fee</th>
+                  <th>{copy.statusLabel}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.installments.map((inst) => (
+                  <tr key={inst.id}>
+                    <td>{inst.sequence}</td>
+                    <td>{inst.dueDate}</td>
+                    <td className="nidhi-num">{formatDepositInr(language, inst.expectedAmount)}</td>
+                    <td className="nidhi-num">{formatDepositInr(language, inst.paidAmount)}</td>
+                    <td className="nidhi-num">{formatDepositInr(language, inst.lateFeeAccrued)}</td>
+                    <td><StatusBadge status={inst.status === 'PAID' ? 'APPROVED' : inst.status === 'OVERDUE' ? 'BLOCKED' : 'PENDING'} label={inst.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {reviewerRole === 'checker' && lastActiveContrib && (
+            <div className="workspace-row-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={busy}
+                onClick={() => void refreshCommand({
+                  command: 'reverseDepositContribution',
+                  originalEventId: lastActiveContrib.eventId,
+                  sourceRef: `rev-${lastActiveContrib.requestKey}`,
+                  businessDate,
+                }, d.approvalRecordedBadge)}
+              >
+                {d.reverseReceiptBtn} ({formatDepositInr(language, lastActiveContrib.amount)})
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Printable Certificate / Passbook Sheet (D-S16) */}
+      {(acc.status === 'active' || showCertModal || detail.certificateHistory.length > 0) && (
+        <div className="share-certificate-sheet">
+          <div className="share-certificate-toolbar nidhi-no-print">
+            <h3>{d.tabCertificates}</h3>
+            <div className="workspace-row-actions">
+              {reviewerRole === 'maker' && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={busy || acc.status !== 'active'}
+                  onClick={() => void refreshCommand({ command: 'issueOrReprintFdCertificate', accountId: acc.id, mode: 'ISSUE', strictDuplicateCheck: true }, d.approvalRecordedBadge)}
+                >
+                  {d.issueCertBtn}
+                </button>
+              )}
+              {detail.certificateHistory.length > 0 && (
+                <>
+                  {reviewerRole === 'maker' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={() => void refreshCommand({ command: 'issueOrReprintFdCertificate', accountId: acc.id, mode: 'REPRINT' }, copy.dividendSaved)}
+                    >
+                      {d.reprintCertBtn}
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+                    {d.printWindowBtn}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {detail.certificateHistory.length > 0 && (
+            <div className="workspace-form-grid nidhi-no-print">
+              <label className="workspace-field"><span>{d.amendCertBtn}</span>
+                <input className="form-control" value={amendReason} onChange={(e) => setAmendReason(e.target.value)} /></label>
+              <div className="workspace-form-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy || amendReason.trim().length < 3}
+                  onClick={() => void refreshCommand({ command: 'issueOrReprintFdCertificate', accountId: acc.id, mode: 'AMEND', amendmentReason: amendReason.trim() }, d.approvalRecordedBadge)}
+                >
+                  {d.amendCertBtn}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {detail.activeCertificate && (
+            <div className="share-certificate-frame">
+              <div className="share-certificate-watermark">
+                SANDBOX · NON-TRANSFERABLE NIDHI DEPOSIT CONTRACT
+              </div>
+              <div className="share-certificate-header">
+                <p className="share-certificate-company">{companyName}</p>
+                <h3 className="share-certificate-title">
+                  {isFd ? 'FIXED DEPOSIT CERTIFICATE' : 'RECURRING DEPOSIT PASSBOOK'}
+                </h3>
+                <p className="share-certificate-meta">
+                  Serial: {detail.certificateHistory[0]?.serialNumber} · Reprint #{detail.certificateHistory[0]?.reprintCount ?? 0}
+                </p>
+              </div>
+              <div className="dep-kv-rows">
+                <div className="dep-kv-row"><span>{d.depositAccountColLabel}</span><strong>{acc.accountNumber}</strong></div>
+                <div className="dep-kv-row"><span>{d.memberColLabel}</span><strong>{detail.member.name} ({detail.member.memberNumber})</strong></div>
+                <div className="dep-kv-row"><span>{d.amountLabel}</span><strong>{formatDepositInr(language, acc.contractedAmount)} @ {acc.annualRate}% p.a.</strong></div>
+                <div className="dep-kv-row"><span>{d.maturityDateLabel}</span><strong>{acc.maturityDate}</strong></div>
+                <div className="dep-kv-row"><span>{copy.customerNomineesTitle}</span><strong>{detail.nominee.nomineeName ?? 'Verified'}</strong></div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Ledger Events Table */}
+      <div className="dep-card">
+        <h3>Financial Events ({detail.ledgerEvents.length})</h3>
+        <div className="nidhi-table-scroll">
+          <table className="nidhi-table">
+            <thead>
+              <tr><th>{copy.opsValueDate}</th><th>Kind</th><th>Ref</th><th>{copy.statusLabel}</th></tr>
+            </thead>
+            <tbody>
+              {detail.ledgerEvents.map((ev) => (
+                <tr key={ev.id}>
+                  <td>{ev.businessDate}</td>
+                  <td>{ev.kind}</td>
+                  <td><code>{ev.sourceRef}</code></td>
+                  <td><StatusBadge status={ev.reversed ? 'BLOCKED' : 'APPROVED'} label={ev.reversed ? 'REVERSED' : 'POSTED'} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

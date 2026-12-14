@@ -108,6 +108,7 @@ export default function ShareTransactionWorkspace({
   busy,
   ready,
   sendShareCommand,
+  onViewCertificate,
 }: {
   copy: Copy;
   language: string;
@@ -121,6 +122,7 @@ export default function ShareTransactionWorkspace({
   busy: boolean;
   ready: boolean;
   sendShareCommand: (payload: Record<string, unknown>, onSuccess?: () => void) => Promise<void>;
+  onViewCertificate?: (certificateId: string, autoPrint?: boolean) => void;
 }) {
   const m = copy.memberOnboarding;
   const app = applications.find((item) => item.id === selectedAppId) ?? applications[0] ?? null;
@@ -172,7 +174,7 @@ export default function ShareTransactionWorkspace({
             >
               {applications.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.memberNumber} · {item.shareCount} {m.sharesCountSuffix} ({item.totalAmount})
+                  {item.memberNumber} · {item.shareCount} {m.sharesCountSuffix} ({item.totalAmount}) · {item.fundingReference}
                 </option>
               ))}
             </select>
@@ -397,20 +399,51 @@ export default function ShareTransactionWorkspace({
             <span className="badge badge-approved">#{app.allotment.certificateNo} ({app.allotment.range})</span>
           </div>
           <div className="workspace-row-actions">
-            {reviewerRole === 'checker' && !app.certificate && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy || !ready}
-                onClick={() => void sendShareCommand({
-                  command: 'issueShareCertificate',
-                  allotmentId: app.allotment!.id,
-                  serialNumber: `CERT-${app.allotment!.certificateNo}`,
-                  templateVersion: 'v1',
-                })}
-              >
-                {copy.customerIssueCertificateBtn}
-              </button>
+            {app.certificate ? (
+              <>
+                {onViewCertificate && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy || !ready}
+                    onClick={() => onViewCertificate(app.certificate!.id, false)}
+                  >
+                    {copy.shareCertificate.viewCertificateBtn}
+                  </button>
+                )}
+                <a
+                  className="btn btn-secondary"
+                  href={`/api/nidhi/customer/shares?certificateId=${encodeURIComponent(app.certificate.id)}&download=1`}
+                >
+                  {m.download}
+                </a>
+                {onViewCertificate && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy || !ready}
+                    onClick={() => onViewCertificate(app.certificate!.id, true)}
+                  >
+                    {copy.uiPrint}
+                  </button>
+                )}
+              </>
+            ) : (
+              reviewerRole === 'checker' && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || !ready}
+                  onClick={() => void sendShareCommand({
+                    command: 'issueShareCertificate',
+                    allotmentId: app.allotment!.id,
+                    serialNumber: `CERT-${app.allotment!.certificateNo}`,
+                    templateVersion: 'v1',
+                  })}
+                >
+                  {copy.customerIssueCertificateBtn}
+                </button>
+              )
             )}
             <Link className="btn btn-primary" href={member360Href}>{m.backToMember360}</Link>
             {onboardingHref && (

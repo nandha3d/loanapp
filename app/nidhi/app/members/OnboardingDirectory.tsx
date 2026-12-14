@@ -28,7 +28,7 @@ export default function OnboardingDirectory({ copy, scope, branch, language, acc
     <header className="workspace-dashboard-heading member-heading">
       <div>
         <h1>{isStart ? m.add : copy.customerNavMembers}</h1>
-        <p>{isStart ? m.trainingOnly : copy.customerDemo}</p>
+        <p>{isStart ? m.trainingOnly : `${m.directory} · ${branch}`}</p>
       </div>
       {!isStart && access === 'maker' && !introducerFor && <Link href={membersHref(scope, { view: 'start' })} className="btn btn-primary">{m.add}</Link>}
       {!isStart && access === 'checker' && tab !== 'review' && <Link href={membersHref(scope, { tab: 'review' })} className="btn btn-primary">{m.reviewQueue}</Link>}

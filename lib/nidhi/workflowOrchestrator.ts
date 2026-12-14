@@ -23,7 +23,10 @@ import {
   evaluateStatutoryComplianceInTx,
   persistEvaluationSnapshotInTx,
 } from './regulatory/evaluator';
+import { extractTargetApplicationId, selectBestShareWorkflow } from './membership/shareLifecyclePolicy';
 import { evaluateWorkflowCompliance, type WorkflowComplianceEvaluation } from './workflowCompliance';
+
+export { extractTargetApplicationId, selectBestShareWorkflow };
 
 export type WorkflowStage =
   | 'DRAFT'
@@ -93,6 +96,124 @@ export function canonicalJsonHash(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(sortKeys(value))).digest('hex');
 }
 
+/**
+ * Safely reconciles stale/duplicate workflow entries for a share application into CANCELLED
+ * with an immutable revision and audit entry, without deleting historical records or inventing approvals.
+ */
+export async function reconcileDuplicateShareWorkflows(
+  actor: NidhiPolicyActor,
+  input: {
+    applicationId: string;
+    operationKind: 'shareSubscription' | 'shareAllotment';
+    canonicalWorkflowId?: string | null;
+    reason: string;
+  },
+) {
+  const scope = {
+    tenantId: actor.tenantId,
+    appType: NIDHI_APP_TYPE,
+    branchId: actor.branchId,
+  };
+  const candidates = await prisma.nidhiWorkflowRequest.findMany({
+    where: {
+      ...scope,
+      operationKind: input.operationKind,
+      stage: { in: ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'RETURNED'] },
+    },
+    select: {
+      id: true,
+      revision: true,
+      stage: true,
+      payloadHash: true,
+      payloadJson: true,
+      subjectRef: true,
+    },
+  });
+  const duplicates = candidates.filter((w) => {
+    if (input.canonicalWorkflowId && w.id === input.canonicalWorkflowId) return false;
+    const appId = extractTargetApplicationId(w.payloadJson);
+    return appId ? appId === input.applicationId : w.subjectRef === input.applicationId;
+  });
+  if (duplicates.length === 0) return 0;
+
+  let reconciled = 0;
+  for (const dup of duplicates) {
+    const done = await prisma.$transaction(async (tx) => {
+      const nextRevision = dup.revision + 1;
+      const cas = await tx.nidhiWorkflowRequest.updateMany({
+        where: {
+          id: dup.id,
+          ...scope,
+          revision: dup.revision,
+          stage: { in: ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'RETURNED'] },
+        },
+        data: {
+          stage: 'CANCELLED',
+          revision: nextRevision,
+          returnReason: null,
+          reviewNotes: input.reason.slice(0, 500),
+          reviewedAt: new Date(),
+        },
+      });
+      if (cas.count !== 1) return false;
+      await tx.nidhiWorkflowRevision.create({
+        data: {
+          requestId: dup.id,
+          ...scope,
+          revision: nextRevision,
+          eventType: 'CANCELLED',
+          actorId: actor.userId,
+          actorRole: actor.role,
+          payloadHash: dup.payloadHash,
+          snapshotJson: {
+            supersededByWorkflowId: input.canonicalWorkflowId ?? null,
+            applicationId: input.applicationId,
+            reason: input.reason.slice(0, 300),
+          },
+          notes: input.reason.slice(0, 500),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          action: 'nidhi_workflow_superseded',
+          entityType: 'nidhi_workflow_request',
+          entityId: dup.id,
+          newValue: JSON.stringify({
+            applicationId: input.applicationId,
+            supersededByWorkflowId: input.canonicalWorkflowId ?? null,
+            previousStage: dup.stage,
+            revision: nextRevision,
+          }),
+        },
+      });
+      return true;
+    });
+    if (done) reconciled += 1;
+  }
+  return reconciled;
+}
+
+function resolveWorkspaceRemediationPath(kind: string, payload: Record<string, unknown>): string {
+  const base = WORKSPACE_ROUTE_BY_TARGET[kind] ?? '/nidhi/app/approvals';
+  if (kind === 'openDeposit' && typeof payload.accountId === 'string') {
+    return `/nidhi/app/deposits?tab=accounts&accountId=${encodeURIComponent(payload.accountId)}`;
+  }
+  if ((kind === 'fundFixedDeposit' || kind === 'postRdReceipt' || kind === 'accrualCorrection') && typeof payload.accountId === 'string') {
+    return `/nidhi/app/deposits?tab=accounts&accountId=${encodeURIComponent(payload.accountId)}`;
+  }
+  if ((kind === 'approveSettlement' || kind === 'settlementLiability' || kind === 'maturityPayout' || kind === 'unclaimedClaim') && typeof payload.settlementId === 'string') {
+    return `/nidhi/app/deposits?tab=maturity&settlementId=${encodeURIComponent(payload.settlementId)}`;
+  }
+  if (kind === 'publishDepositProduct' && typeof payload.versionId === 'string') {
+    return `/nidhi/app/deposits?tab=schemes&sub=review&versionId=${encodeURIComponent(payload.versionId)}`;
+  }
+  if (kind === 'approveDepositLimits') {
+    return `/nidhi/app/deposits?tab=schemes&sub=policy`;
+  }
+  return base;
+}
 function buildBusinessRef(target: Record<string, unknown>): string {
   const kind = String(target.kind ?? 'workflow');
   const ref =
@@ -325,6 +446,32 @@ export async function submitWorkflowRequest(
     }
   }
 
+  const targetAppId = extractTargetApplicationId(input.target);
+  if (targetAppId && (target.kind === 'shareSubscription' || target.kind === 'shareAllotment')) {
+    const activeCandidates = await prisma.nidhiWorkflowRequest.findMany({
+      where: {
+        ...scope,
+        operationKind: target.kind,
+        subjectRef: intent.subjectRef,
+        stage: { in: ['SUBMITTED', 'IN_REVIEW', 'AUTHORIZED'] },
+      },
+      orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
+    });
+    const { best } = selectBestShareWorkflow(activeCandidates, targetAppId);
+    const notExpired = !best?.expiresAt || best.expiresAt > new Date();
+    if (best && ['SUBMITTED', 'IN_REVIEW', 'AUTHORIZED'].includes(best.stage) && (best.stage !== 'AUTHORIZED' || notExpired)) {
+      return {
+        id: best.id,
+        stage: best.stage,
+        revision: best.revision,
+        policyEvidenceId: best.policyEvidenceId,
+        policyDecisionId: best.policyDecisionId,
+        expiresAt: best.expiresAt?.toISOString() ?? null,
+        idempotentReplay: true,
+      };
+    }
+  }
+
   if (input.idempotencyKey) {
     const existingByKey = await prisma.nidhiWorkflowRequest.findFirst({
       where: { ...scope, idempotencyKey: input.idempotencyKey },
@@ -412,15 +559,25 @@ export async function submitWorkflowRequest(
   const saved = await prisma.$transaction(async (tx) => {
     const existing = input.requestId
       ? await tx.nidhiWorkflowRequest.findFirst({ where: { id: input.requestId, ...scope } })
-      : await tx.nidhiWorkflowRequest.findFirst({
-        where: {
-          ...scope,
-          operationKind: target.kind,
-          subjectRef: intent.subjectRef,
-          stage: { in: ['DRAFT', 'RETURNED'] },
-        },
-        orderBy: { updatedAt: 'desc' },
-      });
+      : targetAppId
+        ? (await tx.nidhiWorkflowRequest.findMany({
+            where: {
+              ...scope,
+              operationKind: target.kind,
+              subjectRef: intent.subjectRef,
+              stage: { in: ['DRAFT', 'RETURNED'] },
+            },
+            orderBy: { updatedAt: 'desc' },
+          })).find((w) => extractTargetApplicationId(w.payloadJson) === targetAppId) ?? null
+        : await tx.nidhiWorkflowRequest.findFirst({
+            where: {
+              ...scope,
+              operationKind: target.kind,
+              subjectRef: intent.subjectRef,
+              stage: { in: ['DRAFT', 'RETURNED'] },
+            },
+            orderBy: { updatedAt: 'desc' },
+          });
 
     const nextRevision = existing ? existing.revision + 1 : 1;
     let record;
@@ -450,7 +607,7 @@ export async function submitWorkflowRequest(
           checkerId: null,
           returnReason: null,
           reviewNotes: null,
-          remediationPath: WORKSPACE_ROUTE_BY_TARGET[target.kind] ?? '/nidhi/app/approvals',
+          remediationPath: resolveWorkspaceRemediationPath(target.kind, input.target),
           expiresAt: new Date(policyProposal.expiresAt),
           submittedAt: new Date(),
           reviewedAt: null,
@@ -480,7 +637,7 @@ export async function submitWorkflowRequest(
           evidenceArtifactIds: evidenceIds as Prisma.InputJsonValue,
           policyEvidenceId: policyProposal.id,
           makerId: actor.userId,
-          remediationPath: WORKSPACE_ROUTE_BY_TARGET[target.kind] ?? '/nidhi/app/approvals',
+          remediationPath: resolveWorkspaceRemediationPath(target.kind, input.target),
           correlationId,
           expiresAt: new Date(policyProposal.expiresAt),
           submittedAt: new Date(),
@@ -1084,6 +1241,7 @@ export async function markWorkflowExecuted(
     policyDecisionId?: string | null;
     operationKind?: string | null;
     subjectRef?: string | null;
+    expectedTarget?: Record<string, unknown> | null;
     financialEventId?: string | null;
     executionStatus?: WorkflowExecutionStatus;
   },
@@ -1093,21 +1251,34 @@ export async function markWorkflowExecuted(
     appType: NIDHI_APP_TYPE,
     branchId: actor.branchId,
   };
-  const request = input.requestId?.trim()
+  const matchesTarget = (storedPayload: unknown) => {
+    if (!input.expectedTarget) return true;
+    if (!storedPayload || typeof storedPayload !== 'object') return false;
+    const stored = storedPayload as Record<string, unknown>;
+    for (const [k, v] of Object.entries(input.expectedTarget)) {
+      if (v === undefined || v === null) continue;
+      if (String(stored[k] ?? '') !== String(v)) return false;
+    }
+    return true;
+  };
+  let request = input.requestId?.trim()
     ? await prisma.nidhiWorkflowRequest.findFirst({ where: { id: input.requestId.trim(), ...scope } })
     : input.policyDecisionId?.trim()
       ? await prisma.nidhiWorkflowRequest.findFirst({ where: { policyDecisionId: input.policyDecisionId.trim(), ...scope } })
       : input.operationKind && input.subjectRef
-        ? await prisma.nidhiWorkflowRequest.findFirst({
-          where: {
-            ...scope,
-            operationKind: input.operationKind,
-            subjectRef: input.subjectRef,
-            stage: 'AUTHORIZED',
-          },
-          orderBy: { updatedAt: 'desc' },
-        })
+        ? (await prisma.nidhiWorkflowRequest.findMany({
+            where: {
+              ...scope,
+              operationKind: input.operationKind,
+              subjectRef: input.subjectRef,
+              stage: 'AUTHORIZED',
+            },
+            orderBy: { updatedAt: 'desc' },
+          })).find((row) => matchesTarget(row.payloadJson)) ?? null
         : null;
+  if (request && !matchesTarget(request.payloadJson)) {
+    request = null;
+  }
   if (!request) return null;
   if (request.stage === 'EXECUTED') return request;
 
@@ -1201,7 +1372,7 @@ export async function getUnifiedApprovalsInbox(
         OR: [{ makerId: actor.userId }, { assignedToId: actor.userId }],
       } : {}) },
       select: {
-        id: true, operationKind: true, businessRef: true, subjectLabel: true, memberName: true,
+        id: true, operationKind: true, subjectRef: true, payloadJson: true, businessRef: true, subjectLabel: true, memberName: true,
         amount: true, currency: true, stage: true, executionStatus: true, revision: true,
         makerId: true, checkerId: true, assignedToId: true, returnReason: true, reviewNotes: true,
         remediationPath: true, expiresAt: true, createdAt: true, updatedAt: true,
@@ -1238,7 +1409,15 @@ export async function getUnifiedApprovalsInbox(
   const loanEntityIds = Array.from(
     new Set(approvals.filter((a) => a.entityType === 'loan').map((a) => a.entityId)),
   );
-  const [users, loans] = await Promise.all([
+  const shareAppIds = Array.from(
+    new Set(
+      workflows
+        .filter((w) => w.operationKind === 'shareSubscription' || w.operationKind === 'shareAllotment')
+        .map((w) => extractTargetApplicationId(w.payloadJson))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const [users, loans, shareApps] = await Promise.all([
     userIds.length
       ? prisma.user.findMany({
           where: { id: { in: userIds }, tenantId: actor.tenantId },
@@ -1251,13 +1430,53 @@ export async function getUnifiedApprovalsInbox(
           select: { id: true, loanCode: true, customer: { select: { name: true } } },
         })
       : Promise.resolve([]),
+    shareAppIds.length
+      ? prisma.nidhiShareApplication.findMany({
+          where: { ...scope, id: { in: shareAppIds } },
+          select: { id: true, subscriptionEventId: true, allotment: { select: { id: true } } },
+        })
+      : Promise.resolve([]),
   ]);
   const userNameById = new Map(users.map((u) => [u.id, u.name || u.username]));
   const loanById = new Map(loans.map((l) => [l.id, l]));
+  const shareAppById = new Map(shareApps.map((a) => [a.id, a]));
+  const supersededShareWfIds = new Set<string>();
+  const shareGroups = new Map<string, typeof workflows>();
+  for (const wf of workflows) {
+    if (wf.operationKind !== 'shareSubscription' && wf.operationKind !== 'shareAllotment') continue;
+    const appId = extractTargetApplicationId(wf.payloadJson) ?? wf.subjectRef;
+    const key = `${wf.operationKind}:${appId}`;
+    const list = shareGroups.get(key) ?? [];
+    list.push(wf);
+    shareGroups.set(key, list);
+  }
+  for (const [key, group] of shareGroups.entries()) {
+    const [, appId] = key.split(':');
+    const appState = shareAppById.get(appId);
+    const { best, duplicatePending } = selectBestShareWorkflow(group, appId);
+    for (const dup of duplicatePending) {
+      if (best && ['EXECUTED', 'AUTHORIZED'].includes(best.stage)) {
+        supersededShareWfIds.add(dup.id);
+      }
+    }
+    if (appState) {
+      const isSub = key.startsWith('shareSubscription:');
+      const isAllot = key.startsWith('shareAllotment:');
+      const phaseCompleted = (isSub && Boolean(appState.subscriptionEventId)) || (isAllot && Boolean(appState.allotment));
+      if (phaseCompleted) {
+        for (const wf of group) {
+          if (['DRAFT', 'SUBMITTED', 'IN_REVIEW'].includes(wf.stage)) {
+            supersededShareWfIds.add(wf.id);
+          }
+        }
+      }
+    }
+  }
 
   type InboxRow = {
     source: 'WORKFLOW' | 'APPROVAL_REQUEST' | 'ONBOARDING';
     onboardingCaseId?: string;
+    applicationId?: string;
     id: string;
     operationKind: string;
     operationTitleKey: string;
@@ -1291,9 +1510,13 @@ export async function getUnifiedApprovalsInbox(
     ...workflows.map((w) => {
       const resolvedMaker = userNameById.get(w.makerId) ?? null;
       const resolvedChecker = w.checkerId ? (userNameById.get(w.checkerId) ?? null) : null;
+      const isSuperseded = supersededShareWfIds.has(w.id);
+      const effectiveStage = isSuperseded ? 'CANCELLED' : w.stage;
+      const appId = extractTargetApplicationId(w.payloadJson);
       return {
         source: 'WORKFLOW' as const,
         onboardingCaseId: w.onboardingCase?.id,
+        applicationId: appId ?? undefined,
         id: w.id,
         operationKind: w.operationKind,
         operationTitleKey: OPERATION_TITLE_KEY_MAP[w.operationKind] ?? 'wp28OpGeneric',
@@ -1302,7 +1525,7 @@ export async function getUnifiedApprovalsInbox(
         memberName: w.memberName,
         amount: w.amount ? w.amount.toString() : null,
         currency: w.currency,
-        stage: w.stage,
+        stage: effectiveStage,
         executionStatus: w.executionStatus,
         revision: w.revision,
         makerId: w.makerId,
@@ -1312,9 +1535,9 @@ export async function getUnifiedApprovalsInbox(
         checkerName: resolvedChecker,
         checkerUnknown: Boolean(w.checkerId && !resolvedChecker),
         assignedToName: w.assignedToId ? (userNameById.get(w.assignedToId) ?? null) : null,
-        canReview: filters.reviewer === 'checker' && ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId && !w.onboardingCase,
+        canReview: !isSuperseded && filters.reviewer === 'checker' && ['SUBMITTED', 'IN_REVIEW'].includes(w.stage) && w.makerId !== actor.userId && !w.onboardingCase,
         canFinalize: false,
-        canExecute: filters.reviewer === 'checker' && w.stage === 'AUTHORIZED' && !w.onboardingCase,
+        canExecute: !isSuperseded && filters.reviewer === 'checker' && w.stage === 'AUTHORIZED' && !w.onboardingCase,
         returnReason: w.returnReason,
         reviewNotes: w.reviewNotes,
         remediationPath: w.remediationPath ?? WORKSPACE_ROUTE_BY_TARGET[w.operationKind] ?? '/nidhi/app/approvals',

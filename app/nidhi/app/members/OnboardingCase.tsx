@@ -124,12 +124,44 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
     } }, undefined, isContinue);
     if (step === 'membership') saved = await send('saveMembership', { value: {
       acknowledgedTermsId: form.has('terms') ? value.policy?.termsId : undefined,
-      nominees: nominees.map(({ name, birthDate, relation, sharePct, guardian }) => {
+      nominees: nominees.map(({
+        name,
+        birthDate,
+        relation,
+        sharePct,
+        guardian,
+        phone,
+        email,
+        address,
+        identityType,
+        identityRef,
+        guardianRelation,
+        guardianPhone,
+        guardianIdentityType,
+        guardianIdentityRef,
+      }) => {
         const adultAge = value.policy?.nomineeAdultAge ?? 18;
         const todayStr = new Date().toISOString().slice(0, 10);
         const isMinor = /^\d{4}-\d{2}-\d{2}$/.test(birthDate) && birthDate <= todayStr &&
           (Number(todayStr.slice(0, 4)) - Number(birthDate.slice(0, 4)) - Number(todayStr.slice(5) < birthDate.slice(5))) < adultAge;
-        return { name, birthDate, relation, sharePct, guardian: isMinor ? guardian : undefined };
+        return {
+          name,
+          birthDate,
+          relation,
+          sharePct,
+          ...(phone?.trim() ? { phone: phone.trim() } : {}),
+          ...(email?.trim() ? { email: email.trim() } : {}),
+          ...(address?.trim() ? { address: address.trim() } : {}),
+          ...(identityType ? { identityType } : {}),
+          ...(identityRef?.trim() ? { identityRef: identityRef.trim() } : {}),
+          ...(isMinor ? {
+            guardian: guardian?.trim() || undefined,
+            guardianRelation: guardianRelation?.trim() || undefined,
+            guardianPhone: guardianPhone?.trim() || undefined,
+            ...(guardianIdentityType ? { guardianIdentityType } : {}),
+            ...(guardianIdentityRef?.trim() ? { guardianIdentityRef: guardianIdentityRef.trim() } : {}),
+          } : {}),
+        };
       }),
       nominationDeclinedReason: nominees.length ? undefined : field('nomineeReason'), introducerId: introducer ?? membership?.introducerId,
     } }, undefined, isContinue);
@@ -231,23 +263,56 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
         <p className="workspace-field--full member-note">{m.nomineesOptionalNote}</p>
         {value.policy?.nomineeAdultAge && <div className="workspace-field--full member-summary">
           {nominees.map((nominee) => {
-            function update(field: 'name' | 'birthDate' | 'sharePct' | 'relation' | 'guardian', value: string) {
-              setNominees((rows) => rows.map((row) => row.key === nominee.key ? { ...row, [field]: value } : row));
+            function update(
+              field:
+                | 'name'
+                | 'birthDate'
+                | 'sharePct'
+                | 'relation'
+                | 'guardian'
+                | 'phone'
+                | 'identityType'
+                | 'identityRef'
+                | 'guardianRelation'
+                | 'guardianPhone'
+                | 'guardianIdentityType'
+                | 'guardianIdentityRef',
+              val: string,
+            ) {
+              setNominees((rows) => rows.map((row) => row.key === nominee.key ? { ...row, [field]: val } : row));
             }
+            const adultAge = value.policy?.nomineeAdultAge ?? 18;
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const isMinor = /^\d{4}-\d{2}-\d{2}$/.test(nominee.birthDate) && nominee.birthDate <= todayStr &&
+              (Number(todayStr.slice(0, 4)) - Number(nominee.birthDate.slice(0, 4)) - Number(todayStr.slice(5) < nominee.birthDate.slice(5))) < adultAge;
             return <fieldset key={nominee.key} className="workspace-form-grid member-document">
               <legend>{copy.customerNomineesTitle}</legend>
               <Field label={m.nomineeName}><input className="form-control" value={nominee.name} required onChange={(e) => update('name', e.target.value)} /></Field>
               <Field label={copy.customerDobLabel}><input type="date" className="form-control" value={nominee.birthDate} required onChange={(e) => update('birthDate', e.target.value)} /></Field>
               <Field label={copy.customerRelationshipLabel}><input className="form-control" value={nominee.relation} required onChange={(e) => update('relation', e.target.value.toLowerCase())} /></Field>
               <Field label={copy.customerSharePctLabel}><input type="number" min="0.01" max="100" step="0.01" className="form-control" value={nominee.sharePct} required onChange={(e) => update('sharePct', e.target.value)} /></Field>
-              {(() => {
-                const adultAge = value.policy?.nomineeAdultAge ?? 18;
-                const todayStr = new Date().toISOString().slice(0, 10);
-                const isMinor = /^\d{4}-\d{2}-\d{2}$/.test(nominee.birthDate) && nominee.birthDate <= todayStr &&
-                  (Number(todayStr.slice(0, 4)) - Number(nominee.birthDate.slice(0, 4)) - Number(todayStr.slice(5) < nominee.birthDate.slice(5))) < adultAge;
-                return isMinor ? <Field label={m.guardianName}><input className="form-control" value={nominee.guardian ?? ''} required onChange={(e) => update('guardian', e.target.value)} /></Field> : null;
-              })()}
-              <button type="button" className="btn btn-secondary" onClick={() => { setDirty(true); setNominees((rows) => rows.filter((row) => row.key !== nominee.key)); }}>{m.removeNominee}</button>
+              <Field label={m.phone}><input type="tel" className="form-control" value={nominee.phone ?? ''} onChange={(e) => update('phone', e.target.value)} /></Field>
+              <Field label={m.docType}>
+                <select className="form-control" value={nominee.identityType ?? ''} onChange={(e) => update('identityType', e.target.value)}>
+                  <option value="">{copy.selectPlaceholder}</option>
+                  {(['AADHAAR_LAST4', 'PAN', 'PASSPORT', 'DRIVING_LICENSE', 'VOTER_ID'] as const).map((opt) => (
+                    <option key={opt} value={opt}>{documentLabel(copy, opt)}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={m.docRef}><input className="form-control" maxLength={40} value={nominee.identityRef ?? ''} onChange={(e) => update('identityRef', e.target.value)} /></Field>
+              {isMinor && <>
+                <div className="workspace-field--full">
+                  <span className="badge badge-pending">{copy.customerMinorFlagLabel}</span>
+                </div>
+                <Field label={m.guardianName}><input className="form-control" value={nominee.guardian ?? ''} required onChange={(e) => update('guardian', e.target.value)} /></Field>
+                <Field label={copy.nomineeGuardianRelationLabel}><input className="form-control" value={nominee.guardianRelation ?? ''} onChange={(e) => update('guardianRelation', e.target.value)} /></Field>
+                <Field label={copy.nomineeGuardianPhoneLabel}><input type="tel" className="form-control" value={nominee.guardianPhone ?? ''} onChange={(e) => update('guardianPhone', e.target.value)} /></Field>
+                <Field label={copy.nomineeGuardianIdRefLabel}><input className="form-control" maxLength={40} value={nominee.guardianIdentityRef ?? ''} onChange={(e) => update('guardianIdentityRef', e.target.value)} /></Field>
+              </>}
+              <div className="workspace-form-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => { setDirty(true); setNominees((rows) => rows.filter((row) => row.key !== nominee.key)); }}>{m.removeNominee}</button>
+              </div>
             </fieldset>;
           })}
           <button type="button" className="btn btn-secondary" onClick={() => {
@@ -258,7 +323,7 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
         </div>}
         {value.policy?.allowNominationDeferral && !nominees.length && <Field label={m.nomineeReason}><textarea className="form-control" name="nomineeReason"
           maxLength={300} defaultValue={membership?.nominationDeclinedReason} /></Field>}
-      </>}
+    </>}
     </>}
     <div className="workspace-form-actions member-footer">
       <button type="button" className="btn btn-secondary" onClick={() => navigate(onboardingSteps[Math.max(0, onboardingSteps.indexOf(step) - 1)])}>{m.back}</button>
@@ -324,7 +389,7 @@ function AdmissionShareTracker({ value, copy, branch, language, send, busy, revi
       [m.admissionSubscriptionValue, s.admissionSubscriptionAmount != null ? inr(s.admissionSubscriptionAmount) : '—'],
       ...(app ? [
         [copy.customerShareCountLabel, `${app.shareCount} (${inr(app.totalAmount)})`] as [string, ReactNode],
-        [copy.customerBankLineLabel, <code>{app.fundingReference}</code>] as [string, ReactNode],
+        [copy.customerBankLineLabel, <code key={app.id}>{app.fundingReference}</code>] as [string, ReactNode],
         [copy.customerCertificateLabel, app.allotment ? `${app.allotment.certificateNo} (${app.allotment.range})` : copy.policyPending] as [string, ReactNode],
       ] : []),
     ]} />
@@ -371,6 +436,175 @@ function AdmissionShareTracker({ value, copy, branch, language, send, busy, revi
       </>
     )}
   </section>;
+}
+
+function OnboardingNominationReview({
+  value,
+  copy,
+  branch,
+  scope,
+  send,
+  busy,
+}: {
+  value: Case;
+  copy: Labels;
+  branch: string;
+  scope: string;
+  send: Send;
+  busy: boolean;
+}) {
+  const [remarks, setRemarks] = useState('');
+  const [previewDocId, setPreviewDocId] = useState<string | null>(null);
+  const m = copy.memberOnboarding;
+  const nr = value.nominationReview;
+  if (!nr || nr.status === 'NOT_APPLICABLE') return null;
+
+  const isVerified = nr.status === 'VERIFIED';
+  const isRejected = nr.status === 'REJECTED' || nr.status === 'RETURNED';
+  const badgeClass = isVerified ? 'badge badge-approved' : isRejected ? 'badge badge-rejected' : 'badge badge-pending';
+  const onboardingNomineeDocs = value.documents.filter((doc) => doc.requirement === 'nominee');
+  const memberId = nr.memberId ?? value.member?.id ?? null;
+
+  return (
+    <section className="member-document" aria-labelledby="onboarding-nominee-stage-heading">
+      <div className="member-row-heading">
+        <div>
+          <h3 id="onboarding-nominee-stage-heading">{copy.wp28OpVerifyNominees}</h3>
+          {nr.nominationRef && <small>{nr.nominationRef}{nr.revision ? ` · ${nr.revision}` : ''}</small>}
+        </div>
+        <span className={badgeClass}>{nr.status}</span>
+      </div>
+
+      {nr.status === 'DEFERRED' && (
+        <div className="workspace-alert workspace-alert--warn">
+          <strong>{m.checkNomineeDeferred}</strong>
+          {nr.deferralReason ? ` — ${nr.deferralReason}` : ''}
+        </div>
+      )}
+
+      {nr.nominees.length > 0 && (
+        <ul className="member-records">
+          {nr.nominees.map((nom) => (
+            <li key={nom.id}>
+              <div>
+                <strong>{nom.nomineeName}</strong>{' '}
+                <span>({nom.relationship}) · {nom.sharePct}%</span>
+                {nom.isMinor && <span className="badge badge-pending"> {copy.customerMinorFlagLabel}</span>}
+                <small>
+                  {nom.dateOfBirth ? `${copy.customerDobLabel}: ${nom.dateOfBirth}` : ''}
+                  {nom.isMinor && nom.guardianName ? ` · ${m.guardianName}: ${nom.guardianName}${nom.guardianRelation ? ` (${nom.guardianRelation})` : ''}` : ''}
+                  {nom.maskedIdentityRef ? ` · ${nom.identityType}: ${nom.maskedIdentityRef}` : ''}
+                </small>
+              </div>
+              <span className={nom.status === 'VERIFIED' ? 'badge badge-approved' : 'badge badge-pending'}>{nom.status}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {nr.evidenceLinks.length > 0 ? (
+        <div className="workspace-row-actions">
+          {nr.evidenceLinks.map((ev) => {
+            const url = memberId
+              ? `/api/nidhi/customer/members?branch=${encodeURIComponent(branch)}&nomineeEvidence=1&memberId=${encodeURIComponent(memberId)}&linkId=${encodeURIComponent(ev.id)}`
+              : null;
+            return (
+              <div key={ev.id} className="workspace-row-actions">
+                <span>{ev.fileName} ({ev.evidencePurpose})</span>
+                {url && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setPreviewDocId(previewDocId === ev.id ? null : ev.id)}
+                    >
+                      {m.preview}
+                    </button>
+                    <a className="btn btn-secondary" href={`${url}&download=1`}>{m.download}</a>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : onboardingNomineeDocs.length > 0 && (
+        <div className="workspace-row-actions">
+          {onboardingNomineeDocs.map((doc) => (
+            <a key={doc.id} className="btn btn-secondary" href={caseDocumentHref(branch, value.id, value.revision.id, doc.id, true)}>
+              {copy.customerDownloadNomineeProof}: {doc.fileName}
+            </a>
+          ))}
+        </div>
+      )}
+
+      {previewDocId && memberId && (() => {
+        const activeEv = nr.evidenceLinks.find((e) => e.id === previewDocId);
+        if (!activeEv) return null;
+        const previewUrl = `/api/nidhi/customer/members?branch=${encodeURIComponent(branch)}&nomineeEvidence=1&memberId=${encodeURIComponent(memberId)}&linkId=${encodeURIComponent(activeEv.id)}`;
+        return activeEv.mimeType.startsWith('image/') ? (
+          <Image src={previewUrl} alt={activeEv.fileName} width={900} height={520} unoptimized className="member-evidence-image" />
+        ) : (
+          <iframe title={activeEv.fileName} src={previewUrl} className="member-evidence-frame" sandbox="" />
+        );
+      })()}
+
+      {nr.reviewedAt && (
+        <p className="member-note">
+          {nr.reviewedByName ? `${nr.reviewedByName} · ` : ''}
+          {new Date(nr.reviewedAt).toLocaleString()}
+          {nr.reviewNotes ? ` — ${nr.reviewNotes}` : ''}
+        </p>
+      )}
+
+      {nr.canReviewNominees && (
+        <div className="member-review">
+          <Field label={`${copy.wp28OpVerifyNominees}: ${copy.notesLabel}`}>
+            <textarea
+              className="form-control"
+              value={remarks}
+              maxLength={500}
+              onChange={(e) => setRemarks(e.target.value)}
+            />
+          </Field>
+          <small>{copy.wp28ReturnReasonRequired}</small>
+          <div className="member-footer">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy || remarks.trim().length < 8}
+              onClick={() => void send('reviewOnboardingNominees', { outcome: 'return', remarks })}
+            >
+              {copy.wp28ReturnToMakerBtn}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy || remarks.trim().length < 8}
+              onClick={() => void send('reviewOnboardingNominees', { outcome: 'reject', remarks })}
+            >
+              {copy.rejectButton}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || remarks.trim().length < 8}
+              onClick={() => void send('reviewOnboardingNominees', { outcome: 'verify', remarks })}
+            >
+              {copy.customerVerifyNomineesBtn}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {memberId && (
+        <div className="workspace-row-actions">
+          <Link className="btn btn-secondary" href={membersHref(scope, { view: 'nominees', memberId })}>
+            {copy.customerNomineesTitle}
+          </Link>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function Checker({ value, copy, branch, language, send, busy }: { value: Case; copy: Labels; branch: string; language: string; send: Send; busy: boolean }) {
@@ -562,21 +796,21 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
           <div className="member-footer"><button className="btn btn-secondary" type="button" onClick={() => navigate('contact')}>{m.back}</button>
             <button className="btn btn-primary" type="button" disabled={action.busy || !value.completeness.documents}
               onClick={async () => { if (await send('screen', undefined, undefined, true)) navigate('duplicates'); }}>{m.continue}</button></div>
-        </>}
+    </>}
         {step === 'duplicates' && <>
           <p>{duplicateLabel(copy, value.screening.status)}</p>
           <ul className="member-records">{value.screening.candidates.map((candidate) => <li key={candidate.id}>{candidate.maskedName} · {candidate.customerCode}</li>)}</ul>
           <div className="member-footer"><button className="btn btn-secondary" type="button" onClick={() => navigate('documents')}>{m.back}</button>
             <button className="btn btn-secondary" type="button" disabled={action.busy} onClick={() => void send('screen')}>{m.screen}</button>
             <button className="btn btn-primary" type="button" disabled={action.busy || !value.completeness.duplicates} onClick={() => navigate('membership')}>{m.continue}</button></div>
-        </>}
+    </>}
         {step === 'submit' && <>
           <Summary value={value} copy={copy} edit={navigate} />
           {!value.submitReady && <p className="workspace-alert workspace-alert--warn">{!value.completeness.documents ? m.missing : value.kind === 'ADMISSION' && !value.membershipSummary.ageEligible ? m.ageError : m.invalid}</p>}
           {value.submitReady && <p>{m.waiting}</p>}
           <button type="button" className="btn btn-primary" disabled={action.busy || !value.submitReady}
             onClick={() => void send('submit')}>{copy.wp28SubmitForReviewBtn}</button>
-        </>}
+    </>}
       </section>
       <aside className="card workspace-panel member-aside"><h2>{m.status}</h2><Definition fields={[
         [copy.statusLabel, stageLabel(copy, value.stage)], [copy.customerRequestedByLabel, value.owner], [copy.createdAtLabel, dates.format(new Date(value.updatedAt))],
@@ -625,9 +859,29 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
         {value.canReopen && <button className="btn btn-primary" type="button" disabled={isBusy} onClick={async () => { if (await send('reopen')) navigate(); }}>{m.reopen}</button>}
         {value.canPrepare && <button className="btn btn-primary" type="button" disabled={isBusy || value.stalePolicy} onClick={() => void send('prepareMembership')}>{m.prepare}</button>}
         {value.canPrepareNominees && <button type="button" className="btn btn-primary" disabled={isBusy} onClick={() => void send('prepareNominees')}>{copy.customerProposeNomineesBtn}</button>}
+        {value.nominationReview && value.nominationReview.status !== 'NOT_APPLICABLE' && (
+          <OnboardingNominationReview
+            value={value}
+            copy={copy}
+            branch={branch}
+            scope={scope}
+            send={send}
+            busy={isBusy}
+          />
+        )}
         <details open={value.stage === 'RETURNED'}><summary>{m.submit}</summary><Summary value={value} copy={copy} /></details>
-      </>}
+    </>}
     </section>
+      {reviewed && value.nominationReview && value.nominationReview.status !== 'NOT_APPLICABLE' && (
+        <OnboardingNominationReview
+          value={value}
+          copy={copy}
+          branch={branch}
+          scope={scope}
+          send={send}
+          busy={isBusy}
+        />
+      )}
     </>}
     {value.editor && <button type="button" className="btn btn-secondary member-cancel" disabled={action.busy}
       onClick={async () => {
@@ -657,6 +911,8 @@ function timelineLabel(copy: Labels, action: string) {
     ADMISSION_SHARES_ALLOTTED: m.stageActivationPending,
     MEMBERSHIP_ADMITTED: m.admitted, MEMBERSHIP_RETURNED: copy.wp28StageReturned, MEMBERSHIP_REJECTED: copy.wp28StageRejected,
     CANCELLED: copy.wp28StageCancelled, NOMINEES_SUBMITTED: copy.customerProposeNomineesBtn,
+    NOMINEES_VERIFIED: copy.customerVerifyNomineesBtn, NOMINEES_RETURNED: copy.wp28ReturnToMakerBtn,
+    NOMINEES_REJECTED: copy.rejectButton,
   };
   return actions[action] ?? m.timeline;
 }

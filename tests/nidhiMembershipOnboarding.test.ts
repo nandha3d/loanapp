@@ -17,7 +17,11 @@ import {
   onboardingError,
   stageLabel,
 } from '../app/nidhi/app/members/onboardingUi';
-import { buildShareTransactionLifecycle } from '../lib/nidhi/membership/shareLifecyclePolicy';
+import {
+  buildShareTransactionLifecycle,
+  extractTargetApplicationId,
+  selectBestShareWorkflow,
+} from '../lib/nidhi/membership/shareLifecyclePolicy';
 import {
   buildMemberLifecycle,
   buildMembershipEligibilitySummary,
@@ -410,4 +414,115 @@ test('Persistent 6-stage share transaction lifecycle derives role, next stage, a
   });
   assert.equal(s5.stage, 'CERTIFICATE_ISSUED');
   assert.equal(s5.responsibleRole, 'COMPLETED');
+});
+
+test('Transaction-level share workflow resolution matches payloadJson.applicationId over memberProfileId subjectRef and isolates multi-purchases', () => {
+  const memberSubjectRef = 'cmxljscle000fnycr1rco6k4m';
+  const app1Id = 'cmxln35os002pnycrge9p0v74';
+  const app2Id = 'cmxlapp200010nycr99999999';
+
+  const workflows = [
+    {
+      id: 'wf_app1_dup_submitted',
+      operationKind: 'shareSubscription',
+      subjectRef: memberSubjectRef,
+      stage: 'SUBMITTED',
+      revision: 1,
+      updatedAt: '2026-12-13T10:15:00.000Z',
+      payloadJson: { kind: 'shareSubscription', businessDate: '2026-12-13', applicationId: app1Id },
+    },
+    {
+      id: 'wf_app1_authorized',
+      operationKind: 'shareSubscription',
+      subjectRef: memberSubjectRef,
+      stage: 'AUTHORIZED',
+      revision: 2,
+      updatedAt: '2026-12-13T10:05:00.000Z',
+      expiresAt: '2027-01-13T00:00:00.000Z',
+      payloadJson: { kind: 'shareSubscription', businessDate: '2026-12-13', applicationId: app1Id },
+    },
+    {
+      id: 'wf_app2_submitted',
+      operationKind: 'shareSubscription',
+      subjectRef: memberSubjectRef,
+      stage: 'SUBMITTED',
+      revision: 1,
+      updatedAt: '2026-12-13T10:20:00.000Z',
+      payloadJson: { kind: 'shareSubscription', businessDate: '2026-12-13', applicationId: app2Id },
+    },
+  ];
+
+  assert.equal(extractTargetApplicationId(workflows[0].payloadJson), app1Id);
+  assert.equal(extractTargetApplicationId({ wrong: 'shape' }), null);
+
+  // Even though wf_app1_dup_submitted is newer (10:15 > 10:05) and shares subjectRef=memberId,
+  // selectBestShareWorkflow picks wf_app1_authorized for app1 and isolates wf_app2_submitted for app2.
+  const resApp1 = selectBestShareWorkflow(workflows, app1Id);
+  assert.equal(resApp1.best?.id, 'wf_app1_authorized');
+  assert.equal(resApp1.staleCount, 1);
+  assert.equal(resApp1.duplicatePending[0]?.id, 'wf_app1_dup_submitted');
+
+  const resApp2 = selectBestShareWorkflow(workflows, app2Id);
+  assert.equal(resApp2.best?.id, 'wf_app2_submitted');
+  assert.equal(resApp2.staleCount, 0);
+  assert.equal(resApp2.allMatches.length, 1);
+
+  // When an app has zero workflows, another app's authorized workflow on the same member NEVER bleeds over.
+  const resApp3 = selectBestShareWorkflow(workflows, 'cmxlapp300000nycr00000000');
+  assert.equal(resApp3.best, null);
+});
+
+test('Member 360 7-service eligibility evaluates individual blockers, blocks overallEligible when any blocked, and permits lendingEntry before collateral', () => {
+  const res = evaluateMemberServiceEligibility({
+    membershipApproved: true,
+    currentKyc: true,
+    hasOnboardingPolicy: true,
+    netShareCount: 15,
+    nominalValue: '10.00',
+    minimumFdShares: 10,
+    minimumRdShares: 10,
+    minimumSavingsShares: 1,
+    verifiedNomineeCount: 0,
+    unverifiedNomineeCount: 1,
+    hasApprovedFdProduct: true,
+    hasApprovedRdProduct: true,
+    approvedLendingClasses: ['GOLD', 'PROPERTY'],
+    hasEligibleFdCollateral: false,
+    hasPledgedGoldCollateral: false,
+    hasMortgagedPropertyCollateral: false,
+    pendingShareApplications: 0,
+  });
+
+  assert.equal(res.shares, true);
+  assert.equal(res.fd, false);
+  assert.equal(res.rd, false);
+  assert.equal(res.savings, true);
+  assert.equal(res.lending, false);
+  assert.equal(res.overallEligible, false);
+  assert.equal(res.lendingEntry.canInitiate, true);
+  assert.equal(res.services.length, 7);
+  const fdSvc = res.services.find((s) => s.key === 'fd');
+  assert.equal(fdSvc?.blockingRequirement, 'NOMINEE_REQUIRED');
+  assert.equal(fdSvc?.responsibleRole, 'CHECKER');
+  const stmtSvc = res.services.find((s) => s.key === 'statements');
+  assert.equal(stmtSvc?.eligible, true);
+  const collSvc = res.services.find((s) => s.key === 'collections');
+  assert.equal(collSvc?.eligible, true);
+});
+
+test('buildMemberLifecycle distinguishes 0 admission shares from completed additional share purchase', () => {
+  const lc = buildMemberLifecycle({
+    stage: 'ADMITTED',
+    minimumAdmissionShares: 0,
+    hasAdmissionShareApp: false,
+    shareFunded: false,
+    shareAllotted: false,
+    membershipApproved: true,
+    netShareCount: 15,
+    additionalShareAppsCount: 1,
+    additionalAllottedShares: 15,
+  });
+  assert.equal(lc.shareBreakdown?.admissionSharesRequired, 0);
+  assert.equal(lc.shareBreakdown?.additionalAllottedShares, 15);
+  assert.equal(lc.steps.find((s) => s.key === 'shareAllotment')?.status, 'DONE');
 });

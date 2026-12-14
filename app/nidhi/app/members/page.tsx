@@ -5,12 +5,14 @@ import { NIDHI_CUSTOMER_MEMBERS_PATH } from '@/lib/nidhi/edition';
 import { getOnboardingCase, listOnboarding } from '@/lib/nidhi/membership/onboarding';
 import { onboardingEnabled } from '@/lib/nidhi/membership/onboardingPolicy';
 import { getMemberWorkspace } from '@/lib/nidhi/membership/memberWorkspace';
+import { getNomineeWorkspace } from '@/lib/nidhi/membership/nomineeWorkspace';
 import CustomerWorkspaceFrame, {
   CustomerDeniedView,
   loadCustomerWorkspaceContext,
   type CustomerPreferences,
 } from '../CustomerWorkspaceFrame';
 import CustomerMembersClient from './CustomerMembersClient';
+import NomineeWorkspaceClient from './NomineeWorkspaceClient';
 import OnboardingCase from './OnboardingCase';
 import OnboardingDirectory from './OnboardingDirectory';
 import MemberWorkspace from './MemberWorkspace';
@@ -35,8 +37,16 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
   const shell = { ctx, title, activePath: NIDHI_CUSTOMER_MEMBERS_PATH };
   const shared = { copy: label, language, branch: activeBranch, scope: scopeQuery, access };
 
+  const view = params.view;
+  if (view === 'profile' && params.memberId) {
+    const data = await getMemberWorkspace(actor, params.memberId).catch((error: unknown) => {
+      if (error instanceof Error && error.message === 'NIDHI_MEMBER_NOT_FOUND') notFound();
+      throw error;
+    });
+    return <CustomerWorkspaceFrame {...shell}><MemberWorkspace {...shared} data={data} tab={params.memberTab} /></CustomerWorkspaceFrame>;
+  }
+
   if (guided) {
-    const view = params.view;
     if ((view === 'start' && access !== 'maker') || (view === 'review' && access !== 'checker')) notFound();
     if (view === 'case' || view === 'review') {
       if (!params.caseId) notFound();
@@ -48,14 +58,7 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
         <OnboardingCase key={value.id} {...shared} value={value} requestedStep={params.step} introducer={params.introducer} review={view === 'review'} />
       </CustomerWorkspaceFrame>;
     }
-    if (view === 'profile') {
-      if (!params.memberId) notFound();
-      const data = await getMemberWorkspace(actor, params.memberId).catch((error: unknown) => {
-        if (error instanceof Error && error.message === 'NIDHI_MEMBER_NOT_FOUND') notFound();
-        throw error;
-      });
-      return <CustomerWorkspaceFrame {...shell}><MemberWorkspace {...shared} data={data} tab={params.memberTab} /></CustomerWorkspaceFrame>;
-    }
+    if (view === 'profile') notFound();
     if (view !== 'exit' && view !== 'nominees') {
       const tab = view === 'start' ? 'start' : params.tab ?? 'directory';
       if (tab === 'review' && access !== 'checker') notFound();
@@ -65,6 +68,25 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
       </CustomerWorkspaceFrame>;
     }
     if (!params.memberId || !access) notFound();
+    if (view === 'nominees') {
+      const nomineeWorkspace = await getNomineeWorkspace(actor, params.memberId).catch((error: unknown) => {
+        if (error instanceof Error && error.message === 'NIDHI_MEMBER_NOT_FOUND') notFound();
+        throw error;
+      });
+      return (
+        <CustomerWorkspaceFrame {...shell}>
+          <NomineeWorkspaceClient
+            initialData={nomineeWorkspace}
+            copy={label}
+            language={language}
+            branch={activeBranch}
+            scope={scopeQuery}
+            access={access}
+            businessDate={workspace.businessDate}
+          />
+        </CustomerWorkspaceFrame>
+      );
+    }
     await getNidhiCustomerMemberDetailForWorkflow();
   }
 
@@ -81,7 +103,6 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
   return (
     <CustomerWorkspaceFrame {...shell}>
       <header className="workspace-dashboard-heading">
-        <span className="badge badge-pending">{label.customerDemo}</span>
         <h1>{guided ? params.view === 'exit' ? label.customerMemberExitTitle : label.customerNomineesTitle : title}</h1>
         <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
       </header>

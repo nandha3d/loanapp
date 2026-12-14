@@ -5,7 +5,17 @@ import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiCount, nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
 import { getNidhiCustomerSharesData } from '@/lib/nidhi/customerMembers';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
-import { approvedRequestKey, markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash, reviewWorkflowRequest, submitWorkflowRequest } from '@/lib/nidhi/workflowOrchestrator';
+import {
+  approvedRequestKey,
+  extractTargetApplicationId,
+  markWorkflowExecuted,
+  reconcileDuplicateShareWorkflows,
+  resolveDecisionIdForOperation,
+  resolveServerEvidenceHash,
+  reviewWorkflowRequest,
+  selectBestShareWorkflow,
+  submitWorkflowRequest,
+} from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { confirmNidhiSyntheticStatement, previewNidhiSyntheticStatement, stageNidhiSyntheticStatement } from '@/lib/nidhi/banking/syntheticStatements';
 import { formatBusinessDate } from '@/lib/businessTime';
@@ -229,12 +239,47 @@ function withNoStore(res: Response) {
   return res;
 }
 
+async function resolveApplicationShareWorkflow(
+  scope: { tenantId: string; appType: string; branchId: string },
+  app: { id: string; memberProfileId: string },
+  operationKind: 'shareSubscription' | 'shareAllotment',
+  explicitWorkflowRequestId?: string | null,
+) {
+  const candidates = await prisma.nidhiWorkflowRequest.findMany({
+    where: {
+      ...scope,
+      operationKind,
+      subjectRef: app.memberProfileId.toLowerCase(),
+      stage: { notIn: ['CANCELLED', 'EXPIRED'] },
+    },
+    orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
+  });
+  const { best } = selectBestShareWorkflow(candidates, app.id);
+
+  if (explicitWorkflowRequestId?.trim()) {
+    const explicit = await prisma.nidhiWorkflowRequest.findFirst({
+      where: { id: explicitWorkflowRequestId.trim(), ...scope },
+    });
+    if (!explicit) throw new Error('NIDHI_WORKFLOW_NOT_FOUND');
+    if (explicit.operationKind !== operationKind) throw new Error('NIDHI_WORKFLOW_COMMAND_MISMATCH');
+    if (explicit.subjectRef !== app.memberProfileId.toLowerCase()) throw new Error('NIDHI_WORKFLOW_SUBJECT_MISMATCH');
+    if (extractTargetApplicationId(explicit.payloadJson) !== app.id) throw new Error('NIDHI_WORKFLOW_PAYLOAD_MISMATCH');
+    if (best && best.id !== explicit.id && ['EXECUTED', 'AUTHORIZED'].includes(best.stage) && ['DRAFT', 'SUBMITTED', 'IN_REVIEW'].includes(explicit.stage)) {
+      return best;
+    }
+    return explicit;
+  }
+
+  return best;
+}
+
 export async function GET(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
-  const certificateId = new URL(request.url).searchParams.get('certificateId');
+  const searchParams = new URL(request.url).searchParams;
+  const certificateId = searchParams.get('certificateId');
   if (certificateId) {
     const id = nidhiReference.safeParse(certificateId);
     if (!id.success) return withNoStore(fail('NIDHI_SHARE_COMMAND_INVALID', 400));
@@ -247,32 +292,143 @@ export async function GET(request: Request) {
       },
     });
     if (!cert) return withNoStore(fail('NIDHI_SHARE_CERTIFICATE_NOT_FOUND', 404));
-    const member = await prisma.nidhiMemberProfile.findFirst({
-      where: {
-        id: cert.memberProfileId,
-        tenantId: result.staff.tenantId,
-        appType: NIDHI_APP_TYPE,
-        branchId: result.staff.branchId,
-      },
-      select: {
-        memberNumber: true,
-        customer: { select: { name: true, customerCode: true } },
-      },
-    });
-    return withNoStore(ok({
+    const [member, allotment, tenant, companySetting] = await Promise.all([
+      prisma.nidhiMemberProfile.findFirst({
+        where: {
+          id: cert.memberProfileId,
+          tenantId: result.staff.tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: result.staff.branchId,
+        },
+        select: {
+          memberNumber: true,
+          customer: { select: { name: true, customerCode: true } },
+        },
+      }),
+      prisma.nidhiShareAllotment.findFirst({
+        where: { id: cert.allotmentId, tenantId: result.staff.tenantId, branchId: result.staff.branchId },
+        select: {
+          certificateNo: true,
+          allotmentDate: true,
+          nominalValue: true,
+          paidAmount: true,
+          event: { select: { decision: { select: { actorId: true } } } },
+          application: { select: { shareClass: true } },
+        },
+      }),
+      prisma.tenant.findFirst({ where: { id: result.staff.tenantId }, select: { name: true } }),
+      prisma.appSetting.findUnique({
+        where: { tenantId_key: { tenantId: result.staff.tenantId, key: 'nidhi_company_profile' } },
+        select: { value: true },
+      }),
+    ]);
+    const checkerUserId = allotment?.event?.decision?.actorId ?? null;
+    const signUserIds = [cert.issuedBy, checkerUserId].filter((v): v is string => Boolean(v));
+    const signUsers = signUserIds.length
+      ? await prisma.user.findMany({ where: { tenantId: result.staff.tenantId, id: { in: signUserIds } }, select: { id: true, name: true } })
+      : [];
+    const signMap = new Map(signUsers.map((u) => [u.id, u.name]));
+    const companyProfile = (() => {
+      try {
+        return companySetting?.value ? (JSON.parse(companySetting.value) as { legalName?: string; cin?: string; registeredOffice?: string }) : {};
+      } catch {
+        return {};
+      }
+    })();
+    const payload = {
       id: cert.id,
+      allotmentId: cert.allotmentId,
       serialNumber: cert.serialNumber,
       distinctiveFrom: cert.distinctiveFrom,
       distinctiveTo: cert.distinctiveTo,
       shareCount: cert.shareCount,
       templateVersion: cert.templateVersion,
       artifactHash: cert.artifactHash,
+      verificationRef: `SCV-${cert.serialNumber}-${cert.artifactHash.slice(0, 8).toUpperCase()}`,
       status: cert.status,
       issuedAt: cert.issuedAt.toISOString().slice(0, 10),
+      allotmentDate: allotment?.allotmentDate?.toISOString().slice(0, 10) ?? null,
+      certificateNo: allotment?.certificateNo ?? null,
       memberNumber: member?.memberNumber ?? '-',
       memberName: member?.customer.name ?? '-',
       customerCode: member?.customer.customerCode ?? '-',
-    }));
+      shareClass: allotment?.application?.shareClass ?? 'Equity',
+      nominalValue: allotment?.nominalValue?.toFixed(2) ?? '10.00',
+      paidAmount: allotment?.paidAmount?.toFixed(2) ?? (cert.shareCount * 10).toFixed(2),
+      companyName: companyProfile.legalName?.trim() || tenant?.name || 'NidhiCore Finance',
+      companyCin: companyProfile.cin?.trim() || null,
+      companyAddress: companyProfile.registeredOffice?.trim() || null,
+      issuedByName: signMap.get(cert.issuedBy) ?? null,
+      checkerName: checkerUserId ? (signMap.get(checkerUserId) ?? null) : null,
+      isSandbox: !result.workspace.productionFinancialExecution,
+    };
+    if (searchParams.get('download') === '1') {
+      const esc = (v: string | null | undefined) =>
+        String(v ?? '—')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>${esc(payload.serialNumber)} — ${esc(payload.companyName)}</title>
+<style>
+  body { font-family: Georgia, serif; margin: 24px; color: #1f2937; }
+  .cert { max-width: 820px; margin: 0 auto; border: 2px solid #0f766e; padding: 28px; position: relative; }
+  .wm { border: 1px dashed #b91c1c; color: #b91c1c; padding: 6px 10px; font-family: sans-serif; font-size: 12px; font-weight: 700; text-align: center; margin-bottom: 16px; letter-spacing: 0.08em; }
+  h1 { text-align: center; margin: 8px 0 4px; font-size: 24px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .meta { text-align: center; font-family: sans-serif; font-size: 12px; color: #4b5563; margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 20px 0; font-family: sans-serif; font-size: 13px; }
+  td, th { border: 1px solid #d1d5db; padding: 8px 10px; text-align: left; }
+  th { background: #f8fafc; width: 32%; color: #374151; }
+  .sigs { display: flex; justify-content: space-between; gap: 16px; margin-top: 28px; font-family: sans-serif; font-size: 12px; }
+  .sig { flex: 1; border-top: 1px solid #6b7280; padding-top: 6px; }
+  details { margin-top: 18px; font-family: monospace; font-size: 11px; color: #4b5563; }
+  @media print { .no-print { display: none; } }
+</style>
+</head>
+<body>
+  <div class="cert">
+    ${payload.isSandbox ? '<div class="wm">DEMO / NOT FOR FINANCIAL USE — SANDBOX TRAINING ARTIFACT</div>' : ''}
+    <p class="meta"><strong>${esc(payload.companyName)}</strong></p>
+    ${payload.companyCin ? `<p class="meta">CIN: ${esc(payload.companyCin)}</p>` : ''}
+    ${payload.companyAddress ? `<p class="meta">${esc(payload.companyAddress)}</p>` : ''}
+    <h1>Share Certificate</h1>
+    <table>
+      <tr><th>Certificate Number</th><td>${esc(payload.serialNumber)}</td></tr>
+      <tr><th>Member / Folio Number</th><td>${esc(payload.memberNumber)} (${esc(payload.customerCode)})</td></tr>
+      <tr><th>Member Name</th><td>${esc(payload.memberName)}</td></tr>
+      <tr><th>Share Class</th><td>${esc(payload.shareClass)}</td></tr>
+      <tr><th>Number of Shares</th><td>${payload.shareCount}</td></tr>
+      <tr><th>Face Value per Share</th><td>INR ${esc(payload.nominalValue)}</td></tr>
+      <tr><th>Paid-Up Value</th><td>INR ${esc(payload.paidAmount)}</td></tr>
+      <tr><th>Distinctive Numbers</th><td>${payload.distinctiveFrom} - ${payload.distinctiveTo}</td></tr>
+      <tr><th>Issue Date</th><td>${esc(payload.issuedAt)}</td></tr>
+      <tr><th>Status</th><td>${esc(payload.status)}</td></tr>
+      <tr><th>Verification Reference</th><td>${esc(payload.verificationRef)}</td></tr>
+    </table>
+    <div class="sigs">
+      <div class="sig">Checker Authorization: ${esc(payload.checkerName ?? 'Authorized Checker on Record')}</div>
+      <div class="sig">Issued By: ${esc(payload.issuedByName ?? 'Authorized Officer on Record')}</div>
+    </div>
+    <details class="no-print">
+      <summary>Technical Audit Details</summary>
+      <p>SHA-256 Artifact Hash: ${esc(payload.artifactHash)} | Template: ${esc(payload.templateVersion)}</p>
+    </details>
+  </div>
+</body>
+</html>`;
+      const safeName = payload.serialNumber.replace(/[^A-Za-z0-9_-]/g, '_');
+      return withNoStore(new Response(html, {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${safeName}-share-certificate.html"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    }
+    return withNoStore(ok(payload));
   }
 
   return withNoStore(ok(await getNidhiCustomerSharesData(result.staff)));
@@ -364,7 +520,7 @@ export async function POST(request: Request) {
           memberName: memberRow?.customer.name,
           amount: app.totalAmount.toFixed(2),
           reason: `Share purchase request for ${app.shareCount} equity shares`,
-          idempotencyKey: `share-sub-${app.id}-${businessDate}`,
+          idempotencyKey: `share-sub-${app.id}`,
         });
         workflow = { id: wf.id, stage: wf.stage };
       }
@@ -376,10 +532,12 @@ export async function POST(request: Request) {
       }));
     }
     if (input.command === 'submitShareCompliance') {
+      const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
       const app = await prisma.nidhiShareApplication.findFirst({
-        where: { id: input.applicationId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId },
+        where: { id: input.applicationId, ...scope },
         select: {
           id: true,
+          memberProfileId: true,
           shareCount: true,
           totalAmount: true,
           subscriptionEventId: true,
@@ -394,12 +552,42 @@ export async function POST(request: Request) {
       if (app.allotment) {
         return withNoStore(fail('NIDHI_SHARE_ALREADY_ALLOTTED', 409));
       }
+      const opKind = input.phase === 'subscription' ? ('shareSubscription' as const) : ('shareAllotment' as const);
+      const existingCandidates = await prisma.nidhiWorkflowRequest.findMany({
+        where: {
+          ...scope,
+          operationKind: opKind,
+          subjectRef: app.memberProfileId.toLowerCase(),
+          stage: { notIn: ['CANCELLED', 'EXPIRED'] },
+        },
+        orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
+      });
+      const { best, duplicatePending } = selectBestShareWorkflow(existingCandidates, app.id);
+      const activeNotExpired = !best?.expiresAt || best.expiresAt > new Date();
+      if (best && ['SUBMITTED', 'IN_REVIEW', 'AUTHORIZED', 'EXECUTED'].includes(best.stage) && (best.stage !== 'AUTHORIZED' || activeNotExpired)) {
+        if (duplicatePending.length > 0 && ['AUTHORIZED', 'EXECUTED'].includes(best.stage)) {
+          await reconcileDuplicateShareWorkflows(actor, {
+            applicationId: app.id,
+            operationKind: opKind,
+            canonicalWorkflowId: best.id,
+            reason: `Reused existing ${best.stage.toLowerCase()} workflow ${best.id}.`,
+          });
+        }
+        return withNoStore(ok({ workflowId: best.id, stage: best.stage, reused: true }));
+      }
+      const returnedWf = existingCandidates.find(
+        (w) => extractTargetApplicationId(w.payloadJson) === app.id && w.stage === 'RETURNED',
+      );
+      const rejectedCount = existingCandidates.filter(
+        (w) => extractTargetApplicationId(w.payloadJson) === app.id && w.stage === 'REJECTED',
+      ).length;
       const target =
         input.phase === 'subscription'
           ? { kind: 'shareSubscription' as const, applicationId: app.id, businessDate: input.businessDate }
           : { kind: 'shareAllotment' as const, applicationId: app.id, businessDate: input.businessDate };
       const wf = await submitWorkflowRequest(actor, {
         target,
+        requestId: returnedWf?.id,
         businessRef: app.memberProfile.memberNumber,
         subjectLabel: `${app.memberProfile.customer.name} · ${app.shareCount} shares`,
         memberName: app.memberProfile.customer.name,
@@ -408,9 +596,9 @@ export async function POST(request: Request) {
           ? `Share subscription compliance review (${app.shareCount} shares)`
           : `Share allotment & register entry compliance review (${app.shareCount} shares)`,
         evidenceArtifactIds: input.evidenceArtifactId ? [input.evidenceArtifactId] : undefined,
-        idempotencyKey: `share-${input.phase}-${app.id}-${input.businessDate}`,
+        idempotencyKey: rejectedCount > 0 ? `share-${input.phase}-${app.id}-r${rejectedCount}` : `share-${input.phase}-${app.id}`,
       });
-      return withNoStore(ok({ workflowId: wf.id, stage: wf.stage }));
+      return withNoStore(ok({ workflowId: wf.id, stage: wf.stage, reused: wf.idempotentReplay }));
     }
     if (input.command === 'recordSyntheticSharePayment') {
       if (profile.environment !== 'sandbox' || process.env.NODE_ENV === 'production') {
@@ -501,17 +689,41 @@ export async function POST(request: Request) {
       const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
       const app = await prisma.nidhiShareApplication.findFirst({
         where: { id: input.applicationId, ...scope },
-        select: { id: true, totalAmount: true, subscriptionEventId: true },
+        select: { id: true, memberProfileId: true, totalAmount: true, subscriptionEventId: true },
       });
       if (!app) return withNoStore(fail('NIDHI_SHARE_APPLICATION_NOT_FOUND', 404));
-      if (app.subscriptionEventId) return withNoStore(fail('NIDHI_SHARE_ALREADY_FUNDED', 409));
 
-      const wf = input.workflowRequestId
-        ? await prisma.nidhiWorkflowRequest.findFirst({ where: { id: input.workflowRequestId, ...scope } })
-        : await prisma.nidhiWorkflowRequest.findFirst({
-            where: { ...scope, operationKind: 'shareSubscription', subjectRef: app.id, stage: { notIn: ['CANCELLED', 'EXPIRED'] } },
-            orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
+      const fundingRef = shareSubscriptionReference(app.id);
+      const wf = await resolveApplicationShareWorkflow(scope, app, 'shareSubscription', input.workflowRequestId);
+
+      if (app.subscriptionEventId) {
+        if (input.settlementLineId) {
+          const lineCheck = await prisma.bankStatementLine.findFirst({
+            where: { id: input.settlementLineId, statement: { bankAccount: scope, status: 'imported' } },
+            select: { reference: true },
           });
+          if (!lineCheck || (lineCheck.reference ?? '').trim().toLowerCase() !== fundingRef.toLowerCase()) {
+            return withNoStore(fail('NIDHI_SHARE_ALREADY_FUNDED', 409));
+          }
+        }
+        const resolvedWfId = wf?.id ?? input.workflowRequestId;
+        await markWorkflowExecuted(actor, {
+          requestId: resolvedWfId,
+          policyDecisionId: wf?.policyDecisionId,
+          operationKind: 'shareSubscription',
+          subjectRef: app.memberProfileId.toLowerCase(),
+          expectedTarget: { applicationId: app.id },
+          financialEventId: app.subscriptionEventId,
+        });
+        await reconcileDuplicateShareWorkflows(actor, {
+          applicationId: app.id,
+          operationKind: 'shareSubscription',
+          canonicalWorkflowId: resolvedWfId,
+          reason: 'Reconciled duplicate subscription workflow on executed share subscription.',
+        });
+        return withNoStore(ok({ eventId: app.subscriptionEventId, nextAction: 'SUBMIT_ALLOTMENT', idempotentReplay: true }));
+      }
+
       if (input.approveWorkflow && wf && ['SUBMITTED', 'IN_REVIEW'].includes(wf.stage)) {
         await reviewWorkflowRequest(actor, {
           requestId: wf.id,
@@ -529,7 +741,6 @@ export async function POST(request: Request) {
         await confirmNidhiSyntheticStatement(actor, input.statementId, input.fileHash);
       }
 
-      const fundingRef = shareSubscriptionReference(app.id);
       const expectedAmt = app.totalAmount.toFixed(2);
       const matchedLine = input.settlementLineId
         ? await prisma.bankStatementLine.findFirst({
@@ -550,15 +761,19 @@ export async function POST(request: Request) {
       if (!matchedLine || !matchedLine.credit.gt(0) || matchedLine.debit.gt(0) || matchedLine.status !== 'unmatched' || matchedLine.matchedJournalLineId) {
         return withNoStore(fail('NIDHI_SHARE_PAYMENT_REQUIRED', 400));
       }
+      if ((matchedLine.reference ?? '').trim().toLowerCase() !== fundingRef.toLowerCase()) {
+        return withNoStore(fail('NIDHI_BANK_LINE_MISMATCH', 400));
+      }
       if (matchedLine.credit.toFixed(2) !== expectedAmt) {
         return withNoStore(fail('NIDHI_BANK_AMOUNT_MISMATCH', 400));
       }
 
-      const resolvedWfId = input.workflowRequestId ?? wf?.id;
+      const resolvedWfId = wf?.id ?? input.workflowRequestId;
       const decisionId = await resolveDecisionIdForOperation(actor, {
         decisionId: input.decisionId,
         workflowRequestId: resolvedWfId,
         operationKind: 'shareSubscription',
+        subjectRef: app.memberProfileId.toLowerCase(),
         expectedTarget: { applicationId: app.id },
       });
       const event = await postNidhiShareSubscription(actor, matrix, app.id, input.businessDate, decisionId, matchedLine.id);
@@ -566,19 +781,74 @@ export async function POST(request: Request) {
         requestId: resolvedWfId,
         policyDecisionId: decisionId,
         operationKind: 'shareSubscription',
-        subjectRef: app.id,
+        subjectRef: app.memberProfileId.toLowerCase(),
+        expectedTarget: { applicationId: app.id },
         financialEventId: event.id,
+      });
+      await reconcileDuplicateShareWorkflows(actor, {
+        applicationId: app.id,
+        operationKind: 'shareSubscription',
+        canonicalWorkflowId: resolvedWfId,
+        reason: 'Superseded duplicate share subscription workflow after receipt posting.',
       });
       return withNoStore(ok({ eventId: event.id, nextAction: 'SUBMIT_ALLOTMENT' }));
     }
     if (input.command === 'approveAndAllotShares') {
       const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
-      const wf = input.workflowRequestId
-        ? await prisma.nidhiWorkflowRequest.findFirst({ where: { id: input.workflowRequestId, ...scope } })
-        : await prisma.nidhiWorkflowRequest.findFirst({
-            where: { ...scope, operationKind: 'shareAllotment', subjectRef: input.applicationId, stage: { notIn: ['CANCELLED', 'EXPIRED'] } },
-            orderBy: [{ revision: 'desc' }, { updatedAt: 'desc' }],
+      const app = await prisma.nidhiShareApplication.findFirst({
+        where: { id: input.applicationId, ...scope },
+        select: {
+          id: true,
+          memberProfileId: true,
+          allotment: { select: { id: true, certificateNo: true, distinctiveFrom: true, distinctiveTo: true, eventId: true } },
+        },
+      });
+      if (!app) return withNoStore(fail('NIDHI_SHARE_APPLICATION_NOT_FOUND', 404));
+
+      const wf = await resolveApplicationShareWorkflow(scope, app, 'shareAllotment', input.workflowRequestId);
+      const resolvedWfId = wf?.id ?? input.workflowRequestId;
+
+      if (app.allotment) {
+        await markWorkflowExecuted(actor, {
+          requestId: resolvedWfId,
+          policyDecisionId: wf?.policyDecisionId,
+          operationKind: 'shareAllotment',
+          subjectRef: app.memberProfileId.toLowerCase(),
+          expectedTarget: { applicationId: app.id },
+          financialEventId: app.allotment.eventId,
+        });
+        await reconcileDuplicateShareWorkflows(actor, {
+          applicationId: app.id,
+          operationKind: 'shareAllotment',
+          canonicalWorkflowId: resolvedWfId,
+          reason: 'Reconciled duplicate allotment workflow on executed share allotment.',
+        });
+        let certificateSerial: string | null = null;
+        if (input.autoIssueCertificate !== false) {
+          const existingCert = await prisma.nidhiShareCertificate.findFirst({
+            where: { ...scope, allotmentId: app.allotment.id, status: 'ACTIVE' },
+            select: { serialNumber: true },
           });
+          if (existingCert) {
+            certificateSerial = existingCert.serialNumber;
+          } else {
+            const cert = await issueOrReprintNidhiShareCertificate(actor, {
+              allotmentId: app.allotment.id,
+              serialNumber: `CERT-${app.allotment.certificateNo}`,
+              templateVersion: 'v1',
+            });
+            certificateSerial = cert.serialNumber;
+          }
+        }
+        return withNoStore(ok({
+          id: app.allotment.id,
+          certificateNo: app.allotment.certificateNo,
+          certificateSerial,
+          range: `${app.allotment.distinctiveFrom}-${app.allotment.distinctiveTo}`,
+          idempotentReplay: true,
+        }));
+      }
+
       if (input.approveWorkflow && wf && ['SUBMITTED', 'IN_REVIEW'].includes(wf.stage)) {
         await reviewWorkflowRequest(actor, {
           requestId: wf.id,
@@ -589,7 +859,6 @@ export async function POST(request: Request) {
             : 'Verified settled payment and approved share allotment.',
         });
       }
-      const resolvedWfId = input.workflowRequestId ?? wf?.id;
       const resolutionHash = await resolveServerEvidenceHash(actor, {
         fallbackPayload: { applicationId: input.applicationId, businessDate: input.businessDate },
       });
@@ -597,6 +866,7 @@ export async function POST(request: Request) {
         decisionId: input.decisionId,
         workflowRequestId: resolvedWfId,
         operationKind: 'shareAllotment',
+        subjectRef: app.memberProfileId.toLowerCase(),
         expectedTarget: { applicationId: input.applicationId },
       });
       const allotment = await allotNidhiShares(actor, matrix, input.applicationId, input.businessDate, resolutionHash, decisionId);
@@ -604,7 +874,15 @@ export async function POST(request: Request) {
         requestId: resolvedWfId,
         policyDecisionId: decisionId,
         operationKind: 'shareAllotment',
-        subjectRef: input.applicationId,
+        subjectRef: app.memberProfileId.toLowerCase(),
+        expectedTarget: { applicationId: input.applicationId },
+        financialEventId: allotment.eventId,
+      });
+      await reconcileDuplicateShareWorkflows(actor, {
+        applicationId: app.id,
+        operationKind: 'shareAllotment',
+        canonicalWorkflowId: resolvedWfId,
+        reason: 'Superseded duplicate share allotment workflow after allotment posting.',
       });
       let certificateSerial: string | null = null;
       if (input.autoIssueCertificate !== false) {
@@ -631,10 +909,30 @@ export async function POST(request: Request) {
       }));
     }
     if (input.command === 'postShareSubscription') {
+      const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+      const app = await prisma.nidhiShareApplication.findFirst({
+        where: { id: input.applicationId, ...scope },
+        select: { id: true, memberProfileId: true, totalAmount: true },
+      });
+      if (!app) return withNoStore(fail('NIDHI_SHARE_APPLICATION_NOT_FOUND', 404));
+      const fundingRef = shareSubscriptionReference(app.id);
+      const settlementLine = await prisma.bankStatementLine.findFirst({
+        where: { id: input.settlementLineId, statement: { bankAccount: scope, status: 'imported' } },
+        select: { id: true, reference: true, credit: true, debit: true, status: true, matchedJournalLineId: true },
+      });
+      if (settlementLine && (settlementLine.reference ?? '').trim().toLowerCase() !== fundingRef.toLowerCase()) {
+        return withNoStore(fail('NIDHI_BANK_LINE_MISMATCH', 400));
+      }
+      if (settlementLine && settlementLine.credit.toFixed(2) !== app.totalAmount.toFixed(2)) {
+        return withNoStore(fail('NIDHI_BANK_AMOUNT_MISMATCH', 400));
+      }
+      const wf = await resolveApplicationShareWorkflow(scope, app, 'shareSubscription', input.workflowRequestId);
+      const resolvedWfId = wf?.id ?? input.workflowRequestId;
       const decisionId = await resolveDecisionIdForOperation(actor, {
         decisionId: input.decisionId,
-        workflowRequestId: input.workflowRequestId,
+        workflowRequestId: resolvedWfId,
         operationKind: 'shareSubscription',
+        subjectRef: app.memberProfileId.toLowerCase(),
         expectedTarget: { applicationId: input.applicationId },
       });
       const event = await postNidhiShareSubscription(
@@ -646,15 +944,30 @@ export async function POST(request: Request) {
         input.settlementLineId,
       );
       await markWorkflowExecuted(actor, {
-        requestId: input.workflowRequestId,
+        requestId: resolvedWfId,
         policyDecisionId: decisionId,
         operationKind: 'shareSubscription',
-        subjectRef: input.applicationId,
+        subjectRef: app.memberProfileId.toLowerCase(),
+        expectedTarget: { applicationId: input.applicationId },
         financialEventId: event.id,
+      });
+      await reconcileDuplicateShareWorkflows(actor, {
+        applicationId: app.id,
+        operationKind: 'shareSubscription',
+        canonicalWorkflowId: resolvedWfId,
+        reason: 'Superseded duplicate share subscription workflow after receipt posting.',
       });
       return withNoStore(ok({ eventId: event.id }));
     }
     if (input.command === 'allotShares') {
+      const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+      const app = await prisma.nidhiShareApplication.findFirst({
+        where: { id: input.applicationId, ...scope },
+        select: { id: true, memberProfileId: true },
+      });
+      if (!app) return withNoStore(fail('NIDHI_SHARE_APPLICATION_NOT_FOUND', 404));
+      const wf = await resolveApplicationShareWorkflow(scope, app, 'shareAllotment', input.workflowRequestId);
+      const resolvedWfId = wf?.id ?? input.workflowRequestId;
       const resolutionHash = await resolveServerEvidenceHash(actor, {
         evidenceHash: input.resolutionHash,
         evidenceArtifactId: input.evidenceArtifactId,
@@ -662,8 +975,9 @@ export async function POST(request: Request) {
       });
       const decisionId = await resolveDecisionIdForOperation(actor, {
         decisionId: input.decisionId,
-        workflowRequestId: input.workflowRequestId,
+        workflowRequestId: resolvedWfId,
         operationKind: 'shareAllotment',
+        subjectRef: app.memberProfileId.toLowerCase(),
         expectedTarget: { applicationId: input.applicationId },
       });
       const allotment = await allotNidhiShares(
@@ -675,10 +989,18 @@ export async function POST(request: Request) {
         decisionId,
       );
       await markWorkflowExecuted(actor, {
-        requestId: input.workflowRequestId,
+        requestId: resolvedWfId,
         policyDecisionId: decisionId,
         operationKind: 'shareAllotment',
-        subjectRef: input.applicationId,
+        subjectRef: app.memberProfileId.toLowerCase(),
+        expectedTarget: { applicationId: input.applicationId },
+        financialEventId: allotment.eventId,
+      });
+      await reconcileDuplicateShareWorkflows(actor, {
+        applicationId: app.id,
+        operationKind: 'shareAllotment',
+        canonicalWorkflowId: resolvedWfId,
+        reason: 'Superseded duplicate share allotment workflow after allotment posting.',
       });
       return withNoStore(ok({
         id: allotment.id,
@@ -766,6 +1088,15 @@ export async function POST(request: Request) {
     return withNoStore(ok({ id: batch.id, batchKey: batch.batchKey, status: batch.status }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_SHARE_COMMAND_FAILED';
-    return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
+    const status =
+      code === 'NIDHI_SHARE_CERTIFICATE_ALREADY_ACTIVE' ||
+      code === 'NIDHI_SHARE_CERTIFICATE_REQUEST_CONFLICT'
+        ? 409
+        : code === 'NIDHI_MAKER_AUTHORITY_REQUIRED' || code === 'NIDHI_CHECKER_AUTHORITY_REQUIRED'
+          ? 403
+          : code.startsWith('NIDHI_')
+            ? 400
+            : 500;
+    return withNoStore(fail(code, status));
   }
 }

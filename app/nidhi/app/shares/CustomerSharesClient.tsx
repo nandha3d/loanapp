@@ -13,12 +13,12 @@ import {
   InlineNotice,
   MetricStrip,
   PageHeader,
-  ReceiptTemplate,
   SectionTabs,
   StatusBadge,
   type DataColumn,
   type MetricItem,
 } from '@/components/nidhi/ui';
+import ShareCertificateTemplate, { type ShareCertificateViewModel } from '@/components/nidhi/ShareCertificateTemplate';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_SHARES_API_PATH } from '@/lib/nidhi/edition';
 
@@ -107,8 +107,12 @@ type SharesData = {
     pendingSubscriptionsAmount: string;
     paymentsReceivedCount: number;
     paymentsReceivedAmount: string;
+    historicalReceiptsCount?: number;
+    historicalReceiptsAmount?: string;
     pendingAllotmentsCount: number;
     pendingAllotmentsAmount: string;
+    activeCertificatesCount?: number;
+    reconciledWithRegister?: boolean;
   };
   approvedMembers: {
     id: string;
@@ -130,6 +134,11 @@ type SharesData = {
     serialNumber: string;
     range: string;
     shareCount: number;
+    templateVersion?: string;
+    verificationRef?: string;
+    companyName?: string;
+    companyCin?: string | null;
+    companyAddress?: string | null;
     status: string;
     issuedAt: string;
   }[];
@@ -178,20 +187,7 @@ type SharesData = {
   };
 };
 
-type CertificatePreview = {
-  id: string;
-  serialNumber: string;
-  distinctiveFrom: number;
-  distinctiveTo: number;
-  shareCount: number;
-  templateVersion: string;
-  artifactHash: string;
-  status: string;
-  issuedAt: string;
-  memberNumber: string;
-  memberName: string;
-  customerCode: string;
-};
+type CertificatePreview = ShareCertificateViewModel;
 
 type SharesTab = 'applications' | 'holdings' | 'transfers' | 'dividends' | 'governance' | 'terms';
 
@@ -204,6 +200,7 @@ export default function CustomerSharesClient({
   data,
   initialMember,
   initialShares,
+  initialAppId,
 }: {
   copy: typeof en.nidhi;
   language: string;
@@ -212,6 +209,7 @@ export default function CustomerSharesClient({
   reviewerRole: 'maker' | 'checker' | null;
   initialMember?: string;
   initialShares?: number;
+  initialAppId?: string;
   data: SharesData;
 }) {
   const router = useRouter();
@@ -228,8 +226,10 @@ export default function CustomerSharesClient({
   const [compareLeftId, setCompareLeftId] = useState(historyList[1]?.id ?? historyList[0]?.id ?? '');
   const [compareRightId, setCompareRightId] = useState(historyList[0]?.id ?? '');
   const latestRevision = historyList[0] ?? data.shareTerms;
-  const [selectedAppId, setSelectedAppId] = useState(data.applications[0]?.id ?? '');
-  const [decisionDate, setDecisionDate] = useState(businessDate);
+  const [userSelectedAppId, setUserSelectedAppId] = useState<string | null>(null);
+  const selectedAppId = userSelectedAppId ?? initialAppId ?? data.applications[0]?.id ?? '';
+  const setSelectedAppId = (id: string) => setUserSelectedAppId(id);
+  const decisionDate = businessDate;
   const transferKey = useWorkflowRequestKey();
   const wizardSubmitKey = useWorkflowRequestKey();
   const [transferFromId, setTransferFromId] = useState(data.approvedMembers[0]?.id ?? '');
@@ -263,7 +263,6 @@ export default function CustomerSharesClient({
   const wizardAmount = wizardShareCount && Number(wizardShareCount) > 0
     ? (Number(wizardShareCount) * nominalValNum).toFixed(2)
     : '0.00';
-  const pendingAppOperationKind = selectedApp?.funded ? 'shareAllotment' : 'shareSubscription';
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -292,12 +291,15 @@ export default function CustomerSharesClient({
           ? copy.memberOnboarding.shareTermsConflictError
           : errCode === 'NIDHI_SHARE_PAYMENT_REQUIRED'
             ? copy.memberOnboarding.paymentMissingWarning
-            : errCode === 'NIDHI_BANK_AMOUNT_MISMATCH'
+            : errCode === 'NIDHI_BANK_AMOUNT_MISMATCH' || errCode === 'NIDHI_BANK_LINE_MISMATCH'
               ? copy.memberOnboarding.paymentMismatchWarning
               : errCode.startsWith('NIDHI_STATUTORY_BOUND_EXCEEDED')
                 ? copy.memberOnboarding.statutoryViolationError + ' ' + errCode.replace('NIDHI_STATUTORY_BOUND_EXCEEDED:', '')
                 : errCode || copy.readError;
         throw new Error(msg);
+      }
+      if (payload.command === 'requestShares' && json?.data?.id) {
+        setSelectedAppId(String(json.data.id));
       }
       setNotice({ error: false, message: copy.dividendSaved });
       onSuccess?.();
@@ -309,7 +311,7 @@ export default function CustomerSharesClient({
     }
   }
 
-  async function openCertificatePreview(certificateId: string) {
+  async function openCertificatePreview(certificateId: string, autoPrint = false) {
     setBusy(true);
     setNotice(undefined);
     try {
@@ -331,6 +333,9 @@ export default function CustomerSharesClient({
         throw new Error(msg);
       }
       setCertPreview(json.data as CertificatePreview);
+      if (autoPrint && typeof window !== 'undefined') {
+        window.setTimeout(() => window.print(), 250);
+      }
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.readError });
     } finally {
@@ -352,18 +357,31 @@ export default function CustomerSharesClient({
   }
 
   const summary = data.metricsSummary;
+  const inr = (val: string | number) =>
+    new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(val || 0));
   const metrics: MetricItem[] = summary
     ? [
         { id: 'allotted-shares', label: copy.memberOnboarding.allottedSharesMetric, value: numbers.format(summary.allottedShares), icon: 'pie_chart' },
-        { id: 'paid-up-capital', label: copy.memberOnboarding.paidUpCapitalMetric, value: summary.paidUpCapital, icon: 'account_balance_wallet' },
-        { id: 'pending-subscriptions', label: copy.memberOnboarding.pendingSubscriptionsMetric, value: `${numbers.format(summary.pendingSubscriptionsCount)} (${summary.pendingSubscriptionsAmount})`, icon: 'pending_actions' },
-        { id: 'payments-received', label: copy.memberOnboarding.paymentsReceivedMetric, value: `${numbers.format(summary.paymentsReceivedCount)} (${summary.paymentsReceivedAmount})`, icon: 'payments' },
-        { id: 'pending-allotments', label: copy.memberOnboarding.pendingAllotmentsMetric, value: `${numbers.format(summary.pendingAllotmentsCount)} (${summary.pendingAllotmentsAmount})`, icon: 'workspace_premium' },
+        { id: 'paid-up-capital', label: copy.memberOnboarding.paidUpCapitalMetric, value: inr(summary.paidUpCapital), icon: 'account_balance_wallet' },
+        { id: 'pending-subscriptions', label: copy.memberOnboarding.pendingSubscriptionsMetric, value: `${numbers.format(summary.pendingSubscriptionsCount)} (${inr(summary.pendingSubscriptionsAmount)})`, icon: 'pending_actions' },
+        {
+          id: 'payments-received',
+          label: `${copy.memberOnboarding.paymentsReceivedMetric} (${copy.shareCertificate.awaitingAllotmentNote})`,
+          value: `${numbers.format(summary.paymentsReceivedCount)} (${inr(summary.paymentsReceivedAmount)})`,
+          icon: 'payments',
+        },
+        { id: 'pending-allotments', label: copy.memberOnboarding.pendingAllotmentsMetric, value: `${numbers.format(summary.pendingAllotmentsCount)} (${inr(summary.pendingAllotmentsAmount)})`, icon: 'verified' },
+        {
+          id: 'active-certificates',
+          label: copy.shareCertificate.activeCertificatesMetric,
+          value: numbers.format(summary.activeCertificatesCount ?? data.certificates.filter((c) => c.status === 'ACTIVE').length),
+          icon: 'workspace_premium',
+        },
       ]
     : [
-        { id: 'share-capital', label: copy.shares, value: '0.00', icon: 'pie_chart' },
+        { id: 'share-capital', label: copy.shares, value: inr(0), icon: 'pie_chart' },
         { id: 'pending-apps', label: copy.customerShareApplicationsTitle, value: '0', icon: 'pending_actions' },
-        { id: 'certificates', label: copy.customerCertificateLabel, value: numbers.format(data.certificates.length), icon: 'workspace_premium' },
+        { id: 'certificates', label: copy.shareCertificate.activeCertificatesMetric, value: numbers.format(data.certificates.length), icon: 'workspace_premium' },
         { id: 'dividends', label: copy.dividendPayments, value: numbers.format(data.dividends.length), icon: 'payments' },
       ];
 
@@ -413,11 +431,12 @@ export default function CustomerSharesClient({
                       applicationId: app.id,
                       businessDate: String(fd.get('businessDate') ?? businessDate),
                       settlementLineId: String(fd.get('settlementLineId') ?? ''),
+                      workflowRequestId: app.subscriptionWorkflow?.id,
                     });
                   }}
                 >
                   <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-                  <select name="settlementLineId" className="form-control" required defaultValue="">
+                  <select name="settlementLineId" className="form-control" required defaultValue={app.matchedBankLine?.id ?? ''}>
                     <option value="" disabled>{copy.customerBankLineLabel}</option>
                     {creditBankLines.map((l) => (
                       <option key={l.id} value={l.id}>{l.reference || l.id.slice(0, 10)} ({l.amount})</option>
@@ -440,6 +459,7 @@ export default function CustomerSharesClient({
                       command: 'allotShares',
                       applicationId: app.id,
                       businessDate: String(fd.get('businessDate') ?? businessDate),
+                      workflowRequestId: app.allotmentWorkflow?.id,
                     });
                   }}
                 >
@@ -448,6 +468,34 @@ export default function CustomerSharesClient({
                     {copy.customerAllotSharesBtn}
                   </button>
                 </form>
+              );
+            }
+            if (app.certificate) {
+              return (
+                <div className="workspace-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={busy || !ready}
+                    onClick={() => void openCertificatePreview(app.certificate!.id, false)}
+                  >
+                    {copy.shareCertificate.viewCertificateBtn}
+                  </button>
+                  <a
+                    className="btn btn-secondary btn-sm"
+                    href={`${NIDHI_CUSTOMER_SHARES_API_PATH}?certificateId=${encodeURIComponent(app.certificate.id)}&download=1`}
+                  >
+                    {copy.memberOnboarding.download}
+                  </a>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={busy || !ready}
+                    onClick={() => void openCertificatePreview(app.certificate!.id, true)}
+                  >
+                    {copy.uiPrint}
+                  </button>
+                </div>
               );
             }
             return (
@@ -483,9 +531,20 @@ export default function CustomerSharesClient({
       key: 'actions',
       label: copy.customerActionsLabel,
       render: (c) => (
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready} onClick={() => void openCertificatePreview(c.id)}>
-          {copy.customerViewDetailBtn}
-        </button>
+        <div className="workspace-row-actions">
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready} onClick={() => void openCertificatePreview(c.id, false)}>
+            {copy.shareCertificate.viewCertificateBtn}
+          </button>
+          <a
+            className="btn btn-secondary btn-sm"
+            href={`${NIDHI_CUSTOMER_SHARES_API_PATH}?certificateId=${encodeURIComponent(c.id)}&download=1`}
+          >
+            {copy.memberOnboarding.download}
+          </a>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready} onClick={() => void openCertificatePreview(c.id, true)}>
+            {copy.uiPrint}
+          </button>
+        </div>
       ),
     },
   ];
@@ -548,6 +607,7 @@ export default function CustomerSharesClient({
             busy={busy}
             ready={ready}
             sendShareCommand={sendShareCommand}
+            onViewCertificate={(id, autoPrint) => void openCertificatePreview(id, Boolean(autoPrint))}
           />
           <section aria-labelledby="customer-share-applications-title">
             <h2 id="customer-share-applications-title" className="sr-only">{copy.customerShareApplicationsTitle}</h2>
@@ -570,61 +630,6 @@ export default function CustomerSharesClient({
               }
             />
           </section>
-          {reviewerRole === 'maker' && data.applications.some((a) => !a.allotment) && (
-            <section className="card workspace-panel" aria-labelledby="customer-share-app-submit-title">
-              <div className="card-header">
-                <h3 id="customer-share-app-submit-title">{copy.wp28SubmitForReviewBtn}</h3>
-              </div>
-              <div className="workspace-form-grid">
-                <label className="workspace-field">
-                  <span>{copy.customerShareApplicationsTitle}</span>
-                  <select
-                    name="selectedAppId"
-                    className="form-control"
-                    value={selectedApp?.id ?? ''}
-                    onChange={(e) => setSelectedAppId(e.target.value)}
-                  >
-                    {data.applications.filter((a) => !a.allotment).map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.memberNumber} · {a.memberName} ({a.shareCount} / {a.totalAmount})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.opsValueDate}</span>
-                  <input
-                    name="shareDecisionDate"
-                    type="date"
-                    className="form-control"
-                    value={decisionDate}
-                    onChange={(e) => setDecisionDate(e.target.value)}
-                  />
-                </label>
-              </div>
-              {selectedApp && (
-                <div className="workspace-subtable">
-                  {!selectedApp.funded && <p>{copy.referenceLabel} · <code>{selectedApp.fundingReference}</code></p>}
-                  <EmbeddedComplianceSubmitter
-                    copy={copy}
-                    language={language}
-                    activeBranchId={activeBranchId}
-                    reviewerRole={reviewerRole}
-                    targetKind={pendingAppOperationKind}
-                    businessRef={selectedApp.memberNumber}
-                    memberName={selectedApp.memberName}
-                    amount={selectedApp.totalAmount}
-                    target={{
-                      applicationId: selectedApp.id,
-                      businessDate: decisionDate,
-                    }}
-                    title={selectedApp.funded ? copy.customerAllotSharesBtn : copy.customerPostSubscriptionBtn}
-                    onRecorded={() => router.refresh()}
-                  />
-                </div>
-              )}
-            </section>
-          )}
         </div>
       )}
 
@@ -1412,19 +1417,12 @@ export default function CustomerSharesClient({
         closeLabel={copy.uiClose}
       >
         {certPreview && (
-          <ReceiptTemplate
+          <ShareCertificateTemplate
+            certificate={certPreview}
             copy={copy}
-            companyName={copy.customerNavShares}
             branchName={activeBranchId}
-            documentType={copy.customerCertificateLabel}
-            reference={certPreview.serialNumber}
-            effectiveDate={certPreview.issuedAt}
-            status={certPreview.status}
-            summaryItems={[
-              { label: copy.memberNumber, value: `${certPreview.memberNumber} · ${certPreview.memberName}` },
-              { label: copy.customerShareCountLabel, value: `${certPreview.shareCount} (${certPreview.distinctiveFrom}–${certPreview.distinctiveTo})` },
-              { label: copy.fileChecksum, value: <code>{certPreview.artifactHash}</code> },
-            ]}
+            language={language}
+            downloadHref={`${NIDHI_CUSTOMER_SHARES_API_PATH}?certificateId=${encodeURIComponent(certPreview.id)}&download=1`}
           />
         )}
       </Drawer>

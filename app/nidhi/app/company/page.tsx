@@ -36,7 +36,6 @@ export default async function NidhiCustomerCompanyPage({
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavCompany} activePath={NIDHI_CUSTOMER_COMPANY_PATH}>
       <header className="workspace-dashboard-heading">
-        <span className="badge badge-pending">{label.customerDemo}</span>
         <h1>{label.customerNavCompany}</h1>
         <p>{label.activationDesc}</p>
       </header>

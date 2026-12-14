@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
@@ -20,12 +21,21 @@ import { DepositDecimal } from './terms';
 type Actor = NidhiPolicyActor;
 const FD_CERT_GROUP = 'nidhi_fd_certificates';
 
-export type StoredFdCertificate = ReturnType<typeof buildFdCertificatePayload>;
+export type StoredFdCertificate = ReturnType<typeof buildFdCertificatePayload> & {
+  kind?: 'FD_CERTIFICATE' | 'RD_PASSBOOK';
+  renderedBytesChecksum?: string;
+  status?: 'ACTIVE' | 'SUPERSEDED' | 'CANCELLED';
+  issuedAt?: string;
+  payoutFrequency?: string;
+  nomineeRevision?: string;
+  sandboxWatermark?: string;
+};
 
 const fdCertActionSchema = z.object({
   accountId: nidhiReference,
   mode: z.enum(['ISSUE', 'REPRINT', 'AMEND']).default('ISSUE'),
   amendmentReason: z.string().trim().min(3).max(255).optional(),
+  strictDuplicateCheck: z.boolean().optional(),
 }).strict();
 
 export function issueOrReprintFdCertificate(
@@ -36,7 +46,7 @@ export function issueOrReprintFdCertificate(
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, parsed.mode === 'AMEND' ? 'check' : 'make');
     const account = await scopedDepositAccount(tx, actor, parsed.accountId);
-    if (account.kind !== 'FD' || !['active', 'matured', 'closing'].includes(account.status)) {
+    if (!['FD', 'RD'].includes(account.kind) || !['active', 'matured', 'closing', 'closed'].includes(account.status)) {
       throw new Error('NIDHI_FD_CERTIFICATE_ACCOUNT_STATE');
     }
     const member = await tx.nidhiMemberProfile.findFirstOrThrow({
@@ -49,15 +59,27 @@ export function issueOrReprintFdCertificate(
       include: { customer: { select: { name: true } } },
     });
 
+    const certKind = account.kind === 'RD' ? 'RD_PASSBOOK' : 'FD_CERTIFICATE';
+    const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+    const activeDbCert = await tx.nidhiDepositCertificate.findFirst({
+      where: { ...scope, accountId: account.id, status: 'ACTIVE' },
+      orderBy: { versionNo: 'desc' },
+    });
+
     const settingKey = `nidhi_fd_cert:${account.id}`;
     const existingRow = await tx.appSetting.findUnique({
       where: { tenantId_key: { tenantId: actor.tenantId, key: settingKey } },
     });
-    const existing = existingRow
-      ? (JSON.parse(existingRow.value) as StoredFdCertificate)
-      : null;
+    const existing = activeDbCert
+      ? (activeDbCert.snapshotJson as StoredFdCertificate)
+      : existingRow
+        ? (JSON.parse(existingRow.value) as StoredFdCertificate)
+        : null;
 
     if (parsed.mode === 'ISSUE' && existing) {
+      if (parsed.strictDuplicateCheck) {
+        throw new Error('NIDHI_DEPOSIT_CERTIFICATE_ALREADY_ISSUED');
+      }
       return existing;
     }
     if ((parsed.mode === 'REPRINT' || parsed.mode === 'AMEND') && !existing) {
@@ -73,11 +95,12 @@ export function issueOrReprintFdCertificate(
         ? Number(existing.serialNumber.split('-').pop() ?? '1') + 1
         : Number(existing.serialNumber.split('-').pop() ?? '1')
       : 1;
+    const prefix = account.kind === 'RD' ? 'RD' : 'FD';
     const serialNumber = existing && parsed.mode === 'REPRINT'
       ? existing.serialNumber
-      : `FD-${account.accountNumber.replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}-${String(nextSeq).padStart(2, '0')}`;
+      : `${prefix}-${account.accountNumber.replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}-${String(nextSeq).padStart(2, '0')}`;
 
-    const cert = buildFdCertificatePayload({
+    const baseCert = buildFdCertificatePayload({
       accountId: account.id,
       accountNumber: account.accountNumber,
       memberNumber: member.memberNumber,
@@ -93,6 +116,63 @@ export function issueOrReprintFdCertificate(
       reprintCount: parsed.mode === 'REPRINT' && existing ? existing.reprintCount + 1 : existing?.reprintCount ?? 0,
       amendedFromSerial: parsed.mode === 'AMEND' && existing ? existing.serialNumber : existing?.amendedFromSerial ?? null,
     });
+
+    const renderedDocumentText = [
+      `SANDBOX DEMO - NOT FOR FINANCIAL USE`,
+      `${certKind}|${serialNumber}|v${nextSeq}`,
+      `ACCOUNT:${account.accountNumber}|MEMBER:${member.memberNumber}|${member.customer.name}`,
+      `SCHEME:${account.productVersion.product.code}:${account.productVersion.versionCode}`,
+      `AMOUNT:${account.contractedAmount.toFixed(2)}|RATE:${account.annualRate.toFixed(2)}%|PAYOUT:${terms.payoutFrequency}`,
+      `OPENED:${baseCert.openedOn}|MATURITY:${baseCert.maturityDate}|METHOD:${terms.calculation}`,
+      `NOMINEE_REV:${account.nomineeRevision}|DISCLOSURES:${baseCert.disclosures}`,
+    ].join('\n');
+    const renderedBytesChecksum = createHash('sha256').update(Buffer.from(renderedDocumentText, 'utf8')).digest('hex');
+
+    const cert: StoredFdCertificate = {
+      ...baseCert,
+      kind: certKind,
+      renderedBytesChecksum,
+      status: 'ACTIVE',
+      issuedAt: new Date().toISOString(),
+      payoutFrequency: terms.payoutFrequency,
+      nomineeRevision: account.nomineeRevision,
+      sandboxWatermark: 'DEMO / NOT FOR FINANCIAL USE',
+    };
+
+    if (parsed.mode === 'REPRINT' && activeDbCert) {
+      await tx.nidhiDepositCertificate.update({
+        where: { id: activeDbCert.id },
+        data: {
+          reprintCount: cert.reprintCount,
+          snapshotJson: cert as Prisma.InputJsonValue,
+          renderedBytesChecksum,
+        },
+      });
+    } else {
+      if (parsed.mode === 'AMEND' && activeDbCert) {
+        await tx.nidhiDepositCertificate.update({
+          where: { id: activeDbCert.id },
+          data: { status: 'SUPERSEDED', supersededAt: new Date() },
+        });
+      }
+      await tx.nidhiDepositCertificate.create({
+        data: {
+          ...scope,
+          accountId: account.id,
+          kind: certKind,
+          serialNumber: cert.serialNumber,
+          versionNo: nextSeq,
+          status: 'ACTIVE',
+          snapshotJson: cert as Prisma.InputJsonValue,
+          renderedBytesChecksum,
+          reprintCount: cert.reprintCount,
+          amendmentReason: parsed.amendmentReason ?? null,
+          supersedesId: parsed.mode === 'AMEND' ? activeDbCert?.id ?? null : null,
+          issuedById: actor.userId,
+          authorizedById: parsed.mode === 'AMEND' ? actor.userId : account.checkerId,
+        },
+      });
+    }
 
     await tx.appSetting.upsert({
       where: { tenantId_key: { tenantId: actor.tenantId, key: settingKey } },
@@ -125,6 +205,7 @@ export function issueOrReprintFdCertificate(
           amendedFromSerial: cert.amendedFromSerial,
           reason: parsed.amendmentReason ?? null,
           artifactHash: cert.artifactHash,
+          renderedBytesChecksum,
         }),
       },
     });

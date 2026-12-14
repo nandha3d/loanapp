@@ -8,7 +8,7 @@ import { requireCleanEvidence } from './evidenceScan';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
 import { NIDHI_EVIDENCE_MAX_BYTES } from './regulatoryDocRules';
 
-export const NIDHI_EVIDENCE_CATEGORIES = ['KYC', 'COLLATERAL', 'DOCUMENT', 'GRIEVANCE'] as const;
+export const NIDHI_EVIDENCE_CATEGORIES = ['KYC', 'NOMINEE', 'COLLATERAL', 'DOCUMENT', 'GRIEVANCE'] as const;
 export type NidhiEvidenceCategory = (typeof NIDHI_EVIDENCE_CATEGORIES)[number];
 
 const formats = [

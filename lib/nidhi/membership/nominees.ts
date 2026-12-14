@@ -70,7 +70,8 @@ function storeNomineeRevision(
       return prior;
     }
     await tx.nidhiMemberNominee.createMany({ data: nominees.map(({ nomineeRef, relationship, guardianRef }, index) => ({
-      ...where, nomineeNumber: index + 1, nomineeRef, relationship, guardianRef, sharePct: shares[index],
+      ...where, nomineeNumber: index + 1, nomineeRef, nomineeName: nomineeRef, relationship, guardianRef, sharePct: shares[index],
+      status: 'SUBMITTED', isMinor: Boolean(guardianRef), declarationAccepted: true,
       makerId, effectiveFrom: date, evidenceHash,
     })) });
     if (proof) await storeNomineeProofInTx(tx, where, makerId, proof);
@@ -90,11 +91,39 @@ export function verifyNidhiNominees(actor: NidhiPolicyActor, memberProfileId: st
       'verifyNominees', nomineeRevisionIntent(actor, memberProfileId, nominees));
     if (nominees.some((nominee) => nominee.makerId !== makerId)) throw new Error('NIDHI_NOMINEE_MAKER');
     if (nominees.every((nominee) => nominee.checkerId === checkerId)) return nominees;
+    const head = nominees[0];
     if (await tx.nidhiMemberNominee.count({ where: {
       tenantId, appType, branchId, memberProfileId, revision: { not: revision }, verifiedAt: { not: null },
-      effectiveFrom: { gte: nominees[0].effectiveFrom },
+      scopeType: head.scopeType,
+      ...(head.scopeType === 'ACCOUNT' ? { depositAccountId: head.depositAccountId } : {}),
+      status: { not: 'SUPERSEDED' },
+      OR: [
+        { effectiveFrom: { gt: head.effectiveFrom } },
+        { effectiveFrom: head.effectiveFrom, revisionNumber: { gte: head.revisionNumber } },
+      ],
     } })) throw new Error('NIDHI_NOMINEE_EFFECTIVE_DATE_CONFLICT');
-    await tx.nidhiMemberNominee.updateMany({ where: { ...where, checkerId: null }, data: { checkerId, verifiedAt: new Date() } });
+    const now = new Date();
+    await tx.nidhiMemberNominee.updateMany({
+      where: {
+        tenantId,
+        appType,
+        branchId,
+        memberProfileId,
+        revision: { not: revision },
+        scopeType: head.scopeType,
+        ...(head.scopeType === 'ACCOUNT' ? { depositAccountId: head.depositAccountId } : {}),
+        status: 'VERIFIED',
+        OR: [
+          { effectiveFrom: { lt: head.effectiveFrom } },
+          { effectiveFrom: head.effectiveFrom, revisionNumber: { lt: head.revisionNumber } },
+        ],
+      },
+      data: { status: 'SUPERSEDED', supersededAt: now, supersededByRevision: revision },
+    });
+    await tx.nidhiMemberNominee.updateMany({
+      where: { ...where, checkerId: null },
+      data: { checkerId, verifiedAt: now, status: 'VERIFIED', reviewedById: checkerId, reviewedAt: now },
+    });
     return tx.nidhiMemberNominee.findMany({ where, orderBy: { nomineeNumber: 'asc' } });
   });
 }

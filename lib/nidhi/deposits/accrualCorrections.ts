@@ -16,7 +16,7 @@ import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiMoney, nidhiReference }
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { contractedDepositQuote, scopedDepositAccount } from './accounts';
 import { effectiveAccrualsByCutoff } from './accrual';
-import { actualDepositInterest, depositCalendarDay } from './calculation';
+import { actualDepositInterest, compoundQuarterlyDepositInterest, depositCalendarDay } from './calculation';
 import { planRecurringReceipt, postNidhiRecurringReceiptInTx } from './recurring';
 import { DepositDecimal } from './terms';
 
@@ -161,12 +161,21 @@ async function computeCorrectionPlan(tx: Tx, actor: Actor, input: ParsedInput) {
     const expectedCumulative = terms.calculation === 'SIMPLE_EQUAL_MONTHS'
       ? quote.payouts.filter((row) => row.date <= payoutThrough)
           .reduce((sum, row) => sum.plus(row.grossInterest), new DepositDecimal(0))
-      : actualDepositInterest(
-          simulated.filter((s) => s.valueDate < c.through),
-          c.through,
-          quote.annualRate,
-          terms.rounding,
-        );
+      : terms.calculation === 'COMPOUND_QUARTERLY_ACTUAL_365'
+        ? compoundQuarterlyDepositInterest(
+            account.openedOn.toISOString().slice(0, 10),
+            c.through,
+            simulated.filter((s) => s.valueDate < c.through).reduce((sum, s) => sum.plus(s.amount), new DepositDecimal(0)).toFixed(2),
+            quote.annualRate,
+            terms.rounding,
+            terms.monthEnd === 'PRESERVE_END',
+          )
+        : actualDepositInterest(
+            simulated.filter((s) => s.valueDate < c.through),
+            c.through,
+            quote.annualRate,
+            terms.rounding,
+          );
 
     const recomputedInterval = expectedCumulative.minus(recomputedCumulative);
     recomputedCumulative = expectedCumulative;

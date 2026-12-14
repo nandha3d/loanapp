@@ -32,12 +32,23 @@ export const onboardingContact = z.object({
   correspondence: text(255),
 }).strict();
 
+export const nomineeIdentityType = z.enum(['PAN', 'AADHAAR_LAST4', 'PASSPORT', 'DRIVING_LICENSE', 'VOTER_ID']);
+
 export const onboardingNominee = z.object({
   name: text(120).pipe(z.string().min(2)),
   relation: nidhiReference,
   birthDate: z.iso.date(),
   guardian: text(120).optional(),
   sharePct: z.string().regex(/^\d{1,3}(?:\.\d{1,2})?$/),
+  phone: text(20).optional(),
+  email: z.union([z.literal(''), z.email().max(191)]).optional(),
+  address: text(255).optional(),
+  identityType: nomineeIdentityType.optional(),
+  identityRef: text(40).optional(),
+  guardianRelation: text(64).optional(),
+  guardianPhone: text(20).optional(),
+  guardianIdentityType: nomineeIdentityType.optional(),
+  guardianIdentityRef: text(40).optional(),
 }).strict();
 
 export const onboardingMembership = z.object({
@@ -138,6 +149,11 @@ export const onboardingCommand = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('activateMembership'), ...commandVersion,
     remarks: text(300).pipe(z.string().min(8)),
+  }).strict(),
+  z.object({
+    command: z.literal('reviewOnboardingNominees'), ...commandVersion,
+    outcome: z.enum(['verify', 'return', 'reject']),
+    remarks: text(500).pipe(z.string().min(8)),
   }).strict(),
 ]);
 

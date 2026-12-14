@@ -232,8 +232,22 @@ export default function CustomerCompanyClient({
       )}
 
       {activeTab === 'readiness' && (
-        <section aria-labelledby="customer-readiness-title">
+        <section aria-labelledby="customer-readiness-title" className="workspace-stack">
           <h2 id="customer-readiness-title" className="sr-only">{copy.readinessChecksTitle}</h2>
+          <div className="workspace-row-actions">
+            <a
+              className="btn btn-secondary btn-sm"
+              href={`/nidhi/app/deposits?branch=${encodeURIComponent(activeBranchId)}&tab=schemes&sub=readiness`}
+            >
+              {copy.customerNavDeposits}
+            </a>
+            <a
+              className="btn btn-secondary btn-sm"
+              href={`/nidhi/app/lending?branch=${encodeURIComponent(activeBranchId)}`}
+            >
+              {copy.customerNavLending}
+            </a>
+          </div>
           <DataTable
             copy={copy}
             rows={allChecks}

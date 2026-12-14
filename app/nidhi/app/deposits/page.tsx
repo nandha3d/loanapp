@@ -10,7 +10,18 @@ import CustomerDepositsClient from './CustomerDepositsClient';
 export default async function NidhiCustomerDepositsPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences & { member?: string; kind?: string }>;
+  searchParams: Promise<
+    CustomerPreferences & {
+      member?: string;
+      kind?: string;
+      tab?: string;
+      sub?: string;
+      accountId?: string;
+      versionId?: string;
+      revisionId?: string;
+      workflowRequestId?: string;
+    }
+  >;
 }) {
   const params = await searchParams;
   const ctx = await loadCustomerWorkspaceContext(params);
@@ -27,20 +38,23 @@ export default async function NidhiCustomerDepositsPage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavDeposits} activePath={NIDHI_CUSTOMER_DEPOSITS_PATH}>
-      <header className="workspace-dashboard-heading">
-        <span className="badge badge-pending">{label.customerDemo}</span>
-        <h1>{label.customerNavDeposits}</h1>
-        <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
-      </header>
       <CustomerDepositsClient
         copy={label}
         language={language}
         activeBranchId={workspace.activeBranch.id}
+        activeBranchName={workspace.activeBranch.name}
+        companyName={workspace.companyName}
         businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
         initialMember={selected}
         initialKind={params.kind === 'FD' || params.kind === 'RD' || params.kind === 'SAVINGS' ? params.kind : undefined}
+        initialTab={params.tab}
+        initialSub={params.sub}
+        initialAccountId={params.accountId}
+        initialVersionId={params.versionId}
+        initialRevisionId={params.revisionId}
+        initialWorkflowRequestId={params.workflowRequestId}
       />
     </CustomerWorkspaceFrame>
   );

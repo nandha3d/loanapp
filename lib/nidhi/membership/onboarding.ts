@@ -11,6 +11,7 @@ import { evaluateStatutoryComplianceInTx, persistEvaluationSnapshotInTx } from '
 import { canonicalJsonHash, reviewWorkflowRequest, submitWorkflowRequest } from '../workflowOrchestrator';
 import { findMemberDuplicateCandidates, type DuplicateMatchCandidate } from './duplicateMatch';
 import { proposeNidhiNomineesWithProof } from './nominees';
+import { ensureOnboardingNomineeWorkflow, reviewNomineeRevision, syncOnboardingNomineesInTx } from './nomineeWorkspace';
 import { approveNidhiMembershipInTx, nidhiMemberShareCount, submitNidhiMembership } from './members';
 import { requestNidhiShares, shareSubscriptionReference } from './shares';
 import {
@@ -546,6 +547,9 @@ async function prepareMembership(actor: Actor, caseId: string) {
     });
     if (saved.count) await event(tx, actor, caseId, revision.id, 'MEMBERSHIP_SUBMITTED', { detail: { memberId: member.id, workflowId } });
   });
+  if (data.membership?.nominees?.length) {
+    await ensureOnboardingNomineeWorkflow(maker, member.id).catch(() => null);
+  }
 }
 
 async function reviewMembership(actor: Actor, input: Extract<Action, { command: 'reviewMembership' }>) {
@@ -580,7 +584,7 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
     if (workflow.revision !== input.workflowRevision) throw conflict();
     await reviewWorkflowRequest(actor, { requestId: input.workflowId, expectedRevision: input.workflowRevision, action, notes: input.remarks }, application.id);
   }
-  return runNidhiLedgerTransaction(async (tx) => {
+  const outcome = await runNidhiLedgerTransaction(async (tx) => {
     await requireAccess(tx, actor, 'check');
     const current = await load(tx, actor, input.caseId);
     const row = current.application;
@@ -588,7 +592,7 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
     const previous = await tx.nidhiOnboardingEvent.findFirst({
       where: { application: scope(actor), caseId: row.id, commandKey: input.key },
     });
-    if (previous?.actorId === actor.userId && previous.commandHash === hash) return { caseId: row.id, stage: row.stage };
+    if (previous?.actorId === actor.userId && previous.commandHash === hash) return { caseId: row.id, stage: row.stage, memberId: row.memberId };
     if (row.version !== input.version || !row.memberId || !task || task.id !== input.workflowId ||
         task.stage !== expectedStage || task.checkerId !== actor.userId || task.revision !== workflow.revision + Number(!alreadyReviewed)) throw conflict();
 
@@ -641,6 +645,7 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
         });
         stage = 'ADMITTED';
         eventAction = 'MEMBERSHIP_ADMITTED';
+        await syncOnboardingNomineesInTx(tx, actor, row.memberId);
       }
     }
     if (stage === 'REJECTED') {
@@ -668,6 +673,10 @@ async function reviewMembership(actor: Actor, input: Extract<Action, { command: 
       memberStatus: refreshedMember?.membershipStatus ?? null,
     };
   });
+  if (outcome.stage === 'ADMITTED' && outcome.memberId) {
+    await ensureOnboardingNomineeWorkflow(actor, outcome.memberId).catch(() => null);
+  }
+  return outcome;
 }
 
 async function createAdmissionShareRequest(actor: Actor, input: Extract<Action, { command: 'createAdmissionShareRequest' }>) {
@@ -782,6 +791,7 @@ async function activateMembership(actor: Actor, input: Extract<Action, { command
       payloadHash: executed.payloadHash, stage: 'EXECUTE', subjectRef: member.id,
       makerId: row.makerId, checkerId: actor.userId,
     });
+    await syncOnboardingNomineesInTx(tx, actor, row.memberId);
     await tx.nidhiOnboardingCase.update({
       where: { ...scope(actor), id: row.id, version: input.version },
       data: { stage: 'ADMITTED', version: { increment: 1 }, activeCustomerId: null },
@@ -789,8 +799,16 @@ async function activateMembership(actor: Actor, input: Extract<Action, { command
     await event(tx, actor, row.id, revision.id, 'MEMBERSHIP_ADMITTED', {
       key: input.key, hash, detail: { remarks: input.remarks, memberId: row.memberId, workflowId: task.id, heldShares },
     });
-    return { caseId: row.id, stage: 'ADMITTED' };
+    return { caseId: row.id, stage: 'ADMITTED' as const, memberId: row.memberId };
   });
+}
+
+async function activateMembershipWithNomineeSync(actor: Actor, input: Extract<Action, { command: 'activateMembership' }>) {
+  const result = await activateMembership(actor, input);
+  if ('memberId' in result && result.memberId) {
+    await ensureOnboardingNomineeWorkflow(actor, result.memberId).catch(() => null);
+  }
+  return { caseId: result.caseId, stage: result.stage };
 }
 
 async function prepareNominees(actor: Actor, input: Extract<Action, { command: 'prepareNominees' }>) {
@@ -804,29 +822,39 @@ async function prepareNominees(actor: Actor, input: Extract<Action, { command: '
     const policy = await loadOnboardingPolicy(tx, scope(actor));
     if (!nominees?.length || !doc || !revision.submittedAt || !policy?.nomineeAdultAge ||
         policy.id !== revision.policyId || policy.digest !== revision.policyDigest) throw new Error('NIDHI_ONBOARDING_POLICY_REQUIRED');
-    const artifact = await tx.nidhiEncryptedEvidence.findFirstOrThrow({
-      where: { ...scope(actor), subjectRef: application.id, id: doc.evidenceId },
+    const nomineeRevision = ('nominees-' + revision.id).slice(0, 64);
+    const existingRows = await tx.nidhiMemberNominee.count({
+      where: { ...scope(actor), memberProfileId: application.memberId, revision: nomineeRevision },
     });
-    return { application, memberId: application.memberId, revision, doc, nominees,
-      effectiveFrom: formatBusinessDate(revision.submittedAt), adultAge: policy.nomineeAdultAge,
-      bytes: documentBytes(scope(actor), application.id, doc, artifact), mimeType: artifact.mimeType };
+    const artifact = existingRows === 0 ? await tx.nidhiEncryptedEvidence.findFirstOrThrow({
+      where: { ...scope(actor), subjectRef: application.id, id: doc.evidenceId },
+    }) : null;
+    return {
+      application,
+      memberId: application.memberId,
+      revision,
+      doc,
+      nominees,
+      alreadySynced: existingRows > 0,
+      effectiveFrom: formatBusinessDate(revision.submittedAt),
+      adultAge: policy.nomineeAdultAge,
+      bytes: artifact ? documentBytes(scope(actor), application.id, doc, artifact) : null,
+      mimeType: artifact?.mimeType ?? 'application/pdf',
+    };
   });
-  const { application, memberId, revision, doc, nominees, effectiveFrom, adultAge, bytes, mimeType } = context;
-  const nomineeRevision = 'nominees-' + revision.id;
-  await proposeNidhiNomineesWithProof(actor, {
-    memberProfileId: memberId, revision: nomineeRevision, effectiveFrom,
-    nominees: nominees.map((nominee, index) => ({
-      nomineeRef: nomineeRevision + '-' + (index + 1), relationship: nominee.relation, sharePct: nominee.sharePct,
-      minor: calculateApplicantAgeOn(nominee.birthDate, effectiveFrom) < adultAge,
-      guardianRef: nominee.guardian ? nomineeRevision + '-guardian-' + (index + 1) : undefined,
-    })),
-  }, bytes, mimeType);
-  await submitWorkflowRequest(actor, {
-    target: { kind: 'verifyNominees', memberProfileId: memberId, revision: nomineeRevision },
-    businessRef: application.caseRef, subjectLabel: application.personName,
-    reason: 'Nomination proposal from submitted member application', evidenceArtifactIds: [doc.evidenceId],
-    idempotencyKey: nomineeRevision,
-  });
+  const { application, memberId, revision, nominees, alreadySynced, effectiveFrom, adultAge, bytes, mimeType } = context;
+  const nomineeRevision = ('nominees-' + revision.id).slice(0, 64);
+  if (!alreadySynced && bytes) {
+    await proposeNidhiNomineesWithProof(actor, {
+      memberProfileId: memberId, revision: nomineeRevision, effectiveFrom,
+      nominees: nominees.map((nominee, index) => ({
+        nomineeRef: nomineeRevision + '-' + (index + 1), relationship: nominee.relation, sharePct: nominee.sharePct,
+        minor: calculateApplicantAgeOn(nominee.birthDate, effectiveFrom) < adultAge,
+        guardianRef: nominee.guardian ? nomineeRevision + '-guardian-' + (index + 1) : undefined,
+      })),
+    }, bytes, mimeType);
+  }
+  await ensureOnboardingNomineeWorkflow(actor, memberId);
   await runNidhiLedgerTransaction(async (tx) => {
     await requireAccess(tx, actor, 'make');
     const prior = await tx.nidhiOnboardingEvent.findFirst({
@@ -839,12 +867,80 @@ async function prepareNominees(actor: Actor, input: Extract<Action, { command: '
   return { caseId: input.caseId };
 }
 
+async function reviewOnboardingNominees(actor: Actor, input: Extract<Action, { command: 'reviewOnboardingNominees' }>) {
+  const hash = canonicalJsonHash(input);
+  const prep = await runNidhiLedgerTransaction(async (tx) => {
+    await requireAccess(tx, actor, 'check');
+    const { application, revision } = await load(tx, actor, input.caseId);
+    if (actor.userId === application.makerId) throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    const replay = await tx.nidhiOnboardingEvent.findFirst({
+      where: { application: scope(actor), caseId: application.id, commandKey: input.key },
+    });
+    if (replay) {
+      if (replay.commandHash !== hash || replay.actorId !== actor.userId) throw conflict();
+      return { application, revision, replay: true as const, targetRevision: null as string | null };
+    }
+    if (!application.memberId || application.version !== input.version) throw conflict();
+    const expectedRevision = ('nominees-' + revision.id).slice(0, 64);
+    await syncOnboardingNomineesInTx(tx, actor, application.memberId);
+    const nomineeRow = await tx.nidhiMemberNominee.findFirst({
+      where: {
+        ...scope(actor),
+        memberProfileId: application.memberId,
+        OR: [{ revision: expectedRevision }, { onboardingCaseId: application.id }],
+        status: { in: ['SUBMITTED', 'IN_REVIEW'] },
+      },
+      orderBy: [{ revisionNumber: 'desc' }, { nomineeNumber: 'asc' }],
+      select: { revision: true },
+    });
+    if (!nomineeRow) throw new Error('NIDHI_NOMINEE_REVISION_REQUIRED');
+    return { application, revision, replay: false as const, targetRevision: nomineeRow.revision };
+  });
+  if (prep.replay) return { caseId: prep.application.id, outcome: input.outcome };
+
+  await ensureOnboardingNomineeWorkflow(actor, prep.application.memberId!).catch(() => null);
+  const reviewResult = await reviewNomineeRevision(actor, {
+    memberProfileId: prep.application.memberId!,
+    revision: prep.targetRevision!,
+    outcome: input.outcome,
+    remarks: input.remarks,
+  });
+
+  const actionName = input.outcome === 'verify'
+    ? 'NOMINEES_VERIFIED'
+    : input.outcome === 'return'
+      ? 'NOMINEES_RETURNED'
+      : 'NOMINEES_REJECTED';
+
+  await runNidhiLedgerTransaction(async (tx) => {
+    await requireAccess(tx, actor, 'check');
+    const prior = await tx.nidhiOnboardingEvent.findFirst({
+      where: { application: scope(actor), caseId: prep.application.id, commandKey: input.key },
+    });
+    if (!prior) {
+      await event(tx, actor, prep.application.id, prep.revision.id, actionName, {
+        key: input.key,
+        hash,
+        detail: {
+          memberId: prep.application.memberId,
+          nomineeRevision: prep.targetRevision,
+          outcome: input.outcome,
+          remarks: input.remarks,
+        },
+      });
+    }
+  });
+  return { caseId: prep.application.id, nomineeStatus: reviewResult.status };
+}
+
 export async function updateOnboarding(actor: Actor, input: OnboardingCommand) {
   if (input.command === 'start') return startOnboarding(actor, input);
   if (input.command === 'prepareNominees') return prepareNominees(actor, input);
+  if (input.command === 'reviewNominees' as never) return reviewOnboardingNominees(actor, input as never);
+  if (input.command === 'reviewOnboardingNominees') return reviewOnboardingNominees(actor, input);
   if (input.command === 'reviewMembership') return reviewMembership(actor, input);
   if (input.command === 'createAdmissionShareRequest') return createAdmissionShareRequest(actor, input);
-  if (input.command === 'activateMembership') return activateMembership(actor, input);
+  if (input.command === 'activateMembership') return activateMembershipWithNomineeSync(actor, input);
   if (input.command === 'prepareMembership') {
     await prepareMembership(actor, input.caseId);
     return { caseId: input.caseId };
@@ -1007,6 +1103,81 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
     netShareCount: existingQualifyingShares,
   });
 
+  if (member?.id && data.membership?.nominees?.length) {
+    await ensureOnboardingNomineeWorkflow(actor, member.id).catch(() => null);
+  }
+  const nomineeRows = member?.id
+    ? await prisma.nidhiMemberNominee.findMany({
+        where: {
+          ...scope(actor),
+          memberProfileId: member.id,
+          OR: [{ onboardingCaseId: application.id }, { revision: ('nominees-' + revision.id).slice(0, 64) }],
+        },
+        orderBy: [{ revisionNumber: 'desc' }, { nomineeNumber: 'asc' }],
+      })
+    : [];
+  const latestRevision = nomineeRows[0]?.revision ?? null;
+  const activeNomineeRows = latestRevision
+    ? nomineeRows.filter((r) => r.revision === latestRevision)
+    : [];
+  const nomineeEvidenceLinks = member?.id && latestRevision
+    ? await prisma.nidhiNomineeEvidenceLink.findMany({
+        where: { ...scope(actor), memberProfileId: member.id, revision: latestRevision, replacedAt: null },
+        orderBy: { createdAt: 'asc' },
+      })
+    : [];
+  const nomineeReviewerIds = [...new Set(activeNomineeRows.map((r) => r.reviewedById).filter((id): id is string => Boolean(id)))];
+  if (nomineeReviewerIds.length) {
+    const revUsers = await prisma.user.findMany({
+      where: { tenantId: actor.tenantId, appType: actor.appType, id: { in: nomineeReviewerIds } },
+      select: { id: true, name: true },
+    });
+    for (const u of revUsers) names.set(u.id, u.name);
+  }
+  const nomineeStatus = activeNomineeRows.length
+    ? (activeNomineeRows[0].verifiedAt ? 'VERIFIED' : activeNomineeRows[0].status)
+    : data.membership?.nominationDeclinedReason
+      ? 'DEFERRED'
+      : data.membership?.nominees?.length
+        ? 'PENDING_SYNC'
+        : 'NOT_APPLICABLE';
+  const nominationReview = {
+    memberId: member?.id ?? null,
+    revision: latestRevision,
+    nominationRef: activeNomineeRows[0]?.nominationRef ?? null,
+    status: nomineeStatus,
+    deferralReason: data.membership?.nominationDeclinedReason ?? null,
+    canReviewNominees:
+      access === 'checker' &&
+      application.makerId !== actor.userId &&
+      Boolean(member?.id) &&
+      ['SUBMITTED', 'IN_REVIEW'].includes(nomineeStatus),
+    reviewedByName: activeNomineeRows[0]?.reviewedById ? (names.get(activeNomineeRows[0].reviewedById) ?? null) : null,
+    reviewedAt: activeNomineeRows[0]?.reviewedAt?.toISOString() ?? null,
+    reviewNotes: activeNomineeRows[0]?.reviewNotes ?? activeNomineeRows[0]?.returnReason ?? null,
+    nominees: activeNomineeRows.map((r) => ({
+      id: r.id,
+      nomineeName: r.nomineeName || r.nomineeRef,
+      relationship: r.relationship,
+      dateOfBirth: r.dateOfBirth?.toISOString().slice(0, 10) ?? null,
+      isMinor: r.isMinor,
+      guardianName: r.guardianName ?? null,
+      guardianRelation: r.guardianRelation ?? null,
+      sharePct: r.sharePct.toFixed(2),
+      identityType: r.identityType ?? null,
+      maskedIdentityRef: mask(decryptField(r.identityRef)),
+      status: r.verifiedAt ? 'VERIFIED' : r.status,
+    })),
+    evidenceLinks: nomineeEvidenceLinks.map((l) => ({
+      id: l.id,
+      fileName: l.fileName,
+      evidencePurpose: l.evidencePurpose,
+      documentType: l.documentType,
+      uploadStatus: l.uploadStatus,
+      mimeType: l.mimeType,
+    })),
+  };
+
   return {
     id: application.id, reference: application.caseRef, stage: application.stage, kind: application.kind, version: application.version,
     customerRef: application.customer?.customerCode ?? null,
@@ -1019,8 +1190,9 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
     owner: names.get(application.makerId) ?? null,
     canReopen: access === 'maker' && application.makerId === actor.userId && application.stage === 'RETURNED',
     canPrepareNominees: access === 'maker' && application.makerId === actor.userId && application.stage === 'ADMITTED' &&
-      !!data.membership?.nominees?.length && !timeline.some((item) => item.action === 'NOMINEES_SUBMITTED'),
+      !!data.membership?.nominees?.length && activeNomineeRows.length === 0 && !timeline.some((item) => item.action === 'NOMINEES_SUBMITTED'),
     canPrepare: access === 'checker' && application.makerId !== actor.userId && application.stage === 'KYC_COMPLETE',
+    nominationReview,
     revision: { id: revision.id, number: revision.number, submittedAt: revision.submittedAt?.toISOString() ?? null },
     updatedAt: application.updatedAt.toISOString(),
     data: { ...data,

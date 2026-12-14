@@ -21,8 +21,10 @@ export const depositTerms = z.object({
   currency: z.literal('INR'),
   minimumMonths: depositMonths,
   maximumMonths: depositMonths,
+  allowedTenures: z.array(depositMonths).min(1).max(60).optional(),
   minimumAmount: amount,
   maximumAmount: amount,
+  amountIncrement: amount.optional(),
   rateBands: z.array(band).min(1).max(64),
   calculation: z.enum(['SIMPLE_ACTUAL_365', 'SIMPLE_EQUAL_MONTHS', 'COMPOUND_QUARTERLY_ACTUAL_365']),
   rounding: z.enum(['HALF_UP', 'HALF_EVEN']),
@@ -40,6 +42,10 @@ export const depositTerms = z.object({
   partialContributions: z.boolean(),
   earlyContributions: z.boolean(),
   lateContributions: z.boolean(),
+  graceDays: z.number().int().min(0).max(60).optional(),
+  lateFeeRatePct: depositRate.optional(),
+  maturityInstructionDefault: z.enum(['PAYOUT_TO_BANK', 'RENEW_PRINCIPAL', 'RENEW_PRINCIPAL_AND_INTEREST']).optional(),
+  autoRenewOptIn: z.boolean().optional(),
   settlementPolicy: z.object({
     taxTreatment: z.literal('SYNTHETIC_NO_WITHHOLDING'),
     evidenceHash: nidhiEvidenceHash,
@@ -53,8 +59,12 @@ export const depositTerms = z.object({
   closurePolicyRef: nidhiReference,
   taxPolicyRef: nidhiReference,
   disclosureVersionRef: nidhiReference,
+  certificateTemplateRef: nidhiReference.optional(),
+  openingFormTemplateRef: nidhiReference.optional(),
+  statementTemplateRef: nidhiReference.optional(),
 }).strict().transform((terms) => ({
   ...terms,
+  allowedTenures: terms.allowedTenures ? [...new Set(terms.allowedTenures)].sort((a, b) => a - b) : undefined,
   rateBands: terms.rateBands.sort((a, b) => a.minMonths - b.minMonths ||
     new DepositDecimal(a.minAmount).comparedTo(b.minAmount) || a.maxMonths - b.maxMonths),
   calendar: { ...terms.calendar, holidays: [...new Set(terms.calendar.holidays)].sort(),
@@ -71,20 +81,34 @@ export function validateDepositTerms(
   if (!minimum.gt(0) || maximum.lt(minimum) || terms.minimumMonths > terms.maximumMonths) {
     throw new Error('NIDHI_DEPOSIT_PRODUCT_RANGE');
   }
+  if (terms.amountIncrement !== undefined && !new DepositDecimal(terms.amountIncrement).gt(0)) {
+    throw new Error('NIDHI_DEPOSIT_PRODUCT_RANGE');
+  }
   if (terms.minimumMonths < (kind === 'FD' ? limits.minimumFdMonths : limits.minimumRdMonths) ||
       terms.maximumMonths > limits.maximumMonths) throw new Error('NIDHI_DEPOSIT_TENURE_LIMIT');
+  if (terms.allowedTenures) {
+    if (terms.allowedTenures.length === 0 ||
+        terms.allowedTenures.some((m) => m < terms.minimumMonths || m > terms.maximumMonths)) {
+      throw new Error('NIDHI_DEPOSIT_TENURE_LIMIT');
+    }
+  }
   if (kind === 'FD' ? (terms.contributionFrequency !== 'LUMP_SUM' || terms.partialContributions ||
-      terms.earlyContributions || terms.lateContributions || terms.firstContribution !== 'OPENING') :
+      terms.earlyContributions || terms.lateContributions || terms.firstContribution !== 'OPENING' ||
+      (terms.calculation === 'COMPOUND_QUARTERLY_ACTUAL_365' && terms.payoutFrequency === 'MONTHLY')) :
     (terms.contributionFrequency === 'LUMP_SUM' || terms.calculation !== 'SIMPLE_ACTUAL_365' || terms.payoutFrequency !== 'MATURITY')) {
     throw new Error('NIDHI_DEPOSIT_TERMS_UNSUPPORTED');
   }
   const closure = terms.settlementPolicy?.prematureClosure;
   if (closure) {
-    if (closure.minLockInMonths > closure.noInterestBeforeMonths || new DepositDecimal(closure.penaltyRateReductionPct).gt(limits.maximumRate)) {
+    if (closure.minLockInMonths < 3 || closure.noInterestBeforeMonths < 6 ||
+        closure.minLockInMonths > closure.noInterestBeforeMonths ||
+        new DepositDecimal(closure.penaltyRateReductionPct).lt(2) ||
+        new DepositDecimal(closure.penaltyRateReductionPct).gt(limits.maximumRate)) {
       throw new Error('NIDHI_DEPOSIT_CLOSURE_RULE_INVALID');
     }
     const elapsed = closure.elapsedRates.toSorted((left, right) => left.fromMonths - right.fromMonths);
     if (elapsed.some((rate, index) => rate.fromMonths > rate.toMonths ||
+        (rate.fromMonths < closure.noInterestBeforeMonths && new DepositDecimal(rate.annualRate).gt(0)) ||
         new DepositDecimal(rate.annualRate).gt(limits.maximumRate) || (index > 0 && elapsed[index - 1].toMonths >= rate.fromMonths))) {
       throw new Error('NIDHI_DEPOSIT_CLOSURE_RATE_INVALID');
     }
@@ -95,7 +119,10 @@ export function validateDepositTerms(
         new DepositDecimal(band.maxAmount).lt(band.minAmount)) throw new Error('NIDHI_DEPOSIT_RATE_BAND_RANGE');
     if (new DepositDecimal(band.annualRate).gt(limits.maximumRate)) throw new Error('NIDHI_DEPOSIT_RATE_LIMIT');
   }
-  for (let month = terms.minimumMonths; month <= terms.maximumMonths; month++) {
+  const tenuresToCheck = terms.allowedTenures
+    ? terms.allowedTenures
+    : Array.from({ length: terms.maximumMonths - terms.minimumMonths + 1 }, (_, i) => terms.minimumMonths + i);
+  for (const month of tenuresToCheck) {
     const bands = terms.rateBands.filter((slab) => slab.minMonths <= month && month <= slab.maxMonths)
       .sort((a, b) => new DepositDecimal(a.minAmount).comparedTo(b.minAmount));
     let next = minimum;

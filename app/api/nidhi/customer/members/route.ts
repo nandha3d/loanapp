@@ -19,6 +19,20 @@ import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { approveNidhiMembership, readNidhiKycEvidence, submitNidhiMembership, uploadNidhiKycEvidence } from '@/lib/nidhi/membership/members';
 import { nomineeProofProposalSchema, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
 import { readNomineeProof } from '@/lib/nidhi/membership/nomineeProof';
+import {
+  getNomineeWorkspace,
+  linkExistingNomineeEvidenceSchema,
+  readNomineeWorkspaceEvidence,
+  reuseExistingNomineeEvidence,
+  reviewNomineeRevision,
+  reviewNomineeRevisionSchema,
+  saveNomineeDraft,
+  saveNomineeDraftSchema,
+  submitNomineeRevision,
+  submitNomineeRevisionSchema,
+  uploadNomineeEvidence,
+  uploadNomineeEvidenceMetaSchema,
+} from '@/lib/nidhi/membership/nomineeWorkspace';
 import { executeNidhiMemberExit } from '@/lib/nidhi/membership/shareLifecycle';
 import { approvedRequestDetails, markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { NIDHI_EVIDENCE_MAX_BYTES } from '@/lib/nidhi/regulatoryDocRules';
@@ -102,10 +116,28 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('submitCandidateForKycReview'),
     customerId: nidhiReference,
   }).strict(),
+  saveNomineeDraftSchema.extend({ command: z.literal('saveNomineeDraft') }).strict(),
+  linkExistingNomineeEvidenceSchema.extend({ command: z.literal('reuseExistingNomineeEvidence') }).strict(),
+  submitNomineeRevisionSchema.extend({ command: z.literal('submitNomineeRevision') }).strict(),
+  reviewNomineeRevisionSchema.extend({ command: z.literal('reviewNomineeRevision') }).strict(),
 ]);
 
-const MAKER_COMMANDS = new Set(['submitMembership', 'createCandidateCustomer', 'submitCandidateForKycReview']);
-const CHECKER_COMMANDS = new Set(['approveMembership', 'verifyNominees', 'executeMemberExit', 'resolveMemberDuplicate', 'reviewMemberKyc']);
+const MAKER_COMMANDS = new Set([
+  'submitMembership',
+  'createCandidateCustomer',
+  'submitCandidateForKycReview',
+  'saveNomineeDraft',
+  'reuseExistingNomineeEvidence',
+  'submitNomineeRevision',
+]);
+const CHECKER_COMMANDS = new Set([
+  'approveMembership',
+  'verifyNominees',
+  'executeMemberExit',
+  'resolveMemberDuplicate',
+  'reviewMemberKyc',
+  'reviewNomineeRevision',
+]);
 
 function withNoStore(res: Response) {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -155,6 +187,17 @@ async function readNomineeMultipart(request: Request, contentType: string) {
       mimeType: proof.type,
     };
   }
+  if (kind === 'nomineeWorkspace') {
+    const metaRaw = form.get('meta');
+    if (typeof metaRaw !== 'string') throw new Error('NIDHI_NOMINEE_PROOF_REQUIRED');
+    return {
+      kind: 'nomineeWorkspace' as const,
+      meta: uploadNomineeEvidenceMetaSchema.parse(JSON.parse(metaRaw)),
+      fileName: proof.name || 'supporting-document.pdf',
+      content: Buffer.from(await proof.arrayBuffer()),
+      mimeType: proof.type,
+    };
+  }
   const [payload] = proposals;
   if (typeof payload !== 'string' || proposals.length !== 1) {
     throw new Error('NIDHI_NOMINEE_PROOF_REQUIRED');
@@ -175,6 +218,37 @@ export async function GET(request: Request) {
 
   const params = new URL(request.url).searchParams;
   if (params.get('onboarding') === '1') return getOnboardingResponse(request, result);
+  if (params.get('nomineeWorkspace') === '1') {
+    const memberId = nidhiReference.safeParse(params.get('memberId'));
+    if (!memberId.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
+    try {
+      return withNoStore(ok(await getNomineeWorkspace(result.staff, memberId.data)));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'NIDHI_NOMINEE_WORKSPACE_FAILED';
+      return withNoStore(fail(code, code === 'NIDHI_MEMBER_NOT_FOUND' ? 404 : 400));
+    }
+  }
+  if (params.get('nomineeEvidence') === '1') {
+    const memberId = nidhiReference.safeParse(params.get('memberId'));
+    const linkId = nidhiReference.safeParse(params.get('linkId'));
+    if (!memberId.success || !linkId.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
+    if (!result.workspace.financialAuthority.reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    try {
+      const { content, mimeType, fileName } = await readNomineeWorkspaceEvidence(result.staff, memberId.data, linkId.data);
+      const disp = params.get('download') === '1' ? 'attachment' : 'inline';
+      const safeName = fileName.replace(/["\r\n]/g, '_');
+      return withNoStore(new Response(new Uint8Array(content), {
+        headers: {
+          'Content-Type': mimeType,
+          'Content-Disposition': `${disp}; filename="${safeName}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'NIDHI_EVIDENCE_READ_FAILED';
+      return withNoStore(fail(code, code === 'NIDHI_EVIDENCE_NOT_FOUND' ? 404 : code.startsWith('NIDHI_POLICY') ? 403 : 400));
+    }
+  }
   if (params.has('statement')) {
     const memberId = nidhiReference.safeParse(params.get('memberId'));
     const statement = memberStatementInput.safeParse({ kind: params.get('statement'), accountId: params.get('accountId') });
@@ -288,6 +362,10 @@ export async function POST(request: Request) {
         );
         return withNoStore(ok({ customerId: upload.customerId, revision: upload.revision, checksumSha256: stored.checksumSha256 }));
       }
+      if (upload.kind === 'nomineeWorkspace') {
+        const uploaded = await uploadNomineeEvidence(result.staff, upload.meta, upload.fileName, upload.content, upload.mimeType);
+        return withNoStore(ok(uploaded));
+      }
       const { proposal, content, mimeType } = upload;
       const rows = await proposeNidhiNomineesWithProof(result.staff, proposal, content, mimeType);
       return withNoStore(ok({ revision: rows[0]?.revision ?? proposal.revision, count: rows.length }));
@@ -387,6 +465,26 @@ export async function POST(request: Request) {
     if (input.command === 'submitCandidateForKycReview') {
       return withNoStore(ok(await submitCandidateForKycReview(result.staff, input.customerId)));
     }
+    if (input.command === 'saveNomineeDraft') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await saveNomineeDraft(result.staff, rest)));
+    }
+    if (input.command === 'reuseExistingNomineeEvidence') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await reuseExistingNomineeEvidence(result.staff, rest)));
+    }
+    if (input.command === 'submitNomineeRevision') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await submitNomineeRevision(result.staff, rest)));
+    }
+    if (input.command === 'reviewNomineeRevision') {
+      const { command: _cmd, ...rest } = input;
+      void _cmd;
+      return withNoStore(ok(await reviewNomineeRevision(result.staff, rest)));
+    }
     const { command: _cmd, evidenceArtifactId, workflowRequestId, evidenceHash: rawHash, decisionId: rawDecisionId, ...exitRest } = input;
     void _cmd;
     const decisionId = await resolveDecisionIdForOperation(result.staff, {
@@ -414,7 +512,19 @@ export async function POST(request: Request) {
     return withNoStore(ok({ id: exit.id, status: exit.status }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_MEMBER_COMMAND_FAILED';
-    const status = code === 'NIDHI_SELF_APPROVAL_PROHIBITED' ? 403 : code.startsWith('NIDHI_') ? 400 : 500;
+    const status =
+      code === 'NIDHI_SELF_APPROVAL_PROHIBITED' ||
+      code === 'NIDHI_EVIDENCE_CROSS_MEMBER_DENIED' ||
+      code === 'NIDHI_POLICY_AUTHORITY_DENIED'
+        ? 403
+        : code === 'NIDHI_NOMINEE_ALREADY_SUBMITTED' ||
+            code === 'NIDHI_NOMINEE_ALREADY_VERIFIED' ||
+            code === 'NIDHI_NOMINEE_REVISION_LOCKED' ||
+            code === 'NIDHI_NOMINEE_REVISION_STATE'
+          ? 409
+          : code.startsWith('NIDHI_')
+            ? 400
+            : 500;
     return withNoStore(fail(code, status));
   }
 }

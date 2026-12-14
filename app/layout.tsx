@@ -191,9 +191,6 @@ export default async function RootLayout({
             __html: JSON.stringify(structuredData),
           }}
         />}
-        <Script id="brand-theme-sync" strategy="beforeInteractive">
-          {`(function(){try{var h=window.location.host.toLowerCase();var isS=h.indexOf('samuraibuiness.in')!==-1||h.indexOf('samurai')!==-1;document.documentElement.setAttribute('data-theme',isS?'samurai':'zolofunds');}catch(e){}})();`}
-        </Script>
         {!nidhi && <>
           <link rel="icon" href={withBasePath('/assets/logo-square-dark.png')} media="(prefers-color-scheme: dark)" />
           <link rel="icon" href={withBasePath('/assets/logo-square-light.png')} media="(prefers-color-scheme: light)" />
@@ -209,6 +206,9 @@ export default async function RootLayout({
         />
       </head>
       <body suppressHydrationWarning>
+        <Script id="brand-theme-sync" strategy="afterInteractive">
+          {`(function(){try{var h=window.location.host.toLowerCase();var isS=h.indexOf('samuraibuiness.in')!==-1||h.indexOf('samurai')!==-1;document.documentElement.setAttribute('data-theme',isS?'samurai':'zolofunds');}catch(e){}})();`}
+        </Script>
         {!nidhi && <><MonitorBanner /><AnnouncementProvider /></>}
         {children}
         <div id="toast-container" className="toast-container"></div>

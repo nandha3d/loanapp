@@ -87,6 +87,7 @@ type ApprovalsData = {
 type UnifiedInboxItem = {
   source: 'WORKFLOW' | 'APPROVAL_REQUEST' | 'ONBOARDING';
   onboardingCaseId?: string;
+  applicationId?: string;
   id: string;
   operationKind: string;
   operationTitleKey?: string;
@@ -373,7 +374,10 @@ export default function CustomerApprovalsClient({
                 if (req.onboardingCaseId) {
                   wsParams.set('view', reviewerRole === 'checker' ? 'review' : 'case');
                   wsParams.set('caseId', req.onboardingCaseId);
-                } else if (req.source === 'WORKFLOW') wsParams.set('workflowRequestId', req.id);
+                } else if (req.source === 'WORKFLOW') {
+                  if (req.applicationId) wsParams.set('applicationId', req.applicationId);
+                  wsParams.set('workflowRequestId', req.id);
+                }
                 return (
                   <tr key={`${req.source}-${req.id}`}>
                     <td>
@@ -416,7 +420,7 @@ export default function CustomerApprovalsClient({
                               {copy.policyInspectBtn}
                             </button>
                             <Link
-                              href={`${req.remediationPath}?${wsParams.toString()}`}
+                              href={`${req.remediationPath}${req.remediationPath?.includes('?') ? '&' : '?'}${wsParams.toString()}`}
                               className="btn btn-secondary btn-sm"
                             >
                               {req.stage === 'AUTHORIZED' ? copy.wp28ExecuteApprovedBtn : copy.wp28OpenWorkspaceBtn}

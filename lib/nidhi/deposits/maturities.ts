@@ -3,7 +3,7 @@ import { z } from 'zod';
 import prisma from '@/lib/db';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { contractedDepositQuote } from './accounts';
-import { actualDepositInterest, depositCalendarDay } from './calculation';
+import { actualDepositInterest, compoundQuarterlyDepositInterest, depositCalendarDay } from './calculation';
 import { DepositDecimal, depositKind } from './terms';
 
 export const nidhiMaturityFilters = z.object({
@@ -91,9 +91,18 @@ export function listNidhiMaturities(actor: NidhiPolicyActor, input: z.input<type
       }
       const maturityGrossInterest = terms.calculation === 'SIMPLE_EQUAL_MONTHS'
         ? quote.grossInterest
-        : actualDepositInterest(account.contributions.map((row) => ({
-          valueDate: calendarLabel(row.valueDate), amount: row.amount.toFixed(2),
-        })), quote.maturityDate, quote.annualRate, terms.rounding).toFixed(2);
+        : terms.calculation === 'COMPOUND_QUARTERLY_ACTUAL_365'
+          ? compoundQuarterlyDepositInterest(
+              quote.openedOn,
+              quote.maturityDate,
+              postedPrincipal.toFixed(2),
+              quote.annualRate,
+              terms.rounding,
+              terms.monthEnd === 'PRESERVE_END',
+            ).toFixed(2)
+          : actualDepositInterest(account.contributions.map((row) => ({
+            valueDate: calendarLabel(row.valueDate), amount: row.amount.toFixed(2),
+          })), quote.maturityDate, quote.annualRate, terms.rounding).toFixed(2);
       return {
         id: account.id, accountNumber: account.accountNumber, memberNumber: account.memberProfile.memberNumber,
         kind: depositKind.parse(account.kind), productCode: product.code, payoutFrequency: terms.payoutFrequency,
