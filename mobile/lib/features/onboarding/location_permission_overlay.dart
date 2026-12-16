@@ -66,9 +66,12 @@ Future<void> maybeRequestCorePermissions(BuildContext context, {T? t}) async {
   // upgrade flow right after this, see maybeRequestAlwaysLocation).
   await Permission.locationWhenInUse.request();
   await Permission.camera.request();
-  // Android 13+ scoped photos; older versions fall back to storage.
-  await Permission.photos.request();
-  await Permission.storage.request();
+  if (!kPlayRelease) {
+    // Android 13+ scoped photos; older versions fall back to storage.
+    // Play Store builds use Android Photo Picker / SAF without storage permissions.
+    await Permission.photos.request();
+    await Permission.storage.request();
+  }
   await Permission.microphone.request();
   await Permission.notification.request();
 }

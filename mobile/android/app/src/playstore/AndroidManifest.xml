@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play Store release overlay (`PLAY_RELEASE=true`).
+     Preserves field-agent GPS (fine/coarse/background location), camera,
+     voice input, biometrics, and notifications while stripping non-GPS
+     permissions flagged by Google Play Personal Loans policy (READ_CONTACTS,
+     READ/WRITE_EXTERNAL_STORAGE, READ_MEDIA_*, READ_PHONE_NUMBERS, QUERY_ALL_PACKAGES).
+     Direct sideload APKs (`!PLAY_RELEASE`) ignore this file and retain the
+     full manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission-sdk-23 android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission-sdk-23 android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" tools:node="remove" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+</manifest>

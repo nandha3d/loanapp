@@ -151,6 +151,7 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
           flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart
+          flutter test --dart-define=PLAY_RELEASE=true test/contact_quick_add_sheet_test.dart
 
   play-bundle:
     if: github.event_name == 'workflow_dispatch' && inputs.play_bundle

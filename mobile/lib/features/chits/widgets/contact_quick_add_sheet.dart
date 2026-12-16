@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/services/chit_service.dart';
@@ -50,7 +51,9 @@ class _ContactQuickAddSheetState extends ConsumerState<ContactQuickAddSheet> {
   @override
   void initState() {
     super.initState();
-    _loadContacts();
+    if (!kPlayRelease) {
+      _loadContacts();
+    }
   }
 
   @override
@@ -170,6 +173,72 @@ class _ContactQuickAddSheetState extends ConsumerState<ContactQuickAddSheet> {
                 phone.contains(q);
           }).toList(growable: false);
 
+    final manualQuickAddForm = SingleChildScrollView(
+      child: Column(
+        children: [
+          TextField(
+            controller: _manualNameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Full Name *',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _manualPhoneCtrl,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Phone Number (+91) *',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _manualTicketCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Ticket No (Optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _saving ? null : _submitManual,
+              child: Text(
+                _saving ? 'Adding...' : 'Quick-Add Member',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final headerRow = Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Quick-Add Members',
+            style: AppTypography.sectionTitle,
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ],
+    );
+
+    final errorBanner = _error == null
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _error!,
+              style: AppTypography.caption.copyWith(color: AppColors.danger),
+            ),
+          );
+
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -179,189 +248,141 @@ class _ContactQuickAddSheetState extends ConsumerState<ContactQuickAddSheet> {
           MediaQuery.of(context).viewInsets.bottom + 16,
         ),
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.78,
-          child: DefaultTabController(
-            length: 2,
-            initialIndex: _permissionDenied ? 1 : 0,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          height: MediaQuery.of(context).size.height * (kPlayRelease ? 0.56 : 0.78),
+          child: kPlayRelease
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Quick-Add Members',
-                        style: AppTypography.sectionTitle,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(context),
-                    ),
+                    headerRow,
+                    errorBanner,
+                    const SizedBox(height: 12),
+                    Expanded(child: manualQuickAddForm),
                   ],
-                ),
-                const TabBar(
-                  tabs: [
-                    Tab(text: 'Phone Contacts'),
-                    Tab(text: 'Manual Quick-Add'),
-                  ],
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _error!,
-                    style: AppTypography.caption.copyWith(color: AppColors.danger),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Expanded(
-                  child: TabBarView(
+                )
+              : DefaultTabController(
+                  length: 2,
+                  initialIndex: _permissionDenied ? 1 : 0,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Tab 1: Phonebook multi-select
-                      Column(
-                        children: [
-                          if (_permissionDenied)
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              margin: const EdgeInsets.only(bottom: 10),
-                              decoration: BoxDecoration(
-                                color: AppColors.dangerBg,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.contacts_outlined,
-                                      color: AppColors.danger,),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Contacts permission was denied. Enable Contacts access in Settings or use Manual Quick-Add.',
-                                      style: AppTypography.caption,
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed: _loadContacts,
-                                    child: const Text('Retry'),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else ...[
-                            TextField(
-                              decoration: const InputDecoration(
-                                prefixIcon: Icon(Icons.search),
-                                labelText: 'Search contacts by name or phone',
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                              ),
-                              onChanged: (v) => setState(() => _search = v),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          Expanded(
-                            child: _loadingContacts
-                                ? const Center(child: CircularProgressIndicator())
-                                : filtered.isEmpty
-                                    ? Center(
-                                        child: Text(
-                                          'No phone contacts found',
-                                          style: AppTypography.caption,
-                                        ),
-                                      )
-                                    : ListView.builder(
-                                        itemCount: filtered.length,
-                                        itemBuilder: (_, idx) {
-                                          final c = filtered[idx];
-                                          final rawPhone = c.phones.first.number;
-                                          final norm =
-                                              normalizeIndianPhoneNumber(rawPhone);
-                                          final checked =
-                                              _selected.containsKey(c.id);
-                                          return CheckboxListTile(
-                                            value: checked,
-                                            dense: true,
-                                            title: Text(c.displayName),
-                                            subtitle: Text(
-                                                '$rawPhone  ->  +91 $norm',),
-                                            onChanged: (val) {
-                                              setState(() {
-                                                if (val == true) {
-                                                  _selected[c.id] = (
-                                                    name: c.displayName,
-                                                    phone: norm,
-                                                  );
-                                                } else {
-                                                  _selected.remove(c.id);
-                                                }
-                                              });
-                                            },
-                                          );
-                                        },
-                                      ),
-                          ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: (_selected.isEmpty || _saving)
-                                  ? null
-                                  : _submitSelected,
-                              child: Text(
-                                _saving
-                                    ? 'Adding...'
-                                    : 'Add ${_selected.length} Selected Contact(s)',
-                              ),
-                            ),
-                          ),
+                      headerRow,
+                      const TabBar(
+                        tabs: [
+                          Tab(text: 'Phone Contacts'),
+                          Tab(text: 'Manual Quick-Add'),
                         ],
                       ),
-                      // Tab 2: Manual Name + Phone
-                      SingleChildScrollView(
-                        child: Column(
+                      errorBanner,
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: TabBarView(
                           children: [
-                            TextField(
-                              controller: _manualNameCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Full Name *',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _manualPhoneCtrl,
-                              keyboardType: TextInputType.phone,
-                              decoration: const InputDecoration(
-                                labelText: 'Phone Number (+91) *',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _manualTicketCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Ticket No (Optional)',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton(
-                                onPressed: _saving ? null : _submitManual,
-                                child: Text(
-                                  _saving ? 'Adding...' : 'Quick-Add Member',
+                            // Tab 1: Phonebook multi-select
+                            Column(
+                              children: [
+                                if (_permissionDenied)
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.dangerBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.contacts_outlined,
+                                            color: AppColors.danger,),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Contacts permission was denied. Enable Contacts access in Settings or use Manual Quick-Add.',
+                                            style: AppTypography.caption,
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: _loadContacts,
+                                          child: const Text('Retry'),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else ...[
+                                  TextField(
+                                    decoration: const InputDecoration(
+                                      prefixIcon: Icon(Icons.search),
+                                      labelText: 'Search contacts by name or phone',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    onChanged: (v) => setState(() => _search = v),
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                Expanded(
+                                  child: _loadingContacts
+                                      ? const Center(child: CircularProgressIndicator())
+                                      : filtered.isEmpty
+                                          ? Center(
+                                              child: Text(
+                                                'No phone contacts found',
+                                                style: AppTypography.caption,
+                                              ),
+                                            )
+                                          : ListView.builder(
+                                              itemCount: filtered.length,
+                                              itemBuilder: (_, idx) {
+                                                final c = filtered[idx];
+                                                final rawPhone = c.phones.first.number;
+                                                final norm =
+                                                    normalizeIndianPhoneNumber(rawPhone);
+                                                final checked =
+                                                    _selected.containsKey(c.id);
+                                                return CheckboxListTile(
+                                                  value: checked,
+                                                  dense: true,
+                                                  title: Text(c.displayName),
+                                                  subtitle: Text(
+                                                      '$rawPhone  ->  +91 $norm',),
+                                                  onChanged: (val) {
+                                                    setState(() {
+                                                      if (val == true) {
+                                                        _selected[c.id] = (
+                                                          name: c.displayName,
+                                                          phone: norm,
+                                                        );
+                                                      } else {
+                                                        _selected.remove(c.id);
+                                                      }
+                                                    });
+                                                  },
+                                                );
+                                              },
+                                            ),
                                 ),
-                              ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton(
+                                    onPressed: (_selected.isEmpty || _saving)
+                                        ? null
+                                        : _submitSelected,
+                                    child: Text(
+                                      _saving
+                                          ? 'Adding...'
+                                          : 'Add ${_selected.length} Selected Contact(s)',
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
+                            // Tab 2: Manual Name + Phone
+                            manualQuickAddForm,
                           ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
         ),
       ),
     );

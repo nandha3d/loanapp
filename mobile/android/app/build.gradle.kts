@@ -27,8 +27,10 @@ if (hasReleaseKeystore) {
 
 // Google Play build = `--dart-define=PLAY_RELEASE=true` (see lib/core/config/
 // release_flags.dart). Flutter forwards dart-defines to Gradle as a comma-
-// separated list of base64 "KEY=value" strings; when PLAY_RELEASE is on, the
-// application merges the restrictive src/play/AndroidManifest.xml.
+// separated list of base64 "KEY=value" strings; PLAY_RELEASE merges
+// src/playstore/AndroidManifest.xml (keeps field GPS while stripping
+// READ_CONTACTS / *EXTERNAL_STORAGE), while PLAY_STAFF_INTERNAL merges the
+// restrictive src/play/AndroidManifest.xml.
 val dartDefines: Map<String, String> = ((project.findProperty("dart-defines") as String?) ?: "")
     .split(",")
     .filter { encoded: String -> encoded.isNotBlank() }
@@ -129,6 +131,10 @@ android {
     if (isPlayInternal) {
         listOf("debug", "profile", "release").forEach { variant ->
             sourceSets.getByName(variant).manifest.srcFile("src/play/AndroidManifest.xml")
+        }
+    } else if (isPlayRelease) {
+        listOf("debug", "profile", "release").forEach { variant ->
+            sourceSets.getByName(variant).manifest.srcFile("src/playstore/AndroidManifest.xml")
         }
     }
 
