@@ -137,7 +137,7 @@ test('WP17 SHR, MEM exit & FD claim migrated MySQL suite: capital ceiling, cance
   const shTerms = await proposeNidhiShareTerms(makerActor, {
     policyVersionId: policyVersion.id,
     nominalValue: '10',
-    minimumFdShares: 5,
+    minimumFdShares: 10,
     minimumRdShares: 1,
     minimumAge: 18,
     evidenceHash: 'e'.repeat(64),
@@ -509,7 +509,19 @@ test('WP17 SHR, MEM exit & FD claim migrated MySQL suite: capital ceiling, cance
     const nomDec = await authorizeIntent('verifyNominees', m1.id, nomineeRevisionIntent(makerActor, m1.id, nominees));
     await verifyNidhiNominees(checkerActor, m1.id, nomineeInput.revision, nomDec.id);
 
-    // Open FD 8 months ago on m1 (currently holds 6 shares >= min 5 shares)
+    // Top up m1 by 4 shares (6 + 4 = 10 >= Rule 7(3) statutory 10-share FD floor)
+    const topApp = await requestNidhiShares(makerActor, { memberId: m1.id, shareCount: 4, idempotencyKey: 'wp17-sh-m1-topup' });
+    const topSub = shareSubscriptionDraft(topApp, todayIso);
+    const topSubDec = await authorizeIntent('allotShares', topSub.subjectRef, nidhiPostingIntentRef(makerActor, matrix, topSub));
+    const topSubLine = await prisma.bankStatementLine.create({
+      data: { statementId: stmt.id, postingDate: today, reference: topSub.sourceRef, description: 'M1 FD topup', debit: '0', credit: '40.00' },
+    });
+    await postNidhiShareSubscription(checkerActor, matrix, topApp.id, todayIso, topSubDec.id, topSubLine.id);
+    const topAllotDraft = shareAllotmentDraft(topApp, todayIso, '4'.repeat(64));
+    const topAllotDec = await authorizeIntent('allotShares', topAllotDraft.subjectRef, nidhiPostingIntentRef(makerActor, matrix, topAllotDraft));
+    await allotNidhiShares(checkerActor, matrix, topApp.id, todayIso, '4'.repeat(64), topAllotDec.id);
+
+    // Open FD 8 months ago on m1 (now holds 10 shares >= min 10 shares)
     const eightMonthsAgoDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 8, today.getUTCDate()));
     const eightMonthsAgoIso = eightMonthsAgoDate.toISOString().slice(0, 10);
     const qFd = await quoteNidhiDeposit(makerActor, 'wp17-fd', { openedOn: eightMonthsAgoIso, tenureMonths: 12, amount: '50000.00' });

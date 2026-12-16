@@ -33,7 +33,7 @@ export type StoredFdCertificate = ReturnType<typeof buildFdCertificatePayload> &
 
 const fdCertActionSchema = z.object({
   accountId: nidhiReference,
-  mode: z.enum(['ISSUE', 'REPRINT', 'AMEND']).default('ISSUE'),
+  mode: z.enum(['ISSUE', 'REPRINT', 'AMEND', 'CANCEL']).default('ISSUE'),
   amendmentReason: z.string().trim().min(3).max(255).optional(),
   strictDuplicateCheck: z.boolean().optional(),
 }).strict();
@@ -44,7 +44,7 @@ export function issueOrReprintFdCertificate(
 ): Promise<StoredFdCertificate> {
   const parsed = fdCertActionSchema.parse(input);
   return runNidhiLedgerTransaction(async (tx) => {
-    await lockSandboxLedger(tx, actor, parsed.mode === 'AMEND' ? 'check' : 'make');
+    await lockSandboxLedger(tx, actor, (parsed.mode === 'AMEND' || parsed.mode === 'CANCEL') ? 'check' : 'make');
     const account = await scopedDepositAccount(tx, actor, parsed.accountId);
     if (!['FD', 'RD'].includes(account.kind) || !['active', 'matured', 'closing', 'closed'].includes(account.status)) {
       throw new Error('NIDHI_FD_CERTIFICATE_ACCOUNT_STATE');
@@ -82,11 +82,44 @@ export function issueOrReprintFdCertificate(
       }
       return existing;
     }
-    if ((parsed.mode === 'REPRINT' || parsed.mode === 'AMEND') && !existing) {
+    if ((parsed.mode === 'REPRINT' || parsed.mode === 'AMEND' || parsed.mode === 'CANCEL') && !existing) {
       throw new Error('NIDHI_FD_CERTIFICATE_NOT_ISSUED');
     }
-    if (parsed.mode === 'AMEND' && !parsed.amendmentReason) {
+    if ((parsed.mode === 'AMEND' || parsed.mode === 'CANCEL') && !parsed.amendmentReason) {
       throw new Error('NIDHI_FD_CERTIFICATE_AMEND_REASON_REQUIRED');
+    }
+    if (parsed.mode === 'CANCEL') {
+      if (activeDbCert) {
+        await tx.nidhiDepositCertificate.update({
+          where: { id: activeDbCert.id },
+          data: {
+            status: 'CANCELLED',
+            amendmentReason: parsed.amendmentReason ?? null,
+            supersededAt: new Date(),
+          },
+        });
+      }
+      const cancelledSnapshot: StoredFdCertificate = {
+        ...existing!,
+        status: 'CANCELLED',
+        sandboxWatermark: 'CANCELLED · DEMO / NOT FOR FINANCIAL USE',
+      };
+      await tx.appSetting.upsert({
+        where: { tenantId_key: { tenantId: actor.tenantId, key: settingKey } },
+        create: { tenantId: actor.tenantId, key: settingKey, value: JSON.stringify(cancelledSnapshot), group: FD_CERT_GROUP },
+        update: { value: JSON.stringify(cancelledSnapshot) },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          action: 'nidhi_fd_certificate_cancelled',
+          entityType: 'nidhi_fd_certificate',
+          entityId: account.id,
+          newValue: JSON.stringify({ serialNumber: existing?.serialNumber, reason: parsed.amendmentReason }),
+        },
+      });
+      return cancelledSnapshot;
     }
 
     const { terms } = contractedDepositQuote(account);

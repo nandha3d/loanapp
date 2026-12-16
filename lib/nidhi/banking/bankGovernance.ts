@@ -28,6 +28,8 @@ export interface RegisteredBankAccount {
   accountDigest: string;
   accountHolderName: string;
   ownershipEvidenceHash: string;
+  ledgerAccountId?: string;
+  effectiveFrom?: string;
   status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
   requestedById: string;
   approvedById?: string;
@@ -97,6 +99,8 @@ export async function proposeBankAccountRegistration(
       accountDigest,
       accountHolderName: parsed.accountHolderName,
       ownershipEvidenceHash: parsed.ownershipEvidenceHash,
+      ledgerAccountId: parsed.ledgerAccountId,
+      effectiveFrom: parsed.effectiveFrom,
       status: 'PENDING_APPROVAL',
       requestedById: actor.userId,
       createdAt: new Date().toISOString(),
@@ -162,6 +166,37 @@ export async function approveBankAccountRegistration(
     }
 
     const now = new Date();
+    if (record.ownerType === 'HOUSE_BANK') {
+      const ledgerAcct = record.ledgerAccountId
+        ? await tx.account.findFirst({ where: { id: record.ledgerAccountId, tenantId: actor.tenantId, isActive: true, deletedAt: null } })
+        : await tx.account.findFirst({ where: { tenantId: actor.tenantId, classType: 'asset', subType: 'bank', isActive: true, deletedAt: null } });
+      if (record.ledgerAccountId && (!ledgerAcct || ledgerAcct.classType !== 'asset')) {
+        throw new Error('NIDHI_COA_MAPPING_CLASS_INVALID');
+      }
+      if (ledgerAcct) {
+        const openingAsOf = record.effectiveFrom ? new Date(`${record.effectiveFrom}T00:00:00.000Z`) : new Date(now.toISOString().slice(0, 10) + 'T00:00:00.000Z');
+        const existingCanonical = await tx.bankAccount.findUnique({
+          where: { tenantId_appType_accountNo: { tenantId: actor.tenantId, appType: actor.appType, accountNo: record.maskedAccountNumber + ':' + cleanId.slice(-6) } },
+          select: { id: true },
+        });
+        if (!existingCanonical) {
+          await tx.bankAccount.create({
+            data: {
+              tenantId: actor.tenantId,
+              appType: actor.appType,
+              branchId: actor.branchId,
+              name: `${record.bankName} ${record.maskedAccountNumber}`.slice(0, 120),
+              bankName: record.bankName,
+              accountNo: `${record.maskedAccountNumber}:${cleanId.slice(-6)}`,
+              ifsc: record.ifscCode,
+              ledgerAccountId: ledgerAcct.id,
+              openingAsOf,
+              isActive: true,
+            },
+          });
+        }
+      }
+    }
     const updated: RegisteredBankAccount = {
       ...record,
       status: 'APPROVED',

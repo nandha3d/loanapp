@@ -106,6 +106,25 @@ export function approveAuthorizedCapitalCeiling(actor: Actor, approvalId: string
       throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
     }
     const parsed = authorizedCapitalCeilingSchema.parse(JSON.parse(req.reviewNote ?? '{}'));
+    const [issuedAgg, reservedApps] = await Promise.all([
+      tx.nidhiShareAllotment.aggregate({
+        where: { tenantId: actor.tenantId, appType: actor.appType, event: { reversal: { is: null } } },
+        _sum: { shareCount: true },
+      }),
+      tx.nidhiShareApplication.aggregate({
+        where: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          allotment: { is: null },
+          subscriptionEventId: { not: null },
+        },
+        _sum: { shareCount: true },
+      }),
+    ]);
+    const committedShares = (issuedAgg._sum.shareCount ?? 0) + (reservedApps._sum.shareCount ?? 0);
+    if (parsed.authorizedShares < committedShares) {
+      throw new Error('NIDHI_AUTHORIZED_CAPITAL_BELOW_ISSUED');
+    }
     await tx.accountingApproval.update({
       where: { id: req.id },
       data: {

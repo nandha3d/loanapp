@@ -28,6 +28,7 @@ import { assertNidhiDepositCapacity, contractedDepositQuote, scopedDepositAccoun
 import { effectiveAccrualsByCutoff } from './accrual';
 import { actualDepositInterest, compoundQuarterlyDepositInterest, depositCalendarDay } from './calculation';
 import { quoteNidhiDepositInTx } from './products';
+import { computeCumulativeWithholding, wholeCalendarMonthsBetween } from '../phase3Calculators';
 import { DepositDecimal, depositMonths } from './terms';
 
 type Tx = Prisma.TransactionClient;
@@ -59,9 +60,7 @@ export const quoteSettlementInputSchema = z.object({
 export type QuoteNidhiSettlementInput = z.input<typeof quoteSettlementInputSchema>;
 
 function wholeElapsedMonths(from: Date, to: Date): number {
-  let months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + (to.getUTCMonth() - from.getUTCMonth());
-  if (to.getUTCDate() < from.getUTCDate()) months -= 1;
-  return Math.max(0, months);
+  return wholeCalendarMonthsBetween(from.toISOString().slice(0, 10), to.toISOString().slice(0, 10));
 }
 
 export async function getNidhiDepositPositionInTx(
@@ -166,8 +165,32 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
 
   const elapsedDays = Math.max(0, Math.round((reqDate.getTime() - pos.account.openedOn.getTime()) / dayMs));
   const elapsedMonths = wholeElapsedMonths(pos.account.openedOn, reqDate);
+  const dbClosurePolicy = pos.terms.closurePolicyRef
+    ? await tx.nidhiClosurePolicyRevision.findFirst({
+        where: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          policyCode: pos.terms.closurePolicyRef,
+          depositKind: pos.account.kind,
+          approvedAt: { not: null },
+          effectiveFrom: { lte: pos.account.openedOn },
+          effectiveTo: { gt: pos.account.openedOn },
+        },
+        orderBy: { revisionNumber: 'desc' },
+      })
+    : null;
+  const resolvedClosure = dbClosurePolicy
+    ? {
+        minLockInMonths: dbClosurePolicy.minLockInMonths,
+        noInterestBeforeMonths: dbClosurePolicy.noInterestBeforeMonths,
+        penaltyRateReductionPct: dbClosurePolicy.penaltyRateReductionPct.toFixed(6),
+        elapsedRates: Array.isArray(dbClosurePolicy.elapsedRateScheduleJson)
+          ? (dbClosurePolicy.elapsedRateScheduleJson as Array<{ fromMonths: number; toMonths: number; annualRate: string }>)
+          : [],
+      }
+    : pos.terms.settlementPolicy?.prematureClosure;
   const policy = pos.terms.settlementPolicy;
-  const taxWithheld = new DepositDecimal(0);
+  let taxWithheld = new DepositDecimal(0);
   const interestAlreadyPaid = new DepositDecimal(pos.interestAlreadyPaid);
 
   let status: 'QUOTED' | 'REVIEW_REQUIRED' = 'QUOTED';
@@ -196,7 +219,7 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
           );
   } else if (input.settlementType === 'PREMATURE_CLOSURE') {
     if (reqDate >= pos.account.maturityDate) throw new Error('NIDHI_SETTLEMENT_ALREADY_MATURED');
-    const closure = policy?.prematureClosure;
+    const closure = resolvedClosure;
     if (!closure) {
       status = 'REVIEW_REQUIRED';
       reviewReason = 'SIGNED_CLOSURE_POLICY_REQUIRED';
@@ -220,7 +243,7 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       reviewReason = 'VERIFIED_CLAIMANT_REQUIRED';
     } else {
       const rule = input.specialInterestRule ?? 'CONTRACTED_NO_PENALTY';
-      const matchedElapsed = policy?.prematureClosure?.elapsedRates.find(
+      const matchedElapsed = resolvedClosure?.elapsedRates.find(
         ({ fromMonths, toMonths }) => fromMonths <= elapsedMonths && elapsedMonths <= toMonths,
       );
       eligibleRate = computeDeceasedClaimInterestRate(
@@ -237,11 +260,10 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       reviewReason = `LEGAL_APPROVED:${input.legalApprovalRef}:${rule}`;
     }
   }
-  if (status === 'QUOTED' && !policy) {
+  if (status === 'QUOTED' && !policy && !dbClosurePolicy) {
     status = 'REVIEW_REQUIRED';
     reviewReason = 'SIGNED_SETTLEMENT_TAX_REQUIRED';
   }
-
 
   let excessInterestRecovery = new DepositDecimal(0);
   let unpaidInterest = new DepositDecimal(0);
@@ -255,6 +277,43 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       if (!grossEarned.eq(pos.recognizedGrossAccrual)) {
         status = 'REVIEW_REQUIRED';
         reviewReason = 'SETTLEMENT_ACCRUAL_RECONCILIATION_REQUIRED';
+      } else if (unpaidInterest.gt(0) && pos.terms.taxPolicyRef && pos.terms.settlementPolicy?.taxTreatment === 'APPROVED_WITHHOLDING_POLICY') {
+        const dbTaxPolicy = await tx.nidhiWithholdingPolicy.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            policyCode: pos.terms.taxPolicyRef,
+            approvedAt: { not: null },
+            appliesFrom: { lte: reqDate },
+            appliesUntil: { gt: reqDate },
+          },
+        });
+        if (!dbTaxPolicy) {
+          status = 'REVIEW_REQUIRED';
+          reviewReason = 'APPROVED_TAX_POLICY_REQUIRED_AT_SETTLEMENT';
+        } else if (!dbTaxPolicy.isSyntheticNoWithholding && dbTaxPolicy.taxRegime !== 'SANDBOX_NO_WITHHOLDING') {
+          const cif = await tx.customer.findFirst({
+            where: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, nidhiMembership: { id: pos.account.memberProfileId } },
+            select: { pan: true },
+          });
+          const panOk = Boolean(cif?.pan && /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cif.pan.trim().toUpperCase()));
+          const calc = computeCumulativeWithholding({
+            triggerDate: input.requestedDate,
+            taxYearCode: dbTaxPolicy.taxYearCode ?? `FY_${reqDate.getUTCFullYear()}_${String((reqDate.getUTCFullYear() + 1) % 100).padStart(2, '0')}`,
+            taxRegime: (dbTaxPolicy.taxRegime as 'ITA_1961' | 'ITA_2025' | 'SANDBOX_NO_WITHHOLDING') ?? 'ITA_2025',
+            thresholdAmount: dbTaxPolicy.thresholdAmount.toFixed(2),
+            thresholdMode: (dbTaxPolicy.thresholdMode as 'FULL_BASE_ON_CROSSING' | 'INCREMENTAL_ABOVE_THRESHOLD') ?? 'FULL_BASE_ON_CROSSING',
+            ratePct: dbTaxPolicy.ratePct.toFixed(6),
+            missingPanRatePct: dbTaxPolicy.missingPanRatePct.toFixed(6),
+            surchargeCessPct: dbTaxPolicy.surchargeCessPct.toFixed(6),
+            panVerified: panOk,
+            priorCumulativeGross: '0.00',
+            priorCumulativeTax: '0.00',
+            grossInterest: unpaidInterest.toFixed(2),
+            roundingMode: pos.terms.rounding,
+          });
+          taxWithheld = new DepositDecimal(calc.taxDeducted);
+        }
       }
     }
   }

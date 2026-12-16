@@ -63,13 +63,17 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: [
     '127.0.0.1',
     '127.0.0.1:3000',
+    '127.0.0.1:3100',
     '127.0.0.1:5170',
     'lvh.me',
     '*.lvh.me',
     'localhost:3000',
     'localhost:3001',
+    'localhost:3100',
     'zolofunds.test',
     '*.zolofunds.test',
+    'nidhi.test',
+    '*.nidhi.test',
   ],
   typescript: {
     tsconfigPath: process.env.NEXT_TEST_TSCONFIG,

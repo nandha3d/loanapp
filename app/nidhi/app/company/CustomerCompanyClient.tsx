@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,7 +17,7 @@ import {
 import type { en } from '@/i18n/en';
 import type { ReadinessCheckRow } from '@/lib/nidhi/activation';
 import type { getNidhiCompanyAdminWorkspace } from '@/lib/nidhi/customerAdmin';
-import { NIDHI_CUSTOMER_COMPANY_API_PATH } from '@/lib/nidhi/edition';
+import { NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_COMPANY_SETUP_PATH } from '@/lib/nidhi/edition';
 import CustomerOrgGovernanceTab from './CustomerOrgGovernanceTab';
 
 type CompanyProfile = {
@@ -43,6 +44,7 @@ type CompanyTab = 'branches' | 'profile' | 'governance' | 'readiness';
 export default function CustomerCompanyClient({
   copy,
   activeBranchId,
+  scopeQuery,
   profile,
   branches,
   readiness,
@@ -50,6 +52,7 @@ export default function CustomerCompanyClient({
 }: {
   copy: typeof en.nidhi;
   activeBranchId: string;
+  scopeQuery?: string;
   profile: CompanyProfile;
   branches: BranchRow[];
   readiness: ReadinessSummary;
@@ -162,6 +165,27 @@ export default function CustomerCompanyClient({
         title={copy.customerNavCompany}
         subtitle={profile.legalName}
         actions={<>
+          <Link
+            href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}${scopeQuery ? `${scopeQuery.startsWith('?') ? scopeQuery : `?${scopeQuery}`}` : `?branch=${encodeURIComponent(activeBranchId)}`}`}
+            className="btn btn-secondary"
+            data-testid="company-setup-cta"
+          >
+            {copy.ph1NavCompanySetup}
+          </Link>
+          <Link
+            href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}${scopeQuery ? `${scopeQuery.startsWith('?') ? scopeQuery : `?${scopeQuery}`}&phase=2` : `?branch=${encodeURIComponent(activeBranchId)}&phase=2`}`}
+            className="btn btn-secondary"
+            data-testid="company-phase2-setup-cta"
+          >
+            {copy.ph2PhaseSwitch2}
+          </Link>
+          <Link
+            href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}${scopeQuery ? `${scopeQuery.startsWith('?') ? scopeQuery : `?${scopeQuery}`}&phase=3` : `?branch=${encodeURIComponent(activeBranchId)}&phase=3`}`}
+            className="btn btn-primary"
+            data-testid="company-phase3-setup-cta"
+          >
+            {copy.ph3PhaseSwitch3}
+          </Link>
           <button type="button" className="btn btn-secondary" onClick={() => setProfileDrawerOpen(true)}>
             {copy.customerCompanyProfileTitle}
           </button>

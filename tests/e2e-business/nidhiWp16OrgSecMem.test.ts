@@ -150,6 +150,77 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
     const revDone = await approveCompanyLegalRevision(checkerActor, revReq.approvalId);
     assert.equal(revDone.legalName, 'WP16 Revised Nidhi Ltd');
 
+    const statEffTo = new Date(today.getTime() + 365 * 86_400_000);
+    await Promise.all([
+      prisma.nidhiCompanyLegalRevision.create({
+        data: {
+          tenantId,
+          appType,
+          revisionNumber: 1,
+          status: 'APPROVED',
+          legalName: 'WP16 Revised Nidhi Ltd',
+          registrationType: 'CIN',
+          registrationNumber: 'U65999TN2026NID001',
+          registrationNumberNormalized: 'U65999TN2026NID001',
+          incorporationDate: new Date('2026-01-10T00:00:00.000Z'),
+          registeredAddress: '10 Anna Salai, Chennai',
+          registeredState: 'Tamil Nadu',
+          registeredDistrict: 'Chennai',
+          registeredPin: '600002',
+          directorsJson: [],
+          evidenceLinksJson: [],
+          effectiveFrom: today,
+          makerId: maker.id,
+          checkerId: checker.id,
+          submittedAt: observedAt,
+          reviewedAt: today,
+          approvedAt: today,
+        },
+      }),
+      prisma.nidhiCompanyApplicabilityProfile.create({
+        data: {
+          tenantId,
+          appType,
+          revision: 1,
+          legalName: 'WP16 Revised Nidhi Ltd',
+          incorporationDate: new Date('2026-01-10T00:00:00.000Z'),
+          cohort: 'POST_2022_AMENDMENT',
+          declarationStatus: 'DECLARED',
+          operatingStatus: 'SANDBOX',
+          registeredState: 'Tamil Nadu',
+          registeredDistrict: 'Chennai',
+          reviewStatus: 'APPROVED',
+          effectiveFrom: today,
+          makerId: maker.id,
+          checkerId: checker.id,
+          approvedAt: today,
+        },
+      }),
+      prisma.nidhiStatutoryInput.create({
+        data: {
+          tenantId,
+          appType,
+          asOfDate: today,
+          effectiveFrom: today,
+          effectiveTo: statEffTo,
+          paidUpEquityShareCapital: '2000000.00',
+          netOwnedFunds: '2000000.00',
+          eligibleUnencumberedReserve: '200000.00',
+          approvedReserveReferenceDate: today,
+          npaGrossAmount: '0.00',
+          npaProvisionHeld: '0.00',
+          evidenceHash: 'b'.repeat(64),
+          sourceDocumentRef: 'wp16-audited-nof',
+          caReviewerId: checker.id,
+          reviewStatus: 'APPROVED',
+          makerId: maker.id,
+          checkerId: checker.id,
+          reviewedAt: today,
+          approvedAt: today,
+        },
+      }),
+    ]);
+
     const opReq = await proposeOperatingStatusChange(makerActor, {
       nextStatus: 'ACTIVE_SANDBOX_SIM',
       effectiveDate: todayIso,

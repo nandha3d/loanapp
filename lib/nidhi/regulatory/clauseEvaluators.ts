@@ -88,6 +88,7 @@ export type WP29EvaluationFacts = {
   subject: {
     memberPresent: boolean;
     memberStatus: string | null;
+    admissionSharePending?: boolean;
     kycStatus: string | null;
     applicantType: string | null; // individual | minor | body_corporate | trust
     ageYears: number | null;
@@ -404,7 +405,11 @@ export function evaluateSingleClause(
       if (subject.kycStatus !== 'verified') {
         return fail(res, `KYC status: ${subject.kycStatus ?? 'pending'}`, 'Independently verified KYC proof', `kycStatus=${subject.kycStatus}`, 'wp28CheckKycRequired', 'MISSING_EVIDENCE');
       }
-      if (facts.command !== 'admitMember' && subject.memberStatus !== 'approved') {
+      const isPreAdmissionShareAllot =
+        facts.command === 'allotShares' &&
+        subject.memberStatus === 'verification_pending' &&
+        Boolean(subject.admissionSharePending);
+      if (facts.command !== 'admitMember' && !isPreAdmissionShareAllot && subject.memberStatus !== 'approved') {
         return fail(res, `Membership status is ${subject.memberStatus ?? 'candidate'} (not admitted)`, 'Approved active member', `memberStatus=${subject.memberStatus}`, 'wp28CheckMemberInactive');
       }
       return { ...res, expected: 'Eligible adult individual with verified KYC', observed: `Member ${subject.memberStatus}, KYC verified`, formulaTrace: `type=${subject.applicantType}; age=${subject.ageYears}` };

@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/.next-nidhi-local/
 /.next-nidhi-e2e-*/
 /.next-nidhi-customer-e2e-*/
 /out/
@@ -148,3 +149,6 @@ test-report/*
 # Archived unneeded files
 /archive/
 !archive/.gitignore
+
+# Local sandbox credentials (never commit)
+NIDHI_LOCAL_CREDENTIALS.txt

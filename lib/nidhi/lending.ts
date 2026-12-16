@@ -977,10 +977,26 @@ export async function sanctionNidhiSecuredLoanInTx(
     fdAlreadyLiened: false,
   });
 
-  const appProfile = await tx.nidhiCompanyApplicabilityProfile.findFirst({
-    where: { tenantId, appType, approvedAt: { not: null } },
-    select: { id: true },
-  });
+  const [appProfile, opSetting] = await Promise.all([
+    tx.nidhiCompanyApplicabilityProfile.findFirst({
+      where: { tenantId, appType, approvedAt: { not: null } },
+      select: { id: true },
+    }),
+    tx.appSetting.findUnique({
+      where: { tenantId_key: { tenantId, key: 'nidhi_company_operating_status' } },
+      select: { value: true },
+    }),
+  ]);
+  if (opSetting?.value) {
+    let opStatus: string = opSetting.value;
+    try {
+      const parsed = JSON.parse(opSetting.value) as { status?: string };
+      opStatus = parsed.status ?? opSetting.value;
+    } catch { /* raw string */ }
+    if (opStatus === 'SUSPENDED' || opStatus === 'RESTRICTED_SERVICING_ONLY') {
+      throw new Error('NIDHI_COMPANY_SUSPENDED_NO_NEW_BUSINESS');
+    }
+  }
   let sanctionStatEval: Awaited<ReturnType<typeof evaluateStatutoryComplianceInTx>> | null = null;
   if (appProfile) {
     sanctionStatEval = await evaluateStatutoryComplianceInTx(tx, actor, {

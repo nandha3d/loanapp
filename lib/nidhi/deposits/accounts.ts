@@ -80,6 +80,20 @@ export function applyNidhiDepositAccount(actor: Actor, input: z.input<typeof app
   const openedOn = sandboxLedgerBusinessDay(application.openedOn);
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
+    const opRow = await tx.appSetting.findUnique({
+      where: { tenantId_key: { tenantId, key: 'nidhi_company_operating_status' } },
+      select: { value: true },
+    });
+    if (opRow?.value) {
+      let opStatus: string = opRow.value;
+      try {
+        const parsed = JSON.parse(opRow.value) as { status?: string };
+        opStatus = parsed.status ?? opRow.value;
+      } catch { /* raw string */ }
+      if (opStatus === 'SUSPENDED' || opStatus === 'RESTRICTED_SERVICING_ONLY') {
+        throw new Error('NIDHI_COMPANY_SUSPENDED_NO_NEW_BUSINESS');
+      }
+    }
     const where = { tenantId_appType_branchId_requestKey: { tenantId, appType, branchId, requestKey: application.requestKey } };
     const prior = await tx.nidhiDepositAccount.findUnique({ where, include: { productVersion: { include: { product: true } } } });
     if (prior) {
@@ -181,12 +195,48 @@ export async function assertNidhiDepositCapacity(tx: Tx, actor: Actor, matrix: N
   const accounts = await tx.account.findMany({ where: { tenantId, code: { in: codes as string[] }, isActive: true }, select: { id: true } });
   if (accounts.length !== codes.length) throw new Error('NIDHI_DEPOSIT_LIABILITY_ACCOUNTS_REQUIRED');
   // Entity-wide by design, signed capacity cannot be allocated independently per branch.
-  const { _sum } = await tx.journalLine.aggregate({
-    where: { accountId: { in: accounts.map(({ id }) => id) }, entry: { tenantId, appType, status: 'posted', sourceType: NIDHI_JOURNAL_SOURCE } },
-    _sum: { debit: true, credit: true },
-  });
+  const [{ _sum }, pendingCompanyRes, branchLedgerRes, branchPendingRes] = await Promise.all([
+    tx.journalLine.aggregate({
+      where: { accountId: { in: accounts.map(({ id }) => id) }, entry: { tenantId, appType, status: 'posted', sourceType: NIDHI_JOURNAL_SOURCE } },
+      _sum: { debit: true, credit: true },
+    }),
+    limits.companyExposureIncludePending
+      ? tx.nidhiDepositReservation.aggregate({
+          where: { tenantId, appType, reservationType: 'CAPACITY_RESERVATION', status: { in: ['RESERVED', 'ACTIVE'] } },
+          _sum: { amount: true },
+        })
+      : Promise.resolve({ _sum: { amount: null } }),
+    tx.journalLine.aggregate({
+      where: {
+        accountId: { in: accounts.map(({ id }) => id) },
+        entry: { tenantId, appType, branchId: actor.branchId, status: 'posted', sourceType: NIDHI_JOURNAL_SOURCE },
+      },
+      _sum: { debit: true, credit: true },
+    }),
+    limits.companyExposureIncludePending
+      ? tx.nidhiDepositReservation.aggregate({
+          where: { tenantId, appType, branchId: actor.branchId, reservationType: 'CAPACITY_RESERVATION', status: { in: ['RESERVED', 'ACTIVE'] } },
+          _sum: { amount: true },
+        })
+      : Promise.resolve({ _sum: { amount: null } }),
+  ]);
   const liability = new DepositDecimal(_sum.credit ?? 0).minus(_sum.debit ?? 0);
-  if (liability.lt(0) || liability.plus(increment).gt(limits.maximumDepositLiability)) throw new Error('NIDHI_DEPOSIT_CAPACITY_EXCEEDED');
+  const pendingExposure = new DepositDecimal(pendingCompanyRes._sum.amount ?? 0);
+  const projectedTotal = liability.plus(pendingExposure).plus(increment);
+  if (liability.lt(0) || projectedTotal.gt(limits.maximumDepositLiability)) {
+    throw new Error('NIDHI_DEPOSIT_CAPACITY_EXCEEDED');
+  }
+  const branchAllocList = Array.isArray(limits.branchAllocations)
+    ? (limits.branchAllocations as Array<{ branchId?: string; allocatedCap?: string }>)
+    : [];
+  const thisBranchAlloc = branchAllocList.find((item) => item.branchId === actor.branchId && item.allocatedCap);
+  if (thisBranchAlloc?.allocatedCap) {
+    const branchLiab = new DepositDecimal(branchLedgerRes._sum.credit ?? 0).minus(branchLedgerRes._sum.debit ?? 0);
+    const branchPending = new DepositDecimal(branchPendingRes._sum.amount ?? 0);
+    if (branchLiab.plus(branchPending).plus(increment).gt(thisBranchAlloc.allocatedCap)) {
+      throw new Error('NIDHI_DEPOSIT_BRANCH_CAPACITY_EXCEEDED');
+    }
+  }
   const appProfile = await tx.nidhiCompanyApplicabilityProfile.findFirst({
     where: { tenantId, appType, approvedAt: { not: null } },
     orderBy: { revision: 'desc' },
@@ -199,7 +249,7 @@ export async function assertNidhiDepositCapacity(tx: Tx, actor: Actor, matrix: N
   });
   const statCapPaise = appProfile ? computeDepositCapFromNof(appProfile) : null;
   if (statCapPaise !== null) {
-    const projectedPaise = BigInt(liability.plus(increment).times(100).toFixed(0));
+    const projectedPaise = BigInt(projectedTotal.times(100).toFixed(0));
     if (projectedPaise > statCapPaise) {
       throw new Error('NIDHI_STATUTORY_DEPOSIT_CAP_EXCEEDED');
     }
@@ -234,6 +284,16 @@ export function fundNidhiFixedDeposit(
       if (account.status !== 'funding_pending') throw new Error('NIDHI_FD_FUNDING_STATE');
       await assertCurrentNidhiLedgerMaker(tx, actor, account.makerId);
       await recheckNidhiDepositApplication(tx, actor, account);
+      const activeCapRes = await tx.nidhiDepositReservation.findFirst({
+        where: { tenantId, appType, branchId, accountId: id, reservationType: 'CAPACITY_RESERVATION', status: { in: ['RESERVED', 'ACTIVE'] } },
+        select: { id: true },
+      });
+      if (activeCapRes) {
+        await tx.nidhiDepositReservation.update({
+          where: { id: activeCapRes.id },
+          data: { status: 'CONSUMED', releasedAt: new Date(), releaseRef: `fd-fund-${id}`.slice(0, 128), activeAccountId: null },
+        });
+      }
       await assertNidhiDepositCapacity(tx, actor, matrix, account.contractedAmount);
     }
     const { event } = await postNidhiSandboxEventInTx(tx, actor, matrix, {
@@ -247,11 +307,35 @@ export function fundNidhiFixedDeposit(
       tenantId, appType, branchId, accountId: id, requestKey, amount: account.contractedAmount, valueDate: account.openedOn, eventId: event.id,
     } });
     await tx.nidhiDepositAccount.update({ where: { id, tenantId, appType, branchId }, data: { status: 'active' } });
-    const appProfileExists = await tx.nidhiCompanyApplicabilityProfile.findFirst({
-      where: { tenantId, appType, approvedAt: { not: null } },
-      select: { id: true },
-    });
-    if (appProfileExists) {
+    const [appProfileExists, statutoryExists, calendarExists, opSetting] = await Promise.all([
+      tx.nidhiCompanyApplicabilityProfile.findFirst({
+        where: { tenantId, appType, approvedAt: { not: null } },
+        select: { id: true, operatingStatus: true },
+      }),
+      tx.nidhiStatutoryInput.findFirst({
+        where: { tenantId, appType, approvedAt: { not: null } },
+        select: { id: true },
+      }),
+      tx.nidhiWorkingDayCalendar.findFirst({
+        where: { tenantId, appType, status: 'APPROVED' },
+        select: { id: true },
+      }),
+      tx.appSetting.findUnique({
+        where: { tenantId_key: { tenantId, key: 'nidhi_company_operating_status' } },
+        select: { value: true },
+      }),
+    ]);
+    if (opSetting?.value) {
+      let opStatus: string = opSetting.value;
+      try {
+        const parsed = JSON.parse(opSetting.value) as { status?: string };
+        opStatus = parsed.status ?? opSetting.value;
+      } catch { /* raw string */ }
+      if (opStatus === 'SUSPENDED' || opStatus === 'RESTRICTED_SERVICING_ONLY') {
+        throw new Error('NIDHI_COMPANY_SUSPENDED_NO_NEW_BUSINESS');
+      }
+    }
+    if (appProfileExists || statutoryExists || calendarExists) {
       const execEval = await evaluateStatutoryComplianceInTx(tx, actor, {
         command: 'acceptDeposit',
         subjectRef: account.id,
@@ -266,7 +350,7 @@ export function fundNidhiFixedDeposit(
           amount: '0.00', // Contracted amount already verified in assertNidhiDepositCapacity & counted in contracted liabilities
           valueDate: account.openedOn.toISOString().slice(0, 10),
         },
-        existingObligation: true,
+        existingObligation: false,
       });
       if (execEval.overallDisposition === 'FAIL') {
         const hasCapFail = execEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-D-05');

@@ -47,7 +47,7 @@ export const depositTerms = z.object({
   maturityInstructionDefault: z.enum(['PAYOUT_TO_BANK', 'RENEW_PRINCIPAL', 'RENEW_PRINCIPAL_AND_INTEREST']).optional(),
   autoRenewOptIn: z.boolean().optional(),
   settlementPolicy: z.object({
-    taxTreatment: z.literal('SYNTHETIC_NO_WITHHOLDING'),
+    taxTreatment: z.enum(['SYNTHETIC_NO_WITHHOLDING', 'APPROVED_WITHHOLDING_POLICY']),
     evidenceHash: nidhiEvidenceHash,
     prematureClosure: z.object({
       minLockInMonths: z.number().int().min(0).max(120),

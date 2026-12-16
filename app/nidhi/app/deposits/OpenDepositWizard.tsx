@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StatusBadge } from '@/components/nidhi/ui';
+import { NIDHI_CUSTOMER_PHASE3_API_PATH } from '@/lib/nidhi/edition';
 import {
   formatDepositInr,
   type DepositCommandRunner,
@@ -35,6 +36,7 @@ type ServerQuoteResult = {
 export default function OpenDepositWizard({
   copy,
   language,
+  activeBranchId,
   businessDate,
   reviewerRole,
   data,
@@ -47,6 +49,7 @@ export default function OpenDepositWizard({
 }: {
   copy: DepositCopy;
   language: string;
+  activeBranchId?: string;
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
   data: DepositsWorkspaceData;
@@ -66,14 +69,19 @@ export default function OpenDepositWizard({
     [data.products, initialKind],
   );
   const allActiveProducts = data.products;
-  const firstProduct = activeProducts[0] ?? allActiveProducts[0] ?? null;
+  const firstProduct =
+    initialKind === 'FD' || initialKind === 'RD'
+      ? (activeProducts[0] ?? null)
+      : (activeProducts[0] ?? allActiveProducts[0] ?? null);
 
   const [step, setStep] = useState(0);
   const [requestKey] = useState(() => `dep-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
   const [memberId, setMemberId] = useState(initialMember ?? data.approvedMembers[0]?.id ?? '');
   const [productCode, setProductCode] = useState(firstProduct?.productCode ?? '');
   const [openedOn, setOpenedOn] = useState(businessDate);
-  const [amount, setAmount] = useState(firstProduct?.kind === 'RD' ? '1000.00' : '50000.00');
+  const [amount, setAmount] = useState(
+    initialKind === 'RD' || firstProduct?.kind === 'RD' ? '1000.00' : '50000.00',
+  );
   const [tenureMonths, setTenureMonths] = useState<number>(firstProduct?.minimumMonths ?? 12);
   const [paymentModePreference, setPaymentModePreference] = useState<'SANDBOX_BANK' | 'BRANCH_CASH'>('SANDBOX_BANK');
   const [maturityInstruction, setMaturityInstruction] = useState<'PAYOUT_TO_BANK' | 'RENEW_PRINCIPAL' | 'RENEW_PRINCIPAL_AND_INTEREST'>('PAYOUT_TO_BANK');
@@ -83,9 +91,14 @@ export default function OpenDepositWizard({
   const [ifsc, setIfsc] = useState('SBIN0000001');
   const [disclosuresAccepted, setDisclosuresAccepted] = useState(false);
   const [quoteData, setQuoteData] = useState<ServerQuoteResult | null>(null);
+  const [disclosureTplId, setDisclosureTplId] = useState<string | null>(null);
+  const [disclosurePreview, setDisclosurePreview] = useState<{ renderedText: string; renderedDigest: string; templateLanguage: string } | null>(null);
+  const [disclosureConsent, setDisclosureConsent] = useState<{ id: string; renderedDigest: string; quoteHash: string } | null>(null);
+  const [disclosureNotice, setDisclosureNotice] = useState<string | null>(null);
+  const [consentMethod, setConsentMethod] = useState<'IN_PERSON_SIGNED' | 'PORTAL_OTP' | 'BRANCH_WITNESSED'>('IN_PERSON_SIGNED');
 
   const selectedMember = data.approvedMembers.find((m) => m.id === memberId) ?? null;
-  const selectedProduct = allActiveProducts.find((p) => p.productCode === productCode) ?? firstProduct;
+  const selectedProduct = activeProducts.find((p) => p.productCode === productCode) ?? firstProduct;
 
   const memberEligible = useMemo(() => {
     if (!selectedMember || !selectedProduct) return false;
@@ -113,11 +126,18 @@ export default function OpenDepositWizard({
     );
     if (res && typeof res.quoteHash === 'string') {
       const q = res as unknown as ServerQuoteResult;
+      if (quoteData?.quoteHash !== q.quoteHash) {
+        setDisclosureConsent(null);
+        setDisclosurePreview(null);
+        setDisclosuresAccepted(false);
+      }
       setQuoteData(q);
       return q;
     }
     return null;
   }
+
+  const normalizedAmount = Number.isFinite(Number(amount)) ? Number(amount).toFixed(2) : '';
 
   async function buildDraftPayload() {
     if (!selectedProduct) return null;
@@ -126,7 +146,8 @@ export default function OpenDepositWizard({
       !q ||
       q.productCode !== selectedProduct.productCode ||
       q.quote.openedOn !== openedOn ||
-      q.quote.tenureMonths !== tenureMonths
+      q.quote.tenureMonths !== tenureMonths ||
+      Number(q.quote.plannedPrincipal).toFixed(2) !== normalizedAmount
     ) {
       q = await handleQuote();
     }
@@ -149,8 +170,125 @@ export default function OpenDepositWizard({
         ...(ifsc.trim() ? { ifsc: ifsc.trim() } : {}),
       },
       disclosuresAccepted,
+      ...(disclosureConsent?.quoteHash === q.quoteHash
+        ? {
+            disclosureAcceptanceId: disclosureConsent.id,
+            disclosureDigest: disclosureConsent.renderedDigest,
+          }
+        : {}),
       nomineeScope: 'MEMBER' as const,
     };
+  }
+
+  useEffect(() => {
+    if (step !== 4 || !activeBranchId || !selectedProduct || !quoteData || !memberId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${NIDHI_CUSTOMER_PHASE3_API_PATH}?branch=${encodeURIComponent(activeBranchId)}`, {
+          headers: { 'x-branch-id': activeBranchId },
+        });
+        if (!res.ok) return;
+        const overview = (await res.json()) as {
+          disclosureTemplates?: Array<{ id: string; templateCode: string; depositKind: string; language: string; approvedAt: string | null }>;
+        };
+        const approved = (overview.disclosureTemplates ?? []).filter((t) => Boolean(t.approvedAt));
+        const ref = selectedProduct.disclosureVersionRef;
+        const langShort = language.slice(0, 2);
+        const match =
+          (ref ? approved.find((t) => t.templateCode === ref && t.language === langShort) : undefined) ??
+          (ref ? approved.find((t) => t.templateCode === ref) : undefined) ??
+          approved.find((t) => (t.depositKind === selectedProduct.kind || t.depositKind === 'ALL') && t.language === langShort) ??
+          approved.find((t) => t.depositKind === selectedProduct.kind || t.depositKind === 'ALL') ??
+          null;
+        if (cancelled) return;
+        if (!match) {
+          setDisclosureTplId(null);
+          setDisclosurePreview(null);
+          return;
+        }
+        setDisclosureTplId(match.id);
+        const prevRes = await fetch(NIDHI_CUSTOMER_PHASE3_API_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-branch-id': activeBranchId },
+          body: JSON.stringify({
+            branchId: activeBranchId,
+            action: 'previewMemberDisclosureAcceptance',
+            payload: {
+              templateRevisionId: match.id,
+              applicationKey: requestKey,
+              memberProfileId: memberId,
+              quoteHash: quoteData.quoteHash,
+              language: (['en', 'ta', 'hi', 'te', 'kn', 'ml'].includes(langShort) ? langShort : 'en'),
+              fallbackConfirmed: match.language !== langShort,
+              consentMethod,
+              principalAmount: Number(quoteData.quote.plannedPrincipal).toFixed(2),
+              annualRatePct: quoteData.quote.annualRate,
+              tenureMonths: quoteData.quote.tenureMonths,
+              openedOn: quoteData.quote.openedOn,
+              maturityDate: quoteData.quote.maturityDate,
+              grossInterest: Number(quoteData.quote.grossInterest).toFixed(2),
+              productCode: quoteData.productCode,
+              versionCode: quoteData.versionCode,
+            },
+          }),
+        });
+        if (!prevRes.ok || cancelled) return;
+        const prevJson = (await prevRes.json()) as {
+          result?: { renderedText: string; renderedDigest: string; templateLanguage: string };
+        };
+        if (prevJson.result && !cancelled) {
+          setDisclosurePreview(prevJson.result);
+        }
+      } catch {
+        // Non-blocking fallback when no Phase 3 template applies
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [step, activeBranchId, selectedProduct, quoteData, memberId, language, requestKey, consentMethod]);
+
+  async function handleRecordDisclosureConsent() {
+    if (!activeBranchId || !disclosureTplId || !quoteData) return;
+    setDisclosureNotice(null);
+    const langShort = ['en', 'ta', 'hi', 'te', 'kn', 'ml'].includes(language.slice(0, 2)) ? language.slice(0, 2) : 'en';
+    const res = await fetch(NIDHI_CUSTOMER_PHASE3_API_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-branch-id': activeBranchId },
+      body: JSON.stringify({
+        branchId: activeBranchId,
+        action: 'recordMemberDisclosureAcceptance',
+        payload: {
+          templateRevisionId: disclosureTplId,
+          applicationKey: requestKey,
+          memberProfileId: memberId,
+          quoteHash: quoteData.quoteHash,
+          language: langShort,
+          fallbackConfirmed: disclosurePreview ? disclosurePreview.templateLanguage !== langShort : true,
+          consentMethod,
+          principalAmount: Number(quoteData.quote.plannedPrincipal).toFixed(2),
+          annualRatePct: quoteData.quote.annualRate,
+          tenureMonths: quoteData.quote.tenureMonths,
+          openedOn: quoteData.quote.openedOn,
+          maturityDate: quoteData.quote.maturityDate,
+          grossInterest: Number(quoteData.quote.grossInterest).toFixed(2),
+          productCode: quoteData.productCode,
+          versionCode: quoteData.versionCode,
+        },
+      }),
+    });
+    const body = (await res.json()) as { result?: { id: string; renderedDigest: string }; error?: string };
+    if (!res.ok || !body.result) {
+      setDisclosureNotice(body.error ?? copy.readError);
+      return;
+    }
+    setDisclosureConsent({
+      id: body.result.id,
+      renderedDigest: body.result.renderedDigest,
+      quoteHash: quoteData.quoteHash,
+    });
+    setDisclosuresAccepted(true);
   }
 
   async function handleSaveDraft() {
@@ -280,7 +418,7 @@ export default function OpenDepositWizard({
                   className="form-control"
                   value={productCode}
                   onChange={(e) => {
-                    const next = allActiveProducts.find((p) => p.productCode === e.target.value);
+                    const next = activeProducts.find((p) => p.productCode === e.target.value);
                     setProductCode(e.target.value);
                     setQuoteData(null);
                     if (next) {
@@ -289,13 +427,18 @@ export default function OpenDepositWizard({
                     }
                   }}
                 >
-                  {allActiveProducts.map((p) => (
+                  {activeProducts.map((p) => (
                     <option key={p.versionId} value={p.productCode}>
                       {p.kind} · {p.name} ({p.productCode}:{p.versionCode}) — {p.payoutFrequency}
                     </option>
                   ))}
                 </select>
               </label>
+              {activeProducts.length === 0 && (
+                <div className="dep-callout dep-callout--warning">
+                  <span>{d.depNoActiveSchemeKindNotice}</span>
+                </div>
+              )}
               {selectedProduct && (
                 <div className="dep-kv-rows">
                   <div className="dep-kv-row"><span>{d.schemeCodeLabel}</span><strong>{selectedProduct.productCode}:{selectedProduct.versionCode}</strong></div>
@@ -389,6 +532,42 @@ export default function OpenDepositWizard({
 
           {step === 4 && (
             <div className="workspace-stack">
+              {disclosurePreview && (
+                <div className="dep-card" style={{ padding: '0.85rem' }}>
+                  <div className="dep-cardhead">
+                    <strong>{copy.ph3AcceptanceEvidenceTitle}</strong>
+                    <StatusBadge
+                      status={disclosureConsent?.quoteHash === quoteData?.quoteHash ? 'APPROVED' : 'PENDING'}
+                      label={disclosureConsent?.quoteHash === quoteData?.quoteHash ? d.readyBadge : copy.policyPending}
+                    />
+                  </div>
+                  <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.85rem', margin: '0.5rem 0' }} data-testid="wizard-disclosure-preview">
+                    {disclosurePreview.renderedText}
+                  </pre>
+                  <div className="workspace-form-grid">
+                    <label className="workspace-field">
+                      <span>{copy.ph3DocLibraryTitle}</span>
+                      <select className="form-control" value={consentMethod} onChange={(e) => setConsentMethod(e.target.value as 'IN_PERSON_SIGNED' | 'PORTAL_OTP' | 'BRANCH_WITNESSED')}>
+                        <option value="IN_PERSON_SIGNED">IN_PERSON_SIGNED</option>
+                        <option value="PORTAL_OTP">PORTAL_OTP</option>
+                        <option value="BRANCH_WITNESSED">BRANCH_WITNESSED</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="workspace-row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="record-disclosure-consent-btn"
+                      disabled={busy || !quoteData || !disclosureTplId}
+                      onClick={() => void handleRecordDisclosureConsent()}
+                    >
+                      {d.readyBadge}: {disclosurePreview.renderedDigest.slice(0, 12)}...
+                    </button>
+                  </div>
+                  {disclosureNotice && <p className="workspace-muted">{disclosureNotice}</p>}
+                </div>
+              )}
               <label style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start' }}>
                 <input
                   type="checkbox"
@@ -402,7 +581,13 @@ export default function OpenDepositWizard({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={busy || !memberEligible || !disclosuresAccepted}
+                  disabled={
+                    busy ||
+                    !memberEligible ||
+                    !disclosuresAccepted ||
+                    (Boolean(selectedProduct?.disclosureVersionRef && disclosureTplId) &&
+                      disclosureConsent?.quoteHash !== quoteData?.quoteHash)
+                  }
                   onClick={() => void handleSubmitApplication()}
                 >
                   {d.submitApplicationBtn}

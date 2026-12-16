@@ -130,6 +130,18 @@ export default function DepositSetupWorkspace({
   const [schLockIn, setSchLockIn] = useState<number>(3);
   const [schNoIntBefore, setSchNoIntBefore] = useState<number>(6);
   const [schPenaltyPct, setSchPenaltyPct] = useState<string>('2.00');
+  const [schClosurePolicyRef, setSchClosurePolicyRef] = useState<string>(
+    initialVersion?.terms.closurePolicyRef ?? '',
+  );
+  const [schTaxPolicyRef, setSchTaxPolicyRef] = useState<string>(
+    initialVersion?.terms.taxPolicyRef ?? '',
+  );
+  const [schDisclosureVersionRef, setSchDisclosureVersionRef] = useState<string>(
+    initialVersion?.terms.disclosureVersionRef ?? '',
+  );
+  const [schTaxTreatment, setSchTaxTreatment] = useState<'SYNTHETIC_NO_WITHHOLDING' | 'APPROVED_WITHHOLDING_POLICY'>(
+    initialVersion?.terms.settlementPolicy?.taxTreatment ?? 'APPROVED_WITHHOLDING_POLICY',
+  );
   const [schBands, setSchBands] = useState<RateBandDraft[]>(
     initialVersion?.rateBands.length
       ? initialVersion.rateBands
@@ -157,8 +169,8 @@ export default function DepositSetupWorkspace({
 
   const policyCeilingPct = Number(
     data.policyRevisions.find((r) => r.status === 'ACTIVE')?.maximumRate ??
-      data.limits.find((l) => l.approved)?.maximumRate ??
-      '100',
+    data.limits.find((l) => l.approved)?.maximumRate ??
+    '100',
   );
 
   const bandDiagnostics = useMemo(() => {
@@ -258,11 +270,11 @@ export default function DepositSetupWorkspace({
         lateFeeRatePct: schLateFeeRate.trim(),
         maturityInstructionDefault: schMatInstruction,
         autoRenewOptIn: schAutoRenew,
-        closurePolicyRef: 'cls-rule-13-6',
-        taxPolicyRef: 'tax-policy-v1',
-        disclosureVersionRef: 'disc-v1',
+        closurePolicyRef: schClosurePolicyRef.trim() || 'cls-rule-13-6',
+        taxPolicyRef: schTaxPolicyRef.trim() || 'tax-policy-v1',
+        disclosureVersionRef: schDisclosureVersionRef.trim() || 'disc-v1',
         settlementPolicy: {
-          taxTreatment: 'SYNTHETIC_NO_WITHHOLDING' as const,
+          taxTreatment: schTaxTreatment,
           evidenceHash: '0'.repeat(64),
           prematureClosure: {
             minLockInMonths: schLockIn,
@@ -385,20 +397,22 @@ export default function DepositSetupWorkspace({
                         </td>
                         <td>{chk.responsibleRole}</td>
                         <td>
-                          {chk.code === 'DEPOSIT_POLICY_LIMITS' && (
+                          {chk.code === 'DEPOSIT_POLICY_LIMITS' ? (
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => onChangeSubTab('policy')}>
                               {d.subPolicy}
                             </button>
-                          )}
-                          {chk.code === 'FD_SCHEME' && (
+                          ) : chk.code === 'FD_SCHEME' ? (
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSchKind('FD'); onChangeSubTab('builder'); }}>
                               FD {d.subBuilder}
                             </button>
-                          )}
-                          {chk.code === 'RD_SCHEME' && (
+                          ) : chk.code === 'RD_SCHEME' ? (
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSchKind('RD'); onChangeSubTab('builder'); }}>
                               RD {d.subBuilder}
                             </button>
+                          ) : (
+                            <Link className="btn btn-secondary btn-sm" href={chk.actionRoute}>
+                              {(d as Record<string, string>)[chk.actionLabelKey] ?? chk.actionRoute}
+                            </Link>
                           )}
                         </td>
                       </tr>
@@ -851,11 +865,31 @@ export default function DepositSetupWorkspace({
               )}
 
               {builderStep === 5 && (
-                <div className="dep-kv-rows">
-                  <div className="dep-kv-row"><span>{d.certTemplateLabel}</span><strong>{schKind === 'FD' ? 'FD-CERT-STD-V1' : 'RD-PASSBOOK-STD-V1'}</strong></div>
-                  <div className="dep-kv-row"><span>{d.closurePolicyRefLabel}</span><strong>cls-rule-13-6</strong></div>
-                  <div className="dep-kv-row"><span>{d.taxPolicyRefLabel}</span><strong>tax-policy-v1</strong></div>
-                  <div className="dep-kv-row"><span>{d.disclosureRefLabel}</span><strong>disc-v1</strong></div>
+                <div className="workspace-stack">
+                  <div className="workspace-form-grid">
+                    <label className="workspace-field">
+                      <span>{d.closurePolicyRefLabel}</span>
+                      <input className="form-control" value={schClosurePolicyRef} placeholder="e.g. cls-fd-rule13-6" onChange={(e) => setSchClosurePolicyRef(e.target.value)} />
+                    </label>
+                    <label className="workspace-field">
+                      <span>{d.taxPolicyRefLabel}</span>
+                      <input className="form-control" value={schTaxPolicyRef} placeholder="e.g. tax-2026-res" onChange={(e) => setSchTaxPolicyRef(e.target.value)} />
+                    </label>
+                    <label className="workspace-field">
+                      <span>{d.disclosureRefLabel}</span>
+                      <input className="form-control" value={schDisclosureVersionRef} placeholder="e.g. disc-fd-std" onChange={(e) => setSchDisclosureVersionRef(e.target.value)} />
+                    </label>
+                    <label className="workspace-field">
+                      <span>{d.certTemplateLabel}</span>
+                      <select className="form-control" value={schTaxTreatment} onChange={(e) => setSchTaxTreatment(e.target.value as 'SYNTHETIC_NO_WITHHOLDING' | 'APPROVED_WITHHOLDING_POLICY')}>
+                        <option value="APPROVED_WITHHOLDING_POLICY">APPROVED_WITHHOLDING_POLICY</option>
+                        <option value="SYNTHETIC_NO_WITHHOLDING">SYNTHETIC_NO_WITHHOLDING</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="dep-callout">
+                    <span>{copy.ph3WorkspaceSubtitle} <Link href={`/nidhi/app/company/setup?phase=3&branch=${encodeURIComponent(activeBranchId)}`}>{copy.ph3PhaseSwitch3}</Link></span>
+                  </div>
                 </div>
               )}
 

@@ -4,7 +4,7 @@ import { nidhiEvidenceHash, nidhiMoney } from './approvalIntent';
 
 const Decimal = Prisma.Decimal.clone({ precision: 34 });
 
-export type CompanyOperatingStatus = 'DRAFT' | 'SANDBOX' | 'ACTIVE_SANDBOX_SIM' | 'SUSPENDED';
+export type CompanyOperatingStatus = 'DRAFT' | 'SANDBOX' | 'ACTIVE_SANDBOX_SIM' | 'RESTRICTED_SERVICING_ONLY' | 'SUSPENDED';
 
 export const companyLegalRevisionSchema = z.object({
   legalName: z.string().trim().min(2).max(120),
@@ -57,11 +57,11 @@ export function evaluateOperatingModeAction(
     if (status === 'DRAFT' || status === 'SANDBOX' || status === 'ACTIVE_SANDBOX_SIM') {
       return { allowed: false, errorCode: 'NIDHI_COMPANY_NOT_LIVE_ACTIVE' };
     }
-    if (status === 'SUSPENDED') {
+    if (status === 'SUSPENDED' || status === 'RESTRICTED_SERVICING_ONLY') {
       return { allowed: false, errorCode: 'NIDHI_COMPANY_SUSPENDED_NO_NEW_BUSINESS' };
     }
   }
-  if (status === 'SUSPENDED' && actionKind === 'SANDBOX_DEMO') {
+  if ((status === 'SUSPENDED' || status === 'RESTRICTED_SERVICING_ONLY') && actionKind === 'SANDBOX_DEMO') {
     return { allowed: false, errorCode: 'NIDHI_COMPANY_SUSPENDED_NO_NEW_BUSINESS' };
   }
   return { allowed: true, errorCode: null };

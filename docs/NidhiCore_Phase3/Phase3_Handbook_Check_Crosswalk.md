@@ -1,0 +1,18 @@
+# Phase 3 — Original handbook verification crosswalk
+
+Executed against commit baseline `ed08103a+wc` (production financial execution locked `false`). Detailed evidence in `docs/NidhiCore_Phase3/Phase3_Acceptance_Register.csv`, `docs/NidhiCore_Phase3/evidence/PHASE3_IMPLEMENTATION_REPORT.html`, and `docs/NidhiCore_Phase3/evidence/PHASE3_ULTRA_DETAILED_TEST_EXECUTION_REPORT.html`.
+
+| Original | Verification | Expanded stories | Status | Executed Evidence |
+|---|---|---|---|---|
+| 08-01 | Internal cap within statutory ceiling, exposure at execution | P3-08-US01, US05, US06, US10 | PASS | `nidhiPhase3Setup.test.ts` (45L/8Cr/4.5Cr+0.5Cr=3Cr; branch sublimits); `nidhiPhase3LifecycleDb.test.ts` (2x70k race vs 100k HO/company cap) |
+| 08-02 | Rate/tenure bounds and dates | P3-08-US02, US03, US04, US08 | PARTIAL (core PASS; overlap/future-cutover edge NOT RUN) | `nidhiPhase3Setup.test.ts` (5m FD / 11m RD / 13% rate rejections; 10.25% pass); `nidhiPhase3Browser.test.ts` (P3-S03/S04) |
+| 08-03 | Self approval, future version, historical terms | P3-08-US07, US08, US09 | PARTIAL (self-approval & historical contract preservation PASS; future cutover replay NOT RUN) | `nidhiPhase3LifecycleDb.test.ts` (self-approval blocked; seeded 3M/2M contracts preserved) |
+| 09A-01 | Tax threshold, missing PAN, residency and expiry | P3-09A-US01–US07 | PARTIAL (regime transition, full-base threshold, prior credit, CA rules PASS; non-resident & exemption E2E NOT RUN) | `nidhiPhase3Setup.test.ts`; `nidhiPhase3LifecycleDb.test.ts` (Mar 31 ITA_1961 vs Apr 10 ITA_2025, Apr 12 prior credit) |
+| 09A-02 | Gross, tax, net, ledger and replay | P3-09A-US08–US10 | PASS (remittance, duplicate challan, trigger immutability PASS; tax adjustment E2E NOT RUN) | `nidhiPhase3Setup.test.ts` (10k/1k/9k); `nidhiPhase3LifecycleDb.test.ts` (remittance bounds + `IMMUTABLE_NIDHI_TAX_EVENT`) |
+| 09A-03 | Independent readiness evaluation | P3-09A-US11; P3-00-US01 | PASS | `nidhiPhase3LifecycleDb.test.ts` (HELD -> READY_FOR_PHASE_4); `nidhiPhase3Browser.test.ts` (`p3-s01-readiness-held.png`, `p3-s01-readiness-after.png`) |
+| 09B-01 | Ordinary lock-in | P3-09B-US01, US02 | PASS | `nidhiPhase3Setup.test.ts` (30_DAY_MONTH banned); `nidhiPhase3LifecycleDb.test.ts` (2026-01-31->2026-04-29 `BLOCKED_LOCKIN_PERIOD`) |
+| 09B-02 | No-interest/elapsed-period and prior payouts | P3-09B-US02–US05 | PARTIAL (6m 8%-2%=6%, RD partial/missed PASS; prior periodic payout recovery E2E NOT RUN) | `nidhiPhase3LifecycleDb.test.ts` (sim6m=6.000000%); `test:ci:nidhi-deposits` |
+| 09B-03 | Eligible death claim and replay | P3-09B-US06, US07, US09 | PARTIAL (lien encumbered block & closure settlement PASS; death claim & auto-renewal E2E NOT RUN) | `nidhiPhase3LifecycleDb.test.ts` (`NIDHI_DEPOSIT_ENCUMBERED`); `test:ci:nidhi-deposits` |
+| 09C-01 | Missing acknowledgement/evidence | P3-09C-US01, US05, US06 | PARTIAL (5 categories, XSS/unknown token rejection, exact digest consent PASS; quote-change stale E2E NOT RUN) | `nidhiPhase3Setup.test.ts`; `nidhiPhase3LifecycleDb.test.ts` (`NIDHI_DEPOSIT_DISCLOSURE_ACCEPTANCE_REQUIRED`) |
+| 09C-02 | New template leaves accepted old version intact | P3-09C-US04, US07 | PARTIAL (approval & trigger immutability PASS; V1/V2 side-by-side fetch NOT RUN) | `nidhiPhase3LifecycleDb.test.ts`; `SHOW TRIGGERS` (`nidhi_disclosure_tpl_no_update`) |
+| 09C-03 | Watermark, print, isolation | P3-09C-US08, US09; P3-00-US03 | PASS (watermark, strict duplicate guard, viewer deny & tenant isolation PASS; cert cancel E2E NOT RUN) | `nidhiPhase3LifecycleDb.test.ts` (DEMO watermark, viewer deny); `test:ci:nidhi-deposits` |

@@ -48,7 +48,7 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('proposeOperatingStatus'),
-    nextStatus: z.enum(['DRAFT', 'SANDBOX', 'ACTIVE_SANDBOX_SIM', 'SUSPENDED']),
+    nextStatus: z.enum(['DRAFT', 'SANDBOX', 'ACTIVE_SANDBOX_SIM', 'RESTRICTED_SERVICING_ONLY', 'SUSPENDED']),
     effectiveDate: z.iso.date(),
     evidenceHash: nidhiEvidenceHash.optional(),
     evidenceArtifactId: nidhiReference.optional(),

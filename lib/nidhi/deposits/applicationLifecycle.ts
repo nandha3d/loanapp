@@ -54,6 +54,8 @@ export const depositApplicationDraftSchema = z.object({
     ifsc: z.string().trim().min(4).max(20).optional(),
   }).optional(),
   disclosuresAccepted: z.boolean().default(false),
+  disclosureAcceptanceId: nidhiReference.optional(),
+  disclosureDigest: nidhiEvidenceHash.optional(),
   nomineeScope: z.enum(['MEMBER', 'ACCOUNT']).default('MEMBER'),
   evidenceHash: nidhiEvidenceHash.optional(),
 }).strict();
@@ -121,7 +123,53 @@ export function saveDepositApplicationDraft(
       plannedPrincipal: quoted.quote.plannedPrincipal,
       grossInterest: quoted.quote.grossInterest,
       nomineeScope: parsed.nomineeScope,
+      ...(parsed.disclosureAcceptanceId ? { disclosureAcceptanceId: parsed.disclosureAcceptanceId } : {}),
+      ...(parsed.disclosureDigest ? { disclosureDigest: parsed.disclosureDigest } : {}),
     };
+
+    // Mark any prior acceptance for a different quoteHash as STALE so revised terms require fresh consent.
+    await tx.nidhiMemberDocumentAcceptance.updateMany({
+      where: {
+        tenantId,
+        appType,
+        branchId,
+        applicationKey: parsed.requestKey,
+        status: 'VALID',
+        quoteHash: { not: quoted.quoteHash },
+      },
+      data: { status: 'STALE' },
+    });
+
+    if (parsed.disclosuresAccepted && quoted.terms.disclosureVersionRef) {
+      const activeTemplate = await tx.nidhiDisclosureTemplateRevision.findFirst({
+        where: {
+          tenantId,
+          appType,
+          templateCode: quoted.terms.disclosureVersionRef,
+          approvedAt: { not: null },
+          effectiveFrom: { lte: openedOn },
+          effectiveTo: { gt: openedOn },
+        },
+        orderBy: { revisionNumber: 'desc' },
+      });
+      if (activeTemplate) {
+        const validAcc = await tx.nidhiMemberDocumentAcceptance.findFirst({
+          where: {
+            tenantId,
+            appType,
+            branchId,
+            applicationKey: parsed.requestKey,
+            memberProfileId: parsed.memberId,
+            quoteHash: quoted.quoteHash,
+            status: 'VALID',
+            ...(parsed.disclosureDigest ? { renderedDigest: parsed.disclosureDigest } : {}),
+          },
+        });
+        if (!validAcc) {
+          throw new Error('NIDHI_DEPOSIT_DISCLOSURE_ACCEPTANCE_REQUIRED');
+        }
+      }
+    }
 
     if (existing) {
       if (existing.status !== 'draft') {

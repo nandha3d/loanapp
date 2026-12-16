@@ -42,6 +42,7 @@ export default async function NidhiCustomerCompanyPage({
       <CustomerCompanyClient
         copy={label}
         activeBranchId={workspace.activeBranch.id}
+        scopeQuery={ctx.scopeQuery}
         profile={companyData.profile}
         branches={companyData.branches}
         readiness={companyData.readiness}

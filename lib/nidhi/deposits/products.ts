@@ -213,10 +213,40 @@ export async function currentNidhiDepositLimits(tx: Tx, actor: Actor) {
   const { tenantId, appType } = actor;
   const version = await requireCurrentPolicyVersion(tx, actor);
   // The signed liability ceiling applies to the whole legal entity.
-  const limits = await tx.nidhiDepositLimits.findUnique({
-    where: { tenantId_appType_policyVersionId: { tenantId, appType, policyVersionId: version.id } },
-  });
+  const [limits, activeRevision] = await Promise.all([
+    tx.nidhiDepositLimits.findUnique({
+      where: { tenantId_appType_policyVersionId: { tenantId, appType, policyVersionId: version.id } },
+    }),
+    tx.nidhiDepositPolicyRevision.findFirst({
+      where: {
+        tenantId,
+        appType,
+        policyVersionId: version.id,
+        status: 'ACTIVE',
+        approvedAt: { not: null },
+      },
+      orderBy: { revisionNumber: 'desc' },
+    }),
+  ]);
   if (!limits?.approvedAt || !limits.checkerId || limits.checkerId === limits.makerId) throw new Error('NIDHI_DEPOSIT_LIMITS_REQUIRED');
+  if (
+    activeRevision?.approvedAt &&
+    activeRevision.checkerId &&
+    activeRevision.checkerId !== activeRevision.makerId
+  ) {
+    return {
+      ...limits,
+      activePolicyRevisionId: activeRevision.id,
+      minimumFdMonths: activeRevision.minimumFdMonths,
+      minimumRdMonths: activeRevision.minimumRdMonths,
+      maximumMonths: activeRevision.maximumMonths,
+      maximumRate: activeRevision.maximumRate,
+      maximumDepositLiability: activeRevision.maximumDepositLiability,
+      branchAllocations: activeRevision.branchAllocations,
+      companyExposureIncludePending: activeRevision.companyExposureIncludePending,
+      evidenceHash: activeRevision.evidenceHash,
+    };
+  }
   return limits;
 }
 

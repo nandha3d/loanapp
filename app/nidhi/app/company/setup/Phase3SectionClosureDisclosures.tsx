@@ -1,0 +1,414 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { DataTable, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
+import { NIDHI_CUSTOMER_DEPOSITS_PATH } from '@/lib/nidhi/edition';
+import type { Phase3Copy, Phase3OverviewData, Phase3PostFn } from './phase3Types';
+
+export default function Phase3SectionClosureDisclosures({
+  copy,
+  data,
+  scopeQuery,
+  busy,
+  postPhase3,
+  mode,
+}: {
+  copy: Phase3Copy;
+  data: Phase3OverviewData;
+  scopeQuery: string;
+  busy: boolean;
+  postPhase3: Phase3PostFn;
+  mode: 'closure' | 'disclosures';
+}) {
+  const { actor, closure, disclosures, members, businessDateIso } = data;
+  const isMaker = actor.reviewerRole === 'maker' && !actor.isReadOnlyViewer;
+  const isChecker = actor.reviewerRole === 'checker' && !actor.isReadOnlyViewer;
+
+  // Closure Editor (P3-S11..S14)
+  const [clsCode, setClsCode] = useState('cls-fd-rule13-6');
+  const [clsKind, setClsKind] = useState<'FD' | 'RD'>('FD');
+  const [clsFrom, setClsFrom] = useState(businessDateIso);
+  const [clsTo, setClsTo] = useState('2030-12-31');
+  const [clsLockIn, setClsLockIn] = useState(3);
+  const [clsNoInt, setClsNoInt] = useState(6);
+  const [clsPenalty, setClsPenalty] = useState('2.00');
+  const [clsRateSchedule, setClsRateSchedule] = useState('6-12:8.00, 13-36:9.00');
+  const [clsNotes, setClsNotes] = useState('Workbook 2.55/5.10/7.65/8.25 values held as historical reference only; signed Rule 13(6) elapsed schedule applied.');
+  const [clsReviewNote, setClsReviewNote] = useState('');
+
+  const [simClsId, setSimClsId] = useState(closure.policies[0]?.id ?? '');
+  const [simOpenedOn, setSimOpenedOn] = useState('2026-01-31');
+  const [simCloseDate, setSimCloseDate] = useState('2026-04-30');
+  const [simReceived, setSimReceived] = useState('50000.00');
+  const [simPaidAlready, setSimPaidAlready] = useState('0.00');
+  const [simDeceased, setSimDeceased] = useState(false);
+  const [simClsOut, setSimClsOut] = useState<Record<string, unknown> | null>(null);
+
+  // Disclosures & Documents (P3-S15..S18)
+  const [tplCode, setTplCode] = useState('disc-fd-std');
+  const [tplCategory, setTplCategory] = useState<'APPLICATION' | 'TERMS' | 'DISCLOSURES' | 'RECEIPT' | 'CERTIFICATE' | 'PASSBOOK' | 'ACKNOWLEDGEMENT' | 'MATURITY_INSTRUCTION'>('DISCLOSURES');
+  const [tplKind, setTplKind] = useState<'FD' | 'RD' | 'ALL'>('FD');
+  const [tplLang, setTplLang] = useState<'en' | 'ta' | 'hi' | 'te' | 'kn' | 'ml'>('en');
+  const [tplTitle, setTplTitle] = useState('Standard Deposit Terms & Statutory Disclosures');
+  const [tplClauses, setTplClauses] = useState('WP29-CLAUSE-D-10, WP29-CLAUSE-D-12');
+  const [tplNotices, setTplNotices] = useState('Nidhi Rules 2014 Rule 12 statutory depositor notice; Rule 13(6) premature lock-in 3m & 0% < 6m');
+  const [tplBody, setTplBody] = useState(
+    '{{sandboxNotice}}\nCompany: {{companyLegalName}} · Member: {{memberName}} ({{memberNumber}})\nScheme: {{productCode}}:{{versionCode}} · Principal: INR {{principalAmount}} at {{annualRatePct}}% p.a. for {{tenureMonths}} months ({{openedOn}} to {{maturityDate}}).\nMaturity Payout Estimate: INR {{maturityPayout}} ({{calculationMethod}}). Lock-in: {{minLockInMonths}}m, No-interest < {{noInterestBeforeMonths}}m, Penalty reduction: {{penaltyRateReductionPct}}%.',
+  );
+  const [tplReviewNote, setTplReviewNote] = useState('');
+  const [tplTranslator, setTplTranslator] = useState('');
+
+  const [accTplId, setAccTplId] = useState(disclosures.templates[0]?.id ?? '');
+  const [accMemberId, setAccMemberId] = useState(members[0]?.id ?? '');
+  const [accPreview, setAccPreview] = useState<{ renderedText?: string; renderedDigest?: string } | null>(null);
+  const [certAccountId, setCertAccountId] = useState(closure.accounts[0]?.id ?? '');
+  const [certReason, setCertReason] = useState('');
+
+  const clsCols: DataColumn<(typeof closure.policies)[number]>[] = [
+    { key: 'code', label: copy.ph3PolicyCodeLabel, render: (c) => <strong>{c.policyCode} v{c.revisionNumber}</strong> },
+    { key: 'kind', label: copy.dep.selectSchemeLabel, render: (c) => c.depositKind },
+    { key: 'rules', label: copy.ph3ClosureRulesLabel, render: (c) => `Lock ${c.minLockInMonths}m · 0% <${c.noInterestBeforeMonths}m · -${Number(c.penaltyRateReductionPct).toFixed(2)}%` },
+    { key: 'win', label: copy.customerPeriodFromLabel, render: (c) => `${c.effectiveFrom} -> ${c.effectiveTo}` },
+    { key: 'st', label: copy.statusLabel, render: (c) => <StatusBadge status={c.status} /> },
+    {
+      key: 'act',
+      label: copy.customerActionsCol,
+      render: (c) => (
+        <div className="ph1-action-row">
+          {isChecker && !c.approvedAt && c.status === 'SUBMITTED' && c.makerId !== actor.userId && (
+            <>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy}
+                onClick={() =>
+                  void postPhase3({
+                    action: 'reviewClosurePolicy',
+                    payload: {
+                      closurePolicyId: c.id,
+                      action: 'APPROVE',
+                      businessDate: businessDateIso,
+                      reason: clsReviewNote || 'Rule 13(6) closure boundaries verified',
+                    },
+                  })
+                }
+              >
+                {copy.approveButton}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={busy}
+                onClick={() =>
+                  void postPhase3({
+                    action: 'reviewClosurePolicy',
+                    payload: {
+                      closurePolicyId: c.id,
+                      action: 'RETURN',
+                      businessDate: businessDateIso,
+                      reason: clsReviewNote || 'Returned for closure tier revision',
+                    },
+                  })
+                }
+              >
+                {copy.ph1ReturnBtn}
+              </button>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const tplCols: DataColumn<(typeof disclosures.templates)[number]>[] = [
+    { key: 'code', label: copy.ph3TemplateCodeLabel, render: (t) => <strong>{t.templateCode} v{t.revisionNumber}</strong> },
+    { key: 'cat', label: copy.ph3TemplateCategoryLabel, render: (t) => `${t.category} (${t.depositKind})` },
+    { key: 'lang', label: copy.customerLanguage, render: (t) => t.language.toUpperCase() },
+    { key: 'win', label: copy.customerPeriodFromLabel, render: (t) => `${t.effectiveFrom} -> ${t.effectiveTo}` },
+    { key: 'st', label: copy.statusLabel, render: (t) => <StatusBadge status={t.status} /> },
+    {
+      key: 'act',
+      label: copy.customerActionsCol,
+      render: (t) => (
+        <div className="ph1-action-row">
+          {isChecker && !t.approvedAt && t.status === 'SUBMITTED' && t.makerId !== actor.userId && (
+            <>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy}
+                onClick={() =>
+                  void postPhase3({
+                    action: 'reviewDisclosureTemplate',
+                    payload: {
+                      templateId: t.id,
+                      action: 'APPROVE',
+                      businessDate: businessDateIso,
+                      reason: tplReviewNote || 'Disclosures and required Rule 12 notices verified',
+                    },
+                  })
+                }
+              >
+                {copy.approveButton}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={busy}
+                onClick={() =>
+                  void postPhase3({
+                    action: 'reviewDisclosureTemplate',
+                    payload: {
+                      templateId: t.id,
+                      action: 'RETURN',
+                      businessDate: businessDateIso,
+                      reason: tplReviewNote || 'Returned for legal notice correction',
+                    },
+                  })
+                }
+              >
+                {copy.ph1ReturnBtn}
+              </button>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  function parseScheduleInput(raw: string) {
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const [range, rate] = part.split(':').map((x) => x.trim());
+        const [fromM, toM] = range.split('-').map((x) => Number(x.trim()));
+        return { fromMonths: fromM || 6, toMonths: toM || 12, annualRate: rate || '8.00' };
+      });
+  }
+
+  function handleSaveClosure(submitForReview: boolean) {
+    void postPhase3({
+      action: submitForReview ? 'submitClosurePolicy' : 'saveClosurePolicyDraft',
+      payload: {
+        policyCode: clsCode.trim(),
+        depositKind: clsKind,
+        effectiveFrom: clsFrom,
+        effectiveTo: clsTo,
+        sourceClauseRef: 'WP29-CLAUSE-D-10',
+        monthConvention: 'EXACT_CALENDAR_MONTH',
+        minLockInMonths: Number(clsLockIn),
+        noInterestBeforeMonths: Number(clsNoInt),
+        penaltyRateReductionPct: clsPenalty.trim(),
+        elapsedRateSchedule: parseScheduleInput(clsRateSchedule),
+        priorInterestRecoveryMode: 'HOLD_FOR_REVIEW',
+        workbookReferenceNotes: clsNotes.trim(),
+      },
+    });
+  }
+
+  function handleSaveTemplate(submitForReview: boolean) {
+    void postPhase3({
+      action: submitForReview ? 'submitDisclosureTemplate' : 'saveDisclosureTemplateDraft',
+      payload: {
+        templateCode: tplCode.trim(),
+        category: tplCategory,
+        depositKind: tplKind,
+        language: tplLang,
+        effectiveFrom: businessDateIso,
+        effectiveTo: '2030-12-31',
+        title: tplTitle.trim(),
+        regulatoryClauseRefs: tplClauses.split(',').map((s) => s.trim()).filter(Boolean),
+        requiredNotices: tplNotices.split(';').map((s) => s.trim()).filter(Boolean),
+        bodyMarkdown: tplBody,
+        ...(tplTranslator.trim() ? { translationReviewedBy: tplTranslator.trim() } : {}),
+      },
+    });
+  }
+
+  if (mode === 'closure') {
+    return (
+      <div className="nidhi-page-stack">
+        <section className="card workspace-panel" data-testid="screen-p3-s11">
+          <h3>P3-S11 · {copy.ph3ClosureCatalogueTitle}</h3>
+          <div className="nidhi-table-scroll">
+            <DataTable copy={copy} columns={clsCols} rows={closure.policies} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription="Create a closure policy rule below." />
+          </div>
+        </section>
+
+        {isMaker && (
+          <section className="card workspace-panel" data-testid="screen-p3-s12">
+            <h3>P3-S12 · {copy.ph3ClosureEditorTitle}</h3>
+            <div className="workspace-form-grid">
+              <label className="workspace-field"><span>{copy.ph3PolicyCodeLabel}</span><input className="form-control" value={clsCode} onChange={(e) => setClsCode(e.target.value)} /></label>
+              <label className="workspace-field"><span>{copy.dep.selectSchemeLabel}</span><select className="form-control" value={clsKind} onChange={(e) => setClsKind(e.target.value as 'FD' | 'RD')}><option value="FD">FD</option><option value="RD">RD</option></select></label>
+              <label className="workspace-field"><span>{copy.customerPeriodFromLabel}</span><input type="date" className="form-control" value={clsFrom} onChange={(e) => setClsFrom(e.target.value)} /></label>
+              <label className="workspace-field"><span>{copy.customerPeriodToLabel}</span><input type="date" className="form-control" value={clsTo} onChange={(e) => setClsTo(e.target.value)} /></label>
+              <label className="workspace-field"><span>Min Lock-in (Months &ge; 3)</span><input type="number" className="form-control" value={clsLockIn} onChange={(e) => setClsLockIn(Number(e.target.value))} /></label>
+              <label className="workspace-field"><span>0% Interest Window (Months &ge; 6)</span><input type="number" className="form-control" value={clsNoInt} onChange={(e) => setClsNoInt(Number(e.target.value))} /></label>
+              <label className="workspace-field"><span>Penalty Reduction (% p.a. &ge; 2)</span><input className="form-control" value={clsPenalty} onChange={(e) => setClsPenalty(e.target.value)} /></label>
+              <label className="workspace-field"><span>Elapsed Rate Schedule (m-m:rate)</span><input className="form-control" value={clsRateSchedule} onChange={(e) => setClsRateSchedule(e.target.value)} /></label>
+              <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Workbook Comparison Note</span><input className="form-control" value={clsNotes} onChange={(e) => setClsNotes(e.target.value)} /></label>
+              <div className="workspace-form-actions" style={{ gridColumn: '1 / -1' }}>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => handleSaveClosure(false)}>{copy.ph1SaveDraftBtn}</button>
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => handleSaveClosure(true)} data-testid="submit-closure-policy-btn">{copy.customerEvidenceSubmit}</button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="card workspace-panel" data-testid="screen-p3-s13">
+          <h3>P3-S13 · {copy.ph3ClosureSimTitle}</h3>
+          <form
+            className="workspace-form-grid"
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              if (!simClsId) return;
+              void postPhase3(
+                {
+                  action: 'simulateClosureCalculation',
+                  payload: {
+                    closurePolicyId: simClsId,
+                    openedOn: simOpenedOn,
+                    closureDate: simCloseDate,
+                    receivedPrincipal: simReceived.trim(),
+                    interestAlreadyPaid: simPaidAlready.trim(),
+                    isDeceasedClaim: simDeceased,
+                    claimantVerified: simDeceased,
+                  },
+                },
+                (res) => setSimClsOut((res as Record<string, unknown>) ?? null),
+              );
+            }}
+          >
+            <label className="workspace-field"><span>{copy.ph3PolicyCodeLabel}</span><select className="form-control" value={simClsId} onChange={(e) => setSimClsId(e.target.value)}>{closure.policies.map((c) => <option key={c.id} value={c.id}>{c.policyCode} ({c.depositKind})</option>)}</select></label>
+            <label className="workspace-field"><span>Opened Date</span><input type="date" className="form-control" value={simOpenedOn} onChange={(e) => setSimOpenedOn(e.target.value)} /></label>
+            <label className="workspace-field"><span>Closure Date</span><input type="date" className="form-control" value={simCloseDate} onChange={(e) => setSimCloseDate(e.target.value)} /></label>
+            <label className="workspace-field"><span>Received Principal</span><input className="form-control" value={simReceived} onChange={(e) => setSimReceived(e.target.value)} /></label>
+            <label className="workspace-field"><span>Interest Already Paid</span><input className="form-control" value={simPaidAlready} onChange={(e) => setSimPaidAlready(e.target.value)} /></label>
+            <label className="workspace-field"><span>Deceased Claim Exception</span><select className="form-control" value={simDeceased ? 'YES' : 'NO'} onChange={(e) => setSimDeceased(e.target.value === 'YES')}><option value="NO">Ordinary Premature Closure</option><option value="YES">Verified Death Claim Exception</option></select></label>
+            <div className="workspace-form-actions"><button type="submit" className="btn btn-primary" disabled={busy || !simClsId}>{copy.ph3RunSimBtn}</button></div>
+          </form>
+          {isChecker && (
+            <label className="workspace-field" style={{ marginTop: '0.75rem' }}>
+              <span>{copy.ph3ReviewNotesLabel}</span>
+              <input className="form-control" value={clsReviewNote} onChange={(e) => setClsReviewNote(e.target.value)} />
+            </label>
+          )}
+          {simClsOut && <pre className="ph1-code-pre" style={{ marginTop: '0.75rem' }}>{JSON.stringify(simClsOut, null, 2)}</pre>}
+        </section>
+
+        <section className="card workspace-panel" data-testid="screen-p3-s14">
+          <div className="ph1-card-head">
+            <h3>P3-S14 · {copy.ph3ClosureHandoffTitle}</h3>
+            <Link href={`${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scopeQuery}&tab=maturities`} className="btn btn-secondary btn-sm">
+              Open Deposit Maturity &amp; Closure &rarr;
+            </Link>
+          </div>
+          <p className="muted">Active Liens: {closure.activeLiens.length} · Accounts: {closure.accounts.length} · Settlements: {closure.settlements.length}</p>
+        </section>
+      </div>
+    );
+  }
+
+  // mode === 'disclosures'
+  return (
+    <div className="nidhi-page-stack">
+      <section className="card workspace-panel" data-testid="screen-p3-s15">
+        <h3>P3-S15 · {copy.ph3DocLibraryTitle}</h3>
+        <div className="nidhi-table-scroll">
+          <DataTable copy={copy} columns={tplCols} rows={disclosures.templates} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription="Create a disclosure template below." />
+        </div>
+      </section>
+
+      {isMaker && (
+        <section className="card workspace-panel" data-testid="screen-p3-s16">
+          <h3>P3-S16 · {copy.ph3DocEditorTitle}</h3>
+          <div className="workspace-form-grid">
+            <label className="workspace-field"><span>{copy.ph3TemplateCodeLabel}</span><input className="form-control" value={tplCode} onChange={(e) => setTplCode(e.target.value)} /></label>
+            <label className="workspace-field"><span>{copy.ph3TemplateCategoryLabel}</span>
+              <select className="form-control" value={tplCategory} onChange={(e) => setTplCategory(e.target.value as typeof tplCategory)}>
+                <option value="APPLICATION">APPLICATION</option>
+                <option value="TERMS">TERMS</option>
+                <option value="DISCLOSURES">DISCLOSURES</option>
+                <option value="RECEIPT">RECEIPT</option>
+                <option value="CERTIFICATE">CERTIFICATE</option>
+                <option value="PASSBOOK">PASSBOOK</option>
+                <option value="ACKNOWLEDGEMENT">ACKNOWLEDGEMENT</option>
+                <option value="MATURITY_INSTRUCTION">MATURITY_INSTRUCTION</option>
+              </select>
+            </label>
+            <label className="workspace-field"><span>{copy.dep.selectSchemeLabel}</span><select className="form-control" value={tplKind} onChange={(e) => setTplKind(e.target.value as 'FD' | 'RD' | 'ALL')}><option value="FD">FD</option><option value="RD">RD</option><option value="ALL">ALL</option></select></label>
+            <label className="workspace-field"><span>{copy.customerLanguage}</span><select className="form-control" value={tplLang} onChange={(e) => setTplLang(e.target.value as typeof tplLang)}><option value="en">EN</option><option value="ta">TA</option><option value="hi">HI</option><option value="te">TE</option><option value="kn">KN</option><option value="ml">ML</option></select></label>
+            <label className="workspace-field"><span>Title</span><input className="form-control" value={tplTitle} onChange={(e) => setTplTitle(e.target.value)} /></label>
+            <label className="workspace-field"><span>Translator / Reviewer (Non-EN)</span><input className="form-control" value={tplTranslator} onChange={(e) => setTplTranslator(e.target.value)} placeholder="CS-LOC-REV-01" /></label>
+            <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Clause References (comma-separated)</span><input className="form-control" value={tplClauses} onChange={(e) => setTplClauses(e.target.value)} /></label>
+            <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Required Statutory Notices (;-separated)</span><input className="form-control" value={tplNotices} onChange={(e) => setTplNotices(e.target.value)} /></label>
+            <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Sanitized Body &amp; Merge Tokens</span><textarea className="form-control" rows={4} value={tplBody} onChange={(e) => setTplBody(e.target.value)} /></label>
+            <div className="workspace-form-actions" style={{ gridColumn: '1 / -1' }}>
+              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => handleSaveTemplate(false)}>{copy.ph1SaveDraftBtn}</button>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => handleSaveTemplate(true)} data-testid="submit-disclosure-tpl-btn">{copy.customerEvidenceSubmit}</button>
+            </div>
+          </div>
+          {isChecker && (
+            <label className="workspace-field" style={{ marginTop: '0.75rem' }}>
+              <span>{copy.ph3ReviewNotesLabel}</span>
+              <input className="form-control" value={tplReviewNote} onChange={(e) => setTplReviewNote(e.target.value)} />
+            </label>
+          )}
+        </section>
+      )}
+
+      <section className="card workspace-panel" data-testid="screen-p3-s17">
+        <h3>P3-S17 · {copy.ph3AcceptanceEvidenceTitle}</h3>
+        <div className="workspace-form-grid">
+          <label className="workspace-field"><span>Template Revision</span><select className="form-control" value={accTplId} onChange={(e) => setAccTplId(e.target.value)}>{disclosures.templates.map((t) => <option key={t.id} value={t.id}>{t.templateCode} v{t.revisionNumber} ({t.language})</option>)}</select></label>
+          <label className="workspace-field"><span>{copy.members}</span><select className="form-control" value={accMemberId} onChange={(e) => setAccMemberId(e.target.value)}>{members.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.memberNumber})</option>)}</select></label>
+          <div className="workspace-form-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy || !accTplId || !accMemberId}
+              onClick={() =>
+                void postPhase3(
+                  {
+                    action: 'previewDisclosureTemplate',
+                    payload: {
+                      templateRevisionId: accTplId,
+                      applicationKey: 'preview-demo-01',
+                      memberProfileId: accMemberId,
+                      quoteHash: '0'.repeat(64),
+                      language: 'en',
+                      fallbackConfirmed: true,
+                    },
+                  },
+                  (res) => setAccPreview((res as { renderedText?: string; renderedDigest?: string }) ?? null),
+                )
+              }
+            >
+              Preview Synthetic Render
+            </button>
+          </div>
+        </div>
+        {accPreview?.renderedText && <pre className="ph1-code-pre" style={{ marginTop: '0.75rem' }}>{accPreview.renderedText}</pre>}
+      </section>
+
+      <section className="card workspace-panel" data-testid="screen-p3-s18">
+        <h3>P3-S18 · {copy.ph3IssuedArchiveTitle}</h3>
+        {closure.accounts.length > 0 && (
+          <div className="workspace-form-grid">
+            <label className="workspace-field"><span>Deposit Account</span><select className="form-control" value={certAccountId} onChange={(e) => setCertAccountId(e.target.value)}>{closure.accounts.map((a) => <option key={a.id} value={a.id}>{a.accountNumber} ({a.kind} · {a.status})</option>)}</select></label>
+            <label className="workspace-field"><span>Amendment / Cancellation Reason</span><input className="form-control" value={certReason} onChange={(e) => setCertReason(e.target.value)} /></label>
+            <div className="workspace-form-actions">
+              {isMaker && <button type="button" className="btn btn-secondary" disabled={busy || !certAccountId} onClick={() => void postPhase3({ action: 'manageCertificate', payload: { accountId: certAccountId, mode: 'ISSUE' } })}>Issue Certificate</button>}
+              {isChecker && <button type="button" className="btn btn-secondary" disabled={busy || !certAccountId || !certReason.trim()} onClick={() => void postPhase3({ action: 'manageCertificate', payload: { accountId: certAccountId, mode: 'CANCEL', amendmentReason: certReason.trim() } })}>Cancel Certificate</button>}
+            </div>
+          </div>
+        )}
+        <p className="muted">Issued Certificates / Passbooks: {disclosures.certificates.length} · Accepted Disclosures: {disclosures.acceptances.length}</p>
+      </section>
+    </div>
+  );
+}

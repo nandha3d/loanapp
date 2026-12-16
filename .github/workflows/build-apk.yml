@@ -160,6 +160,8 @@ jobs:
           NIDHI_WP28_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_wp28_e2e
           NIDHI_WP29_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_wp29_e2e
           NIDHI_WP29_BROWSER_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_wp29_browser_e2e
+          NIDHI_PHASE3_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_phase3_e2e
+          NIDHI_PHASE3_BROWSER_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_phase3_browser_e2e
           NIDHI_MEMBERSHIP_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_membership_e2e
           NIDHI_PROVISIONING_TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_provisioning_e2e
           NIDHI_PROVISIONING_TARGET_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/nidhi_sandbox_synthetic_cooperative
@@ -173,6 +175,8 @@ jobs:
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp28_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp29_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp29_browser_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          printf '%s\n' 'CREATE DATABASE nidhi_sandbox_phase3_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          printf '%s\n' 'CREATE DATABASE nidhi_sandbox_phase3_browser_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_membership_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_provisioning_e2e;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_synthetic_cooperative;' | npx prisma db execute --stdin --schema prisma/schema.prisma
@@ -187,6 +191,8 @@ jobs:
           NIDHI_LEDGER_TEST_DATABASE_URL="$NIDHI_MEMBERSHIP_TEST_DATABASE_URL" npm run test:ci:nidhi-membership
           npm run test:ci:nidhi-wp29
           npm run test:ci:nidhi-wp29-browser
+          npm run test:ci:nidhi-phase3
+          npm run test:ci:nidhi-phase3-browser
           printf '%s\n' 'CREATE DATABASE nidhi_sandbox_wp28_restore;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           MYSQL_PWD=zolofund-ci-local python3 scripts/test-nidhi-backup-restore.py \
             --port 3306 --user root --source nidhi_sandbox_wp28_e2e --target nidhi_sandbox_wp28_restore \

@@ -376,6 +376,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
           minimumAmount: parsed.success ? parsed.data.minimumAmount : '1000.00',
           maximumAmount: parsed.success ? parsed.data.maximumAmount : '500000.00',
           rateBands: parsed.success ? parsed.data.rateBands : [],
+          disclosureVersionRef: parsed.success ? (parsed.data.disclosureVersionRef ?? null) : null,
         };
       }),
     limits: limits.map((limit) => ({

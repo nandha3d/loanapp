@@ -640,7 +640,9 @@ async function main() {
     throw new Error('NIDHI_CORE_EDITION_ENV_REQUIRED');
   }
   const prismaCli = require.resolve('prisma');
-  execFileSync(process.execPath, [prismaCli, 'generate', '--schema', SCHEMA_PATH], { stdio: 'inherit', env: process.env });
+  if (process.env.NIDHI_SKIP_PRISMA_GENERATE !== '1') {
+    execFileSync(process.execPath, [prismaCli, 'generate', '--schema', SCHEMA_PATH], { stdio: 'inherit', env: process.env });
+  }
   await applyOrVerifyMigrations(prismaCli);
   const customerWorkspace = process.argv.includes('--customer-workspace');
   const summary = await seedSandboxData(edition.tenantId, customerWorkspace);

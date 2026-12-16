@@ -5,6 +5,7 @@ import {
   NIDHI_CUSTOMER_APPROVALS_PATH,
   NIDHI_CUSTOMER_COLLECTIONS_PATH,
   NIDHI_CUSTOMER_COMPANY_PATH,
+  NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
   NIDHI_CUSTOMER_COMPLIANCE_PATH,
   NIDHI_CUSTOMER_DEPOSITS_PATH,
   NIDHI_CUSTOMER_LENDING_PATH,
@@ -73,6 +74,9 @@ export function getNidhiCustomerNavigation(
     sections.push({ label: dict.sidebar.sections.insights, items: insightsItems });
   }
   const managementItems = [];
+  if (capabilities.viewGovernance || capabilities.adminCompany) {
+    managementItems.push({ href: NIDHI_CUSTOMER_COMPANY_SETUP_PATH + scopeQuery, label: dict.nidhi.ph1NavCompanySetup, icon: 'verified_user' });
+  }
   if (capabilities.adminStaff) {
     managementItems.push({ href: NIDHI_CUSTOMER_STAFF_PATH + scopeQuery, label: dict.nidhi.customerNavStaff, icon: 'badge' });
   }

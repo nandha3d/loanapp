@@ -23,7 +23,7 @@ import {
 } from '../lib/nidhi/regulatory/sourceLibrary';
 import { buildVerifiedSourceRegister, REGULATORY_SOURCE_INVENTORY } from '../lib/nidhi/regulatorySourceCatalogue';
 import { computeSyntheticFixtureDigest, repairNidhiSyntheticFixtures } from '../lib/nidhi/syntheticFixtureRepair';
-import { nidhiPostingIntentRef } from '../lib/accounting/nidhiLedger';
+import { nidhiPostingIntentRef, runNidhiLedgerTransaction } from '../lib/accounting/nidhiLedger';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../lib/nidhi/activation';
 import { computeRule14ReferenceDate } from '../lib/nidhi/reports';
 import {
@@ -41,7 +41,7 @@ import {
   NIDHI_CUSTOMER_WORKSPACE_FLAG,
 } from '../lib/nidhi/edition';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanFundingDraft, buildNidhiLoanSanctionIntent, fundNidhiSecuredLoanInTx, sanctionNidhiSecuredLoanInTx } from '../lib/nidhi/lending';
-import { approveNidhiMembership, approveNidhiShareTerms, memberAdmissionIntent, proposeNidhiShareTerms, shareTermsIntent, submitNidhiMembership } from '../lib/nidhi/membership/members';
+import { approveNidhiMembership, approveNidhiMembershipInTx, approveNidhiShareTerms, memberAdmissionIntent, proposeNidhiShareTerms, shareTermsIntent, submitNidhiMembership } from '../lib/nidhi/membership/members';
 import { nomineeRevisionIntent, proposeNidhiNominees, verifyNidhiNominees } from '../lib/nidhi/membership/nominees';
 import { issueOrReprintNidhiShareCertificate } from '../lib/nidhi/membership/shareLifecycle';
 import { allotNidhiShares, postNidhiShareSubscription, requestNidhiShares, shareAllotmentDraft, shareSubscriptionDraft } from '../lib/nidhi/membership/shares';
@@ -945,7 +945,7 @@ async function main() {
     },
   });
 
-  const ensureMemberWithShares = async (customerId: string, memberNumber: string, shareKey: string, certSerial: string) => {
+  const ensureMemberWithShares = async (customerId: string, memberNumber: string, shareKey: string, certSerial: string, onboardingCaseId?: string) => {
     let profileRow = await prisma.nidhiMemberProfile.findUnique({ where: { customerId } });
     if (!profileRow) {
       profileRow = await submitNidhiMembership(makerActor, {
@@ -958,7 +958,54 @@ async function main() {
     }
     if (profileRow.membershipStatus !== 'approved') {
       const dec = await ensureDecision('admitMember', profileRow.id, memberAdmissionIntent(makerActor, profileRow, shareTerms!));
-      profileRow = await approveNidhiMembership(checkerActor, profileRow.id, dec.id);
+      if (onboardingCaseId) {
+        const wf = await prisma.nidhiWorkflowRequest.upsert({
+          where: {
+            tenantId_appType_branchId_idempotencyKey: {
+              tenantId,
+              appType: NIDHI_APP_TYPE,
+              branchId: bootstrap.hoBranch.id,
+              idempotencyKey: `demo-admit-${memberNumber}`,
+            },
+          },
+          update: { policyDecisionId: dec.id, stage: 'EXECUTED', executionStatus: 'POSTED' },
+          create: {
+            tenantId,
+            appType: NIDHI_APP_TYPE,
+            branchId: bootstrap.hoBranch.id,
+            operationKind: 'admitMember',
+            businessRef: `APP-${memberNumber.toUpperCase()}`,
+            subjectRef: profileRow.id,
+            subjectLabel: memberNumber,
+            memberName: memberNumber,
+            stage: 'EXECUTED',
+            executionStatus: 'POSTED',
+            revision: 3,
+            idempotencyKey: `demo-admit-${memberNumber}`,
+            payloadHash: computeSyntheticFixtureDigest('DEMO_ADMIT_WF', { memberId: profileRow.id }),
+            payloadJson: { kind: 'admitMember', memberId: profileRow.id },
+            checksJson: [],
+            policyVersionId: bootstrap.policyVersion.id,
+            policyDecisionId: dec.id,
+            makerId: makerActor.userId,
+            checkerId: checkerActor.userId,
+            correlationId: `demo-corr-${memberNumber}`,
+            submittedAt: new Date(Date.now() - 3_600_000),
+            reviewedAt: new Date(Date.now() - 1_800_000),
+            executedAt: new Date(Date.now() - 900_000),
+          },
+        });
+        const pendingMemberId = profileRow.id;
+        await prisma.nidhiOnboardingCase.update({
+          where: { id: onboardingCaseId },
+          data: { memberId: pendingMemberId, workflowId: wf.id },
+        });
+        profileRow = await runNidhiLedgerTransaction((tx) =>
+          approveNidhiMembershipInTx(tx, checkerActor, pendingMemberId, dec.id, onboardingCaseId),
+        );
+      } else {
+        profileRow = await approveNidhiMembership(checkerActor, profileRow.id, dec.id);
+      }
     }
     const existingNominee = await prisma.nidhiMemberNominee.findFirst({ where: { memberProfileId: profileRow.id } });
     if (!existingNominee) {
@@ -994,8 +1041,8 @@ async function main() {
     return profileRow;
   };
 
-  const member1 = await ensureMemberWithShares(cust1.id, 'demo-mem-001', 'demo-share-001', 'cert-demo-001');
-  const member2 = await ensureMemberWithShares(cust2.id, 'demo-mem-002', 'demo-share-002', 'cert-demo-002');
+  const member1 = await ensureMemberWithShares(cust1.id, 'demo-mem-001', 'demo-share-001', 'cert-demo-001', case1.id);
+  const member2 = await ensureMemberWithShares(cust2.id, 'demo-mem-002', 'demo-share-002', 'cert-demo-002', case2.id);
   await prisma.nidhiOnboardingCase.update({ where: { id: case1.id }, data: { memberId: member1.id } });
   await prisma.nidhiOnboardingCase.update({ where: { id: case2.id }, data: { memberId: member2.id } });
 

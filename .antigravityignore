@@ -1,0 +1,63 @@
+# Antigravity Workspace Indexing Exclusions
+# Keeps dependency trees, lockfiles, build outputs, caches, binaries, and DB dumps out of workspace context.
+
+# Dependencies & VCS internals
+node_modules/
+vendor/
+.git/
+
+# Lockfiles
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+composer.lock
+mobile/pubspec.lock
+
+# Next.js, TypeScript & general build outputs
+.next/
+.next-*/
+out/
+dist/
+build/
+.vercel/
+*.tsbuildinfo
+app/generated/prisma/
+
+# Flutter & native mobile build artifacts
+mobile/build/
+mobile/.dart_tool/
+mobile/android/.gradle/
+mobile/android/app/release/
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/ios/Flutter/Flutter.framework/
+mobile/ios/Flutter/Flutter.podspec
+
+# Test reports, Playwright caches & temporary artifacts
+coverage/
+playwright-report/
+blob-report/
+test-results/
+.playwright/
+e2e-results/
+Testing/
+outputs/
+output/
+scripts/self-heal/.state/
+
+# Archives, dumps, uploads & binary media/packages
+archive/
+scratch/
+tmp/
+database/*.sql
+*backup*.sql
+zolofund_export*.sql
+public/uploads/
+private/uploads/
+*.zip
+*.apk
+*.aab
+*.exe
+*.pem
+*.log
+NIDHI_LOCAL_CREDENTIALS.txt

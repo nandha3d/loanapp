@@ -1254,7 +1254,6 @@ export default function CustomerLendingClient({
                     maxTenureMonths: Number(fd.get('maxTenureMonths') ?? 12),
                     effectiveFrom: String(fd.get('effectiveFrom') ?? ''),
                     effectiveTo: String(fd.get('effectiveTo') ?? ''),
-                    evidenceHash: '0'.repeat(64),
                   },
                 });
               }}

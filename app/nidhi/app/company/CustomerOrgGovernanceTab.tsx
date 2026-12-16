@@ -1,6 +1,6 @@
 'use client';
 
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { en } from '@/i18n/en';
 import type { getNidhiCompanyAdminWorkspace } from '@/lib/nidhi/customerAdmin';
 
@@ -21,6 +21,9 @@ export default function CustomerOrgGovernanceTab({
 }) {
   const plannedBranches = orgGovernance.allBranches.filter((b) => b.status === 'planned');
   const activeBranches = orgGovernance.allBranches.filter((b) => b.status === 'active');
+  const [branchProfitChecked, setBranchProfitChecked] = useState<Record<string, boolean>>({});
+  const [branchFilingsChecked, setBranchFilingsChecked] = useState<Record<string, boolean>>({});
+  const [branchPermissionChecked, setBranchPermissionChecked] = useState<Record<string, boolean>>({});
 
   function handleSubmit(e: FormEvent<HTMLFormElement>, build: (fd: FormData) => Record<string, unknown>) {
     e.preventDefault();
@@ -52,6 +55,7 @@ export default function CustomerOrgGovernanceTab({
               <option value="DRAFT">DRAFT</option>
               <option value="SANDBOX">SANDBOX</option>
               <option value="ACTIVE_SANDBOX_SIM">ACTIVE_SANDBOX_SIM</option>
+              <option value="RESTRICTED_SERVICING_ONLY">RESTRICTED_SERVICING_ONLY</option>
               <option value="SUSPENDED">SUSPENDED</option>
             </select>
           </label>
@@ -117,6 +121,30 @@ export default function CustomerOrgGovernanceTab({
               {plannedBranches.map((b) => (
                 <div key={b.id} className="workspace-row-actions">
                   <span>{b.name} ({b.code}) &middot; {b.status}</span>
+                  <label className="workspace-checkbox-inline">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(branchProfitChecked[b.id])}
+                      onChange={(e) => setBranchProfitChecked((prev) => ({ ...prev, [b.id]: e.target.checked }))}
+                    />
+                    <span>{copy.wp29ThreeProfitYearsLabel}</span>
+                  </label>
+                  <label className="workspace-checkbox-inline">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(branchFilingsChecked[b.id])}
+                      onChange={(e) => setBranchFilingsChecked((prev) => ({ ...prev, [b.id]: e.target.checked }))}
+                    />
+                    <span>{copy.wp29CommencementVerifiedLabel}</span>
+                  </label>
+                  <label className="workspace-checkbox-inline">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(branchPermissionChecked[b.id])}
+                      onChange={(e) => setBranchPermissionChecked((prev) => ({ ...prev, [b.id]: e.target.checked }))}
+                    />
+                    <span>{copy.wp29FitAndProperVerifiedLabel}</span>
+                  </label>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -125,9 +153,9 @@ export default function CustomerOrgGovernanceTab({
                       void postCompany({
                         command: 'activatePlannedBranch',
                         branchId: b.id,
-                        profitableThreeYears: true,
-                        filingsCurrent: true,
-                        hasPermission: true,
+                        profitableThreeYears: Boolean(branchProfitChecked[b.id]),
+                        filingsCurrent: Boolean(branchFilingsChecked[b.id]),
+                        hasPermission: Boolean(branchPermissionChecked[b.id]),
                       })
                     }
                   >

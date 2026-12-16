@@ -9,8 +9,11 @@ import { NIDHI_APP_TYPE } from '../edition';
 import { recordSandboxPolicyDecision, type NidhiPolicyActor } from '../policyStore';
 import { validateCompanyPolicyAgainstStatutoryBounds } from '../regulatory/bundleService';
 import { depositCalendarDay } from './calculation';
+import { computeCompanyDepositsAsOfDateInTx } from '../companyDepositAsOf';
+import { deriveRule14ReferenceFromCalendars, evaluateReserveInvestmentSchedule } from '../phase1Calculators';
+import { computeRule14ReferenceDate } from '../reports';
 import { depositLimitsIntent } from './products';
-import { DepositDecimal, depositMonths, depositRate } from './terms';
+import { DepositDecimal, depositMonths } from './terms';
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -84,10 +87,10 @@ async function loadLatestApprovedApplicability(tx: Tx, tenantId: string, appType
   const auditedNof =
     appProfile?.auditedPaidUpCapital && appProfile.auditedFreeReserves
       ? appProfile.auditedPaidUpCapital
-          .plus(appProfile.auditedFreeReserves)
-          .minus(appProfile.accumulatedLosses ?? 0)
-          .minus(appProfile.intangibleAssets ?? 0)
-          .toFixed(2)
+        .plus(appProfile.auditedFreeReserves)
+        .minus(appProfile.accumulatedLosses ?? 0)
+        .minus(appProfile.intangibleAssets ?? 0)
+        .toFixed(2)
       : null;
   return { appProfile, auditedNof };
 }
@@ -372,7 +375,7 @@ export async function syncEffectivePolicyRevisionToLimitsInTx(
       where: { id: rev.id },
       data: { status: 'ACTIVE' },
     });
-    await tx.nidhiDepositLimits.upsert({
+    const existingLimits = await tx.nidhiDepositLimits.findUnique({
       where: {
         tenantId_appType_policyVersionId: {
           tenantId: actor.tenantId,
@@ -380,33 +383,53 @@ export async function syncEffectivePolicyRevisionToLimitsInTx(
           policyVersionId: rev.policyVersionId,
         },
       },
-      create: {
-        tenantId: actor.tenantId,
-        appType: actor.appType,
-        branchId: rev.branchId,
-        policyVersionId: rev.policyVersionId,
-        minimumFdMonths: rev.minimumFdMonths,
-        minimumRdMonths: rev.minimumRdMonths,
-        maximumMonths: rev.maximumMonths,
-        maximumRate: rev.maximumRate,
-        maximumDepositLiability: rev.maximumDepositLiability,
-        evidenceHash: rev.evidenceHash,
-        makerId: rev.makerId,
-        checkerId: rev.checkerId,
-        approvedAt: rev.approvedAt,
-      },
-      update: {
-        minimumFdMonths: rev.minimumFdMonths,
-        minimumRdMonths: rev.minimumRdMonths,
-        maximumMonths: rev.maximumMonths,
-        maximumRate: rev.maximumRate,
-        maximumDepositLiability: rev.maximumDepositLiability,
-        evidenceHash: rev.evidenceHash,
-        makerId: rev.makerId,
-        checkerId: rev.checkerId,
-        approvedAt: rev.approvedAt,
-      },
     });
+    if (!existingLimits) {
+      await tx.nidhiDepositLimits.create({
+        data: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          branchId: rev.branchId,
+          policyVersionId: rev.policyVersionId,
+          activePolicyRevisionId: rev.id,
+          minimumFdMonths: rev.minimumFdMonths,
+          minimumRdMonths: rev.minimumRdMonths,
+          maximumMonths: rev.maximumMonths,
+          maximumRate: rev.maximumRate,
+          maximumDepositLiability: rev.maximumDepositLiability,
+          branchAllocations: (rev.branchAllocations ?? []) as Prisma.InputJsonValue,
+          companyExposureIncludePending: rev.companyExposureIncludePending,
+          evidenceHash: rev.evidenceHash,
+          makerId: rev.makerId,
+          checkerId: rev.checkerId,
+          approvedAt: rev.approvedAt,
+        },
+      });
+    } else if (!existingLimits.approvedAt) {
+      await tx.nidhiDepositLimits.update({
+        where: {
+          tenantId_appType_policyVersionId: {
+            tenantId: actor.tenantId,
+            appType: actor.appType,
+            policyVersionId: rev.policyVersionId,
+          },
+        },
+        data: {
+          activePolicyRevisionId: rev.id,
+          minimumFdMonths: rev.minimumFdMonths,
+          minimumRdMonths: rev.minimumRdMonths,
+          maximumMonths: rev.maximumMonths,
+          maximumRate: rev.maximumRate,
+          maximumDepositLiability: rev.maximumDepositLiability,
+          branchAllocations: (rev.branchAllocations ?? []) as Prisma.InputJsonValue,
+          companyExposureIncludePending: rev.companyExposureIncludePending,
+          evidenceHash: rev.evidenceHash,
+          makerId: rev.makerId,
+          checkerId: rev.checkerId,
+          approvedAt: rev.approvedAt,
+        },
+      });
+    }
   }
 }
 
@@ -527,8 +550,29 @@ export async function reviewDepositPolicyRevision(
       },
     });
 
-    if (isImmediate || !existingLimits) {
-      await tx.nidhiDepositLimits.upsert({
+    if (!existingLimits) {
+      await tx.nidhiDepositLimits.create({
+        data: {
+          tenantId: actor.tenantId,
+          appType: actor.appType,
+          branchId: rev.branchId,
+          policyVersionId: rev.policyVersionId,
+          activePolicyRevisionId: rev.id,
+          minimumFdMonths: rev.minimumFdMonths,
+          minimumRdMonths: rev.minimumRdMonths,
+          maximumMonths: rev.maximumMonths,
+          maximumRate: rev.maximumRate,
+          maximumDepositLiability: rev.maximumDepositLiability,
+          branchAllocations: (rev.branchAllocations ?? []) as Prisma.InputJsonValue,
+          companyExposureIncludePending: rev.companyExposureIncludePending,
+          evidenceHash: rev.evidenceHash,
+          makerId: rev.makerId,
+          checkerId: actor.userId,
+          approvedAt: now,
+        },
+      });
+    } else if (!existingLimits.approvedAt && isImmediate) {
+      await tx.nidhiDepositLimits.update({
         where: {
           tenantId_appType_policyVersionId: {
             tenantId: actor.tenantId,
@@ -536,34 +580,20 @@ export async function reviewDepositPolicyRevision(
             policyVersionId: rev.policyVersionId,
           },
         },
-        create: {
-          tenantId: actor.tenantId,
-          appType: actor.appType,
-          branchId: rev.branchId,
-          policyVersionId: rev.policyVersionId,
+        data: {
+          activePolicyRevisionId: rev.id,
           minimumFdMonths: rev.minimumFdMonths,
           minimumRdMonths: rev.minimumRdMonths,
           maximumMonths: rev.maximumMonths,
           maximumRate: rev.maximumRate,
           maximumDepositLiability: rev.maximumDepositLiability,
+          branchAllocations: (rev.branchAllocations ?? []) as Prisma.InputJsonValue,
+          companyExposureIncludePending: rev.companyExposureIncludePending,
           evidenceHash: rev.evidenceHash,
           makerId: rev.makerId,
           checkerId: actor.userId,
           approvedAt: now,
         },
-        update: isImmediate
-          ? {
-              minimumFdMonths: rev.minimumFdMonths,
-              minimumRdMonths: rev.minimumRdMonths,
-              maximumMonths: rev.maximumMonths,
-              maximumRate: rev.maximumRate,
-              maximumDepositLiability: rev.maximumDepositLiability,
-              evidenceHash: rev.evidenceHash,
-              makerId: rev.makerId,
-              checkerId: actor.userId,
-              approvedAt: now,
-            }
-          : {},
       });
     }
 
@@ -666,6 +696,8 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
   const periodKey = businessDateIso.slice(0, 7);
   const { matrix } = buildSandboxLedgerMatrixSummary();
 
+  const expectedRule14RefIso = computeRule14ReferenceDate(businessDateIso);
+
   const [
     applicability,
     statutoryInput,
@@ -677,16 +709,30 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     retiredApprovals,
     bankAccountCount,
     openPeriod,
+    openTellerSession,
     coaCount,
     withholdingCount,
+    approvedCalendars,
+    approvedClosureCount,
+    approvedDisclosureCount,
   ] = await Promise.all([
     prisma.nidhiCompanyApplicabilityProfile.findFirst({
-      where: { ...tenantScope, approvedAt: { not: null } },
+      where: {
+        ...tenantScope,
+        approvedAt: { not: null },
+        effectiveFrom: { lte: bDate },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gt: bDate } }],
+      },
       orderBy: { revision: 'desc' },
     }),
     prisma.nidhiStatutoryInput.findFirst({
-      where: { ...tenantScope, approvedAt: { not: null } },
-      orderBy: { asOfDate: 'desc' },
+      where: {
+        ...tenantScope,
+        approvedAt: { not: null },
+        effectiveFrom: { lte: bDate },
+        effectiveTo: { gte: bDate },
+      },
+      orderBy: [{ asOfDate: 'desc' }, { approvedAt: 'desc' }],
     }),
     prisma.nidhiPolicyVersion.findFirst({
       where: {
@@ -725,6 +771,10 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     prisma.accountingPeriod.findUnique({
       where: { tenantId_appType_periodKey: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, periodKey } },
     }),
+    prisma.nidhiTellerSession.findUnique({
+      where: { tenantId_appType_branchId_businessDate: { ...scope, businessDate: bDate } },
+      select: { id: true, status: true },
+    }),
     prisma.account.count({
       where: {
         tenantId: actor.tenantId,
@@ -734,7 +784,39 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
       },
     }),
     prisma.nidhiWithholdingPolicy.count({
-      where: { ...tenantScope, approvedAt: { not: null } },
+      where: {
+        ...tenantScope,
+        approvedAt: { not: null },
+        appliesFrom: { lte: bDate },
+        appliesUntil: { gt: bDate },
+      },
+    }),
+    prisma.nidhiWorkingDayCalendar.findMany({
+      where: {
+        ...tenantScope,
+        status: 'APPROVED',
+        effectiveFrom: { lte: bDate },
+      },
+      orderBy: [{ yearMonth: 'desc' }, { calendarVersion: 'desc' }],
+      take: 24,
+    }),
+    prisma.nidhiClosurePolicyRevision.count({
+      where: {
+        ...tenantScope,
+        status: 'ACTIVE',
+        approvedAt: { not: null },
+        effectiveFrom: { lte: bDate },
+        effectiveTo: { gt: bDate },
+      },
+    }),
+    prisma.nidhiDisclosureTemplateRevision.count({
+      where: {
+        ...tenantScope,
+        status: 'ACTIVE',
+        approvedAt: { not: null },
+        effectiveFrom: { lte: bDate },
+        effectiveTo: { gt: bDate },
+      },
     }),
   ]);
 
@@ -752,9 +834,9 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
   const auditedNof =
     applicability?.auditedPaidUpCapital && applicability.auditedFreeReserves
       ? applicability.auditedPaidUpCapital
-          .plus(applicability.auditedFreeReserves)
-          .minus(applicability.accumulatedLosses ?? 0)
-          .minus(applicability.intangibleAssets ?? 0)
+        .plus(applicability.auditedFreeReserves)
+        .minus(applicability.accumulatedLosses ?? 0)
+        .minus(applicability.intangibleAssets ?? 0)
       : null;
 
   const classifySchemeKind = (kind: 'FD' | 'RD'): {
@@ -844,31 +926,141 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
             ? 'DRAFT'
             : 'MISSING';
 
+  const nofMismatch =
+    Boolean(applicability && auditedNof && statutoryInput && !statutoryInput.netOwnedFunds.eq(auditedNof));
+  const applicabilityBlocked =
+    Boolean(applicability && (applicability.declarationStatus === 'REJECTED' || applicability.operatingStatus !== 'SANDBOX_ACTIVE'));
+  const applicabilityStatus: DepositReadinessStatus = !applicability || !policyVersion
+    ? 'MISSING'
+    : applicabilityBlocked
+      ? 'BLOCKED_BY_LAW'
+      : nofMismatch
+        ? 'NEEDS_RECONCILIATION'
+        : 'ACTIVE';
+
+  const calResolution = approvedCalendars.length > 0
+    ? deriveRule14ReferenceFromCalendars(
+      businessDateIso,
+      approvedCalendars.map((c) => ({
+        id: c.id,
+        yearMonth: c.yearMonth,
+        calendarVersion: c.calendarVersion,
+        lastWorkingDay: c.lastWorkingDay.toISOString().slice(0, 10),
+        workingDays: Array.isArray(c.workingDaysJson) ? c.workingDaysJson.map(String) : [],
+        rationale: c.rationale,
+        effectiveFrom: c.effectiveFrom.toISOString().slice(0, 10),
+        effectiveTo: c.effectiveTo?.toISOString().slice(0, 10) ?? null,
+        approvedAt: c.approvedAt?.toISOString() ?? null,
+      })),
+    )
+    : null;
+
+  const effectiveRule14RefIso = calResolution?.referenceDateIso ?? expectedRule14RefIso;
+  const calendarMissing = approvedCalendars.length > 0 && calResolution?.status !== 'RESOLVED';
+  const refLedgerDeposits = !calendarMissing
+    ? await computeCompanyDepositsAsOfDateInTx(prisma, actor.tenantId, effectiveRule14RefIso)
+    : null;
+
+  const statReserveItems = statutoryInput
+    ? await prisma.nidhiReserveInvestmentItem.findMany({
+      where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, statutoryInputId: statutoryInput.id },
+    })
+    : [];
+  const statReserveEval = statutoryInput && statReserveItems.length > 0
+    ? evaluateReserveInvestmentSchedule({
+      items: statReserveItems.map((it) => ({
+        id: it.id,
+        institutionName: it.institutionName,
+        instrumentType: it.instrumentType as 'FD_SCHEDULED_BANK' | 'POST_OFFICE_DEPOSIT' | 'GSEC_TREASURY' | 'OTHER',
+        instrumentRef: it.instrumentRef,
+        ownerEntityName: it.ownerEntityName,
+        principalAmount: it.principalAmount.toFixed(2),
+        valuationDate: it.valuationDate.toISOString().slice(0, 10),
+        maturityDate: it.maturityDate?.toISOString().slice(0, 10) ?? null,
+        encumbranceStatus: it.encumbranceStatus as 'UNENCUMBERED' | 'PLEDGED' | 'ENCUMBERED' | 'UNKNOWN',
+        evidenceArtifactId: it.evidenceArtifactId,
+      })),
+      companyLegalName: applicability?.legalName ?? null,
+      referenceDateIso: effectiveRule14RefIso,
+      evaluationDateIso: businessDateIso,
+    })
+    : null;
+
+  const rule14RefMatched = statutoryInput?.approvedReserveReferenceDate
+    ? !calendarMissing && statutoryInput.approvedReserveReferenceDate.toISOString().slice(0, 10) === effectiveRule14RefIso
+    : false;
+  const rule14BaseDeposits = refLedgerDeposits
+    ? refLedgerDeposits.totalDepositsPaise > BigInt(0)
+      ? new DepositDecimal(refLedgerDeposits.totalDepositsFormatted)
+      : (applicability?.auditedDepositTotal ?? new DepositDecimal('0.00'))
+    : (applicability?.auditedDepositTotal ?? null);
+  const rule14Required = rule14BaseDeposits ? rule14BaseDeposits.mul('0.10') : null;
+  const effectiveReserveHeld = statReserveEval
+    ? new DepositDecimal(statReserveEval.includedTotalFormatted)
+    : statutoryInput?.eligibleUnencumberedReserve ?? null;
+  const rule14Sufficient = Boolean(
+    statutoryInput &&
+    !calendarMissing &&
+    (refLedgerDeposits?.complete ?? true) &&
+    rule14RefMatched &&
+    effectiveReserveHeld !== null &&
+    rule14Required !== null &&
+    effectiveReserveHeld.gte(rule14Required),
+  );
+  const rule14Status: DepositReadinessStatus = !statutoryInput || calendarMissing
+    ? 'NEEDS_RECONCILIATION'
+    : rule14Sufficient
+      ? 'ACTIVE'
+      : 'NEEDS_RECONCILIATION';
+
+  const activeSchemesForGovernance = productVersions.filter(
+    (v) => v.approvedAt && !retiredSet.has(v.id) && v.effectiveFrom <= bDate && v.effectiveTo > bDate,
+  );
+  const schemesWithClosure = activeSchemesForGovernance.filter((v) => {
+    const terms = (v.terms ?? {}) as Record<string, unknown>;
+    return Boolean(terms.closure && typeof terms.closure === 'object');
+  }).length;
+  const schemesWithDisclosures = activeSchemesForGovernance.filter((v) => {
+    const terms = (v.terms ?? {}) as Record<string, unknown>;
+    return Boolean(terms.disclosures && typeof terms.disclosures === 'object');
+  }).length;
+  const expectedCoaCount = Object.keys(matrix.accounts).length;
+  const bankLedgerReady = bankAccountCount > 0 && openPeriod?.status === 'open' && coaCount === expectedCoaCount;
+  const hasPhase3Closure = approvedClosureCount > 0;
+  const hasPhase3Disclosures = approvedDisclosureCount > 0;
+  const taxClosureReady =
+    withholdingCount > 0 &&
+    hasPhase3Closure &&
+    hasPhase3Disclosures &&
+    (activeSchemesForGovernance.length === 0 ||
+      (schemesWithClosure === activeSchemesForGovernance.length &&
+        schemesWithDisclosures === activeSchemesForGovernance.length));
+
   const rows: DepositReadinessRow[] = [
     {
       code: 'STATUTORY_APPLICABILITY',
       titleKey: 'depReadyStatutoryProfile',
-      status: applicability && policyVersion ? 'ACTIVE' : 'MISSING',
+      status: applicabilityStatus,
       observedValue: applicability
-        ? `${applicability.legalName} · NOF ${auditedNof ? `₹${auditedNof.toFixed(2)}` : 'Missing'}`
+        ? `${applicability.legalName} · ${applicability.operatingStatus} · NOF ${auditedNof ? `₹${auditedNof.toFixed(2)}` : 'Missing'}${nofMismatch && statutoryInput ? ` (Stat ₹${statutoryInput.netOwnedFunds.toFixed(2)})` : ''}`
         : 'Missing approved profile',
-      requiredValue: 'Approved WP29 applicability & audited NOF',
+      requiredValue: 'Approved WP29 applicability & reconciled audited NOF',
       effectiveOrSourceDate: applicability?.auditedStatementDate?.toISOString().slice(0, 10) ?? null,
-      responsibleRole: applicability ? 'NONE' : 'FINANCE',
-      actionRoute: '/nidhi/app/compliance',
+      responsibleRole: applicabilityStatus === 'ACTIVE' ? 'NONE' : 'FINANCE',
+      actionRoute: '/nidhi/app/company/setup?section=applicability',
       actionLabelKey: 'depActionReviewStatutory',
     },
     {
       code: 'RULE_14_RESERVE',
       titleKey: 'depReadyRule14Reserve',
-      status: statutoryInput ? 'ACTIVE' : 'NEEDS_RECONCILIATION',
+      status: rule14Status,
       observedValue: statutoryInput
-        ? `₹${statutoryInput.eligibleUnencumberedReserve.toFixed(2)}`
-        : 'Statutory inputs unverified',
-      requiredValue: '10% unencumbered reserve on Rule 14 reference date',
-      effectiveOrSourceDate: statutoryInput?.approvedReserveReferenceDate?.toISOString().slice(0, 10) ?? null,
-      responsibleRole: statutoryInput ? 'NONE' : 'FINANCE',
-      actionRoute: '/nidhi/app/compliance',
+        ? `₹${(effectiveReserveHeld ?? statutoryInput.eligibleUnencumberedReserve).toFixed(2)}${rule14Required ? ` / Req ₹${rule14Required.toFixed(2)}` : ''} · Ref ${effectiveRule14RefIso}`
+        : 'Statutory inputs unverified for effective period',
+      requiredValue: `10% unencumbered reserve on ${effectiveRule14RefIso}`,
+      effectiveOrSourceDate: statutoryInput?.approvedReserveReferenceDate?.toISOString().slice(0, 10) ?? effectiveRule14RefIso,
+      responsibleRole: rule14Status === 'ACTIVE' ? 'NONE' : 'FINANCE',
+      actionRoute: '/nidhi/app/company/setup?section=reserve',
       actionLabelKey: 'depActionReviewStatutory',
     },
     {
@@ -935,25 +1127,23 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     {
       code: 'BANK_TELLER_LEDGER',
       titleKey: 'depReadyBankLedger',
-      status: bankAccountCount > 0 && openPeriod?.status === 'open' && coaCount === Object.keys(matrix.accounts).length
-        ? 'ACTIVE'
-        : 'NEEDS_RECONCILIATION',
-      observedValue: `Bank ${bankAccountCount}, COA ${coaCount}/${Object.keys(matrix.accounts).length}, Period ${openPeriod?.status ?? 'missing'}`,
+      status: bankLedgerReady ? 'ACTIVE' : 'NEEDS_RECONCILIATION',
+      observedValue: `Bank ${bankAccountCount}, COA ${coaCount}/${expectedCoaCount}, Period ${openPeriod?.status ?? 'missing'}, Teller ${openTellerSession?.status ?? 'none'}`,
       requiredValue: 'Active bank account, full COA & open period',
       effectiveOrSourceDate: businessDateIso,
-      responsibleRole: bankAccountCount > 0 && openPeriod?.status === 'open' ? 'NONE' : 'FINANCE',
+      responsibleRole: bankLedgerReady ? 'NONE' : 'FINANCE',
       actionRoute: '/nidhi/app/accounting',
       actionLabelKey: 'depActionReviewAccounting',
     },
     {
       code: 'TAX_CLOSURE_DISCLOSURE',
       titleKey: 'depReadyTaxDisclosure',
-      status: withholdingCount > 0 ? 'ACTIVE' : 'NEEDS_RECONCILIATION',
-      observedValue: withholdingCount > 0 ? `${withholdingCount} approved withholding policy` : 'Sandbox no-withholding only',
-      requiredValue: 'Approved withholding/closure/disclosure policy for production',
+      status: taxClosureReady ? 'ACTIVE' : 'NEEDS_RECONCILIATION',
+      observedValue: `Tax ${withholdingCount} · Closure ${approvedClosureCount} (schemes ${schemesWithClosure}/${activeSchemesForGovernance.length}) · Disclosures ${approvedDisclosureCount} (schemes ${schemesWithDisclosures}/${activeSchemesForGovernance.length})`,
+      requiredValue: 'Approved withholding policy, closure terms & scheme disclosures',
       effectiveOrSourceDate: null,
-      responsibleRole: withholdingCount > 0 ? 'NONE' : 'FINANCE',
-      actionRoute: '/nidhi/app/accounting',
+      responsibleRole: taxClosureReady ? 'NONE' : 'FINANCE',
+      actionRoute: '/nidhi/app/company/setup?phase=3',
       actionLabelKey: 'depActionReviewWithholding',
     },
   ];
@@ -961,8 +1151,8 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
   return {
     businessDate: businessDateIso,
     sandboxOnlyCertificationNotice: true as const,
-    fdReady: fdState.status === 'ACTIVE' && limitsStatus === 'ACTIVE',
-    rdReady: rdState.status === 'ACTIVE' && limitsStatus === 'ACTIVE',
+    fdReady: fdState.status === 'ACTIVE' && limitsStatus === 'ACTIVE' && applicabilityStatus === 'ACTIVE',
+    rdReady: rdState.status === 'ACTIVE' && limitsStatus === 'ACTIVE' && applicabilityStatus === 'ACTIVE',
     auditedNof: auditedNof ? auditedNof.toFixed(2) : null,
     statutoryMaxDepositCap: auditedNof ? auditedNof.times(20).toFixed(2) : null,
     externalRateCapPct: applicability?.externalDepositRateCapPct?.toFixed(2) ?? null,

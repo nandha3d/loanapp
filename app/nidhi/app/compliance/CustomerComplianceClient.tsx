@@ -37,6 +37,7 @@ import {
   NIDHI_CUSTOMER_ACCOUNTING_PATH,
   NIDHI_CUSTOMER_APPROVALS_PATH,
   NIDHI_CUSTOMER_COLLECTIONS_PATH,
+  NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
   NIDHI_CUSTOMER_COMPLIANCE_PATH,
   NIDHI_CUSTOMER_DEPOSITS_PATH,
   NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
@@ -1058,6 +1059,12 @@ export default function CustomerComplianceClient({
           <section className="card workspace-panel" aria-labelledby="customer-propose-statutory-title">
             <div className="card-header">
               <h2 id="customer-propose-statutory-title">{copy.customerProposeInputTitle}</h2>
+              <Link
+                href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?branch=${encodeURIComponent(activeBranchId)}&section=financials`}
+                className="btn btn-secondary btn-sm"
+              >
+                {copy.ph1NavCompanySetup}
+              </Link>
             </div>
             {reviewerRole === 'maker' ? (
               <form className="workspace-form-grid" onSubmit={(e) => void proposeInput(e)}>
@@ -1071,39 +1078,39 @@ export default function CustomerComplianceClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerPeriodToLabel}</span>
-                  <input name="effectiveTo" type="date" className="form-control" defaultValue={businessDate} required />
+                  <input name="effectiveTo" type="date" className="form-control" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.rule14ReferenceDate}</span>
-                  <input name="approvedReserveReferenceDate" type="date" className="form-control" defaultValue={businessDate} required />
+                  <input name="approvedReserveReferenceDate" type="date" className="form-control" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerPaidUpEquityLabel}</span>
-                  <input name="paidUpEquityShareCapital" className="form-control" defaultValue="1000000.00" required />
+                  <input name="paidUpEquityShareCapital" className="form-control" placeholder="0.00" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerNofLabel}</span>
-                  <input name="netOwnedFunds" className="form-control" defaultValue="2000000.00" required />
+                  <input name="netOwnedFunds" className="form-control" placeholder="0.00" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerReserveHeldLabel}</span>
-                  <input name="eligibleUnencumberedReserve" className="form-control" defaultValue="500000.00" required />
+                  <input name="eligibleUnencumberedReserve" className="form-control" placeholder="0.00" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerNpaGrossLabel}</span>
-                  <input name="npaGrossAmount" className="form-control" defaultValue="0.00" required />
+                  <input name="npaGrossAmount" className="form-control" placeholder="0.00" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerNpaProvisionLabel}</span>
-                  <input name="npaProvisionHeld" className="form-control" defaultValue="0.00" required />
+                  <input name="npaProvisionHeld" className="form-control" placeholder="0.00" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerSourceDocRefLabel}</span>
-                  <input name="sourceDocumentRef" className="form-control" defaultValue="CA-CERT-SANDBOX-01" required />
+                  <input name="sourceDocumentRef" className="form-control" required />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerCaReviewerLabel}</span>
-                  <input name="caReviewerId" className="form-control" defaultValue="CA-SANDBOX-01" required />
+                  <input name="caReviewerId" className="form-control" required />
                 </label>
                 <div className="workspace-field workspace-field--full">
                   <EvidenceUploader

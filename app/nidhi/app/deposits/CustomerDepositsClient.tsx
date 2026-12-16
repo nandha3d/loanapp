@@ -248,6 +248,7 @@ export default function CustomerDepositsClient({
         <OpenDepositWizard
           copy={copy}
           language={language}
+          activeBranchId={activeBranchId}
           businessDate={businessDate}
           reviewerRole={reviewerRole}
           data={data}

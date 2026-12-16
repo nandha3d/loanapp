@@ -25,13 +25,25 @@ export async function loadOnboardingPolicy(tx: Tx, { tenantId, appType, branchId
     select: { id: true, versionCode: true },
   });
   if (!policy) return null;
+  const effDay = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
   const [setting, terms] = await Promise.all([
     tx.appSetting.findUnique({
       where: { tenantId_key: { tenantId, key: NIDHI_ONBOARDING_POLICY_PREFIX + policy.id } },
       select: { value: true },
     }),
     tx.nidhiShareTerms.findFirst({
-      where: { tenantId, appType, branchId, policyVersionId: policy.id, approvedAt: { lte: now }, checkerId: { not: null } },
+      where: {
+        tenantId,
+        appType,
+        branchId,
+        policyVersionId: policy.id,
+        approvedAt: { lte: now },
+        checkerId: { not: null },
+        AND: [
+          { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: effDay } }] },
+          { OR: [{ effectiveTo: null }, { effectiveTo: { gte: effDay } }] },
+        ],
+      },
       orderBy: [{ revisionNumber: 'desc' }, { approvedAt: 'desc' }],
       select: {
         id: true, revisionNumber: true, makerId: true, checkerId: true, minimumAge: true,

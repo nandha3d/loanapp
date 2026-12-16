@@ -50,20 +50,37 @@ export default function CompanyApplicabilityPanel({
   const active = profiles.find((p) => Boolean(p.approvedAt)) ?? profiles[0] ?? null;
   const pending = profiles.find((p) => !p.approvedAt) ?? null;
 
-  const [legalName, setLegalName] = useState(active?.legalName ?? 'Navodaya Nidhi Limited (Synthetic Sandbox)');
-  const [incorporationDate, setIncorporationDate] = useState(active?.incorporationDate ?? '2017-06-15');
+  const [legalName, setLegalName] = useState(active?.legalName ?? '');
+  const [incorporationDate, setIncorporationDate] = useState(active?.incorporationDate ?? '');
   const [declarationStatus, setDeclarationStatus] = useState<'DECLARED' | 'PENDING_DECLARATION' | 'REJECTED' | 'UNDECLARED' | 'DEEMED_REVIEW_REQUIRED'>(
-    (active?.declarationStatus as 'DECLARED') ?? 'DECLARED',
+    (active?.declarationStatus as 'PENDING_DECLARATION') ?? 'PENDING_DECLARATION',
   );
-  const [gazetteReference, setGazetteReference] = useState(active?.gazetteReference ?? 'G.S.R. 258(E)');
-  const [registeredState, setRegisteredState] = useState(active?.registeredState ?? 'Tamil Nadu');
-  const [registeredDistrict, setRegisteredDistrict] = useState(active?.registeredDistrict ?? 'Chennai');
-  const [auditedPaidUpCapital, setAuditedPaidUpCapital] = useState(active?.auditedPaidUpCapital ?? '1500000.00');
-  const [auditedFreeReserves, setAuditedFreeReserves] = useState(active?.auditedFreeReserves ?? '3000000.00');
-  const [auditedDepositTotal, setAuditedDepositTotal] = useState(active?.auditedDepositTotal ?? '45000000.00');
-  const [externalRateCap, setExternalRateCap] = useState(active?.externalDepositRateCapPct ?? '12.50');
+  const [gazetteReference, setGazetteReference] = useState(active?.gazetteReference ?? '');
+  const [registeredState, setRegisteredState] = useState(active?.registeredState ?? '');
+  const [registeredDistrict, setRegisteredDistrict] = useState(active?.registeredDistrict ?? '');
+  const [auditedPaidUpCapital, setAuditedPaidUpCapital] = useState(active?.auditedPaidUpCapital ?? '');
+  const [auditedFreeReserves, setAuditedFreeReserves] = useState(active?.auditedFreeReserves ?? '');
+  const [accumulatedLosses, setAccumulatedLosses] = useState(active?.accumulatedLosses ?? '0.00');
+  const [intangibleAssets, setIntangibleAssets] = useState(active?.intangibleAssets ?? '0.00');
+  const [auditedDepositTotal, setAuditedDepositTotal] = useState(active?.auditedDepositTotal ?? '');
+  const [auditedStatementDate, setAuditedStatementDate] = useState(active?.auditedStatementDate ?? '');
+  const [externalRateCap, setExternalRateCap] = useState(active?.externalDepositRateCapPct ?? '');
+  const [externalRateSourceRef, setExternalRateSourceRef] = useState('');
+  const [operatingStatus, setOperatingStatus] = useState<'SANDBOX_ACTIVE' | 'SUSPENDED' | 'RESTRICTED_SERVICING_ONLY'>(
+    (active?.operatingStatus as 'RESTRICTED_SERVICING_ONLY') ?? 'RESTRICTED_SERVICING_ONLY',
+  );
+  const [commencementVerified, setCommencementVerified] = useState(active?.commencementVerified ?? false);
+  const [fitAndProperVerified, setFitAndProperVerified] = useState(active?.fitAndProperVerified ?? false);
+  const [threeConsecutiveProfitYears, setThreeConsecutiveProfitYears] = useState(active?.threeConsecutiveProfitYears ?? false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; message: string } | null>(null);
+
+  const previewNof = (
+    Number(auditedPaidUpCapital || 0) +
+    Number(auditedFreeReserves || 0) -
+    Number(accumulatedLosses || 0) -
+    Number(intangibleAssets || 0)
+  ).toFixed(2);
 
   const auditedNof =
     active?.auditedPaidUpCapital && active?.auditedFreeReserves
@@ -89,20 +106,22 @@ export default function CompanyApplicabilityPanel({
           incorporationDate,
           declarationStatus,
           gazetteReference,
-          commencementVerified: true,
-          fitAndProperVerified: true,
-          operatingStatus: 'SANDBOX_ACTIVE',
+          commencementVerified,
+          fitAndProperVerified,
+          operatingStatus,
           registeredState,
           registeredDistrict,
-          threeConsecutiveProfitYears: true,
+          threeConsecutiveProfitYears,
           auditedPaidUpCapital,
           auditedFreeReserves,
+          accumulatedLosses,
+          intangibleAssets,
           auditedDepositTotal,
-          auditedStatementDate: active?.auditedStatementDate ?? new Date().toISOString().slice(0, 10),
+          auditedStatementDate,
           externalDepositRateCapPct: externalRateCap,
-          externalRateSourceRef: 'SRC-RBI-NBFC',
-          highestOfferedDepositRatePct: active?.highestOfferedDepositRatePct ?? '10.00',
-          savingsBenchmarkRatePct: active?.savingsBenchmarkRatePct ?? '3.50',
+          externalRateSourceRef,
+          highestOfferedDepositRatePct: active?.highestOfferedDepositRatePct ?? null,
+          savingsBenchmarkRatePct: active?.savingsBenchmarkRatePct ?? null,
           isSyntheticTraining: true,
           effectiveFrom: incorporationDate,
         }),
@@ -223,12 +242,52 @@ export default function CompanyApplicabilityPanel({
               <input type="text" className="form-control" value={auditedFreeReserves} onChange={(e) => setAuditedFreeReserves(e.target.value)} required />
             </label>
             <label className="workspace-field">
+              <span>{copy.wp29AccumulatedLossesLabel}</span>
+              <input type="text" className="form-control" value={accumulatedLosses} onChange={(e) => setAccumulatedLosses(e.target.value)} required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.wp29IntangibleAssetsLabel}</span>
+              <input type="text" className="form-control" value={intangibleAssets} onChange={(e) => setIntangibleAssets(e.target.value)} required />
+            </label>
+            <label className="workspace-field">
               <span>{copy.wp29AuditedDepositsLabel}</span>
               <input type="text" className="form-control" value={auditedDepositTotal} onChange={(e) => setAuditedDepositTotal(e.target.value)} required />
             </label>
             <label className="workspace-field">
+              <span>{copy.wp29AuditedStatementDateLabel}</span>
+              <input type="date" className="form-control" value={auditedStatementDate} onChange={(e) => setAuditedStatementDate(e.target.value)} required />
+            </label>
+            <label className="workspace-field">
               <span>{copy.wp29ExternalRateCapLabel}</span>
               <input type="text" className="form-control" value={externalRateCap} onChange={(e) => setExternalRateCap(e.target.value)} required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.wp29ExternalRateSourceRefLabel}</span>
+              <input type="text" className="form-control" value={externalRateSourceRef} onChange={(e) => setExternalRateSourceRef(e.target.value)} required />
+            </label>
+            <label className="workspace-field">
+              <span>{copy.wp29OperatingStatusLabel}</span>
+              <select className="form-control" value={operatingStatus} onChange={(e) => setOperatingStatus(e.target.value as typeof operatingStatus)}>
+                <option value="SANDBOX_ACTIVE">SANDBOX_ACTIVE</option>
+                <option value="RESTRICTED_SERVICING_ONLY">RESTRICTED_SERVICING_ONLY</option>
+                <option value="SUSPENDED">SUSPENDED</option>
+              </select>
+            </label>
+            <div className="workspace-field workspace-field--full">
+              <span>{copy.wp29ComputedNofPreviewLabel}</span>
+              <strong>{Number.isFinite(Number(previewNof)) ? `₹${previewNof}` : copy.wp29NotCalculatedMissingInputs}</strong>
+            </div>
+            <label className="workspace-field">
+              <input type="checkbox" checked={commencementVerified} onChange={(e) => setCommencementVerified(e.target.checked)} />
+              <span>{copy.wp29CommencementVerifiedLabel}</span>
+            </label>
+            <label className="workspace-field">
+              <input type="checkbox" checked={fitAndProperVerified} onChange={(e) => setFitAndProperVerified(e.target.checked)} />
+              <span>{copy.wp29FitAndProperVerifiedLabel}</span>
+            </label>
+            <label className="workspace-field">
+              <input type="checkbox" checked={threeConsecutiveProfitYears} onChange={(e) => setThreeConsecutiveProfitYears(e.target.checked)} />
+              <span>{copy.wp29ThreeProfitYearsLabel}</span>
             </label>
             <div className="workspace-form-actions">
               <button type="submit" className="btn btn-primary" disabled={busy}>

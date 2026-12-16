@@ -22,6 +22,8 @@ export const bankAccountRegisterSchema = z.object({
   accountNumber: z.string().trim().regex(/^\d{6,20}$/, 'NIDHI_INVALID_ACCOUNT_NUMBER'),
   accountHolderName: z.string().trim().min(2).max(120),
   ownershipEvidenceHash: nidhiEvidenceHash,
+  ledgerAccountId: nidhiReference.optional(),
+  effectiveFrom: z.iso.date().optional(),
 }).strict();
 
 export const cashTransferSchema = z.object({

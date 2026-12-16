@@ -13,6 +13,7 @@ export const NIDHI_CUSTOMER_APPROVALS_PATH = '/nidhi/app/approvals';
 export const NIDHI_CUSTOMER_COMPLIANCE_PATH = '/nidhi/app/compliance';
 export const NIDHI_CUSTOMER_STAFF_PATH = '/nidhi/app/staff';
 export const NIDHI_CUSTOMER_COMPANY_PATH = '/nidhi/app/company';
+export const NIDHI_CUSTOMER_COMPANY_SETUP_PATH = '/nidhi/app/company/setup';
 export const NIDHI_CUSTOMER_PROFILE_PATH = '/nidhi/app/profile';
 export const NIDHI_MEMBER_PORTAL_PATH = '/nidhi/member';
 export const NIDHI_MEMBER_PORTAL_LOGIN_PATH = '/nidhi/member/login';
@@ -50,6 +51,9 @@ export const NIDHI_CUSTOMER_WORKFLOWS_API_PATH = '/api/nidhi/customer/workflows'
 export const NIDHI_CUSTOMER_REGULATORY_API_PATH = '/api/nidhi/customer/regulatory';
 export const NIDHI_CUSTOMER_STAFF_API_PATH = '/api/nidhi/customer/staff';
 export const NIDHI_CUSTOMER_COMPANY_API_PATH = '/api/nidhi/customer/company';
+export const NIDHI_CUSTOMER_PHASE1_API_PATH = '/api/nidhi/customer/phase1';
+export const NIDHI_CUSTOMER_PHASE2_API_PATH = '/api/nidhi/customer/phase2';
+export const NIDHI_CUSTOMER_PHASE3_API_PATH = '/api/nidhi/customer/phase3';
 export const NIDHI_CUSTOMER_PROFILE_API_PATH = '/api/nidhi/customer/profile';
 export const NIDHI_CUSTOMER_WORKSPACE_FLAG = 'nidhi_customer_workspace_enabled';
 export const NIDHI_DEVELOPER_LOGIN_PATH = '/login/nidhi-developer';
@@ -233,6 +237,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
     NIDHI_CUSTOMER_COMPLIANCE_PATH,
     NIDHI_CUSTOMER_STAFF_PATH,
     NIDHI_CUSTOMER_COMPANY_PATH,
+    NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
     NIDHI_CUSTOMER_PROFILE_PATH,
     NIDHI_CUSTOMER_CONTEXT_PATH,
     NIDHI_CUSTOMER_MEMBERS_API_PATH,
@@ -247,6 +252,9 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
     NIDHI_CUSTOMER_REGULATORY_API_PATH,
     NIDHI_CUSTOMER_STAFF_API_PATH,
     NIDHI_CUSTOMER_COMPANY_API_PATH,
+    NIDHI_CUSTOMER_PHASE1_API_PATH,
+    NIDHI_CUSTOMER_PHASE2_API_PATH,
+    NIDHI_CUSTOMER_PHASE3_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
     NIDHI_LOGIN_PATH,
     NIDHI_FORGOT_PASSWORD_PATH,
@@ -270,6 +278,9 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
       NIDHI_CUSTOMER_REGULATORY_API_PATH,
       NIDHI_CUSTOMER_STAFF_API_PATH,
       NIDHI_CUSTOMER_COMPANY_API_PATH,
+      NIDHI_CUSTOMER_PHASE1_API_PATH,
+      NIDHI_CUSTOMER_PHASE2_API_PATH,
+      NIDHI_CUSTOMER_PHASE3_API_PATH,
       NIDHI_CUSTOMER_PROFILE_API_PATH,
     ].includes(path)) ||
     isNidhiWebAuthRoute(path, method);
@@ -328,6 +339,7 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
     NIDHI_CUSTOMER_COMPLIANCE_PATH,
     NIDHI_CUSTOMER_STAFF_PATH,
     NIDHI_CUSTOMER_COMPANY_PATH,
+    NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
     NIDHI_CUSTOMER_PROFILE_PATH,
   ].includes(path)) {
     return (method === 'GET' || method === 'HEAD') && Boolean(getNidhiCustomerProfile());
@@ -345,6 +357,9 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
     NIDHI_CUSTOMER_REGULATORY_API_PATH,
     NIDHI_CUSTOMER_STAFF_API_PATH,
     NIDHI_CUSTOMER_COMPANY_API_PATH,
+    NIDHI_CUSTOMER_PHASE1_API_PATH,
+    NIDHI_CUSTOMER_PHASE2_API_PATH,
+    NIDHI_CUSTOMER_PHASE3_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
   ].includes(path)) {
     return (method === 'GET' || method === 'HEAD' || method === 'POST') && Boolean(getNidhiCustomerProfile());

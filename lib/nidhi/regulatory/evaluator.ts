@@ -3,7 +3,13 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { formatBusinessDate } from '@/lib/businessTime';
 import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '../edition';
+import { computeCompanyDepositsAsOfDateInTx } from '../companyDepositAsOf';
 import { nidhiMemberShareCount } from '../membership/members';
+import {
+  computeNofBreakdownPaise,
+  deriveRule14ReferenceFromCalendars,
+  evaluateReserveInvestmentSchedule,
+} from '../phase1Calculators';
 import { existingObligationCommands, type NidhiCommand } from '../policy';
 import type { NidhiPolicyActor } from '../policyStore';
 import {
@@ -162,7 +168,8 @@ export async function evaluateStatutoryComplianceInTx(
     applicabilityProfile,
     activeBundle,
     activePolicy,
-    latestStatutory,
+    statutoryInputsMatching,
+    approvedCalendars,
     shareTerms,
     depositLimits,
     branch,
@@ -210,17 +217,36 @@ export async function evaluateStatutoryComplianceInTx(
         appliesUntil: true,
       },
     }),
-    db.nidhiStatutoryInput.findFirst({
+    db.nidhiStatutoryInput.findMany({
       where: {
         ...scope,
         approvedAt: { not: null },
+        reviewStatus: { notIn: ['SUPERSEDED', 'LEGACY_IMPORTED', 'RETURNED', 'REJECTED'] },
         effectiveFrom: { lte: valDateObj },
-        effectiveTo: { gte: valDateObj },
+        effectiveTo: { gt: valDateObj },
       },
-      orderBy: { asOfDate: 'desc' },
+      orderBy: [{ revisionNumber: 'desc' }, { asOfDate: 'desc' }, { createdAt: 'desc' }],
+      include: { reserveInvestments: true },
+      take: 2,
+    }),
+    db.nidhiWorkingDayCalendar.findMany({
+      where: {
+        ...scope,
+        status: 'APPROVED',
+        effectiveFrom: { lte: valDateObj },
+      },
+      orderBy: [{ yearMonth: 'desc' }, { calendarVersion: 'desc' }],
+      take: 24,
     }),
     db.nidhiShareTerms.findFirst({
-      where: { ...branchScope, approvedAt: { not: null } },
+      where: {
+        ...branchScope,
+        approvedAt: { not: null },
+        AND: [
+          { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: valDateObj } }] },
+          { OR: [{ effectiveTo: null }, { effectiveTo: { gte: valDateObj } }] },
+        ],
+      },
       orderBy: [{ revisionNumber: 'desc' }, { approvedAt: 'desc' }],
     }),
     db.nidhiDepositLimits.findFirst({
@@ -276,23 +302,23 @@ export async function evaluateStatutoryComplianceInTx(
     }),
     evidenceIdsInput.length > 0
       ? db.nidhiEncryptedEvidence.findMany({
-          where: { ...branchScope, id: { in: evidenceIdsInput } },
-          select: { id: true, category: true, checksumSha256: true, legalHold: true, sizeBytes: true },
-        })
+        where: { ...branchScope, id: { in: evidenceIdsInput } },
+        select: { id: true, category: true, checksumSha256: true, legalHold: true, sizeBytes: true },
+      })
       : Promise.resolve([]),
   ]);
 
   const propertyLoanIds = propertyLoans.map((p) => p.loanId);
   const propertyLoanAgg = propertyLoanIds.length > 0
     ? await db.loan.aggregate({
-        where: {
-          id: { in: propertyLoanIds },
-          ...scope,
-          deletedAt: null,
-          status: { in: ['sanctioned', 'active', 'overdue', 'npa'] },
-        },
-        _sum: { principal: true },
-      })
+      where: {
+        id: { in: propertyLoanIds },
+        ...scope,
+        deletedAt: null,
+        status: { in: ['sanctioned', 'active', 'overdue', 'npa'] },
+      },
+      _sum: { principal: true },
+    })
     : null;
 
   // Subject entity lookup
@@ -309,54 +335,54 @@ export async function evaluateStatutoryComplianceInTx(
   const [depositAccount, settlementRow, shareAppRow, loanRow, productVersionRow] = await Promise.all([
     accountIdRef || (!loanIdRef && !explicitMemberRef && input.subjectRef)
       ? db.nidhiDepositAccount.findFirst({
-          where: {
-            ...branchScope,
-            OR: [
-              ...(accountIdRef ? [{ id: accountIdRef }] : []),
-              { id: input.subjectRef },
-              { accountNumber: input.subjectRef },
-            ],
-          },
-          include: {
-            productVersion: true,
-            jointHolders: { select: { id: true, memberProfileId: true } },
-          },
-        })
+        where: {
+          ...branchScope,
+          OR: [
+            ...(accountIdRef ? [{ id: accountIdRef }] : []),
+            { id: input.subjectRef },
+            { accountNumber: input.subjectRef },
+          ],
+        },
+        include: {
+          productVersion: true,
+          jointHolders: { select: { id: true, memberProfileId: true } },
+        },
+      })
       : Promise.resolve(null),
     settlementIdRef
       ? db.nidhiDepositSettlement.findFirst({
-          where: { ...branchScope, id: settlementIdRef },
-          include: { account: { select: { id: true, memberProfileId: true, kind: true, annualRate: true, tenureMonths: true } } },
-        })
+        where: { ...branchScope, id: settlementIdRef },
+        include: { account: { select: { id: true, memberProfileId: true, kind: true, annualRate: true, tenureMonths: true } } },
+      })
       : Promise.resolve(null),
     shareAppIdRef
       ? db.nidhiShareApplication.findFirst({
-          where: { ...branchScope, id: shareAppIdRef },
-          select: { id: true, memberProfileId: true },
-        })
+        where: { ...branchScope, id: shareAppIdRef },
+        select: { id: true, memberProfileId: true },
+      })
       : Promise.resolve(null),
     loanIdRef || ['fundSecuredLoan', 'recoverLoan', 'repayLoan'].includes(input.command)
       ? db.loan.findFirst({
-          where: {
-            ...branchScope,
-            deletedAt: null,
-            OR: [...(loanIdRef ? [{ id: loanIdRef }] : []), { id: input.subjectRef }, { loanCode: input.subjectRef }],
-          },
-        })
+        where: {
+          ...branchScope,
+          deletedAt: null,
+          OR: [...(loanIdRef ? [{ id: loanIdRef }] : []), { id: input.subjectRef }, { loanCode: input.subjectRef }],
+        },
+      })
       : Promise.resolve(null),
     productVersionIdRef
       ? db.nidhiDepositProductVersion.findFirst({
-          where: { ...branchScope, id: productVersionIdRef },
-          include: { product: { select: { kind: true } } },
-        })
+        where: { ...branchScope, id: productVersionIdRef },
+        include: { product: { select: { kind: true } } },
+      })
       : Promise.resolve(null),
   ]);
 
   const securedLoanRow = loanRow
     ? await db.nidhiSecuredLoan.findFirst({
-        where: { ...branchScope, loanId: loanRow.id },
-        include: { lendingTerms: true },
-      })
+      where: { ...branchScope, loanId: loanRow.id },
+      include: { lendingTerms: true },
+    })
     : null;
 
   const memberLookupRef =
@@ -367,21 +393,21 @@ export async function evaluateStatutoryComplianceInTx(
     securedLoanRow?.memberProfileId ??
     loanRow?.customerId ??
     (input.command === 'admitMember' || input.command === 'verifyNominees' || input.command === 'exitMembership' ||
-     input.command === 'allotShares' || input.command === 'transferShares' || input.command === 'openDeposit' ||
-     input.command === 'sanctionSecuredLoan'
+      input.command === 'allotShares' || input.command === 'transferShares' || input.command === 'openDeposit' ||
+      input.command === 'sanctionSecuredLoan'
       ? input.subjectRef
       : null);
 
   const memberRow = memberLookupRef
     ? await db.nidhiMemberProfile.findFirst({
-        where: {
-          ...branchScope,
-          OR: [{ id: memberLookupRef }, { customerId: memberLookupRef }, { memberNumber: memberLookupRef }],
-        },
-        include: {
-          customer: { select: { id: true, kycStatus: true, status: true, businessType: true } },
-        },
-      })
+      where: {
+        ...branchScope,
+        OR: [{ id: memberLookupRef }, { customerId: memberLookupRef }, { memberNumber: memberLookupRef }],
+      },
+      include: {
+        customer: { select: { id: true, kycStatus: true, status: true, businessType: true } },
+      },
+    })
     : null;
 
   const collateralClass = inferCollateralClass(targetPayload, securedLoanRow?.collateralClass);
@@ -402,93 +428,93 @@ export async function evaluateStatutoryComplianceInTx(
   ] = await Promise.all([
     memberRow
       ? nidhiMemberShareCount(
-          db as Prisma.TransactionClient,
-          { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, userId: actor.userId ?? 'system', role: 'admin' },
-          memberRow.id,
-        )
+        db as Prisma.TransactionClient,
+        { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, userId: actor.userId ?? 'system', role: 'admin' },
+        memberRow.id,
+      )
       : Promise.resolve(null),
     memberRow
       ? db.nidhiShareTransfer.aggregate({
-          where: { ...branchScope, fromMemberId: memberRow.id, status: 'EXECUTED' },
-          _sum: { shares: true },
-        })
+        where: { ...branchScope, fromMemberId: memberRow.id, status: 'EXECUTED' },
+        _sum: { shares: true },
+      })
       : Promise.resolve(null),
     memberRow
       ? db.nidhiShareTransaction.aggregate({
-          where: { ...branchScope, memberProfileId: memberRow.id, event: { ...branchScope, reversal: { is: null } } },
-          _sum: { shareCount: true },
-        })
+        where: { ...branchScope, memberProfileId: memberRow.id, event: { ...branchScope, reversal: { is: null } } },
+        _sum: { shareCount: true },
+      })
       : Promise.resolve(null),
     memberRow
       ? db.nidhiDepositAccount.count({
-          where: { ...branchScope, memberProfileId: memberRow.id, status: { in: ['active', 'open', 'funded', 'ACTIVE', 'OPEN', 'FUNDED'] } },
-        })
+        where: { ...branchScope, memberProfileId: memberRow.id, status: { in: ['active', 'open', 'funded', 'ACTIVE', 'OPEN', 'FUNDED'] } },
+      })
       : Promise.resolve(0),
     memberRow
       ? db.loan.aggregate({
-          where: {
-            ...branchScope,
-            customerId: memberRow.customerId,
-            deletedAt: null,
-            status: { in: ['sanctioned', 'active', 'overdue', 'npa'] },
-          },
-          _sum: { principal: true },
-        })
+        where: {
+          ...branchScope,
+          customerId: memberRow.customerId,
+          deletedAt: null,
+          status: { in: ['sanctioned', 'active', 'overdue', 'npa'] },
+        },
+        _sum: { principal: true },
+      })
       : Promise.resolve(null),
     memberRow
       ? db.loan.count({
-          where: {
-            ...branchScope,
-            customerId: memberRow.customerId,
-            deletedAt: null,
-            OR: [{ status: { in: ['overdue', 'npa'] } }, { npaDaysOverdue: { gt: 0 } }],
-          },
-        })
+        where: {
+          ...branchScope,
+          customerId: memberRow.customerId,
+          deletedAt: null,
+          OR: [{ status: { in: ['overdue', 'npa'] } }, { npaDaysOverdue: { gt: 0 } }],
+        },
+      })
       : Promise.resolve(0),
     collateralClass
       ? db.nidhiLendingPolicyTerms.findFirst({
-          where: { ...scope, collateralClass, approvedAt: { not: null } },
-          orderBy: { approvedAt: 'desc' },
-        })
+        where: { ...scope, collateralClass, approvedAt: { not: null } },
+        orderBy: { approvedAt: 'desc' },
+      })
       : Promise.resolve(null),
     collateralId
       ? db.appSetting.findFirst({
-          where: { tenantId: actor.tenantId, group: 'nidhi_collateral_custody', key: { contains: collateralId } },
-          select: { value: true },
-        })
+        where: { tenantId: actor.tenantId, group: 'nidhi_collateral_custody', key: { contains: collateralId } },
+        select: { value: true },
+      })
       : Promise.resolve(null),
     collateralClass === 'GOLD' && collateralId
       ? db.goldLoanCollateral.findFirst({
-          where: { tenantId: actor.tenantId, branchId: actor.branchId, id: collateralId },
-          select: { id: true, assessedValue: true, releaseStatus: true, storageLocation: true, valuerName: true },
-        })
+        where: { tenantId: actor.tenantId, branchId: actor.branchId, id: collateralId },
+        select: { id: true, assessedValue: true, releaseStatus: true, storageLocation: true, valuerName: true },
+      })
       : Promise.resolve(null),
     collateralClass === 'PROPERTY' && collateralId
       ? db.propertyCollateral.findFirst({
-          where: { tenantId: actor.tenantId, branchId: actor.branchId, id: collateralId },
-          select: { id: true, marketValue: true, mortgageStatus: true, registrationNo: true, titleDeedPath: true },
-        })
+        where: { tenantId: actor.tenantId, branchId: actor.branchId, id: collateralId },
+        select: { id: true, marketValue: true, mortgageStatus: true, registrationNo: true, titleDeedPath: true },
+      })
       : Promise.resolve(null),
     collateralClass === 'FD_LIEN' && collateralId
       ? db.nidhiDepositAccount.findFirst({
-          where: { ...branchScope, id: collateralId, kind: 'FD' },
-          select: {
-            id: true,
-            status: true,
-            memberProfileId: true,
-            contractedAmount: true,
-            maturityDate: true,
-            reservations: {
-              where: {
-                ...branchScope,
-                releasedAt: null,
-                ...(loanRow ? { referenceId: { not: loanRow.id } } : {}),
-              },
-              select: { id: true },
-              take: 1,
+        where: { ...branchScope, id: collateralId, kind: 'FD' },
+        select: {
+          id: true,
+          status: true,
+          memberProfileId: true,
+          contractedAmount: true,
+          maturityDate: true,
+          reservations: {
+            where: {
+              ...branchScope,
+              releasedAt: null,
+              ...(loanRow ? { referenceId: { not: loanRow.id } } : {}),
             },
+            select: { id: true },
+            take: 1,
           },
-        })
+        },
+      })
       : Promise.resolve(null),
   ]);
 
@@ -501,11 +527,113 @@ export async function evaluateStatutoryComplianceInTx(
     }
   }
 
+  const latestStatutory = statutoryInputsMatching[0] ?? null;
+  const ambiguousStatutory =
+    statutoryInputsMatching.length > 1 &&
+    (statutoryInputsMatching[0].revisionNumber === statutoryInputsMatching[1].revisionNumber ||
+      statutoryInputsMatching[1].asOfDate > statutoryInputsMatching[0].asOfDate);
+
   // Extract governanceRecordsJson structured metadata from company applicability profile
   const govMeta = (applicabilityProfile?.governanceRecordsJson ?? {}) as Record<string, unknown>;
-  const approvedWorkingDays = Array.isArray(govMeta.approvedWorkingDays)
-    ? govMeta.approvedWorkingDays.map(String)
-    : recentLedgerDays.map((d) => asIsoDate(d.businessDate)).filter((d): d is string => Boolean(d));
+  const calCandidates = approvedCalendars.map((c) => ({
+    id: c.id,
+    yearMonth: c.yearMonth,
+    calendarVersion: c.calendarVersion,
+    lastWorkingDay: asIsoDate(c.lastWorkingDay) ?? '',
+    workingDays: Array.isArray(c.workingDaysJson) ? c.workingDaysJson.map(String) : [],
+    rationale: c.rationale,
+    effectiveFrom: asIsoDate(c.effectiveFrom) ?? '',
+    effectiveTo: asIsoDate(c.effectiveTo),
+    approvedAt: c.approvedAt?.toISOString() ?? null,
+  }));
+  const calResolution =
+    approvedCalendars.length > 0 ? deriveRule14ReferenceFromCalendars(valueDate, calCandidates) : null;
+  const approvedWorkingDays =
+    approvedCalendars.length > 0
+      ? calResolution?.referenceDateIso
+        ? [calResolution.referenceDateIso]
+        : []
+      : Array.isArray(govMeta.approvedWorkingDays)
+        ? govMeta.approvedWorkingDays.map(String)
+        : recentLedgerDays.map((d) => asIsoDate(d.businessDate)).filter((d): d is string => Boolean(d));
+
+  const ledgerRefDepositSnapshot = calResolution?.referenceDateIso
+    ? await computeCompanyDepositsAsOfDateInTx(db, actor.tenantId, calResolution.referenceDateIso)
+    : null;
+
+  const parsedOperatingSettingStatus = (() => {
+    if (!operatingStatusSetting?.value) return null;
+    try {
+      const parsed = JSON.parse(operatingStatusSetting.value) as { status?: string };
+      return parsed.status ?? operatingStatusSetting.value;
+    } catch {
+      return operatingStatusSetting.value;
+    }
+  })();
+
+  const resolvedOperatingStatus =
+    parsedOperatingSettingStatus === 'SUSPENDED' || applicabilityProfile?.operatingStatus === 'SUSPENDED'
+      ? 'SUSPENDED'
+      : parsedOperatingSettingStatus === 'RESTRICTED_SERVICING_ONLY' ||
+        applicabilityProfile?.operatingStatus === 'RESTRICTED_SERVICING_ONLY'
+        ? 'RESTRICTED_SERVICING_ONLY'
+        : applicabilityProfile?.operatingStatus ?? parsedOperatingSettingStatus ?? null;
+
+  const profileNofPaise =
+    applicabilityProfile?.auditedPaidUpCapital && applicabilityProfile?.auditedFreeReserves
+      ? computeNofBreakdownPaise({
+        paidUpEquityShareCapital: applicabilityProfile.auditedPaidUpCapital.toFixed(2),
+        auditedFreeReserves: applicabilityProfile.auditedFreeReserves.toFixed(2),
+        accumulatedLosses: (applicabilityProfile.accumulatedLosses ?? new Prisma.Decimal(0)).toFixed(2),
+        intangibleAssets: (applicabilityProfile.intangibleAssets ?? new Prisma.Decimal(0)).toFixed(2),
+      }).netOwnedFundsPaise
+      : null;
+
+  const statutoryNofBreakdown =
+    latestStatutory && latestStatutory.auditedHistoryStatus !== 'UNAVAILABLE_NEW_COMPANY'
+      ? latestStatutory.auditedFreeReserves != null
+        ? computeNofBreakdownPaise({
+          paidUpEquityShareCapital: latestStatutory.paidUpEquityShareCapital.toFixed(2),
+          auditedFreeReserves: latestStatutory.auditedFreeReserves.toFixed(2),
+          accumulatedLosses: (latestStatutory.accumulatedLosses ?? new Prisma.Decimal(0)).toFixed(2),
+          intangibleAssets: (latestStatutory.intangibleAssets ?? new Prisma.Decimal(0)).toFixed(2),
+          excludedCapital: (latestStatutory.excludedCapital ?? new Prisma.Decimal(0)).toFixed(2),
+        })
+        : null
+      : null;
+
+  const statutoryUnavailableNewEntity = latestStatutory?.auditedHistoryStatus === 'UNAVAILABLE_NEW_COMPANY';
+  const nofMismatch = Boolean(
+    profileNofPaise !== null &&
+    statutoryNofBreakdown !== null &&
+    profileNofPaise !== statutoryNofBreakdown.netOwnedFundsPaise,
+  );
+
+  const extRateFromIso = asIsoDate(applicabilityProfile?.externalRateEffectiveFrom);
+  const extRateToIso = asIsoDate(applicabilityProfile?.externalRateEffectiveTo);
+  const externalRateWithinWindow =
+    (!extRateFromIso || extRateFromIso <= valueDate) && (!extRateToIso || valueDate <= extRateToIso);
+
+  const reserveEvalFromSchedule =
+    latestStatutory && latestStatutory.reserveInvestments.length > 0
+      ? evaluateReserveInvestmentSchedule({
+        items: latestStatutory.reserveInvestments.map((it) => ({
+          id: it.id,
+          institutionName: it.institutionName,
+          instrumentType: it.instrumentType as 'FD_SCHEDULED_BANK' | 'POST_OFFICE_DEPOSIT' | 'GSEC_TREASURY' | 'OTHER',
+          instrumentRef: it.instrumentRef,
+          ownerEntityName: it.ownerEntityName,
+          principalAmount: it.principalAmount.toFixed(2),
+          valuationDate: asIsoDate(it.valuationDate) ?? '',
+          maturityDate: asIsoDate(it.maturityDate),
+          encumbranceStatus: it.encumbranceStatus as 'UNENCUMBERED' | 'PLEDGED' | 'ENCUMBERED' | 'UNKNOWN',
+          evidenceArtifactId: it.evidenceArtifactId,
+        })),
+        companyLegalName: applicabilityProfile?.legalName ?? null,
+        referenceDateIso: calResolution?.referenceDateIso ?? asIsoDate(latestStatutory.approvedReserveReferenceDate),
+        evaluationDateIso: valueDate,
+      })
+      : null;
 
   // Compute remaining FD maturity months when FD_LIEN collateral is pledged
   let fdRemainingMonths: number | null = asNumber(targetPayload.fdRemainingMaturityMonths);
@@ -538,35 +666,62 @@ export async function evaluateStatutoryComplianceInTx(
     cohort: (applicabilityProfile?.cohort as NidhiCompanyCohort | undefined) ?? resolveCohortFromIncorporationDate(asIsoDate(applicabilityProfile?.incorporationDate)),
     declarationStatus: applicabilityProfile?.declarationStatus ?? null,
     gazetteReference: applicabilityProfile?.gazetteReference ?? null,
-    commencementVerified: Boolean(applicabilityProfile?.commencementVerified),
-    fitAndProperVerified: Boolean(applicabilityProfile?.fitAndProperVerified),
+    commencementVerified: applicabilityProfile?.commencementStatus
+      ? applicabilityProfile.commencementStatus === 'YES'
+      : Boolean(applicabilityProfile?.commencementVerified),
+    fitAndProperVerified: applicabilityProfile?.fitAndProperStatus
+      ? applicabilityProfile.fitAndProperStatus === 'YES'
+      : Boolean(applicabilityProfile?.fitAndProperVerified),
     ndh4FiledWithinWindow: applicabilityProfile ? Boolean(applicabilityProfile.ndh4FilingRef && applicabilityProfile.ndh4FiledAt) : null,
     isPublicCompany: govMeta.isPublicCompany !== false,
     hasPreferenceShares: Boolean(govMeta.hasPreferenceShares),
-    operatingStatus: applicabilityProfile?.operatingStatus ?? operatingStatusSetting?.value ?? null,
+    operatingStatus: resolvedOperatingStatus,
     reviewedServicingAuthorized: govMeta.reviewedServicingAuthorized !== false && Boolean(activePolicy),
     registeredState: applicabilityProfile?.registeredState ?? null,
     registeredDistrict: applicabilityProfile?.registeredDistrict ?? null,
-    threeConsecutiveProfitYears: Boolean(applicabilityProfile?.threeConsecutiveProfitYears),
+    threeConsecutiveProfitYears: applicabilityProfile?.threeProfitYearsStatus
+      ? applicabilityProfile.threeProfitYearsStatus === 'YES'
+      : Boolean(applicabilityProfile?.threeConsecutiveProfitYears),
     activeMemberCount,
-    auditedPaidUpCapital: asMoneyString(applicabilityProfile?.auditedPaidUpCapital ?? latestStatutory?.paidUpEquityShareCapital),
-    auditedFreeReserves: asMoneyString(applicabilityProfile?.auditedFreeReserves),
-    accumulatedLosses: asMoneyString(applicabilityProfile?.accumulatedLosses ?? '0.00'),
-    intangibleAssets: asMoneyString(applicabilityProfile?.intangibleAssets ?? '0.00'),
-    auditedDepositTotal: asMoneyString(applicabilityProfile?.auditedDepositTotal),
-    auditedStatementDate: asIsoDate(applicabilityProfile?.auditedStatementDate ?? latestStatutory?.asOfDate),
+    auditedPaidUpCapital:
+      statutoryUnavailableNewEntity || ambiguousStatutory || nofMismatch
+        ? null
+        : statutoryNofBreakdown?.paidUpFormatted ??
+        asMoneyString(applicabilityProfile?.auditedPaidUpCapital ?? latestStatutory?.paidUpEquityShareCapital),
+    auditedFreeReserves:
+      statutoryUnavailableNewEntity || ambiguousStatutory || nofMismatch
+        ? null
+        : statutoryNofBreakdown?.reservesFormatted ?? asMoneyString(applicabilityProfile?.auditedFreeReserves),
+    accumulatedLosses:
+      statutoryUnavailableNewEntity || ambiguousStatutory || nofMismatch
+        ? null
+        : statutoryNofBreakdown?.lossesFormatted ?? asMoneyString(applicabilityProfile?.accumulatedLosses ?? '0.00'),
+    intangibleAssets:
+      statutoryUnavailableNewEntity || ambiguousStatutory || nofMismatch
+        ? null
+        : statutoryNofBreakdown?.intangiblesFormatted ?? asMoneyString(applicabilityProfile?.intangibleAssets ?? '0.00'),
+    auditedDepositTotal: asMoneyString(latestStatutory?.auditedDepositTotal ?? applicabilityProfile?.auditedDepositTotal),
+    auditedStatementDate: asIsoDate(latestStatutory?.statementPeriodTo ?? applicabilityProfile?.auditedStatementDate ?? latestStatutory?.asOfDate),
     currentDepositsOutstanding: asMoneyString(depositLiabilityAgg._sum.contractedAmount ?? '0.00'),
     companyDepositCap: asMoneyString(depositLimits?.maximumDepositLiability),
     highestOfferedDepositRatePct: asMoneyString(applicabilityProfile?.highestOfferedDepositRatePct ?? depositLimits?.maximumRate),
     externalDepositRateCapPct: asMoneyString(applicabilityProfile?.externalDepositRateCapPct),
-    externalRateSourceReviewed: Boolean(applicabilityProfile?.externalRateSourceRef && applicabilityProfile?.externalDepositRateCapPct),
+    externalRateSourceReviewed: Boolean(
+      applicabilityProfile?.externalRateSourceRef &&
+      applicabilityProfile?.externalDepositRateCapPct &&
+      externalRateWithinWindow,
+    ),
     savingsBenchmarkRatePct: asMoneyString(applicabilityProfile?.savingsBenchmarkRatePct),
     approvedWorkingDays: approvedWorkingDays.length > 0 ? approvedWorkingDays : null,
     historicalDepositsByDate:
       govMeta.historicalDepositsByDate && typeof govMeta.historicalDepositsByDate === 'object'
         ? Object.fromEntries(Object.entries(govMeta.historicalDepositsByDate as Record<string, unknown>).map(([k, v]) => [k, String(v)]))
-        : null,
-    eligibleUnencumberedReserve: asMoneyString(latestStatutory?.eligibleUnencumberedReserve ?? (govMeta.eligibleUnencumberedReserve as string | undefined)),
+        : ledgerRefDepositSnapshot && ledgerRefDepositSnapshot.complete && calResolution?.referenceDateIso
+          ? { [calResolution.referenceDateIso]: ledgerRefDepositSnapshot.totalDepositsFormatted }
+          : null,
+    eligibleUnencumberedReserve: reserveEvalFromSchedule
+      ? reserveEvalFromSchedule.includedTotalFormatted
+      : asMoneyString(latestStatutory?.eligibleUnencumberedReserve ?? (govMeta.eligibleUnencumberedReserve as string | undefined)),
     reserveExcludesEncumbered: govMeta.reserveExcludesEncumbered !== false,
     temporaryWithdrawalApprovedUntil: asString(govMeta.temporaryWithdrawalApprovedUntil),
     fieldCollectionPermitted: Boolean(applicabilityProfile?.fieldCollectionPermitted),
@@ -608,9 +763,24 @@ export async function evaluateStatutoryComplianceInTx(
   const allArtifactsCleanAndVerified = uploadedEvidence.length === evidenceIdsInput.length &&
     uploadedEvidence.every((ev) => ev.sizeBytes > 0 && Boolean(ev.checksumSha256));
 
+  const admissionSharePending =
+    memberRow && memberRow.membershipStatus === 'verification_pending' && input.command === 'allotShares'
+      ? Boolean(
+        await db.nidhiOnboardingCase.findFirst({
+          where: {
+            ...branchScope,
+            memberId: memberRow.id,
+            stage: { in: ['SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING'] },
+          },
+          select: { id: true },
+        }),
+      )
+      : false;
+
   const baseSubjectFacts: WP29EvaluationFacts['subject'] = {
     memberPresent: Boolean(memberRow),
     memberStatus: memberRow?.membershipStatus ?? null,
+    admissionSharePending,
     kycStatus: memberRow?.customer.kycStatus ?? null,
     applicantType: asString(targetPayload.applicantType) ?? (memberRow?.customer.businessType === 'minor' ? 'minor' : 'individual'),
     ageYears: ageYearsOnDate(memberRow?.dateOfBirth, valueDate) ?? asNumber(targetPayload.ageYears),
@@ -730,15 +900,15 @@ export async function evaluateStatutoryComplianceInTx(
       : [];
     const revisions = revIds.length > 0
       ? await db.nidhiStatutoryClauseRevision.findMany({
-          where: { ...scope, id: { in: revIds } },
-        })
+        where: { ...scope, id: { in: revIds } },
+      })
       : [];
     const artifactIds = revisions.map((r) => r.sourceArtifactId).filter((v): v is string => Boolean(v));
     const artifacts = artifactIds.length > 0
       ? await db.nidhiRegulatorySourceArtifact.findMany({
-          where: { ...scope, id: { in: artifactIds } },
-          select: { id: true, sourceCode: true },
-        })
+        where: { ...scope, id: { in: artifactIds } },
+        select: { id: true, sourceCode: true },
+      })
       : [];
     const codeByArtifactId = new Map(artifacts.map((a) => [a.id, a.sourceCode]));
     activeClauses = revisions.map((r) => ({
@@ -977,14 +1147,14 @@ export async function getSnapshotDetail(
   // Fallback for legacy pre-WP29 decisions: retrieve factual decision row + provenance annotations without inferring PASS
   const decision = query.decisionId
     ? await prisma.nidhiPolicyDecision.findFirst({
-        where: { id: query.decisionId, ...scope },
-      })
+      where: { id: query.decisionId, ...scope },
+    })
     : null;
   const annotations = query.decisionId
     ? await prisma.nidhiProvenanceAnnotation.findMany({
-        where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, targetRecordId: query.decisionId },
-        orderBy: { createdAt: 'desc' },
-      })
+      where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, targetRecordId: query.decisionId },
+      orderBy: { createdAt: 'desc' },
+    })
     : [];
 
   return {

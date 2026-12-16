@@ -31,6 +31,9 @@ const termsSchema = z.object({
   minimumAge: nidhiCount.max(120),
   sharePaymentCondition: z.enum(SHARE_PAYMENT_CONDITIONS).optional(),
   effectiveFrom: z.iso.date().optional(),
+  effectiveTo: z.iso.date().nullish(),
+  aoaReference: z.string().trim().max(160).optional(),
+  issueFeePerShare: nidhiMoney.default('0.00'),
   changeSummary: z.string().trim().max(300).optional(),
   supersedesId: nidhiReference.optional(),
   isSyntheticTraining: z.boolean().default(false),
@@ -78,6 +81,9 @@ export function proposeNidhiShareTerms(actor: Actor, input: z.input<typeof terms
   const proposed = termsSchema.parse(input);
   const nominalValue = new Prisma.Decimal(proposed.nominalValue);
   if (!nominalValue.gt(0)) throw new Error('NIDHI_SHARE_NOMINAL_VALUE');
+  if (!new Prisma.Decimal(proposed.issueFeePerShare).eq(0)) {
+    throw new Error('NIDHI_SHARE_ISSUE_FEE_PROHIBITED');
+  }
 
   const resolvedPaymentCondition: SharePaymentCondition = proposed.sharePaymentCondition ?? (
     proposed.minimumAdmissionShares > 0 ? 'FULLY_PAID_BANK_SETTLED' : 'NONE_AT_ADMISSION'
@@ -120,6 +126,24 @@ export function proposeNidhiShareTerms(actor: Actor, input: z.input<typeof terms
       throw new Error('NIDHI_SHARE_TERMS_CONFLICT');
     }
 
+    const parseIsoDay = (raw: string) => new Date(`${z.iso.date().parse(raw)}T00:00:00.000Z`);
+    const effectiveFromDate = proposed.effectiveFrom ? parseIsoDay(proposed.effectiveFrom) : startOfBusinessDayUtc();
+    const effectiveToDate = proposed.effectiveTo ? parseIsoDay(proposed.effectiveTo) : null;
+    if (effectiveToDate && effectiveToDate < effectiveFromDate) {
+      throw new Error('NIDHI_SHARE_TERMS_EFFECTIVE_WINDOW_INVALID');
+    }
+    for (const prev of revisions) {
+      if (!prev.approvedAt || (proposed.supersedesId && prev.id === proposed.supersedesId)) continue;
+      if (prev.effectiveTo) {
+        const pFrom = prev.effectiveFrom ?? new Date(0);
+        const pTo = prev.effectiveTo;
+        const cTo = effectiveToDate ?? new Date('9999-12-31T00:00:00.000Z');
+        if (!(cTo < pFrom || effectiveFromDate > pTo)) {
+          throw new Error('NIDHI_SHARE_TERMS_DATE_OVERLAP');
+        }
+      }
+    }
+
     const revisionNumber = (latest?.revisionNumber ?? 0) + 1;
     const created = await tx.nidhiShareTerms.create({
       data: {
@@ -135,7 +159,10 @@ export function proposeNidhiShareTerms(actor: Actor, input: z.input<typeof terms
         minimumSavingsShares: proposed.minimumSavingsShares,
         minimumAge: proposed.minimumAge,
         sharePaymentCondition: resolvedPaymentCondition,
-        effectiveFrom: proposed.effectiveFrom ? sandboxLedgerBusinessDay(proposed.effectiveFrom) : startOfBusinessDayUtc(),
+        effectiveFrom: effectiveFromDate,
+        effectiveTo: effectiveToDate,
+        aoaReference: proposed.aoaReference || null,
+        issueFeePerShare: new Prisma.Decimal(proposed.issueFeePerShare),
         supersedesId: proposed.supersedesId ?? latest?.id ?? null,
         changeSummary: proposed.changeSummary || null,
         statutoryCheckDigest,
@@ -263,12 +290,26 @@ export function returnNidhiShareTerms(actor: Actor, id: string, remarks: string)
   });
 }
 
-export async function currentNidhiShareTerms(tx: Tx, actor: Actor) {
+export async function currentNidhiShareTerms(tx: Tx, actor: Actor, asOfDate?: Date | string) {
   const { tenantId, appType, branchId } = actor;
-  const policy = await requireCurrentPolicyVersion(tx, actor);
+  const effDay = typeof asOfDate === 'string'
+    ? new Date(`${z.iso.date().parse(asOfDate)}T00:00:00.000Z`)
+    : (asOfDate ?? startOfBusinessDayUtc());
   const now = new Date();
+  const policy = await requireCurrentPolicyVersion(tx, actor, undefined, now);
   const terms = await tx.nidhiShareTerms.findFirst({
-    where: { tenantId, appType, branchId, policyVersionId: policy.id, approvedAt: { lte: now }, checkerId: { not: null } },
+    where: {
+      tenantId,
+      appType,
+      branchId,
+      policyVersionId: policy.id,
+      approvedAt: { lte: now },
+      checkerId: { not: null },
+      AND: [
+        { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: effDay } }] },
+        { OR: [{ effectiveTo: null }, { effectiveTo: { gte: effDay } }] },
+      ],
+    },
     orderBy: [{ revisionNumber: 'desc' }, { approvedAt: 'desc' }],
   });
   if (!terms?.approvedAt || !terms.checkerId || terms.checkerId === terms.makerId) throw new Error('NIDHI_SHARE_TERMS_REQUIRED');

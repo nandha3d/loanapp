@@ -231,7 +231,7 @@ export async function proposeOperatingStatusChange(
 ) {
   assertOrgActor(actor);
   const parsed = z.object({
-    nextStatus: z.enum(['DRAFT', 'SANDBOX', 'ACTIVE_SANDBOX_SIM', 'SUSPENDED']),
+    nextStatus: z.enum(['DRAFT', 'SANDBOX', 'ACTIVE_SANDBOX_SIM', 'SUSPENDED', 'RESTRICTED_SERVICING_ONLY']),
     effectiveDate: z.iso.date(),
     evidenceHash: nidhiEvidenceHash,
     reason: z.string().trim().min(3).max(300),
@@ -239,6 +239,39 @@ export async function proposeOperatingStatusChange(
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
+    if (parsed.nextStatus === 'ACTIVE_SANDBOX_SIM') {
+      const effDt = new Date(`${parsed.effectiveDate}T00:00:00.000Z`);
+      const [approvedLegal, approvedApp, approvedStat] = await Promise.all([
+        tx.nidhiCompanyLegalRevision.findFirst({
+          where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, status: 'APPROVED', approvedAt: { not: null } },
+          select: { id: true },
+        }),
+        tx.nidhiCompanyApplicabilityProfile.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: NIDHI_APP_TYPE,
+            approvedAt: { not: null },
+            declarationStatus: 'DECLARED',
+            effectiveFrom: { lte: effDt },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gt: effDt } }],
+          },
+          select: { id: true },
+        }),
+        tx.nidhiStatutoryInput.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: NIDHI_APP_TYPE,
+            approvedAt: { not: null },
+            effectiveFrom: { lte: effDt },
+            effectiveTo: { gt: effDt },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (!approvedLegal || !approvedApp || !approvedStat) {
+        throw new Error('NIDHI_OPERATING_ACTIVATION_PREREQUISITES_UNRESOLVED');
+      }
+    }
     const approval = await tx.accountingApproval.create({
       data: {
         tenantId: actor.tenantId,
@@ -293,6 +326,40 @@ export async function approveOperatingStatusChange(actor: Actor, approvalId: str
       evidenceHash: string;
       reason: string;
     };
+
+    if (draft.nextStatus === 'ACTIVE_SANDBOX_SIM') {
+      const effDt = new Date(`${draft.effectiveDate}T00:00:00.000Z`);
+      const [approvedLegal, approvedApp, approvedStat] = await Promise.all([
+        tx.nidhiCompanyLegalRevision.findFirst({
+          where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, status: 'APPROVED', approvedAt: { not: null } },
+          select: { id: true },
+        }),
+        tx.nidhiCompanyApplicabilityProfile.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: NIDHI_APP_TYPE,
+            approvedAt: { not: null },
+            declarationStatus: 'DECLARED',
+            effectiveFrom: { lte: effDt },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gt: effDt } }],
+          },
+          select: { id: true },
+        }),
+        tx.nidhiStatutoryInput.findFirst({
+          where: {
+            tenantId: actor.tenantId,
+            appType: NIDHI_APP_TYPE,
+            approvedAt: { not: null },
+            effectiveFrom: { lte: effDt },
+            effectiveTo: { gt: effDt },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (!approvedLegal || !approvedApp || !approvedStat) {
+        throw new Error('NIDHI_OPERATING_ACTIVATION_PREREQUISITES_UNRESOLVED');
+      }
+    }
 
     const next = {
       status: draft.nextStatus,
@@ -528,7 +595,25 @@ export async function approveBranchClosure(actor: Actor, approvalId: string) {
       evidenceHash: string;
     };
 
-    await tx.branch.update({ where: { id: req.entityId }, data: { status: 'closed' } });
+    const [openDeposits, openLoans, openTellerSessions, nonZeroCash] = await Promise.all([
+      tx.nidhiDepositAccount.count({
+        where: { tenantId: actor.tenantId, appType: actor.appType, branchId: req.entityId, status: { notIn: ['closed', 'cancelled', 'rejected'] } },
+      }),
+      tx.loan.count({
+        where: { tenantId: actor.tenantId, appType: actor.appType, branchId: req.entityId, status: { notIn: ['closed', 'rejected', 'cancelled'] } },
+      }),
+      tx.nidhiTellerSession.count({
+        where: { tenantId: actor.tenantId, appType: actor.appType, branchId: req.entityId, status: { not: 'CLOSED' } },
+      }),
+      tx.branchCashAccount.count({
+        where: { tenantId: actor.tenantId, appType: actor.appType, branchId: req.entityId, balance: { gt: 0 } },
+      }),
+    ]);
+    if (openDeposits > 0 || openLoans > 0 || openTellerSessions > 0 || nonZeroCash > 0) {
+      throw new Error('NIDHI_BRANCH_CLOSURE_OBLIGATIONS_EXIST');
+    }
+
+    await tx.branch.update({ where: { id: req.entityId }, data: { status: 'closed', operationalState: 'CLOSED' } });
     // Reassign open customers and members cleanly without altering historical journal entries or events
     const [custRes, memRes] = await Promise.all([
       tx.customer.updateMany({

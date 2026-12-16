@@ -64,6 +64,21 @@ export const SCOPED_MODELS = [
   'NidhiCompanyApplicabilityProfile',
   'NidhiComplianceEvaluationSnapshot',
   'NidhiProvenanceAnnotation',
+  'NidhiCompanyLegalRevision',
+  'NidhiWorkingDayCalendar',
+  'NidhiReserveInvestmentItem',
+  'NidhiBranchGovernanceRevision',
+  'NidhiBranchLimitRevision',
+  'NidhiBranchLimitReservation',
+  'NidhiCoaRoleMapping',
+  'NidhiOpeningBalanceSnapshot',
+  'NidhiTaxExemptionDeclaration',
+  'NidhiTaxEventLedger',
+  'NidhiTaxRemittance',
+  'NidhiTaxAdjustment',
+  'NidhiClosurePolicyRevision',
+  'NidhiDisclosureTemplateRevision',
+  'NidhiMemberDocumentAcceptance',
 ] as const;
 
 /**
@@ -91,5 +106,10 @@ export const MONEY_SCOPED_MODELS = new Set<string>([
   'NidhiDepositAccrual',
   'NidhiDepositInstallment',
   'NidhiDepositAllocation',
+  'NidhiBranchLimitReservation',
+  'NidhiOpeningBalanceSnapshot',
+  'NidhiTaxEventLedger',
+  'NidhiTaxRemittance',
+  'NidhiTaxAdjustment',
 ]);
 

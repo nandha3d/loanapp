@@ -45,15 +45,25 @@ export function proposeNidhiWithholdingPolicy(actor: Actor, input: z.input<typeo
   const from = depositCalendarDay(parsed.appliesFrom);
   const until = depositCalendarDay(parsed.appliesUntil);
   if (until <= from) throw new Error('NIDHI_WITHHOLDING_POLICY_WINDOW');
+  const triggerIso = parsed.appliesFrom;
+  const taxRegime = triggerIso >= '2026-04-01' ? 'ITA_2025' : 'ITA_1961';
+  const startYear = from.getUTCFullYear() - (from.getUTCMonth() + 1 < 4 ? 1 : 0);
+  const taxYearCode = `FY_${startYear}_${String((startYear + 1) % 100).padStart(2, '0')}`;
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     return tx.nidhiWithholdingPolicy.create({
       data: {
         tenantId: actor.tenantId,
         appType: actor.appType,
+        branchId: actor.branchId,
         policyCode: parsed.policyCode,
+        status: 'SUBMITTED',
+        taxRegime,
         legislationRef: parsed.legislationRef,
+        statutorySectionRef: parsed.legislationRef,
+        taxYearCode,
         residencyType: parsed.residencyType,
+        payeeCategory: parsed.residencyType === 'NON_RESIDENT' ? 'NON_RESIDENT' : 'RESIDENT_INDIVIDUAL',
         thresholdAmount: parsed.thresholdAmount,
         ratePct: parsed.ratePct,
         missingPanRatePct: parsed.missingPanRatePct,
@@ -61,6 +71,7 @@ export function proposeNidhiWithholdingPolicy(actor: Actor, input: z.input<typeo
         appliesUntil: until,
         evidenceHash: parsed.evidenceHash,
         makerId: actor.userId,
+        submittedAt: new Date(),
       },
     });
   });
@@ -77,9 +88,10 @@ export function approveNidhiWithholdingPolicy(actor: Actor, policyId: string) {
       throw new Error('NIDHI_WITHHOLDING_ALREADY_APPROVED');
     }
     if (policy.makerId === actor.userId) throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    const now = new Date();
     return tx.nidhiWithholdingPolicy.update({
       where: { id: policy.id },
-      data: { checkerId: actor.userId, approvedAt: new Date() },
+      data: { status: 'APPROVED', checkerId: actor.userId, reviewedAt: now, approvedAt: now },
     });
   });
 }
@@ -144,9 +156,15 @@ export async function computeEntityWithholdingInTx(
   const priorTax = new DepositDecimal(prior._sum.taxAmount ?? 0).plus(pending?.tax ?? 0);
   const total = priorGross.plus(gross);
   let tax = new DepositDecimal(0);
-  if (total.gt(policy.thresholdAmount)) {
+  if (!policy.isSyntheticNoWithholding && policy.taxRegime !== 'SANDBOX_NO_WITHHOLDING' && total.gt(policy.thresholdAmount)) {
     const mode = input.rounding === 'HALF_EVEN' ? DepositDecimal.ROUND_HALF_EVEN : DepositDecimal.ROUND_HALF_UP;
-    const expected = total.times(policy.ratePct).div(100).toDecimalPlaces(2, mode);
+    const baseRate = new DepositDecimal(policy.ratePct).times(
+      new DepositDecimal(1).plus(new DepositDecimal(policy.surchargeCessPct ?? 0).div(100)),
+    );
+    const taxableBase = policy.thresholdMode === 'INCREMENTAL_ABOVE_THRESHOLD'
+      ? DepositDecimal.max(0, total.minus(policy.thresholdAmount))
+      : total;
+    const expected = taxableBase.times(baseRate).div(100).toDecimalPlaces(2, mode);
     tax = DepositDecimal.max(0, DepositDecimal.min(gross, expected.minus(priorTax)));
   }
   if (pendingPreview) pendingPreview.set(previewKey, {
