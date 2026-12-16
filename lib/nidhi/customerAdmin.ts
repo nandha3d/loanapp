@@ -7,6 +7,7 @@ import { formatBusinessDate } from '@/lib/businessTime';
 import { getNidhiActivationReadiness } from '@/lib/nidhi/activation';
 import { readAuthorityGrantsInTx, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
 import { listOrgGovernanceOverview } from '@/lib/nidhi/orgLifecycle';
+import { getDepositReadiness } from '@/lib/nidhi/deposits/policyRevisions';
 import {
   getNidhiEdition,
   isNidhiSandboxRuntimeAllowed,
@@ -74,7 +75,8 @@ export async function getNidhiCompanyAdminWorkspace(actor: StaffActor) {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
 
-  const [tenant, profileRow, branches, readiness, orgGovernance] = await Promise.all([
+  const businessDate = formatBusinessDate(new Date());
+  const [tenant, profileRow, branches, readiness, orgGovernance, depositReadiness] = await Promise.all([
     prisma.tenant.findFirst({
       where: { id: edition.tenantId, status: 'active', deletedAt: null },
       select: { id: true, name: true, slug: true },
@@ -89,7 +91,11 @@ export async function getNidhiCompanyAdminWorkspace(actor: StaffActor) {
       select: { id: true, name: true, code: true, status: true },
     }),
     getNidhiActivationReadiness(),
-    listOrgGovernanceOverview(edition.tenantId, actor.branchId, actor, formatBusinessDate(new Date())),
+    listOrgGovernanceOverview(edition.tenantId, actor.branchId, actor, businessDate),
+    getDepositReadiness(
+      { tenantId: edition.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, userId: actor.userId, role: actor.role },
+      businessDate,
+    ),
   ]);
 
   if (!tenant) throw new Error('NIDHI_TENANT_NOT_FOUND');
@@ -100,6 +106,7 @@ export async function getNidhiCompanyAdminWorkspace(actor: StaffActor) {
     branches,
     readiness,
     orgGovernance,
+    depositReadiness,
     productionFinancialExecution: false as const,
   };
 }

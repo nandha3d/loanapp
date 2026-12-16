@@ -43,10 +43,13 @@ export default async function NidhiCustomerCompanyPage({
         copy={label}
         activeBranchId={workspace.activeBranch.id}
         scopeQuery={ctx.scopeQuery}
+        language={ctx.language}
+        themeKey={ctx.themeKey}
         profile={companyData.profile}
         branches={companyData.branches}
         readiness={companyData.readiness}
         orgGovernance={companyData.orgGovernance}
+        depositReadiness={companyData.depositReadiness}
       />
     </CustomerWorkspaceFrame>
   );

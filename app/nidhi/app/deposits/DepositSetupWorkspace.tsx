@@ -322,6 +322,57 @@ export default function DepositSetupWorkspace({
   const pendingSchemes = data.productVersions.filter((v) => ['SUBMITTED', 'PENDING_REVIEW'].includes(v.status));
   const selectedImport = data.chartImports.find((c) => c.id === selectedImportId) ?? data.chartImports[0] ?? null;
 
+  const contextualHref = (route: string) => {
+    const [base, existingQuery] = route.split('?');
+    const params = new URLSearchParams(existingQuery ?? '');
+    if (!params.has('branch')) params.set('branch', activeBranchId);
+    if (!params.has('lang')) params.set('lang', language);
+    if (!params.has('returnTo')) {
+      params.set('returnTo', `/nidhi/app/deposits?tab=schemes&sub=readiness&branch=${encodeURIComponent(activeBranchId)}&lang=${encodeURIComponent(language)}`);
+    }
+    return `${base}?${params.toString()}`;
+  };
+
+  const renderReadinessAction = (chk: DepositsWorkspaceData['readiness']['rows'][number]) => {
+    const label = d[chk.actionLabelKey as keyof typeof d] ?? d.openActionLabel;
+    if (chk.actionRoute.startsWith('/nidhi/app/deposits?tab=schemes&sub=')) {
+      const qs = new URLSearchParams(chk.actionRoute.split('?')[1] ?? '');
+      const targetSub = (qs.get('sub') ?? 'readiness') as SetupSubTabId;
+      const targetKind = qs.get('kind');
+      return (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => {
+            if (targetKind === 'FD' || targetKind === 'RD') switchBuilderKind(targetKind);
+            onChangeSubTab(targetSub);
+          }}
+        >
+          {label}
+        </button>
+      );
+    }
+    return (
+      <Link className="btn btn-secondary btn-sm" href={contextualHref(chk.actionRoute)}>
+        {label}
+      </Link>
+    );
+  };
+
+  const rule14Row = data.readiness.rows.find((r) => r.code === 'RULE_14_RESERVE');
+
+  const switchBuilderKind = (nextKind: 'FD' | 'RD') => {
+    setSchKind(nextKind);
+    setEditVersionId('');
+    if (nextKind === 'RD') {
+      if (!schCode || schCode.startsWith('fd-')) setSchCode('rd-std-01');
+      if (!schName || schName === 'Monthly Income Fixed Deposit') setSchName('Standard Recurring Deposit');
+    } else {
+      if (!schCode || schCode.startsWith('rd-')) setSchCode('fd-mth-01');
+      if (!schName || schName === 'Standard Recurring Deposit') setSchName('Monthly Income Fixed Deposit');
+    }
+  };
+
   return (
     <div className="workspace-stack">
       <div className="dep-subnav" role="tablist" aria-label={d.tabSchemesSettings}>
@@ -350,20 +401,77 @@ export default function DepositSetupWorkspace({
       {subTab === 'readiness' && (
         <div className="workspace-stack">
           <div className="dep-grid-3">
-            {data.readiness.rows.slice(0, 6).map((chk) => {
-              const titleText = (d as Record<string, string>)[chk.titleKey] ?? chk.code;
-              return (
-                <div key={chk.code} className="dep-card">
-                  <span className="dep-eyebrow">{chk.responsibleRole}</span>
-                  <strong>{titleText}</strong>
-                  <div className="dep-cardhead">
-                    <StatusBadge status={chk.status === 'ACTIVE' ? 'APPROVED' : chk.status === 'PENDING_REVIEW' ? 'PENDING' : 'BLOCKED'} label={chk.status} />
-                    <small className="workspace-cell-secondary">{chk.observedValue}</small>
-                  </div>
-                </div>
-              );
-            })}
+            <div className="dep-card">
+              <span className="dep-eyebrow">{d.assessSandboxLabel}</span>
+              <strong>{d.assessSandboxTitle}</strong>
+              <div className="dep-cardhead">
+                <StatusBadge status={data.readiness.assessments.sandboxConfiguration.ready ? 'APPROVED' : 'PENDING'} label={data.readiness.assessments.sandboxConfiguration.ready ? d.readyBadge : d.actionNeededBadge} />
+                <small className="workspace-cell-secondary">
+                  {data.readiness.assessments.sandboxConfiguration.isSyntheticData ? d.syntheticFixtureActiveNote : d.productionCandidateNote}
+                </small>
+              </div>
+            </div>
+            <div className="dep-card">
+              <span className="dep-eyebrow">{d.assessStatutoryLabel}</span>
+              <strong>{d.assessStatutoryTitle}</strong>
+              <div className="dep-cardhead">
+                <StatusBadge status={data.readiness.assessments.statutoryCompliance.ready ? 'APPROVED' : 'BLOCKED'} label={data.readiness.assessments.statutoryCompliance.ready ? d.readyBadge : d.actionNeededBadge} />
+                <small className="workspace-cell-secondary">
+                  {data.readiness.assessments.statutoryCompliance.blockingReasons.join(', ') || d.allChecksPassedNote}
+                </small>
+              </div>
+            </div>
+            <div className="dep-card">
+              <span className="dep-eyebrow">{d.assessProductLabel}</span>
+              <strong>FD / RD</strong>
+              <div className="dep-cardhead">
+                <StatusBadge status={data.readiness.fdReady && data.readiness.rdReady ? 'APPROVED' : 'PENDING'} label={`FD ${data.readiness.fdReady ? 'OK' : 'NO'} · RD ${data.readiness.rdReady ? 'OK' : 'NO'}`} />
+                <small className="workspace-cell-secondary">
+                  Config: FD {data.readiness.fdConfigReady ? 'OK' : 'NO'} · RD {data.readiness.rdConfigReady ? 'OK' : 'NO'}
+                </small>
+              </div>
+            </div>
+            <div className="dep-card">
+              <span className="dep-eyebrow">{d.assessExecutionLabel}</span>
+              <strong>{d.assessExecutionTitle}</strong>
+              <div className="dep-cardhead">
+                <StatusBadge status={data.readiness.assessments.financialExecutionAuthorization.sandboxAuthorized ? 'APPROVED' : 'PENDING'} label={d.sandboxOnlyLabel} />
+                <small className="workspace-cell-secondary">{data.readiness.assessments.financialExecutionAuthorization.reason}</small>
+              </div>
+            </div>
+            <div className="dep-card">
+              <span className="dep-eyebrow">{d.assessProductionLabel}</span>
+              <strong>{d.assessProductionTitle}</strong>
+              <div className="dep-cardhead">
+                <StatusBadge status="BLOCKED" label="NO-GO" />
+                <small className="workspace-cell-secondary">
+                  {data.readiness.assessments.productionRelease.blockingReasons.slice(0, 3).join(', ')}
+                </small>
+              </div>
+            </div>
           </div>
+
+          {rule14Row?.rule14Details && (
+            <div className="dep-card">
+              <div className="dep-cardhead">
+                <h3>{d.depReadyRule14Reserve}</h3>
+                <StatusBadge
+                  status={rule14Row.rule14Details.complianceResult === 'COMPLIANT' ? 'APPROVED' : 'BLOCKED'}
+                  label={rule14Row.rule14Details.complianceResult}
+                />
+              </div>
+              <dl className="nidhi-kv-grid">
+                <div className="nidhi-kv-item"><dt>{d.rule14RefDateLabel}</dt><dd>{rule14Row.rule14Details.expectedRule14RefDate} ({d.actualLabel}: {rule14Row.rule14Details.actualRule14RefDate ?? '—'})</dd></div>
+                <div className="nidhi-kv-item"><dt>{d.rule14CalendarLabel}</dt><dd>{rule14Row.rule14Details.approvedWorkingDaysCalendar ? `${d.verifiedLabel} (${rule14Row.rule14Details.workingDaysCountInMonth})` : d.missingLabel}</dd></div>
+                <div className="nidhi-kv-item"><dt>{d.rule14RefDepositsLabel}</dt><dd>{formatDepositInr(language, rule14Row.rule14Details.referenceDepositsOutstanding)}</dd></div>
+                <div className="nidhi-kv-item"><dt>{d.rule14RequiredReserveLabel}</dt><dd>{formatDepositInr(language, rule14Row.rule14Details.requiredReserve)}</dd></div>
+                <div className="nidhi-kv-item"><dt>{d.rule14ActualReserveLabel}</dt><dd>{formatDepositInr(language, rule14Row.rule14Details.actualEligibleReserve)}</dd></div>
+                <div className="nidhi-kv-item"><dt>{d.rule14ShortfallExcessLabel}</dt><dd>{Number(rule14Row.rule14Details.reserveShortfall) > 0 ? `-${formatDepositInr(language, rule14Row.rule14Details.reserveShortfall)}` : `+${formatDepositInr(language, rule14Row.rule14Details.reserveExcess)}`}</dd></div>
+                <div className="nidhi-kv-item"><dt>{d.rule14EvidenceLabel}</dt><dd>{rule14Row.rule14Details.evidenceValid ? d.verifiedLabel : d.missingOrExpiredLabel} {rule14Row.rule14Details.isSyntheticTraining ? `(${d.sandboxOnlyLabel})` : ''}</dd></div>
+                <div className="nidhi-kv-item"><dt>{d.rule14LedgerReconciledLabel}</dt><dd>{rule14Row.rule14Details.ledgerReconciled ? d.reconciledLabel : d.mismatchLabel}</dd></div>
+              </dl>
+            </div>
+          )}
 
           <div className="dep-card">
             <div className="dep-cardhead">
@@ -387,7 +495,18 @@ export default function DepositSetupWorkspace({
                       <tr key={chk.code}>
                         <td>
                           <div className="workspace-cell-primary">{titleText}</div>
-                          <div className="workspace-cell-secondary">{chk.observedValue} — {chk.requiredValue}</div>
+                          {chk.explanation && <div className="workspace-cell-secondary">{chk.explanation}</div>}
+                          <div className="workspace-cell-secondary"><strong>{d.observedLabel}:</strong> {chk.observedValue} · <strong>{d.requiredLabel}:</strong> {chk.requiredValue}</div>
+                          {chk.missingInfo && chk.missingInfo.length > 0 && (
+                            <div className="workspace-cell-secondary" style={{ color: 'var(--danger)' }}>
+                              <strong>{d.missingInfoLabel}:</strong> {chk.missingInfo.join(' · ')}
+                            </div>
+                          )}
+                          {chk.pendingTaskId && (
+                            <div className="workspace-cell-secondary">
+                              <strong>{d.pendingRefLabel}:</strong> <code>{chk.pendingTaskId}</code>
+                            </div>
+                          )}
                         </td>
                         <td>
                           <StatusBadge
@@ -396,25 +515,7 @@ export default function DepositSetupWorkspace({
                           />
                         </td>
                         <td>{chk.responsibleRole}</td>
-                        <td>
-                          {chk.code === 'DEPOSIT_POLICY_LIMITS' ? (
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onChangeSubTab('policy')}>
-                              {d.subPolicy}
-                            </button>
-                          ) : chk.code === 'FD_SCHEME' ? (
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSchKind('FD'); onChangeSubTab('builder'); }}>
-                              FD {d.subBuilder}
-                            </button>
-                          ) : chk.code === 'RD_SCHEME' ? (
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSchKind('RD'); onChangeSubTab('builder'); }}>
-                              RD {d.subBuilder}
-                            </button>
-                          ) : (
-                            <Link className="btn btn-secondary btn-sm" href={chk.actionRoute}>
-                              {(d as Record<string, string>)[chk.actionLabelKey] ?? chk.actionRoute}
-                            </Link>
-                          )}
-                        </td>
+                        <td>{renderReadinessAction(chk)}</td>
                       </tr>
                     );
                   })}
@@ -666,8 +767,8 @@ export default function DepositSetupWorkspace({
               <p className="workspace-cell-secondary">{d.schemeBuilderSub}</p>
             </div>
             <div className="workspace-row-actions">
-              <button type="button" className={`btn btn-sm ${schKind === 'FD' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setSchKind('FD')}>FD</button>
-              <button type="button" className={`btn btn-sm ${schKind === 'RD' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setSchKind('RD')}>RD</button>
+              <button type="button" className={`btn btn-sm ${schKind === 'FD' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => switchBuilderKind('FD')}>FD</button>
+              <button type="button" className={`btn btn-sm ${schKind === 'RD' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => switchBuilderKind('RD')}>RD</button>
             </div>
           </div>
 

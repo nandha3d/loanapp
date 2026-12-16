@@ -480,7 +480,7 @@ async function computeCanonicalLedgerBalancesFromEventsInTx(
   return { deposits, loanPrincipal };
 }
 
-async function reconcileComplianceWithLedgerInTx(
+export async function reconcileComplianceWithLedgerInTx(
   tx: Prisma.TransactionClient,
   tenantId: string,
   appType: string,

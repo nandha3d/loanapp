@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   DataTable,
   Drawer,
@@ -289,14 +289,26 @@ export default function CustomerComplianceClient({
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const returnTo = searchParams.get('returnTo');
+  const validTabs = new Set([
+    'overview', 'regulatoryLibrary', 'applicability', 'policyCompare', 'policies', 'evidence', 'statutory', 'provenance', 'reports', 'governanceOps',
+  ]);
+  const initialTab = (requestedTab && validTabs.has(requestedTab) ? requestedTab : 'overview') as
+    'overview' | 'regulatoryLibrary' | 'applicability' | 'policyCompare' | 'policies' | 'evidence' | 'statutory' | 'provenance' | 'reports' | 'governanceOps';
   const [activeTab, setActiveTab] = useState<
     'overview' | 'regulatoryLibrary' | 'applicability' | 'policyCompare' | 'policies' | 'evidence' | 'statutory' | 'provenance' | 'reports' | 'governanceOps'
-  >('overview');
+  >(initialTab);
   const [inspectDecisionId, setInspectDecisionId] = useState<string | null>(null);
   const [inspectSnapshotId, setInspectSnapshotId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reportAsOf, setReportAsOf] = useState(businessDate);
-  const [notice, setNotice] = useState<{ error: boolean; message: string }>();
+  const [notice, setNotice] = useState<{
+    error: boolean;
+    message: string;
+    issues?: { field: string; message: string; howToFix: string }[];
+  }>();
 
   // Policy versions search & filter
   const [policySearch, setPolicySearch] = useState('');
@@ -406,7 +418,20 @@ export default function CustomerComplianceClient({
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.approvalError);
+      if (!res.ok) {
+        const issues = Array.isArray(json?.data?.issues)
+          ? (json.data.issues as { field: string; message: string; howToFix: string }[])
+          : undefined;
+        const remediation = typeof json?.data?.remediation === 'string' ? json.data.remediation : '';
+        const baseError = json?.error === 'NIDHI_GOVERNANCE_COMMAND_INVALID'
+          ? copy.governanceCommandInvalidSummary
+          : json?.error === 'NIDHI_STATUTORY_EFFECTIVE_WINDOW_INVALID'
+            ? copy.statutoryEffectiveWindowInvalidSummary
+            : (json?.error || copy.approvalError);
+        const fullMessage = remediation ? `${baseError} — ${remediation}` : baseError;
+        setNotice({ error: true, message: fullMessage, issues });
+        return;
+      }
       setNotice({
         error: false,
         message: payload.command === 'verifyPolicyEvidence' || payload.command === 'rejectPolicyVersion'
@@ -657,6 +682,9 @@ export default function CustomerComplianceClient({
         ) : undefined}
         actions={(
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {returnTo && returnTo.startsWith('/nidhi/app/') && (
+              <Link className="btn btn-secondary btn-sm" href={returnTo}>{copy.backToSetupBtn}</Link>
+            )}
             <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_MEMBERS_PATH)}>{copy.customerNavMembers}</Link>
             <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_DEPOSITS_PATH)}>{copy.customerNavDeposits}</Link>
             <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_LENDING_PATH)}>{copy.customerNavLending}</Link>
@@ -686,7 +714,33 @@ export default function CustomerComplianceClient({
         </section>
       )}
 
-      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
+      {notice && (
+        <div className="workspace-stack">
+          <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />
+          {notice.error && notice.issues && notice.issues.length > 0 && (
+            <div
+              role="alert"
+              style={{
+                padding: '12px 16px',
+                borderRadius: 10,
+                border: '1px solid var(--danger)',
+                background: 'var(--surface)',
+                color: 'var(--text)',
+                fontSize: 13,
+              }}
+            >
+              <strong style={{ display: 'block', marginBottom: 6 }}>{copy.howToFixTitle}</strong>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {notice.issues.map((issue, idx) => (
+                  <li key={`${issue.field}-${idx}`}>
+                    <code>{issue.field}</code>: {issue.howToFix}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       <SectionTabs
         ariaLabel={copy.customerNavCompliance}
@@ -1082,7 +1136,16 @@ export default function CustomerComplianceClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.rule14ReferenceDate}</span>
-                  <input name="approvedReserveReferenceDate" type="date" className="form-control" required />
+                  <input
+                    name="approvedReserveReferenceDate"
+                    type="date"
+                    className="form-control"
+                    defaultValue={data.snapshot?.expectedRule14ReferenceDate ?? businessDate}
+                    required
+                  />
+                  <small className="workspace-cell-secondary">
+                    {copy.rule14ReferenceDateHint}: {data.snapshot?.expectedRule14ReferenceDate ?? businessDate}
+                  </small>
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerPaidUpEquityLabel}</span>
@@ -1110,7 +1173,8 @@ export default function CustomerComplianceClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerCaReviewerLabel}</span>
-                  <input name="caReviewerId" className="form-control" required />
+                  <input name="caReviewerId" className="form-control" defaultValue="ca-sandbox-01" required />
+                  <small className="workspace-cell-secondary">{copy.caReviewerIdFormatHint}</small>
                 </label>
                 <div className="workspace-field workspace-field--full">
                   <EvidenceUploader

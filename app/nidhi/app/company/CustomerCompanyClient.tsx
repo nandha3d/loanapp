@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   DataTable,
   Drawer,
@@ -17,6 +17,7 @@ import {
 import type { en } from '@/i18n/en';
 import type { ReadinessCheckRow } from '@/lib/nidhi/activation';
 import type { getNidhiCompanyAdminWorkspace } from '@/lib/nidhi/customerAdmin';
+import type { getDepositReadiness } from '@/lib/nidhi/deposits/policyRevisions';
 import { NIDHI_CUSTOMER_COMPANY_API_PATH, NIDHI_CUSTOMER_COMPANY_SETUP_PATH } from '@/lib/nidhi/edition';
 import CustomerOrgGovernanceTab from './CustomerOrgGovernanceTab';
 
@@ -39,31 +40,53 @@ type ReadinessSummary = {
   governanceGates: ReadinessCheckRow[];
 };
 
-type CompanyTab = 'branches' | 'profile' | 'governance' | 'readiness';
+type CompanyTab = 'setup' | 'branches' | 'profile' | 'governance' | 'readiness';
 
 export default function CustomerCompanyClient({
   copy,
   activeBranchId,
   scopeQuery,
+  language = 'en',
+  themeKey = 'default',
   profile,
   branches,
   readiness,
   orgGovernance,
+  depositReadiness,
 }: {
   copy: typeof en.nidhi;
   activeBranchId: string;
   scopeQuery?: string;
+  language?: string;
+  themeKey?: string;
   profile: CompanyProfile;
   branches: BranchRow[];
   readiness: ReadinessSummary;
   orgGovernance?: Awaited<ReturnType<typeof getNidhiCompanyAdminWorkspace>>['orgGovernance'];
+  depositReadiness?: Awaited<ReturnType<typeof getDepositReadiness>>;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const validTabs: CompanyTab[] = ['setup', 'branches', 'profile', 'governance', 'readiness'];
+  const initialTab: CompanyTab = validTabs.includes(requestedTab as CompanyTab) ? (requestedTab as CompanyTab) : 'setup';
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
-  const [activeTab, setActiveTab] = useState<CompanyTab>('branches');
+  const [activeTab, setActiveTab] = useState<CompanyTab>(initialTab);
   const [branchDrawerOpen, setBranchDrawerOpen] = useState(false);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
+
+  const setupHref = (route: string) => {
+    const [base, q] = route.split('?');
+    const params = new URLSearchParams(q ?? '');
+    if (!params.has('branch')) params.set('branch', activeBranchId);
+    if (!params.has('lang')) params.set('lang', language);
+    if (!params.has('theme')) params.set('theme', themeKey);
+    if (!params.has('returnTo')) {
+      params.set('returnTo', `/nidhi/app/company?tab=setup&branch=${encodeURIComponent(activeBranchId)}&lang=${encodeURIComponent(language)}&theme=${encodeURIComponent(themeKey)}`);
+    }
+    return `${base}?${params.toString()}`;
+  };
 
   const allChecks = useMemo(
     () => [...readiness.checks, ...readiness.governanceGates],
@@ -205,12 +228,116 @@ export default function CustomerCompanyClient({
         activeTab={activeTab}
         onChange={setActiveTab}
         tabs={[
+          { id: 'setup', label: copy.companySetupTabLabel, count: (depositReadiness?.rows.length ?? 0) + 3, icon: 'checklist' },
           { id: 'branches', label: copy.branch, count: branches.length, icon: 'domain' },
           { id: 'profile', label: copy.customerCompanyProfileTitle, icon: 'business' },
           ...(orgGovernance ? [{ id: 'governance' as const, label: copy.customerOrgGovernanceTab, icon: 'policy' }] : []),
           { id: 'readiness', label: copy.readinessChecksTitle, count: allChecks.length, icon: 'fact_check' },
         ]}
       />
+
+      {activeTab === 'setup' && (
+        <section aria-labelledby="customer-company-setup-title" className="workspace-stack">
+          <h2 id="customer-company-setup-title">{copy.companySetupGuideTitle}</h2>
+          {depositReadiness && (
+            <div className="workspace-grid-2">
+              <div className="card workspace-panel">
+                <div className="card-header">
+                  <strong>{copy.dep.assessSandboxTitle}</strong>
+                  <StatusBadge status={depositReadiness.assessments.sandboxConfiguration.ready ? 'APPROVED' : 'PENDING'} label={depositReadiness.assessments.sandboxConfiguration.ready ? copy.dep.readyBadge : copy.dep.actionNeededBadge} />
+                </div>
+                <p className="workspace-cell-secondary">
+                  {depositReadiness.assessments.sandboxConfiguration.isSyntheticData ? copy.dep.syntheticFixtureActiveNote : copy.dep.productionCandidateNote}
+                </p>
+              </div>
+              <div className="card workspace-panel">
+                <div className="card-header">
+                  <strong>{copy.dep.assessStatutoryTitle}</strong>
+                  <StatusBadge status={depositReadiness.assessments.statutoryCompliance.ready ? 'APPROVED' : 'BLOCKED'} label={depositReadiness.assessments.statutoryCompliance.ready ? copy.dep.readyBadge : copy.dep.actionNeededBadge} />
+                </div>
+                <p className="workspace-cell-secondary">
+                  {depositReadiness.assessments.statutoryCompliance.blockingReasons.join(', ') || copy.dep.allChecksPassedNote}
+                </p>
+              </div>
+              <div className="card workspace-panel">
+                <div className="card-header">
+                  <strong>{copy.dep.assessProductLabel}</strong>
+                  <StatusBadge status={depositReadiness.fdReady && depositReadiness.rdReady ? 'APPROVED' : 'PENDING'} label={`FD ${depositReadiness.fdReady ? 'OK' : 'NO'} · RD ${depositReadiness.rdReady ? 'OK' : 'NO'}`} />
+                </div>
+                <p className="workspace-cell-secondary">
+                  NOF: {depositReadiness.auditedNof ? `₹${depositReadiness.auditedNof}` : '—'} · 20x Cap: {depositReadiness.statutoryMaxDepositCap ? `₹${depositReadiness.statutoryMaxDepositCap}` : '—'}
+                </p>
+              </div>
+              <div className="card workspace-panel">
+                <div className="card-header">
+                  <strong>{copy.dep.assessProductionTitle}</strong>
+                  <StatusBadge status="BLOCKED" label="NO-GO" />
+                </div>
+                <p className="workspace-cell-secondary">
+                  {depositReadiness.assessments.productionRelease.blockingReasons.slice(0, 3).join(', ')}
+                </p>
+              </div>
+            </div>
+          )}
+          <div className="card workspace-panel">
+            <div className="nidhi-table-scroll">
+              <table className="nidhi-table">
+                <thead>
+                  <tr>
+                    <th>{copy.dep.requirementCol}</th>
+                    <th>{copy.statusLabel}</th>
+                    <th>{copy.dep.responsibleCol}</th>
+                    <th>{copy.dep.nextActionCol}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div className="workspace-cell-primary">{copy.customerCompanyProfileTitle}</div>
+                      <div className="workspace-cell-secondary">{profile.legalName} ({profile.registrationNumber || '-'})</div>
+                    </td>
+                    <td><StatusBadge status={profile.registrationNumber ? 'APPROVED' : 'PENDING'} label={profile.registrationNumber ? 'ACTIVE' : 'MISSING'} /></td>
+                    <td>ADMIN</td>
+                    <td><button type="button" className="btn btn-secondary btn-sm" onClick={() => setProfileDrawerOpen(true)}>{copy.customerSaveCompanyBtn}</button></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div className="workspace-cell-primary">{copy.branch} &amp; Authority</div>
+                      <div className="workspace-cell-secondary">{activeBranches}/{branches.length} branches</div>
+                    </td>
+                    <td><StatusBadge status={allChecks.find((c) => c.code === 'MAKER_CHECKER_AUTHORITY')?.status === 'PASS' ? 'APPROVED' : 'PENDING'} label={allChecks.find((c) => c.code === 'MAKER_CHECKER_AUTHORITY')?.status ?? 'PENDING'} /></td>
+                    <td>ADMIN</td>
+                    <td><Link className="btn btn-secondary btn-sm" href={setupHref('/nidhi/app/staff')}>{copy.customerNavStaff}</Link></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div className="workspace-cell-primary">{copy.customerNavLending}</div>
+                      <div className="workspace-cell-secondary">{allChecks.find((c) => c.code === 'APPROVED_LENDING_TERMS')?.detail ?? '-'}</div>
+                    </td>
+                    <td><StatusBadge status={allChecks.find((c) => c.code === 'APPROVED_LENDING_TERMS')?.status === 'PASS' ? 'APPROVED' : 'PENDING'} label={allChecks.find((c) => c.code === 'APPROVED_LENDING_TERMS')?.status ?? 'PENDING'} /></td>
+                    <td>MAKER / CHECKER</td>
+                    <td><Link className="btn btn-secondary btn-sm" href={setupHref('/nidhi/app/lending')}>{copy.customerNavLending}</Link></td>
+                  </tr>
+                  {depositReadiness?.rows.map((chk) => (
+                    <tr key={chk.code}>
+                      <td>
+                        <div className="workspace-cell-primary">{(copy.dep as Record<string, string>)[chk.titleKey] ?? chk.code}</div>
+                        <div className="workspace-cell-secondary">{chk.observedValue} — {chk.requiredValue}</div>
+                        {chk.missingInfo && chk.missingInfo.length > 0 && (
+                          <div className="workspace-cell-secondary" style={{ color: 'var(--danger)' }}>{chk.missingInfo.join(' · ')}</div>
+                        )}
+                      </td>
+                      <td><StatusBadge status={chk.status === 'ACTIVE' ? 'APPROVED' : chk.status === 'PENDING_REVIEW' ? 'PENDING' : 'BLOCKED'} label={chk.status} /></td>
+                      <td>{chk.responsibleRole}</td>
+                      <td><Link className="btn btn-secondary btn-sm" href={setupHref(chk.actionRoute)}>{(copy.dep as Record<string, string>)[chk.actionLabelKey] ?? copy.dep.openActionLabel}</Link></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
 
       {activeTab === 'branches' && (
         <section aria-labelledby="customer-branches-title">

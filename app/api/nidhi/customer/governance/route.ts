@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fail, ok } from '@/lib/api/v1-envelope';
+import { fail, failWithData, ok } from '@/lib/api/v1-envelope';
 import prisma from '@/lib/db';
 import { evaluateNidhiApprovalFromServer } from '@/lib/nidhi/approvals';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
@@ -387,6 +387,48 @@ export async function GET(request: Request) {
   return withNoStore(ok({ approvals, compliance }));
 }
 
+function governanceFixHint(field: string, issue: z.ZodIssue): string {
+  if (field === 'caReviewerId' || field === 'csReviewerId' || field === 'evidenceArtifactId') {
+    return 'Use lowercase letters (a-z), digits (0-9), "_", ".", or "-" with no spaces or uppercase letters (for example: "ca-sandbox-01").';
+  }
+  if (
+    field === 'paidUpEquityShareCapital' ||
+    field === 'netOwnedFunds' ||
+    field === 'eligibleUnencumberedReserve' ||
+    field === 'npaGrossAmount' ||
+    field === 'npaProvisionHeld'
+  ) {
+    return 'Enter a non-negative amount with up to 2 decimal places and no commas or currency symbols (for example: "1000000.00").';
+  }
+  if (
+    field === 'asOfDate' ||
+    field === 'effectiveFrom' ||
+    field === 'effectiveTo' ||
+    field === 'approvedReserveReferenceDate'
+  ) {
+    return 'Enter a valid calendar date in YYYY-MM-DD format.';
+  }
+  if (field === 'sourceDocumentRef') {
+    return 'Enter a document reference between 2 and 191 characters (for example: "CA-CERT-SANDBOX-01").';
+  }
+  return issue.message;
+}
+
+function buildGovernanceValidationFailure(error: z.ZodError) {
+  const issues = error.issues.map((issue) => {
+    const field = issue.path.length > 0 ? issue.path.join('.') : 'command';
+    return {
+      field,
+      message: issue.message,
+      howToFix: governanceFixHint(field, issue),
+    };
+  });
+  return {
+    issues,
+    remediation: issues.map((item) => `${item.field}: ${item.howToFix}`).join(' '),
+  };
+}
+
 export async function POST(request: Request) {
   const profile = getNidhiCustomerProfile();
   if (!profile) return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
@@ -440,7 +482,11 @@ export async function POST(request: Request) {
   }
 
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return withNoStore(fail('NIDHI_GOVERNANCE_COMMAND_INVALID', 400));
+  if (!parsed.success) {
+    return withNoStore(
+      failWithData('NIDHI_GOVERNANCE_COMMAND_INVALID', 400, buildGovernanceValidationFailure(parsed.error)),
+    );
+  }
   try {
     await assertNidhiCustomerMutationAllowed(result, parsed.data.command);
   } catch {
@@ -535,6 +581,20 @@ export async function POST(request: Request) {
     }
     if (input.command === 'proposeStatutoryInput') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      if (input.effectiveFrom > input.effectiveTo) {
+        return withNoStore(
+          failWithData('NIDHI_STATUTORY_EFFECTIVE_WINDOW_INVALID', 400, {
+            issues: [
+              {
+                field: 'effectiveTo',
+                message: `effectiveTo (${input.effectiveTo}) is earlier than effectiveFrom (${input.effectiveFrom}).`,
+                howToFix: `Set "Period to" on or after "Period from" (${input.effectiveFrom}).`,
+              },
+            ],
+            remediation: `Set "Period to" on or after "Period from" (${input.effectiveFrom}).`,
+          }),
+        );
+      }
       const { command: _cmd, evidenceArtifactId, evidenceHash: rawHash, ...rest } = input;
       void _cmd;
       const evidenceHash = await resolveServerEvidenceHash(result.staff, { evidenceHash: rawHash, evidenceArtifactId, fallbackPayload: rest });

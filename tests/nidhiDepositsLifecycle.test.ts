@@ -8,6 +8,7 @@ import {
 } from '../lib/nidhi/deposits/chartImport';
 import { calculateDepositPreview } from '../lib/nidhi/deposits/calculation';
 import {
+  evaluateRule14ReadinessRow,
   normalizeMoneyDecimalInput,
   normalizeRatePctInput,
 } from '../lib/nidhi/deposits/policyRevisions';
@@ -265,5 +266,74 @@ test('FD & RD Deposit Lifecycle Pure Calculation & Governance Rules (DEP-AC)', a
     assert.ok(!setupSrc.includes('proposeLoanScheme'));
     const lendingSrc = readFileSync('app/nidhi/app/lending/CustomerLendingClient.tsx', 'utf8');
     assert.ok(lendingSrc.includes('proposeLoanScheme'));
+  });
+
+  await t.test('RULE_14_RESERVE readiness fails on non-compliant inputs even when approved row exists', () => {
+    const baseStatutory = {
+      effectiveFromIso: '2026-12-01',
+      effectiveToIso: '2026-12-31',
+      approvedReserveReferenceDateIso: '2026-10-31',
+      eligibleUnencumberedReserve: '500000.00',
+      evidenceHash: 'a'.repeat(64),
+      sourceDocumentRef: 'CA-CERT-SANDBOX-01',
+    };
+    const baseInput = {
+      businessDateIso: '2026-12-15',
+      expectedRule14RefDate: '2026-10-31',
+      statutoryInput: baseStatutory,
+      referenceDeposits: '4000000.00',
+      currentDeposits: '4000000.00',
+      ledgerDeposits: '4000000.00',
+      depositDiscrepancy: false,
+      historicalDepositDiscrepancy: false,
+    };
+
+    const activeRow = evaluateRule14ReadinessRow(baseInput);
+    assert.equal(activeRow.status, 'ACTIVE');
+
+    const expiredRow = evaluateRule14ReadinessRow({
+      ...baseInput,
+      statutoryInput: { ...baseStatutory, effectiveToIso: '2026-12-10' },
+    });
+    assert.equal(expiredRow.status, 'NEEDS_RECONCILIATION');
+    assert.match(expiredRow.observedValue, /does not cover 2026-12-15/);
+
+    const wrongRefRow = evaluateRule14ReadinessRow({
+      ...baseInput,
+      statutoryInput: { ...baseStatutory, approvedReserveReferenceDateIso: '2026-12-15' },
+    });
+    assert.equal(wrongRefRow.status, 'NEEDS_RECONCILIATION');
+    assert.match(wrongRefRow.observedValue, /!= expected 2026-10-31/);
+
+    const shortfallRow = evaluateRule14ReadinessRow({
+      ...baseInput,
+      referenceDeposits: '6000000.00',
+    });
+    assert.equal(shortfallRow.status, 'NEEDS_RECONCILIATION');
+    assert.match(shortfallRow.observedValue, /shortfall ₹100000\.00/);
+
+    const ledgerMismatchRow = evaluateRule14ReadinessRow({
+      ...baseInput,
+      ledgerDeposits: '3900000.00',
+      depositDiscrepancy: true,
+    });
+    assert.equal(ledgerMismatchRow.status, 'NEEDS_RECONCILIATION');
+    assert.match(ledgerMismatchRow.observedValue, /mismatch/);
+
+    const withCal = evaluateRule14ReadinessRow({
+      ...baseInput,
+      approvedWorkingDays: ['2026-10-30', '2026-10-31'],
+      isSyntheticTraining: true,
+    });
+    assert.equal(withCal.rule14Details?.approvedWorkingDaysCalendar, true);
+    assert.equal(withCal.rule14Details?.reserveExcess, '100000.00');
+    assert.equal(withCal.rule14Details?.complianceResult, 'COMPLIANT');
+
+    const applicabilitySrc = readFileSync('components/nidhi/regulatory/CompanyApplicabilityPanel.tsx', 'utf8');
+    assert.ok(applicabilitySrc.includes('loadSyntheticTemplate'));
+    assert.ok(applicabilitySrc.includes('accumulatedLosses'));
+    assert.ok(applicabilitySrc.includes('intangibleAssets'));
+    const setupSrc = readFileSync('app/nidhi/app/deposits/DepositSetupWorkspace.tsx', 'utf8');
+    assert.ok(setupSrc.includes('renderReadinessAction(chk)'));
   });
 });
