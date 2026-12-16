@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import prisma from '../../lib/db';
 import { buildSandboxLedgerMatrixSummary, ensureNidhiSandboxCoaAndPeriodInTx } from '../../lib/nidhi/activation';
+import { computeRule14ReferenceDate } from '../../lib/nidhi/reports';
 import { NIDHI_JOURNAL_SOURCE } from '../../lib/accounting/postingKeys';
 import { nidhiPostingIntentRef } from '../../lib/accounting/nidhiLedger';
 import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
@@ -57,9 +58,11 @@ test('NidhiCore Phase 3 Financial Policies Complete Migrated DB Suite (J1–J6, 
   process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
 
   // Ensure open sandbox accounting period for 2026-04 (FD openedOn = 2026-04-15)
+  const refDate = new Date(`${computeRule14ReferenceDate(day)}T00:00:00.000Z`);
   await prisma.$transaction((tx) => ensureNidhiSandboxCoaAndPeriodInTx(tx, tenantId, appType, date));
 
-  // Post seeded ledger deposit liability (3M HO + 2M Madurai = 5M) so company-wide & branch headroom = exactly 100k under 5.1M/3.1M cap
+  // Post seeded ledger deposit liability (3M HO + 2M Madurai = 5M) at the Rule 14 reference date
+  // so both historical reference-date reconciliation and company-wide 100k headroom stay exact.
   const [bankGl, fdLiabGl] = await Promise.all([
     prisma.account.findFirstOrThrow({ where: { tenantId, code: '1201' } }),
     prisma.account.findFirstOrThrow({ where: { tenantId, code: '2110' } }),
@@ -71,7 +74,7 @@ test('NidhiCore Phase 3 Financial Policies Complete Migrated DB Suite (J1–J6, 
         appType,
         branchId: brHo.id,
         entryNo: `JE-P3-HO-${tenantId.slice(-5)}`,
-        entryDate: date,
+        entryDate: refDate,
         narration: 'Seeded HO FD liability',
         status: 'posted',
         sourceType: NIDHI_JOURNAL_SOURCE,
@@ -80,7 +83,7 @@ test('NidhiCore Phase 3 Financial Policies Complete Migrated DB Suite (J1–J6, 
         totalCredit: '3000000.00',
         createdById: maker.id,
         approvedById: checker.id,
-        approvedAt: date,
+        approvedAt: refDate,
         lines: {
           create: [
             { accountId: bankGl.id, debit: '3000000.00', credit: '0.00', lineNo: 1 },
@@ -95,7 +98,7 @@ test('NidhiCore Phase 3 Financial Policies Complete Migrated DB Suite (J1–J6, 
         appType,
         branchId: ctx.brMadurai.id,
         entryNo: `JE-P3-MDU-${tenantId.slice(-5)}`,
-        entryDate: date,
+        entryDate: refDate,
         narration: 'Seeded Madurai FD liability',
         status: 'posted',
         sourceType: NIDHI_JOURNAL_SOURCE,
@@ -104,7 +107,7 @@ test('NidhiCore Phase 3 Financial Policies Complete Migrated DB Suite (J1–J6, 
         totalCredit: '2000000.00',
         createdById: maker.id,
         approvedById: checker.id,
-        approvedAt: date,
+        approvedAt: refDate,
         lines: {
           create: [
             { accountId: bankGl.id, debit: '2000000.00', credit: '0.00', lineNo: 1 },

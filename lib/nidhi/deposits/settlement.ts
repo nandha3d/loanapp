@@ -751,6 +751,7 @@ const renewalSchema = z.object({
   liabilityDecisionId: nidhiReference,
   approvalDecisionId: nidhiReference,
   renewalDecisionId: nidhiReference,
+  memberRenewalConsent: z.boolean().optional(),
 }).strict();
 
 export function nidhiRenewalApprovalIntentRef(
@@ -808,6 +809,30 @@ export async function executeNidhiDepositRenewalInTx(
   });
   if (recomputed.quoteHash !== settlement.quoteHash) throw new Error('NIDHI_SETTLEMENT_STALE_QUOTE');
   const oldAccount = recomputed.account;
+
+  if (parsed.memberRenewalConsent === false) {
+    throw new Error('NIDHI_RENEWAL_CONSENT_REQUIRED');
+  }
+  const activeClosureForRenewal = await tx.nidhiClosurePolicyRevision.findFirst({
+    where: {
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      depositKind: oldAccount.kind,
+      approvedAt: { not: null },
+      effectiveFrom: { lte: bDate },
+      effectiveTo: { gt: bDate },
+    },
+    orderBy: { revisionNumber: 'desc' },
+    select: { maturityPolicyJson: true },
+  });
+  const requiresConsent =
+    activeClosureForRenewal &&
+    typeof activeClosureForRenewal.maturityPolicyJson === 'object' &&
+    activeClosureForRenewal.maturityPolicyJson !== null &&
+    (activeClosureForRenewal.maturityPolicyJson as { requireExplicitMemberConsentOnRenewal?: boolean }).requireExplicitMemberConsentOnRenewal === true;
+  if (requiresConsent && oldAccount.maturityInstruction === 'PAYOUT_TO_BANK' && parsed.memberRenewalConsent !== true) {
+    throw new Error('NIDHI_RENEWAL_CONSENT_REQUIRED');
+  }
 
   const { termsId, shares } = await requireNidhiDepositShareEligibility(tx, actor, oldAccount.memberProfileId, 'FD');
   const quoted = await quoteNidhiDepositInTx(tx, actor, parsed.newProductCode, {
