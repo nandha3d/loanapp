@@ -1265,6 +1265,7 @@ export async function placeOrReleaseSavingsHold(
 ) {
   const bDate = depositCalendarDay(input.businessDate ?? formatBusinessDate(new Date()));
   const evHash = input.evidenceHash ? nidhiEvidenceHash.parse(input.evidenceHash) : createHash('sha256').update(JSON.stringify(input)).digest('hex');
+  if (input.evidenceHash) assertNonSyntheticHash(evHash);
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'check');
@@ -1400,7 +1401,10 @@ export async function freezeOrCloseSavingsAccount(
     businessDate?: string;
   },
 ): Promise<NidhiSavingsAccountRecord> {
-  if (input.evidenceHash) nidhiEvidenceHash.parse(input.evidenceHash);
+  if (input.evidenceHash) {
+    nidhiEvidenceHash.parse(input.evidenceHash);
+    assertNonSyntheticHash(input.evidenceHash);
+  }
   const bDateIso = input.businessDate ?? formatBusinessDate(new Date());
   const bDate = depositCalendarDay(bDateIso);
 
@@ -1506,11 +1510,22 @@ export async function getSavingsAccount(tx: Prisma.TransactionClient, tenantId: 
     where: { tenantId, appType: NIDHI_APP_TYPE, OR: [{ accountNumber: accountId }, { id: accountId }] },
   });
   if (acct) {
-    const txs = await tx.nidhiSavingsTransaction.findMany({
-      where: { tenantId, appType: NIDHI_APP_TYPE, accountId: acct.id },
-      orderBy: { createdAt: 'asc' },
-    });
-    return mapCanonicalAccountToRecord(acct, acct.schemeVersionId, '0.00', txs);
+    const [txs, scheme] = await Promise.all([
+      tx.nidhiSavingsTransaction.findMany({
+        where: { tenantId, appType: NIDHI_APP_TYPE, accountId: acct.id },
+        orderBy: { createdAt: 'asc' },
+      }),
+      tx.nidhiSavingsSchemeVersion.findUnique({
+        where: { id: acct.schemeVersionId },
+        select: { schemeCode: true, minMaintainedBalance: true },
+      }),
+    ]);
+    return mapCanonicalAccountToRecord(
+      acct,
+      scheme?.schemeCode ?? acct.schemeVersionId,
+      scheme ? scheme.minMaintainedBalance.toFixed(2) : '0.00',
+      txs,
+    );
   }
   const row = await tx.appSetting.findUnique({
     where: { tenantId_key: { tenantId, key: `nidhi_sav:${accountId}` }, group: SAV_GROUP },
@@ -1525,17 +1540,33 @@ export async function listSavingsAccounts(tenantId: string, branchId?: string): 
     orderBy: { updatedAt: 'desc' },
   });
   if (accts.length === 0) return [];
-  const txs = await prisma.nidhiSavingsTransaction.findMany({
-    where: { tenantId, appType: NIDHI_APP_TYPE, accountId: { in: accts.map((a) => a.id) } },
-    orderBy: { createdAt: 'asc' },
-  });
+  const schemeIds = Array.from(new Set(accts.map((a) => a.schemeVersionId)));
+  const [txs, schemes] = await Promise.all([
+    prisma.nidhiSavingsTransaction.findMany({
+      where: { tenantId, appType: NIDHI_APP_TYPE, accountId: { in: accts.map((a) => a.id) } },
+      orderBy: { createdAt: 'asc' },
+    }),
+    prisma.nidhiSavingsSchemeVersion.findMany({
+      where: { tenantId, appType: NIDHI_APP_TYPE, id: { in: schemeIds } },
+      select: { id: true, schemeCode: true, minMaintainedBalance: true },
+    }),
+  ]);
+  const schemeMap = new Map(schemes.map((s) => [s.id, s]));
   const byAccount = new Map<string, typeof txs>();
   for (const t of txs) {
     const arr = byAccount.get(t.accountId) ?? [];
     arr.push(t);
     byAccount.set(t.accountId, arr);
   }
-  return accts.map((a) => mapCanonicalAccountToRecord(a, a.schemeVersionId, '0.00', byAccount.get(a.id) ?? []));
+  return accts.map((a) => {
+    const scheme = schemeMap.get(a.schemeVersionId);
+    return mapCanonicalAccountToRecord(
+      a,
+      scheme?.schemeCode ?? a.schemeVersionId,
+      scheme ? scheme.minMaintainedBalance.toFixed(2) : '0.00',
+      byAccount.get(a.id) ?? [],
+    );
+  });
 }
 
 export async function reconcileSavingsControlBalance(actor: Actor) {

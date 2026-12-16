@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   InlineNotice,
   MetricStrip,
@@ -35,6 +35,10 @@ export default function Phase4CompanySetupClient({
   initialData: Phase4Overview;
   initialTab?: string | null;
 }) {
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const [data, setData] = useState<Phase4Overview>(initialData);
   const [tab, setTab] = useState<'readiness' | 'catalogue' | 'handoff'>(
     initialTab === 'catalogue' ? 'catalogue' : initialTab === 'handoff' ? 'handoff' : 'readiness',
@@ -127,7 +131,7 @@ export default function Phase4CompanySetupClient({
   const filteredCatalogue = data.schemeCatalogue.filter((item) => kindFilter === 'ALL' || item.product === kindFilter);
 
   return (
-    <div className="workspace-stack">
+    <div className="workspace-stack" data-phase4-hydrated={hydrated ? '1' : undefined}>
       <PageHeader
         title={copy.ph4WorkspaceTitle}
         subtitle={`${copy.ph4WorkspaceSubtitle} · ${data.businessDate}`}

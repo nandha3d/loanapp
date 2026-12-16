@@ -289,7 +289,7 @@ export async function proposeNidhiLendingPolicyTerms(
       select: { id: true },
     });
     if (!version) throw new Error('NIDHI_APPROVED_POLICY_VERSION_REQUIRED');
-    if (!/^[a-f0-9]{64}$/i.test(input.evidenceHash)) {
+    if (!/^[a-f0-9]{64}$/i.test(input.evidenceHash) || /^0{64}$/.test(input.evidenceHash)) {
       throw new Error('NIDHI_LENDING_EVIDENCE_HASH_REQUIRED');
     }
     const maxRescheduleShiftDays = z.int32().positive().optional().parse(input.maxRescheduleShiftDays);

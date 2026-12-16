@@ -1,0 +1,234 @@
+{
+  "branch": "feature/nidhi-phase4-products",
+  "businessDate": "2026-05-15",
+  "outcomes": {
+    "P4-00-AC02A": {
+      "criterionId": "P4-00-AC02A",
+      "status": "PASS",
+      "actual": "FD v1 submitted -> returned -> FD v2 approved with distinct revision state",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC02B": {
+      "criterionId": "P4-00-AC02B",
+      "status": "PASS",
+      "actual": "Returned v1 stale approval and maker self-approval denied cleanly",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC01B": {
+      "criterionId": "P4-00-AC01B",
+      "status": "PASS",
+      "actual": "RD closure missing holds rdReady=false with PREMATURE_CLOSURE_POLICY blocker while FD closure passed",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC04B": {
+      "criterionId": "P4-00-AC04B",
+      "status": "PASS",
+      "actual": "Zero-filled 64-zero evidence digest rejected across savings scheme & lending terms",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC01B": {
+      "criterionId": "P4-13-AC01B",
+      "status": "PASS",
+      "actual": "Zero-filled evidence hash on NidhiLendingPolicyTerms rejected with NIDHI_LENDING_EVIDENCE_HASH_REQUIRED",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC05B": {
+      "criterionId": "P4-10-AC05B",
+      "status": "PASS",
+      "actual": "Foreign branch member and wrong-product quote blocked cleanly",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC07B": {
+      "criterionId": "P4-10-AC07B",
+      "status": "PASS",
+      "actual": "Tampered quote/consent digest held at application submission",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC08B": {
+      "criterionId": "P4-10-AC08B",
+      "status": "PASS",
+      "actual": "Cross-branch / mismatched application approval rejected cleanly",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC06A": {
+      "criterionId": "P4-00-AC06A",
+      "status": "PASS",
+      "actual": "Concurrent 3,000 + 3,000 deposits under 5,000 cap: 1 posted, 1 held with 2,000 remaining headroom",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC06B": {
+      "criterionId": "P4-00-AC06B",
+      "status": "PASS",
+      "actual": "Conflicting/duplicate confirmation caused zero duplicate journal entries",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC09B": {
+      "criterionId": "P4-10-AC09B",
+      "status": "PASS",
+      "actual": "Wrong settlement line & replay confirmation produced zero double funding",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC07A": {
+      "criterionId": "P4-00-AC07A",
+      "status": "PASS",
+      "actual": "Idempotent certificate issuance/reprint after funding preserves single serial & zero duplicate journal",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC14B": {
+      "criterionId": "P4-10-AC14B",
+      "status": "PASS",
+      "actual": "Duplicate certificate issue blocked with NIDHI_DEPOSIT_CERTIFICATE_ALREADY_ISSUED; controlled reprint only",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC10A": {
+      "criterionId": "P4-10-AC10A",
+      "status": "PASS",
+      "actual": "Two distinct FDs with equal principal (3,000) maintain distinct IDs and Account 360 ledgers",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC10B": {
+      "criterionId": "P4-10-AC10B",
+      "status": "PASS",
+      "actual": "Cross-account settlement line reuse rejected cleanly",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC11B": {
+      "criterionId": "P4-10-AC11B",
+      "status": "PASS",
+      "actual": "Repeated FD accrual batch skips already accrued period (posted.length=0 on replay)",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC15A": {
+      "criterionId": "P4-10-AC15A",
+      "status": "PASS",
+      "actual": "FD deposit ledger report generated for current business date cleanly",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-10-AC15B": {
+      "criterionId": "P4-10-AC15B",
+      "status": "PASS",
+      "actual": "Future scheduled maturity payouts separated from current posted principal on ledger CSV",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC08B": {
+      "criterionId": "P4-00-AC08B",
+      "status": "PASS",
+      "actual": "Prior-date current register blocked (NIDHI_REPORT_HISTORICAL_UNAVAILABLE) and unauthorized branch export denied",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC09A": {
+      "criterionId": "P4-00-AC09A",
+      "status": "PASS",
+      "actual": "Legacy migration dry-run & Checker apply preserved existing 15-share/nominee records cleanly",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-00-AC09B": {
+      "criterionId": "P4-00-AC09B",
+      "status": "PASS",
+      "actual": "Ambiguous row quarantined (NIDHI_MIGRATION_EXCEPTIONS_UNRESOLVED) and repeat approve idempotent",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-11-AC09A": {
+      "criterionId": "P4-11-AC09A",
+      "status": "PASS",
+      "actual": "RD partial contributions 400.00 then 600.00 settled instalment 1 exact in 2 receipts",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-11-AC09B": {
+      "criterionId": "P4-11-AC09B",
+      "status": "PASS",
+      "actual": "Over-allocation above due schedule rejected with NIDHI_RD_UNALLOCATED_AMOUNT",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-11-AC10B": {
+      "criterionId": "P4-11-AC10B",
+      "status": "PASS",
+      "actual": "Disallowed early collection against future instalment rejected when earlyContributions=false",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-11-AC13B": {
+      "criterionId": "P4-11-AC13B",
+      "status": "PASS",
+      "actual": "RD closure blocked while lien/encumbrance is active",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-12-AC01B": {
+      "criterionId": "P4-12-AC01B",
+      "status": "PASS",
+      "actual": "Explicitly disabled savings scheme holds opening with NIDHI_SAVINGS_PRODUCT_NOT_APPLICABLE",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-12-AC06B": {
+      "criterionId": "P4-12-AC06B",
+      "status": "PASS",
+      "actual": "listSavingsAccounts reconciles hold once (posted 5,000 - hold 500 - min 200 = 4,300 maxWithdrawable)",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts; lib/nidhi/deposits/savingsAccount.ts"
+    },
+    "P4-12-AC08B": {
+      "criterionId": "P4-12-AC08B",
+      "status": "PASS",
+      "actual": "Frozen savings blocks withdrawal (NIDHI_SAVINGS_ACCOUNT_FROZEN) and blocks unauthorized unfreeze",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-12-AC12B": {
+      "criterionId": "P4-12-AC12B",
+      "status": "PASS",
+      "actual": "Branch-scoped listSavingsAccounts isolates HO accounts from foreign branch",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC05B": {
+      "criterionId": "P4-13-AC05B",
+      "status": "PASS",
+      "actual": "Stale gold valuation rejected with NIDHI_STALE_COLLATERAL_VALUATION",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC07B": {
+      "criterionId": "P4-13-AC07B",
+      "status": "PASS",
+      "actual": "Server quote rejects 60,001.00 request exceeding 60,000.00 member exposure cap",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC08A": {
+      "criterionId": "P4-13-AC08A",
+      "status": "PASS",
+      "actual": "Quote validated and persisted immutable sanction approval request",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC09A": {
+      "criterionId": "P4-13-AC09A",
+      "status": "PASS",
+      "actual": "Sanction status=sanctioned created prior to disbursement without premature cash transfer",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC10A": {
+      "criterionId": "P4-13-AC10A",
+      "status": "PASS",
+      "actual": "60,000.00 gold loan funded once against exact bank line -> status=active & balanced GL",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC10B": {
+      "criterionId": "P4-13-AC10B",
+      "status": "PASS",
+      "actual": "Replay disbursement on already-funded loan/bank line rejected",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC11B": {
+      "criterionId": "P4-13-AC11B",
+      "status": "PASS",
+      "actual": "Approving 14% loan scheme does not silently reprice existing 12% contract",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC13B": {
+      "criterionId": "P4-13-AC13B",
+      "status": "PASS",
+      "actual": "Direct repayment ledger mutation prevented; canonical repayment reduced principal to 55,000.00",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    },
+    "P4-13-AC14B": {
+      "criterionId": "P4-13-AC14B",
+      "status": "PASS",
+      "actual": "Mismatched foreclosure payoff quote held with NIDHI_FORECLOSURE_QUOTE_MISMATCH",
+      "evidence": "tests/e2e-business/nidhiPhase4Delta63Db.test.ts"
+    }
+  }
+}

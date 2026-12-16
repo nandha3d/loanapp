@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { StatusBadge } from '@/components/nidhi/ui';
 import {
   formatDepositInr,
@@ -26,6 +26,10 @@ export default function SavingsWorkspacePanel({
   busy: boolean;
   runCommand: DepositCommandRunner;
 }) {
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const d = copy.dep;
   const activeScheme = data.savingsSchemes.find((s) => s.enabled && s.status === 'ACTIVE') ?? data.savingsSchemes[0] ?? null;
 
@@ -174,7 +178,7 @@ export default function SavingsWorkspacePanel({
         </div>
 
         {reviewerRole === 'maker' && (
-          <form onSubmit={handleCreateSchemeDraft} className="workspace-form-grid">
+          <form onSubmit={handleCreateSchemeDraft} className="workspace-form-grid" data-savings-hydrated={hydrated ? '1' : undefined}>
             <label className="workspace-field">
               <span>{copy.ph4SchemeCodeLabel}</span>
               <input className="form-control" value={schemeCode} onChange={(e) => setSchemeCode(e.target.value)} required />
@@ -216,7 +220,7 @@ export default function SavingsWorkspacePanel({
         )}
 
         {reviewerRole === 'checker' && (
-          <label className="workspace-field">
+          <label className="workspace-field" data-savings-hydrated={hydrated ? '1' : undefined}>
             <span>{copy.ph4ReturnReasonLabel}</span>
             <input className="form-control" value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} />
           </label>
