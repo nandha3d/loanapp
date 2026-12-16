@@ -87,6 +87,11 @@ export const SCOPED_MODELS = [
   'NidhiLoanSchemeVersion',
   'NidhiCollateralValuation',
   'NidhiCollateralCustodyEvent',
+  'NidhiExecutionIntent',
+  'NidhiPaymentWebhookEvent',
+  'NidhiSandboxClockState',
+  'NidhiScenarioRun',
+  'NidhiScenarioStepLog',
 ] as const;
 
 /**
@@ -123,5 +128,7 @@ export const MONEY_SCOPED_MODELS = new Set<string>([
   'NidhiSavingsTransaction',
   'NidhiSavingsHold',
   'NidhiSavingsInterestBatch',
+  'NidhiExecutionIntent',
+  'NidhiPaymentWebhookEvent',
 ]);
 

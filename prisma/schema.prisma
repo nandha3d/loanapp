@@ -6185,3 +6185,119 @@ model NidhiCollateralCustodyEvent {
   @@index([tenantId, appType, branchId, collateralRef, createdAt], map: "nidhi_col_custody_ref_idx")
   @@map("nidhi_collateral_custody_events")
 }
+
+model NidhiExecutionIntent {
+  id                String   @id @default(cuid()) @db.VarChar(128)
+  tenantId          String   @map("tenant_id")
+  appType           String   @map("app_type") @db.VarChar(32)
+  branchId          String   @map("branch_id")
+  idempotencyKey    String   @map("idempotency_key") @db.VarChar(128)
+  executionMode     String   @default("SANDBOX") @map("execution_mode") @db.VarChar(24)
+  productKind       String   @map("product_kind") @db.VarChar(32)
+  operationType     String   @map("operation_type") @db.VarChar(64)
+  accountRef        String   @map("account_ref") @db.VarChar(128)
+  amount            Decimal  @db.Decimal(18, 2)
+  currency          String   @default("INR") @db.VarChar(12)
+  providerName      String   @map("provider_name") @db.VarChar(64)
+  providerIntentRef String   @unique @map("provider_intent_ref") @db.VarChar(128)
+  settlementRef     String?  @unique @map("settlement_ref") @db.VarChar(128)
+  status            String   @default("INITIATED") @db.VarChar(32)
+  simulatedOutcome  String?  @map("simulated_outcome") @db.VarChar(48)
+  scenarioSeed      String?  @map("scenario_seed") @db.VarChar(64)
+  makerId           String   @map("maker_id")
+  checkerId         String?  @map("checker_id")
+  financialEventId  String?  @map("financial_event_id") @db.VarChar(128)
+  journalEntryId    String?  @map("journal_entry_id") @db.VarChar(128)
+  bankLineId        String?  @map("bank_line_id") @db.VarChar(128)
+  businessDate      DateTime @map("business_date") @db.Date
+  metadataJson      Json     @map("metadata_json")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, appType, idempotencyKey], map: "nidhi_exec_intent_idem_key")
+  @@index([tenantId, appType, branchId, status, businessDate], map: "nidhi_exec_intent_status_idx")
+  @@map("nidhi_execution_intents")
+}
+
+model NidhiPaymentWebhookEvent {
+  id                String    @id @default(cuid()) @db.VarChar(128)
+  tenantId          String    @map("tenant_id")
+  appType           String    @map("app_type") @db.VarChar(32)
+  branchId          String    @map("branch_id")
+  executionMode     String    @default("SANDBOX") @map("execution_mode") @db.VarChar(24)
+  providerEventId   String    @map("provider_event_id") @db.VarChar(128)
+  providerIntentRef String    @map("provider_intent_ref") @db.VarChar(128)
+  intentId          String?   @map("intent_id") @db.VarChar(128)
+  eventStatus       String    @map("event_status") @db.VarChar(48)
+  amount            Decimal   @db.Decimal(18, 2)
+  currency          String    @default("INR") @db.VarChar(12)
+  signatureValid    Boolean   @default(false) @map("signature_valid")
+  payloadHash       String    @map("payload_hash") @db.Char(64)
+  payloadJson       Json      @map("payload_json")
+  processingStatus  String    @default("RECEIVED") @map("processing_status") @db.VarChar(32)
+  rejectionReason   String?   @map("rejection_reason") @db.VarChar(255)
+  receivedAt        DateTime  @default(now()) @map("received_at")
+  processedAt       DateTime? @map("processed_at")
+
+  @@unique([tenantId, appType, providerEventId], map: "nidhi_wh_event_key")
+  @@index([tenantId, appType, providerIntentRef, processingStatus], map: "nidhi_wh_intent_idx")
+  @@map("nidhi_payment_webhook_events")
+}
+
+model NidhiSandboxClockState {
+  id                  String   @id @default(cuid()) @db.VarChar(128)
+  tenantId            String   @map("tenant_id")
+  appType             String   @map("app_type") @db.VarChar(32)
+  branchId            String   @map("branch_id")
+  currentBusinessDate DateTime @map("current_business_date") @db.Date
+  lastAdvancedById    String?  @map("last_advanced_by_id")
+  lastReason          String?  @map("last_reason") @db.VarChar(255)
+  historyJson         Json     @map("history_json")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, appType, branchId], map: "nidhi_sbx_clock_scope_key")
+  @@map("nidhi_sandbox_clock_states")
+}
+
+model NidhiScenarioRun {
+  id            String    @id @default(cuid()) @db.VarChar(128)
+  tenantId      String    @map("tenant_id")
+  appType       String    @map("app_type") @db.VarChar(32)
+  branchId      String    @map("branch_id")
+  scenarioCode  String    @map("scenario_code") @db.VarChar(64)
+  scenarioGroup String    @map("scenario_group") @db.VarChar(48)
+  executionMode String    @default("SANDBOX") @map("execution_mode") @db.VarChar(24)
+  seed          String    @db.VarChar(64)
+  configJson    Json      @map("config_json")
+  status        String    @default("RUNNING") @db.VarChar(24)
+  summaryJson   Json?     @map("summary_json")
+  startedById   String    @map("started_by_id")
+  startedAt     DateTime  @default(now()) @map("started_at")
+  completedAt   DateTime? @map("completed_at")
+
+  @@index([tenantId, appType, branchId, scenarioGroup, startedAt], map: "nidhi_scenario_run_grp_idx")
+  @@map("nidhi_scenario_runs")
+}
+
+model NidhiScenarioStepLog {
+  id               String   @id @default(cuid()) @db.VarChar(128)
+  tenantId         String   @map("tenant_id")
+  appType          String   @map("app_type") @db.VarChar(32)
+  branchId         String   @map("branch_id")
+  runId            String   @map("run_id") @db.VarChar(128)
+  stepIndex        Int      @map("step_index")
+  stepCode         String   @map("step_code") @db.VarChar(64)
+  inputJson        Json     @map("input_json")
+  expectedOutcome  String   @map("expected_outcome") @db.VarChar(500)
+  actualOutcome    String   @map("actual_outcome") @db.VarChar(500)
+  transactionState String?  @map("transaction_state") @db.VarChar(48)
+  providerRef      String?  @map("provider_ref") @db.VarChar(128)
+  ledgerRef        String?  @map("ledger_ref") @db.VarChar(128)
+  approvalRef      String?  @map("approval_ref") @db.VarChar(128)
+  errorCode        String?  @map("error_code") @db.VarChar(128)
+  status           String   @db.VarChar(24)
+  executedAt       DateTime @default(now()) @map("executed_at")
+
+  @@index([tenantId, appType, runId, stepIndex], map: "nidhi_scenario_step_run_idx")
+  @@map("nidhi_scenario_step_logs")
+}
