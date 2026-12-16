@@ -27,7 +27,7 @@ export type PostingKey = keyof typeof POSTING_DEFAULTS;
 
 // Nidhi accounts must be explicitly mapped. Legacy defaults never apply to them.
 export type NidhiPostingKey = PostingKey |
-  'agent_cash' | 'branch_cash' | 'fd_liability' | 'rd_liability' |
+  'agent_cash' | 'branch_cash' | 'fd_liability' | 'rd_liability' | 'savings_liability' |
   'loan_interest_receivable' | 'interest_payable' | 'matured_payable' |
   'unclaimed_payable' | 'share_subscription_pending' | 'share_capital' |
   'deposit_interest_expense' | 'interbranch_clearing' |

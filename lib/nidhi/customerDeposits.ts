@@ -10,6 +10,7 @@ import { getDepositReadiness, syncEffectivePolicyRevisionToLimitsInTx } from '@/
 import { DepositDecimal, depositTerms } from '@/lib/nidhi/deposits/terms';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { listApprovedLoanSchemes } from '@/lib/nidhi/loanSchemes';
+import { listSavingsAccounts, listSavingsSchemeRevisions } from '@/lib/nidhi/deposits/savingsAccount';
 import { resolveNidhiAuthorityRole } from '@/lib/nidhi/authority';
 
 export type DepositScopeActor = {
@@ -37,6 +38,7 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
     fdCertificates, loanSchemes, pendingGov, shareTerms, shareSums, verifiedNominees, branchRow,
     readiness, policyRevisions, chartImports, migrationBatches, certificates, bankAccounts,
     payoutBatches, withholdingPolicies, openRdInstallments, openRdAllocations, applicability, stagedSyntheticLines,
+    savingsSchemes, savingsAccounts,
   ] = await Promise.all([
     prisma.nidhiDepositProductVersion.findMany({
       where: {
@@ -284,6 +286,8 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
         statement: { select: { bankAccount: { select: { bankName: true, accountNo: true } } } },
       },
     }),
+    listSavingsSchemeRevisions(actor.tenantId, actor.branchId),
+    listSavingsAccounts(actor.tenantId, actor.branchId),
   ]);
   const stagedBankLines = stagedSyntheticLines.map((line) => {
     const acct = line.statement.bankAccount.accountNo;
@@ -598,6 +602,8 @@ export async function getNidhiCustomerDepositsData(actor: DepositScopeActor) {
     retiredDepositVersionIds: [...retiredDepositVersionIds],
     fdCertificates,
     loanSchemes,
+    savingsSchemes,
+    savingsAccounts,
     pendingGovernance: pendingGov.filter((g) => g.status === 'pending'),
   };
 }

@@ -32,6 +32,7 @@ export const NIDHI_SANDBOX_COA: readonly NidhiCoaSpec[] = [
   { postingKey: 'interbranch_clearing', code: '1390', name: 'Nidhi Interbranch Clearing', classType: 'asset', subType: 'clearing' },
   { postingKey: 'fd_liability', code: '2110', name: 'Member Fixed Deposit Liability', classType: 'liability', subType: 'deposit' },
   { postingKey: 'rd_liability', code: '2120', name: 'Member Recurring Deposit Liability', classType: 'liability', subType: 'deposit' },
+  { postingKey: 'savings_liability', code: '2125', name: 'Member Savings Deposit Liability', classType: 'liability', subType: 'deposit' },
   { postingKey: 'interest_payable', code: '2130', name: 'Deposit Interest Payable', classType: 'liability', subType: 'payable' },
   { postingKey: 'matured_payable', code: '2140', name: 'Matured Deposit Payable', classType: 'liability', subType: 'payable' },
   { postingKey: 'unclaimed_payable', code: '2150', name: 'Unclaimed Matured Deposit Payable', classType: 'liability', subType: 'payable' },

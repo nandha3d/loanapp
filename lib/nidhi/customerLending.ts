@@ -5,7 +5,7 @@ import { resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
 import { listCollateralCustodyRecords } from '@/lib/nidhi/collateralCustody';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
-import { listApprovedLoanSchemes } from '@/lib/nidhi/loanSchemes';
+import { listAllLoanSchemeRevisions, listApprovedLoanSchemes } from '@/lib/nidhi/loanSchemes';
 
 export type LendingScopeActor = {
   tenantId: string;
@@ -33,6 +33,9 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
     pendingLifecycleApprovals,
     loanDrafts,
     loanSchemes,
+    canonicalLoanSchemes,
+    collateralValuations,
+    collateralCustodyEvents,
     pendingLoanSchemes,
 ] = await Promise.all([
     prisma.nidhiSecuredLoan.findMany({
@@ -140,6 +143,17 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       take: 50,
     }),
     listApprovedLoanSchemes(actor.tenantId),
+    listAllLoanSchemeRevisions(actor.tenantId, actor.branchId),
+    prisma.nidhiCollateralValuation.findMany({
+      where: { ...scope, status: 'ACTIVE' },
+      orderBy: { valuationDate: 'desc' },
+      take: 100,
+    }),
+    prisma.nidhiCollateralCustodyEvent.findMany({
+      where: scope,
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    }),
     prisma.accountingApproval.findMany({
       where: {
         tenantId: actor.tenantId,
@@ -290,6 +304,26 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       }
     }),
     loanSchemes,
+    canonicalLoanSchemes,
+    collateralValuations: collateralValuations.map((v) => ({
+      id: v.id,
+      collateralRef: v.collateralRef,
+      collateralClass: v.collateralClass,
+      valuationDate: v.valuationDate.toISOString().slice(0, 10),
+      validUntilDate: v.validUntilDate.toISOString().slice(0, 10),
+      grossMarketValue: v.grossMarketValue.toFixed(2),
+      eligibleValue: v.eligibleValue.toFixed(2),
+      status: v.status,
+    })),
+    collateralCustodyEvents: collateralCustodyEvents.map((e) => ({
+      id: e.id,
+      collateralRef: e.collateralRef,
+      loanId: e.loanId,
+      eventType: e.eventType,
+      vaultLocation: e.vaultLocation,
+      handoverReceiptRef: e.handoverReceiptRef,
+      createdAt: e.createdAt.toISOString(),
+    })),
     pendingLoanSchemes: pendingLoanSchemes.map((p) => {
       let parsed: Record<string, unknown> = {};
       try {

@@ -52,6 +52,8 @@ import {
   approveNidhiLoanScheme,
   proposeLoanSchemeRetirement,
   proposeNidhiLoanScheme,
+  saveCanonicalLoanSchemeDraft,
+  reviewCanonicalLoanScheme,
 } from '@/lib/nidhi/loanSchemes';
 import { loanSchemeInputSchema } from '@/lib/nidhi/deposits/productLifecycleRules';
 
@@ -259,6 +261,16 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('approveLoanSchemeRetirement'),
     approvalId: nidhiReference,
   }).strict(),
+  z.object({
+    command: z.literal('saveCanonicalLoanSchemeDraft'),
+    scheme: z.record(z.string(), z.unknown()),
+  }).strict(),
+  z.object({
+    command: z.literal('reviewCanonicalLoanScheme'),
+    schemeVersionId: nidhiReference,
+    decision: z.enum(['SUBMIT', 'APPROVE', 'RETURN', 'REJECT', 'RETIRE']),
+    reason: z.string().trim().max(255).optional(),
+  }).strict(),
 ]);
 
 const READ_COMMANDS = new Set(['quoteLoan', 'quoteForeclosure', 'getClosureCertificate']);
@@ -275,6 +287,7 @@ const MAKER_COMMANDS = new Set([
   'attachCollateralToLoanDraft',
   'proposeLoanScheme',
   'proposeLoanSchemeRetirement',
+  'saveCanonicalLoanSchemeDraft',
 ]);
 
 function withNoStore(res: Response) {
@@ -707,6 +720,18 @@ export async function POST(request: Request) {
     }
     if (input.command === 'approveLoanSchemeRetirement') {
       return withNoStore(ok(await approveLoanSchemeRetirement(actor, input.approvalId)));
+    }
+    if (input.command === 'saveCanonicalLoanSchemeDraft') {
+      return withNoStore(ok(await saveCanonicalLoanSchemeDraft(actor, input.scheme as Parameters<typeof saveCanonicalLoanSchemeDraft>[1])));
+    }
+    if (input.command === 'reviewCanonicalLoanScheme') {
+      if (input.decision === 'SUBMIT' && role !== 'maker') return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      if (input.decision !== 'SUBMIT' && role !== 'checker') return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+      return withNoStore(ok(await reviewCanonicalLoanScheme(actor, {
+        schemeVersionId: input.schemeVersionId,
+        decision: input.decision,
+        reason: input.reason,
+      })));
     }
     const disposed = await approveCollateralDisposal(actor, input.approvalId);
     return withNoStore(ok(disposed));

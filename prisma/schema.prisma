@@ -5961,3 +5961,227 @@ model NidhiMemberDocumentAcceptance {
   @@index([tenantId, appType, branchId, memberProfileId, status], map: "nidhi_mem_doc_acc_idx")
   @@map("nidhi_member_document_acceptances")
 }
+
+// ── Phase 4: Financial Product Schemes & Account Lifecycle (Savings + Secured Lending) ──
+
+model NidhiSavingsSchemeVersion {
+  id                    String    @id @default(cuid()) @db.VarChar(128)
+  tenantId              String    @map("tenant_id")
+  appType               String    @map("app_type") @db.VarChar(32)
+  branchId              String?   @map("branch_id")
+  schemeCode            String    @map("scheme_code") @db.VarChar(64)
+  name                  String    @db.VarChar(191)
+  revisionNumber        Int       @default(1) @map("revision_number")
+  status                String    @default("DRAFT") @db.VarChar(32)
+  enabled               Boolean   @default(true)
+  notApplicableReason   String?   @map("not_applicable_reason") @db.VarChar(500)
+  effectiveFrom         DateTime  @map("effective_from") @db.Date
+  effectiveTo           DateTime  @map("effective_to") @db.Date
+  minOpeningBalance     Decimal   @default(0) @map("min_opening_balance") @db.Decimal(18, 2)
+  minMaintainedBalance  Decimal   @default(0) @map("min_maintained_balance") @db.Decimal(18, 2)
+  maxBalance            Decimal?  @map("max_balance") @db.Decimal(18, 2)
+  dailyWithdrawalCap    Decimal?  @map("daily_withdrawal_cap") @db.Decimal(18, 2)
+  annualRatePct         Decimal   @map("annual_rate_pct") @db.Decimal(9, 6)
+  interestBasis         String    @default("DAILY_CLEARED") @map("interest_basis") @db.VarChar(32)
+  dayCountBasis         String    @default("ACTUAL_365") @map("day_count_basis") @db.VarChar(32)
+  roundingMode          String    @default("HALF_UP") @map("rounding_mode") @db.VarChar(24)
+  allowZeroOpening      Boolean   @default(false) @map("allow_zero_opening")
+  chequeFacilityAllowed Boolean   @default(false) @map("cheque_facility_allowed")
+  withholdingPolicyId   String?   @map("withholding_policy_id") @db.VarChar(128)
+  disclosureTemplateId  String?   @map("disclosure_template_id") @db.VarChar(128)
+  returnReason          String?   @map("return_reason") @db.VarChar(500)
+  evidenceHash          String    @map("evidence_hash") @db.Char(64)
+  makerId               String    @map("maker_id")
+  checkerId             String?   @map("checker_id")
+  approvedAt            DateTime? @map("approved_at")
+  retiredAt             DateTime? @map("retired_at")
+  workflowRequestId     String?   @map("workflow_request_id") @db.VarChar(128)
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, appType, schemeCode, revisionNumber], map: "nidhi_sav_scheme_rev_key")
+  @@index([tenantId, appType, branchId, status, effectiveFrom, effectiveTo], map: "nidhi_sav_scheme_eff_idx")
+  @@map("nidhi_savings_scheme_versions")
+}
+
+model NidhiSavingsAccount {
+  id                     String    @id @default(cuid()) @db.VarChar(128)
+  tenantId               String    @map("tenant_id")
+  appType                String    @map("app_type") @db.VarChar(32)
+  branchId               String    @map("branch_id")
+  accountNumber          String    @map("account_number") @db.VarChar(64)
+  memberProfileId        String    @map("member_profile_id") @db.VarChar(128)
+  schemeVersionId        String    @map("scheme_version_id") @db.VarChar(128)
+  status                 String    @default("PENDING_APPROVAL") @db.VarChar(32)
+  postedBalance          Decimal   @default(0) @map("posted_balance") @db.Decimal(18, 2)
+  unclearedBalance       Decimal   @default(0) @map("uncleared_balance") @db.Decimal(18, 2)
+  holdAmount             Decimal   @default(0) @map("hold_amount") @db.Decimal(18, 2)
+  freezeReason           String?   @map("freeze_reason") @db.VarChar(500)
+  freezeScope            String?   @map("freeze_scope") @db.VarChar(24)
+  freezeEffectiveDate    DateTime? @map("freeze_effective_date") @db.Date
+  disclosureAcceptanceId String?   @map("disclosure_acceptance_id") @db.VarChar(128)
+  openedById             String    @map("opened_by_id")
+  approvedById           String?   @map("approved_by_id")
+  openedAt               DateTime  @default(now()) @map("opened_at")
+  closedAt               DateTime? @map("closed_at")
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, appType, accountNumber], map: "nidhi_sav_acct_num_key")
+  @@index([tenantId, appType, branchId, memberProfileId, status], map: "nidhi_sav_acct_member_idx")
+  @@map("nidhi_savings_accounts")
+}
+
+model NidhiSavingsTransaction {
+  id               String   @id @default(cuid()) @db.VarChar(128)
+  tenantId         String   @map("tenant_id")
+  appType          String   @map("app_type") @db.VarChar(32)
+  branchId         String   @map("branch_id")
+  accountId        String   @map("account_id") @db.VarChar(128)
+  idempotencyKey   String   @map("idempotency_key") @db.VarChar(128)
+  txType           String   @map("tx_type") @db.VarChar(32)
+  amount           Decimal  @db.Decimal(18, 2)
+  taxAmount        Decimal  @default(0) @map("tax_amount") @db.Decimal(18, 2)
+  netAmount        Decimal  @map("net_amount") @db.Decimal(18, 2)
+  channel          String   @db.VarChar(32)
+  cleared          Boolean  @default(true)
+  businessDate     DateTime @map("business_date") @db.Date
+  status           String   @default("POSTED") @db.VarChar(24)
+  reversedByTxId   String?  @map("reversed_by_tx_id") @db.VarChar(128)
+  originalTxId     String?  @map("original_tx_id") @db.VarChar(128)
+  financialEventId String?  @map("financial_event_id") @db.VarChar(128)
+  journalEntryId   String?  @map("journal_entry_id") @db.VarChar(128)
+  bankLineId       String?  @map("bank_line_id") @db.VarChar(128)
+  makerId          String   @map("maker_id")
+  checkerId        String?  @map("checker_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, idempotencyKey], map: "nidhi_sav_tx_idem_key")
+  @@index([tenantId, appType, accountId, businessDate, status], map: "nidhi_sav_tx_acct_idx")
+  @@map("nidhi_savings_transactions")
+}
+
+model NidhiSavingsHold {
+  id            String    @id @default(cuid()) @db.VarChar(128)
+  tenantId      String    @map("tenant_id")
+  appType       String    @map("app_type") @db.VarChar(32)
+  branchId      String    @map("branch_id")
+  accountId     String    @map("account_id") @db.VarChar(128)
+  holdAmount    Decimal   @map("hold_amount") @db.Decimal(18, 2)
+  reason        String    @db.VarChar(500)
+  evidenceHash  String    @map("evidence_hash") @db.Char(64)
+  status        String    @default("ACTIVE") @db.VarChar(24)
+  makerId       String    @map("maker_id")
+  checkerId     String?   @map("checker_id")
+  effectiveDate DateTime  @map("effective_date") @db.Date
+  releasedAt    DateTime? @map("released_at")
+  releasedById  String?   @map("released_by_id")
+  releaseReason String?   @map("release_reason") @db.VarChar(500)
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([tenantId, appType, accountId, status], map: "nidhi_sav_hold_acct_idx")
+  @@map("nidhi_savings_holds")
+}
+
+model NidhiSavingsInterestBatch {
+  id               String   @id @default(cuid()) @db.VarChar(128)
+  tenantId         String   @map("tenant_id")
+  appType          String   @map("app_type") @db.VarChar(32)
+  branchId         String   @map("branch_id")
+  accountId        String   @map("account_id") @db.VarChar(128)
+  periodKey        String   @map("period_key") @db.VarChar(32)
+  businessDate     DateTime @map("business_date") @db.Date
+  eligibleBalance  Decimal  @map("eligible_balance") @db.Decimal(18, 2)
+  annualRatePct    Decimal  @map("annual_rate_pct") @db.Decimal(9, 6)
+  days             Int
+  grossInterest    Decimal  @map("gross_interest") @db.Decimal(18, 2)
+  taxAmount        Decimal  @default(0) @map("tax_amount") @db.Decimal(18, 2)
+  netInterest      Decimal  @map("net_interest") @db.Decimal(18, 2)
+  financialEventId String?  @map("financial_event_id") @db.VarChar(128)
+  makerId          String   @map("maker_id")
+  checkerId        String?  @map("checker_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, appType, accountId, periodKey], map: "nidhi_sav_int_period_key")
+  @@map("nidhi_savings_interest_batches")
+}
+
+model NidhiLoanSchemeVersion {
+  id                   String    @id @default(cuid()) @db.VarChar(128)
+  tenantId             String    @map("tenant_id")
+  appType              String    @map("app_type") @db.VarChar(32)
+  branchId             String?   @map("branch_id")
+  schemeCode           String    @map("scheme_code") @db.VarChar(64)
+  name                 String    @db.VarChar(191)
+  revisionNumber       Int       @default(1) @map("revision_number")
+  lendingTermsId       String    @map("lending_terms_id") @db.VarChar(128)
+  collateralClass      String    @map("collateral_class") @db.VarChar(32)
+  status               String    @default("DRAFT") @db.VarChar(32)
+  effectiveFrom        DateTime  @map("effective_from") @db.Date
+  effectiveTo          DateTime  @map("effective_to") @db.Date
+  minPrincipal         Decimal   @map("min_principal") @db.Decimal(18, 2)
+  maxPrincipal         Decimal   @map("max_principal") @db.Decimal(18, 2)
+  minTenureMonths      Int       @map("min_tenure_months")
+  maxTenureMonths      Int       @map("max_tenure_months")
+  annualRatePct        Decimal   @map("annual_rate_pct") @db.Decimal(9, 6)
+  pricingMethod        String    @default("REDUCING_BALANCE_EQUAL_MONTH") @map("pricing_method") @db.VarChar(48)
+  maxLtvPct            Decimal   @map("max_ltv_pct") @db.Decimal(9, 6)
+  repaymentFrequency   String    @default("MONTHLY") @map("repayment_frequency") @db.VarChar(24)
+  allocationOrderJson  Json      @map("allocation_order_json")
+  disclosureTemplateId String?   @map("disclosure_template_id") @db.VarChar(128)
+  evidenceHash         String    @map("evidence_hash") @db.Char(64)
+  makerId              String    @map("maker_id")
+  checkerId            String?   @map("checker_id")
+  approvedAt           DateTime? @map("approved_at")
+  retiredAt            DateTime? @map("retired_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, appType, schemeCode, revisionNumber], map: "nidhi_loan_scheme_rev_key")
+  @@index([tenantId, appType, branchId, collateralClass, status], map: "nidhi_loan_scheme_cls_idx")
+  @@map("nidhi_loan_scheme_versions")
+}
+
+model NidhiCollateralValuation {
+  id               String   @id @default(cuid()) @db.VarChar(128)
+  tenantId         String   @map("tenant_id")
+  appType          String   @map("app_type") @db.VarChar(32)
+  branchId         String   @map("branch_id")
+  collateralRef    String   @map("collateral_ref") @db.VarChar(128)
+  collateralClass  String   @map("collateral_class") @db.VarChar(32)
+  memberProfileId  String   @map("member_profile_id") @db.VarChar(128)
+  depositAccountId String?  @map("deposit_account_id") @db.VarChar(128)
+  valuerId         String   @map("valuer_id")
+  valuationDate    DateTime @map("valuation_date") @db.Date
+  validUntilDate   DateTime @map("valid_until_date") @db.Date
+  grossMarketValue Decimal  @map("gross_market_value") @db.Decimal(18, 2)
+  haircutPct       Decimal  @default(0) @map("haircut_pct") @db.Decimal(9, 6)
+  eligibleValue    Decimal  @map("eligible_value") @db.Decimal(18, 2)
+  evidenceHash     String   @map("evidence_hash") @db.Char(64)
+  status           String   @default("ACTIVE") @db.VarChar(24)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, appType, branchId, collateralRef, status], map: "nidhi_col_val_ref_idx")
+  @@map("nidhi_collateral_valuations")
+}
+
+model NidhiCollateralCustodyEvent {
+  id                 String   @id @default(cuid()) @db.VarChar(128)
+  tenantId           String   @map("tenant_id")
+  appType            String   @map("app_type") @db.VarChar(32)
+  branchId           String   @map("branch_id")
+  collateralRef      String   @map("collateral_ref") @db.VarChar(128)
+  loanId             String?  @map("loan_id") @db.VarChar(128)
+  eventType          String   @map("event_type") @db.VarChar(32)
+  vaultLocation      String?  @map("vault_location") @db.VarChar(128)
+  handoverReceiptRef String?  @map("handover_receipt_ref") @db.VarChar(128)
+  evidenceHash       String?  @map("evidence_hash") @db.Char(64)
+  actorId            String   @map("actor_id")
+  checkerId          String?  @map("checker_id")
+  notes              String?  @db.VarChar(500)
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, appType, branchId, collateralRef, createdAt], map: "nidhi_col_custody_ref_idx")
+  @@map("nidhi_collateral_custody_events")
+}
