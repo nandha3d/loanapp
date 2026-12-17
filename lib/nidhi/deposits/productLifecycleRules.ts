@@ -25,7 +25,7 @@ export const LOAN_SECURITY_LTV_CAPS: Record<z.infer<typeof loanSecurityTypeSchem
   GOVT_SECURITIES: 80,
 };
 
-export const loanSchemeInputSchema = z.object({
+const loanSchemeBaseFields = z.object({
   code: nidhiReference,
   versionCode: nidhiReference,
   securityType: loanSecurityTypeSchema,
@@ -36,14 +36,29 @@ export const loanSchemeInputSchema = z.object({
   maxTenureMonths: depositMonths,
   effectiveFrom: z.iso.date(),
   effectiveTo: z.iso.date(),
-  evidenceHash: nidhiEvidenceHash,
-}).strict().refine(
-  (s) =>
+});
+
+function isValidLoanSchemeRefinement(s: z.infer<typeof loanSchemeBaseFields>) {
+  return (
     s.effectiveFrom < s.effectiveTo &&
     s.minTenureMonths <= s.maxTenureMonths &&
-    new DepositDecimal(s.maxLtvPct).lte(LOAN_SECURITY_LTV_CAPS[s.securityType]),
-  { message: 'NIDHI_LOAN_SCHEME_RULE_INVALID' },
-);
+    new DepositDecimal(s.maxLtvPct).lte(LOAN_SECURITY_LTV_CAPS[s.securityType])
+  );
+}
+
+export const loanSchemeInputSchema = loanSchemeBaseFields.extend({
+  evidenceHash: nidhiEvidenceHash,
+}).strict().refine(isValidLoanSchemeRefinement, { message: 'NIDHI_LOAN_SCHEME_RULE_INVALID' });
+
+export const loanSchemeOptionalEvidenceSchema = loanSchemeBaseFields.extend({
+  evidenceHash: nidhiEvidenceHash.optional(),
+}).strict().refine(isValidLoanSchemeRefinement, { message: 'NIDHI_LOAN_SCHEME_RULE_INVALID' });
+
+export const proposeLoanSchemeFlatSchema = loanSchemeBaseFields.extend({
+  command: z.literal('proposeLoanScheme'),
+  evidenceHash: nidhiEvidenceHash.optional(),
+  evidenceArtifactId: nidhiReference.optional(),
+}).strict().refine(isValidLoanSchemeRefinement, { message: 'NIDHI_LOAN_SCHEME_RULE_INVALID' });
 
 export type LoanSchemeInput = z.infer<typeof loanSchemeInputSchema>;
 

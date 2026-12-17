@@ -19,6 +19,7 @@ import DepositOverviewPanel from './DepositOverviewPanel';
 import DepositReportsMigrationPanel from './DepositReportsMigrationPanel';
 import DepositSetupWorkspace from './DepositSetupWorkspace';
 import OpenDepositWizard from './OpenDepositWizard';
+import SavingsWorkspacePanel from './SavingsWorkspacePanel';
 import {
   formatDepositInr,
   normalizeDepositTab,
@@ -242,6 +243,7 @@ export default function CustomerDepositsClient({
             { id: 'certificates', label: d.tabCertificates, count: data.certificates.length, icon: 'verified' },
             { id: 'reports', label: d.tabReportsImports, icon: 'summarize' },
             { id: 'schemes', label: d.tabSchemesSettings, count: data.productVersions.length, icon: 'tune' },
+            { id: 'savings', label: copy.memberOnboarding.savings, count: data.savingsAccounts.length, icon: 'savings' },
           ]}
         />
       )}
@@ -419,6 +421,18 @@ export default function CustomerDepositsClient({
               onChangeSubTab={setSetupSubTab}
             />
           )}
+
+          {activeTab === 'savings' && (
+            <SavingsWorkspacePanel
+              copy={copy}
+              language={language}
+              businessDate={businessDate}
+              reviewerRole={reviewerRole}
+              data={data}
+              busy={busy}
+              runCommand={runCommand}
+            />
+          )}
         </>
       )}
 
@@ -448,7 +462,7 @@ export default function CustomerDepositsClient({
                 type="button"
                 className="btn btn-primary"
                 disabled={busy || !savMemberId}
-                onClick={() => void runCommand({ command: 'openSavingsAccount', memberId: savMemberId, accountNumber: savAccNo }, { successMessage: d.approvalRecordedBadge })}
+                onClick={() => void runCommand({ command: 'openSavingsAccount', memberProfileId: savMemberId, accountNumber: savAccNo }, { successMessage: d.approvalRecordedBadge })}
               >
                 {d.savingsOpenBtn}
               </button>
