@@ -1,0 +1,10 @@
+{
+  "branch": "feature/nidhi-phase5-operational-readiness",
+  "businessDate": "2026-12-17",
+  "overflow1024Phase5": 0,
+  "overflow768Phase5": 0,
+  "overflow360Phase5": 0,
+  "viewerPhase5ApiStatus": 403,
+  "server5xxCount": 0,
+  "consoleErrorCount": 0
+}

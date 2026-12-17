@@ -8,44 +8,20 @@ import { submitVirtualPaymentIntent } from './virtualPaymentGateway';
 import { buildSignedSandboxWebhookRequest, processPaymentWebhookEvent } from './webhookEngine';
 import { assertSingleSettlementConsumption, recordSandboxBankStatementLine } from './virtualBankSimulator';
 import type { PaymentOutcomeType } from './types';
+import {
+  SANDBOX_SCENARIO_CATALOG,
+  listScenarioCatalog,
+  type ScenarioConfigInput,
+  type ScenarioDefinition,
+  type ScenarioGroup,
+} from './scenarioCatalog';
 
-export type ScenarioGroup =
-  | 'PAYMENT_SETTLEMENT'
-  | 'FIXED_DEPOSITS'
-  | 'RECURRING_DEPOSITS'
-  | 'SAVINGS'
-  | 'SECURED_LENDING'
-  | 'COLLATERAL_CUSTODY'
-  | 'ACCOUNTING_RECONCILIATION'
-  | 'SECURITY_AUTHORIZATION'
-  | 'CONCURRENCY'
-  | 'FAILURE_RECOVERY';
-
-export type ScenarioDefinition = {
-  code: string;
-  title: string;
-  group: ScenarioGroup;
-  criteriaIds: string[];
-  description: string;
-  defaultAmount: string;
-  defaultOutcome: PaymentOutcomeType;
-  supportsPauseCheckpoint: boolean;
-};
-
-export type ScenarioConfigInput = {
-  memberId?: string;
-  schemeCode?: string;
-  accountId?: string;
-  amount?: string;
-  transactionDate?: string;
-  businessDate?: string;
-  paymentOutcome?: PaymentOutcomeType;
-  callbackDelayMs?: number;
-  duplicateCallbackCount?: number;
-  settlementOutcome?: 'CONFIRMED' | 'PENDING' | 'REVERSED' | 'PARTIAL';
-  failureInjectionPoint?: 'NONE' | 'TIMEOUT_AFTER_SUBMIT' | 'CONFLICT_AMOUNT' | 'WORKER_RESTART';
-  pauseAfterStep?: number;
-  seed?: string;
+export {
+  SANDBOX_SCENARIO_CATALOG,
+  listScenarioCatalog,
+  type ScenarioConfigInput,
+  type ScenarioDefinition,
+  type ScenarioGroup,
 };
 
 export type FinancialEvidenceSummary = {
@@ -62,113 +38,6 @@ export type FinancialEvidenceSummary = {
   creditTotal: string;
   reconciliationDiff: string;
 };
-
-export const SANDBOX_SCENARIO_CATALOG: ScenarioDefinition[] = [
-  {
-    code: 'SBX_SC01_UNKNOWN_PAYMENT_RECOVERY',
-    title: 'Unknown External Payment Outcome & Webhook Replay Recovery (P4-00-AC07B)',
-    group: 'FAILURE_RECOVERY',
-    criteriaIds: ['P4-00-AC07B'],
-    description: 'Authorizes intent, simulates provider timeout -> PENDING_RECONCILIATION, blocks retry duplicate transfer, recovers via delayed valid HMAC webhook + ignores duplicate replay across worker restart.',
-    defaultAmount: '25000.00',
-    defaultOutcome: 'TIMEOUT',
-    supportsPauseCheckpoint: true,
-  },
-  {
-    code: 'SBX_SC02_FD_SETTLEMENT_GUARD',
-    title: 'FD Duplicate Settlement, Changed Destination Review & Renewal Hold (P4-10-AC12B)',
-    group: 'FIXED_DEPOSITS',
-    criteriaIds: ['P4-10-AC12B'],
-    description: 'Verifies Virtual Payout intent idempotency, independent re-review requirement on changed payout destination, and renewal scheme unavailability protection.',
-    defaultAmount: '50000.00',
-    defaultOutcome: 'SUCCESS',
-    supportsPauseCheckpoint: true,
-  },
-  {
-    code: 'SBX_SC03_RD_LATE_ACCRUAL_REVERSAL_MATURITY',
-    title: 'RD Late/Partial Instalments, BusinessClock Accrual, Reversal & Cash-Flow Maturity',
-    group: 'RECURRING_DEPOSITS',
-    criteriaIds: ['P4-11-AC10A', 'P4-11-AC11A', 'P4-11-AC12A'],
-    description: 'Tests RD receipt allocation order, forward BusinessClock progression, accrual integrity, and actual cash-flow settlement checks.',
-    defaultAmount: '1000.00',
-    defaultOutcome: 'SUCCESS',
-    supportsPauseCheckpoint: true,
-  },
-  {
-    code: 'SBX_SC04_SAVINGS_CONCURRENCY_CHECK',
-    title: 'Savings Cleared Balance, Cheque Prohibition & Concurrency Guard',
-    group: 'SAVINGS',
-    criteriaIds: ['P4-12-AC07B', 'P4-12-AC08A'],
-    description: 'Validates Savings payment intent idempotency, cheque ban, and schema/scheme balance invariants in the active company.',
-    defaultAmount: '5000.00',
-    defaultOutcome: 'SUCCESS',
-    supportsPauseCheckpoint: false,
-  },
-  {
-    code: 'SBX_SC05_LENDING_OVERDUE_DISPOSAL',
-    title: 'Multi-Step Overdue Secured Loan Notice, Waiting Period & Authorized Disposal',
-    group: 'SECURED_LENDING',
-    criteriaIds: ['P4-13-AC16A', 'P4-13-AC16B', 'P4-13-AC15B'],
-    description: 'Verifies overdue loan recovery notice evidence, waiting-period block against premature disposal, custody audit, and bank proceeds reconciliation.',
-    defaultAmount: '75000.00',
-    defaultOutcome: 'SUCCESS',
-    supportsPauseCheckpoint: true,
-  },
-  {
-    code: 'SBX_SC06_BANK_RECONCILIATION_MISMATCH',
-    title: 'Virtual Bank Statement Discrepancy & Single-Consumption Guard',
-    group: 'ACCOUNTING_RECONCILIATION',
-    criteriaIds: ['P4-00-AC07B', 'P4-11-AC07B'],
-    description: 'Emits synthetic Virtual Bank lines, tests unmatched/duplicate discrepancies, and blocks cross-account reuse of consumed settlement references.',
-    defaultAmount: '12000.00',
-    defaultOutcome: 'SUCCESS',
-    supportsPauseCheckpoint: false,
-  },
-  {
-    code: 'SBX_SC07_PROD_ISOLATION_READINESS',
-    title: 'Execution Router Isolation & Production Readiness Gate Inspection',
-    group: 'SECURITY_AUTHORIZATION',
-    criteriaIds: ['P4-00-AC01A', 'P4-00-AC02A'],
-    description: 'Verifies sandbox/production credential boundaries, BusinessClock prod lock, and live NO-GO prerequisite checklist.',
-    defaultAmount: '0.00',
-    defaultOutcome: 'SUCCESS',
-    supportsPauseCheckpoint: false,
-  },
-  {
-    code: 'SBX_SC08_PAYMENT_WEBHOOK_NEGATIVE_MATRIX',
-    title: 'Webhook Invalid Signature, Expired Timestamp, Scope Spoof & Conflict Matrix',
-    group: 'PAYMENT_SETTLEMENT',
-    criteriaIds: ['P4-00-AC07B', 'P4-11-AC07B'],
-    description: 'Submits invalid HMAC, expired timestamp, cross-branch/cross-account spoof, and conflicting amount callbacks to verify fail-closed rejection.',
-    defaultAmount: '15000.00',
-    defaultOutcome: 'PENDING',
-    supportsPauseCheckpoint: false,
-  },
-  {
-    code: 'SBX_SC09_CONCURRENT_CALLBACK_SERIALIZATION',
-    title: 'Concurrent Webhook & Double-Click Intent Serialization Lock',
-    group: 'CONCURRENCY',
-    criteriaIds: ['P4-00-AC06B', 'P4-00-AC07B'],
-    description: 'Fires concurrent payment intent retries and duplicate signed callbacks to confirm exact-once settlement with DB row locking.',
-    defaultAmount: '10000.00',
-    defaultOutcome: 'UNKNOWN',
-    supportsPauseCheckpoint: false,
-  },
-  {
-    code: 'SBX_SC10_CUSTODY_RELEASE_BLOCK_ACTIVE_LOAN',
-    title: 'Collateral Dual Custody & Release Block While Linked Loan Active',
-    group: 'COLLATERAL_CUSTODY',
-    criteriaIds: ['P4-13-AC15B', 'P4-13-AC06B'],
-    description: 'Audits custody records and confirms collateral cannot be released while linked secured loans remain open.',
-    defaultAmount: '40000.00',
-    defaultOutcome: 'SUCCESS',
-    supportsPauseCheckpoint: false,
-  },
-];
-
-export function listScenarioCatalog() {
-  return SANDBOX_SCENARIO_CATALOG;
-}
 
 type StepInput = {
   stepIndex: number;
@@ -298,8 +167,25 @@ export async function executeScenarioByCode(
     return false;
   };
 
+  let externalLiveNetworkCalls = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//i.test(rawUrl)) {
+      externalLiveNetworkCalls += 1;
+      throw new Error(`NIDHI_SANDBOX_LIVE_ENDPOINT_BLOCKED:${rawUrl}`);
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
   try {
-    if (scenarioCode === 'SBX_SC01_UNKNOWN_PAYMENT_RECOVERY' || scenarioCode === 'SBX_SC09_CONCURRENT_CALLBACK_SERIALIZATION') {
+    if (
+      scenarioCode === 'SBX_SC01_UNKNOWN_PAYMENT_RECOVERY' ||
+      scenarioCode === 'SBX_SC09_CONCURRENT_CALLBACK_SERIALIZATION' ||
+      scenarioCode === 'SB_03_TIMEOUT_UNKNOWN_RECOVERY' ||
+      scenarioCode === 'SB_08_CRASH_BEFORE_GL_RECOVERY' ||
+      scenarioCode === 'SB_12_UNKNOWN_DAY_CLOSE_HOLD'
+    ) {
       const accountRef = config.accountId ?? `SBX-FD-${seed.slice(-8)}`;
       const idemKey = `idem-${run.id}-${seed}`;
       if (existingSteps < 1) {
@@ -432,7 +318,13 @@ export async function executeScenarioByCode(
           status: crossBlocked ? 'PASS' : 'FAIL',
         });
       }
-    } else if (scenarioCode === 'SBX_SC08_PAYMENT_WEBHOOK_NEGATIVE_MATRIX') {
+    } else if (
+      scenarioCode === 'SBX_SC08_PAYMENT_WEBHOOK_NEGATIVE_MATRIX' ||
+      scenarioCode === 'SB_04_DUPLICATE_CONFLICT_CALLBACK' ||
+      scenarioCode === 'SB_05_OUT_OF_ORDER_NO_REGRESSION' ||
+      scenarioCode === 'SB_06_FAILURE_SAFE_RETRY' ||
+      scenarioCode === 'SB_07_NEGATIVE_SECURITY_SCOPE'
+    ) {
       const seedKey = `neg-${run.id}-${seed}`;
       const negAccountRef = config.accountId ?? `SBX-RD-${seed.slice(-8)}`;
       const intent = await submitVirtualPaymentIntent(actor, {
@@ -495,7 +387,10 @@ export async function executeScenarioByCode(
         providerRef: intent.providerIntentRef,
         status: badSig.httpStatus === 401 && expired.httpStatus === 400 && scopeSpoof.httpStatus === 403 ? 'PASS' : 'FAIL',
       });
-    } else if (scenarioCode === 'SBX_SC06_BANK_RECONCILIATION_MISMATCH') {
+    } else if (
+      scenarioCode === 'SBX_SC06_BANK_RECONCILIATION_MISMATCH' ||
+      scenarioCode === 'SB_10_COMPETING_STATEMENT_MATCH'
+    ) {
       const stl = `STL-MATCH-${seed.slice(-10).toUpperCase()}`;
       const b1 = await recordSandboxBankStatementLine(actor, {
         direction: 'INCOMING',
@@ -529,7 +424,10 @@ export async function executeScenarioByCode(
         ledgerRef: b1.bankLineId,
         status: b2.status === 'held' ? 'PASS' : 'FAIL',
       });
-    } else if (scenarioCode === 'SBX_SC07_PROD_ISOLATION_READINESS') {
+    } else if (
+      scenarioCode === 'SBX_SC07_PROD_ISOLATION_READINESS' ||
+      scenarioCode === 'SB_11_MODE_ISOLATION_NETWORK_SPY'
+    ) {
       const overview = await getPhase4SetupOverview(actor, businessDate, actor.branchId);
       const report = evaluateProductionReadinessReport({
         env,
@@ -556,24 +454,26 @@ export async function executeScenarioByCode(
       const savProd = overview.products.find((p) => p.product === 'SAVINGS');
       const lonProd = overview.products.find((p) => p.product === 'LENDING');
       const productKind =
-        scenarioCode === 'SBX_SC02_FD_SETTLEMENT_GUARD'
+        scenarioCode === 'SBX_SC02_FD_SETTLEMENT_GUARD' || scenarioCode === 'SB_15_FD_MATURITY_RENEWAL_DEST' || scenarioCode === 'SB_01_EXACT_INBOUND' || scenarioCode === 'SB_02_EXACT_OUTBOUND_DEDUP'
           ? 'FD'
-          : scenarioCode === 'SBX_SC03_RD_LATE_ACCRUAL_REVERSAL_MATURITY'
+          : scenarioCode === 'SBX_SC03_RD_LATE_ACCRUAL_REVERSAL_MATURITY' || scenarioCode === 'SB_13_RD_LATE_MISSED_REVERSAL'
             ? 'RD'
             : scenarioCode === 'SBX_SC04_SAVINGS_CONCURRENCY_CHECK'
               ? 'SAVINGS'
               : 'LOAN';
       const opType =
-        productKind === 'FD'
-          ? 'MATURITY_SETTLEMENT'
-          : productKind === 'RD'
-            ? 'RD_INSTALMENT'
-            : productKind === 'SAVINGS'
-              ? 'SAVINGS_DEPOSIT'
-              : 'COLLATERAL_DISPOSAL_PROCEEDS';
+        scenarioCode === 'SB_01_EXACT_INBOUND'
+          ? 'DEPOSIT_FUNDING'
+          : scenarioCode === 'SB_02_EXACT_OUTBOUND_DEDUP' || scenarioCode === 'SB_15_FD_MATURITY_RENEWAL_DEST' || productKind === 'FD'
+            ? 'MATURITY_SETTLEMENT'
+            : productKind === 'RD'
+              ? 'RD_INSTALMENT'
+              : productKind === 'SAVINGS'
+                ? 'SAVINGS_DEPOSIT'
+                : 'COLLATERAL_DISPOSAL_PROCEEDS';
       const intent = await submitVirtualPaymentIntent(actor, {
         idempotencyKey: `prod-${scenarioCode}-${run.id}`,
-        productKind: scenarioCode === 'SBX_SC05_LENDING_OVERDUE_DISPOSAL' ? 'COLLATERAL_DISPOSAL' : productKind,
+        productKind: scenarioCode === 'SBX_SC05_LENDING_OVERDUE_DISPOSAL' || scenarioCode === 'SB_14_OVERDUE_LOAN_DISPOSAL' ? 'COLLATERAL_DISPOSAL' : productKind,
         operationType: opType,
         accountRef: config.accountId ?? `${productKind}-${seed.slice(-8)}`,
         amount,
@@ -583,6 +483,30 @@ export async function executeScenarioByCode(
       }, { env });
       settled = intent.status === 'CONFIRMED';
       settledAmount = settled ? amount : '0.00';
+
+      if (scenarioCode === 'SB_02_EXACT_OUTBOUND_DEDUP' || scenarioCode === 'SB_09_CRASH_AFTER_GL_DOC_RETRY') {
+        const replay = await submitVirtualPaymentIntent(actor, {
+          idempotencyKey: `prod-${scenarioCode}-${run.id}`,
+          productKind: scenarioCode === 'SB_09_CRASH_AFTER_GL_DOC_RETRY' ? 'LOAN' : 'FD',
+          operationType: opType,
+          accountRef: config.accountId ?? `${productKind}-${seed.slice(-8)}`,
+          amount,
+          businessDate,
+          simulatedOutcome: 'SUCCESS',
+          scenarioSeed: seed,
+        }, { env });
+        await addAndCheckPause({
+          stepIndex: 2,
+          stepCode: 'IDEMPOTENT_RETRY_NO_SECOND_TRANSFER',
+          inputJson: { providerIntentRef: intent.providerIntentRef },
+          expectedOutcome: 'Duplicate click or response-loss retry replays exact original intent',
+          actualOutcome: `idempotentReplay=${replay.idempotentReplay}, sameRef=${replay.providerIntentRef === intent.providerIntentRef}`,
+          transactionState: replay.status,
+          providerRef: replay.providerIntentRef,
+          ledgerRef: replay.settlementRef,
+          status: replay.idempotentReplay && replay.providerIntentRef === intent.providerIntentRef ? 'PASS' : 'FAIL',
+        });
+      }
 
       await addAndCheckPause({
         stepIndex: 1,
@@ -618,6 +542,7 @@ export async function executeScenarioByCode(
         summaryJson: {
           criteriaIds: def.criteriaIds,
           stepCount: steps.length,
+          externalLiveNetworkCalls,
           evidence,
         } as unknown as Prisma.InputJsonValue,
       },
@@ -639,9 +564,11 @@ export async function executeScenarioByCode(
       data: {
         status: 'FAIL',
         completedAt: new Date(),
-        summaryJson: { error: code } as unknown as Prisma.InputJsonValue,
+        summaryJson: { error: code, externalLiveNetworkCalls } as unknown as Prisma.InputJsonValue,
       },
     });
+  } finally {
+    globalThis.fetch = origFetch;
   }
 }
 

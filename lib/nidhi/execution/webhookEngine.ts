@@ -47,6 +47,9 @@ export type WebhookProcessResult = {
   settlementRef?: string | null;
   reason?: string;
   eventId?: string;
+  reconciledAfterDayClose?: boolean;
+  valueDate?: string;
+  bookingDate?: string;
 };
 
 export async function processPaymentWebhookEvent(input: {
@@ -334,11 +337,45 @@ export async function processPaymentWebhookEvent(input: {
             `STL-${intentMode === 'SANDBOX' ? 'SBX' : 'PRD'}-${createHash('sha256').update(intentLookup.providerIntentRef).digest('hex').slice(0, 14).toUpperCase()}`)
         : null;
 
+    const closedPriorDay = await tx.dayClosingLog.findFirst({
+      where: {
+        tenantId: intentLookup.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: intentLookup.branchId,
+        businessDate: intentLookup.businessDate,
+      },
+      select: { id: true, businessDate: true },
+    });
+    const valueDateIso = intentLookup.businessDate.toISOString().slice(0, 10);
+    let bookingDateIso = valueDateIso;
+    if (closedPriorDay) {
+      // Closed business day stays closed; reconcile delayed confirmation on next open booking date while retaining valueDate.
+      const openPeriod = await tx.nidhiTellerSession.findFirst({
+        where: {
+          tenantId: intentLookup.tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: intentLookup.branchId,
+          status: 'OPEN',
+        },
+        orderBy: { businessDate: 'desc' },
+        select: { businessDate: true },
+      });
+      bookingDateIso = openPeriod
+        ? openPeriod.businessDate.toISOString().slice(0, 10)
+        : new Date(intentLookup.businessDate.getTime() + 86_400_000).toISOString().slice(0, 10);
+    }
+
     const updated = await tx.nidhiExecutionIntent.update({
       where: { id: locked.id },
       data: {
         status: nextStatus,
         settlementRef: nextSettlementRef,
+        metadataJson: {
+          ...((intentLookup.metadataJson && typeof intentLookup.metadataJson === 'object' ? intentLookup.metadataJson : {}) as Record<string, unknown>),
+          valueDate: valueDateIso,
+          bookingDate: bookingDateIso,
+          reconciledAfterDayClose: Boolean(closedPriorDay),
+        } as Prisma.InputJsonValue,
       },
     });
     const ev = await tx.nidhiPaymentWebhookEvent.create({
@@ -368,6 +405,9 @@ export async function processPaymentWebhookEvent(input: {
       intentStatus: updated.status,
       settlementRef: updated.settlementRef,
       eventId: ev.id,
+      reconciledAfterDayClose: Boolean(closedPriorDay),
+      valueDate: valueDateIso,
+      bookingDate: bookingDateIso,
     };
   });
 }
