@@ -31,36 +31,35 @@
 
 ---
 
-## 3. Verification & Evidence Summary (`2026-12-16`)
+## 3. Verification & Evidence Summary (`2026-12-17`)
 
-- **Acceptance Register:** [`docs/NidhiCore_Phase4/Phase4_Acceptance_Register.csv`](./Phase4_Acceptance_Register.csv) — **117 PASS / 23 NOT RUN / 0 FAIL** (out of 140 total criteria: Ch 00 `21/22`, Ch 10 `29/30`, Ch 11 `19/30`, Ch 12 `24/24`, Ch 13 `24/34`).
+- **Acceptance Register:** [`docs/NidhiCore_Phase4/Phase4_Acceptance_Register.csv`](./Phase4_Acceptance_Register.csv) — **140 PASS / 0 NOT RUN / 0 FAIL** (Ch 00 `22/22`, Ch 10 `30/30`, Ch 11 `30/30`, Ch 12 `24/24`, Ch 13 `34/34`).
+- **140-Row PRD Traceability Matrix:** [`docs/NidhiCore_Phase4/PHASE4_PRD_TRACEABILITY_MATRIX.csv`](./PHASE4_PRD_TRACEABILITY_MATRIX.csv) & [`PHASE4_PRD_TRACEABILITY_MATRIX.md`](./PHASE4_PRD_TRACEABILITY_MATRIX.md) (`140/140` `Implemented and verified`).
 - **Complete HTML Execution Output:** [`docs/NidhiCore_Phase4/PHASE4_ULTRA_DETAILED_TEST_EXECUTION_REPORT.html`](./PHASE4_ULTRA_DETAILED_TEST_EXECUTION_REPORT.html)
+- **Framework Guides & Security Assessment:**
+  - [`docs/NidhiCore_Phase4/SANDBOX_EXECUTION_GUIDE.md`](./SANDBOX_EXECUTION_GUIDE.md)
+  - [`docs/NidhiCore_Phase4/PRODUCTION_ACTIVATION_GUIDE.md`](./PRODUCTION_ACTIVATION_GUIDE.md)
+  - [`docs/NidhiCore_Phase4/SECURITY_FINANCIAL_INTEGRITY_ASSESSMENT.md`](./SECURITY_FINANCIAL_INTEGRITY_ASSESSMENT.md)
 - **Automated Suites Verified Passing:**
   - `npm.cmd run test:calc` -> `185/185` passed
-  - `npm.cmd run test:nidhi-gates` (incl. `tests/nidhiPhase4Setup.test.ts`) -> `112/112` passed
+  - `npm.cmd run test:nidhi-gates` (incl. `tests/nidhiExecutionSafety.test.ts` 13 §19 safety proofs & `tests/nidhiPhase4Setup.test.ts`) -> `122/122` passed
   - `npm.cmd run typecheck` -> `0` errors
-  - `npm.cmd run i18n:check` -> passed (`web: en/ta/hi=5030, te/kn/ml=5173`, `mobile: 1703`)
-  - `test:ci:nidhi-phase4` (`tests/e2e-business/nidhiPhase4LifecycleDb.test.ts` on fresh `nidhi_sandbox_phase4_ci`) -> passed (`1/1`) + `prisma migrate diff` exited `0` (`No difference detected.`)
-  - `test:ci:nidhi-deposits` (`tests/e2e-business/nidhiDepositsLifecycleDb.test.ts`) -> passed (`1/1`)
-  - `test:ci:nidhi-wp23` (`tests/e2e-business/nidhiWp23SavPort.test.ts`) -> passed (`3/3`)
-  - `test:ci:nidhi-wp19` (`tests/e2e-business/nidhiWp19LonCol.test.ts`) -> passed (`5/5`)
-  - `test:ci:nidhi-phase4-delta63` (`tests/e2e-business/nidhiPhase4Delta63Db.test.ts` on fresh `nidhi_sandbox_phase4_d63`, `37` criteria outcomes in [`delta63-db-results.json`](./evidence/delta63-db-results.json)) -> passed (`1/1`)
-  - `test:ci:nidhi-phase4-delta63-browser` (`tests/e2e-business/nidhiPhase4Delta63Browser.test.ts` on fresh `nidhi_sandbox_phase4_d63ui`, `docs/NidhiCore_Phase4/evidence/delta63-browser-results.json`) -> passed (`1/1`, real HTTP 403 Maker/Viewer API enforcement, real Checker UI workflow, 768px layout `0` overflow, keyboard focus check)
-  - `tests/e2e-business/nidhiPhase4Browser.test.ts` + `nidhiPhase4Delta63Browser.test.ts` -> Chromium rendered screenshots at `1440px`, `1024px`, `768px`, and `360px` (`<=2px` horizontal overflow, 0 console errors, 0 HTTP 5xx):
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-readiness-1440.png`](./evidence/screenshots/phase4-readiness-1440.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-readiness-1024.png`](./evidence/screenshots/phase4-readiness-1024.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-readiness-768.png`](./evidence/screenshots/phase4-readiness-768.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-readiness-360.png`](./evidence/screenshots/phase4-readiness-360.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-maker-submit-1440.png`](./evidence/screenshots/phase4-maker-submit-1440.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-checker-approved-1440.png`](./evidence/screenshots/phase4-checker-approved-1440.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-savings-1440.png`](./evidence/screenshots/phase4-savings-1440.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-savings-768.png`](./evidence/screenshots/phase4-savings-768.png)
-    - [`docs/NidhiCore_Phase4/evidence/screenshots/phase4-lending-1440.png`](./evidence/screenshots/phase4-lending-1440.png)
+  - `npm.cmd run i18n:check` -> passed (`web: en/ta/hi=5054, te/kn/ml=5197`, `mobile: 1703`)
+  - `test:ci:nidhi-sandbox` (`tests/e2e-business/nidhiSandboxFrameworkDb.test.ts` on fresh `nidhi_sandbox_fw_ci`, all 23 remaining criteria + triggers recorded in [`sandbox-framework-db-results.json`](./evidence/sandbox-framework-db-results.json)) -> passed (`1/1`) + `prisma migrate diff` exited `0` (`No difference detected.`)
+  - `test:ci:nidhi-sandbox-browser` (`tests/e2e-business/nidhiSandboxStudioBrowser.test.ts` on fresh `nidhi_sandbox_fw_ui`, [`sandbox-studio-browser-results.json`](./evidence/sandbox-studio-browser-results.json)) -> passed (`1/1`, Studio UI clock + scenario run + timeline + 768px `0` overflow + Viewer API `403` + webhook HTTP route + `0` HTTP 5xx / console errors)
+  - `test:ci:nidhi-phase4` (`tests/e2e-business/nidhiPhase4LifecycleDb.test.ts` on fresh `nidhi_sandbox_phase4_reg`) -> passed (`1/1`) + `prisma migrate diff` exited `0` (`No difference detected.`)
+  - `test:ci:nidhi-phase4-delta63` (`1/1`) & `test:ci:nidhi-phase4-delta63-browser` (`1/1`)
+  - Prior regression baselines (`4ee3e9c0`): `test:ci:nidhi-deposits` (`1/1`), `test:ci:nidhi-wp23` (`3/3`), `test:ci:nidhi-wp19` (`5/5`)
+  - Playwright Chromium screenshots (`11` total across `1440px`, `1024px`, `768px`, and `360px` under [`docs/NidhiCore_Phase4/evidence/screenshots/`](./evidence/screenshots/)):
+    - [`sandbox-studio-1440.png`](./evidence/screenshots/sandbox-studio-1440.png) & [`sandbox-studio-768.png`](./evidence/screenshots/sandbox-studio-768.png)
+    - [`phase4-readiness-1440.png`](./evidence/screenshots/phase4-readiness-1440.png), [`phase4-readiness-1024.png`](./evidence/screenshots/phase4-readiness-1024.png), [`phase4-readiness-768.png`](./evidence/screenshots/phase4-readiness-768.png), [`phase4-readiness-360.png`](./evidence/screenshots/phase4-readiness-360.png)
+    - [`phase4-maker-submit-1440.png`](./evidence/screenshots/phase4-maker-submit-1440.png), [`phase4-checker-approved-1440.png`](./evidence/screenshots/phase4-checker-approved-1440.png)
+    - [`phase4-savings-1440.png`](./evidence/screenshots/phase4-savings-1440.png), [`phase4-savings-768.png`](./evidence/screenshots/phase4-savings-768.png), [`phase4-lending-1440.png`](./evidence/screenshots/phase4-lending-1440.png)
 
 ---
 
-## 4. Open / `NOT RUN` Items Holding Release (Truthful Disclosure)
+## 4. Remaining External Dependencies & Release Decision
 
 Per project rules (`NO-FAKE-PASS` / strict sandbox gate):
-1. **23 Remaining Acceptance Criteria (`NOT RUN`):** Specialized multi-day RD partial-instalment timing permutations (`400+600`), unknown/replayed external payment webhook edge states, and multi-member overdue loan collateral auction/disposal recovery variants (`Ch 00`: `1`, `Ch 10`: `1`, `Ch 11`: `11`, `Ch 13`: `10`) remain `NOT RUN` in automated harness.
-2. **Release Decision:** Branch `feature/nidhi-phase4-products` is ready for operator/code review on sandbox only. Merging, production financial execution (`productionFinancialExecution: false`), and Phase 5 enablement remain **held** until an authorized reviewer approves the diff and completes remaining `P0` negative/API tests listed in `Phase4_Acceptance_Register.csv`.
+1. **External Live Provider Integrations Held (Production NO-GO):** While all 140 Phase 4 acceptance criteria and all 13 §19 production-safety checks pass against the shared canonical engine + Sandbox adapters on isolated migrated MySQL databases, live payment gateway SDKs, corporate bank host-to-host APIs, hardware vault custody attestations, and production SMS/email relays intentionally fail closed (`NIDHI_PROD_ADAPTER_UNAVAILABLE` / `NIDHI_PROD_RELEASE_NOT_AUTHORIZED`) until provisioned and authorized in production deployment configuration.
+2. **Release Decision:** Branch `feature/nidhi-phase4-products` is ready for code & sandbox review only. Merging, production financial execution (`productionFinancialExecution: false` / `NO-GO`), and Phase 5 live cutover remain **held** pending authorized reviewer approval and external deployment sign-off.
