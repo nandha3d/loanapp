@@ -6,6 +6,8 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import {
+  ActionButton,
+  DashboardIllustration,
   Drawer,
   InlineNotice,
   MetricStrip,
@@ -206,28 +208,37 @@ export default function CustomerCollectionsClient({
 
   const selectedMember = data.approvedMembers.find((m) => m.customerId === selectedCustomerId);
   const metrics: MetricItem[] = [
-    { id: 'total-receipts', label: copy.customerReceiptsTitle, value: numbers.format(data.summary.totalReceipts), icon: 'receipt_long' },
-    { id: 'posted-receipts', label: copy.policyApproved, value: numbers.format(data.summary.postedReceipts), icon: 'check_circle' },
-    { id: 'reversed-receipts', label: copy.customerReversedReceiptsLabel, value: numbers.format(data.summary.reversedReceipts), icon: 'undo' },
-    { id: 'active-targets', label: copy.customerActiveTargetsLabel, value: numbers.format(data.summary.activeTargets), icon: 'assignment' },
+    { id: 'total-receipts', label: copy.customerReceiptsTitle, value: numbers.format(data.summary.totalReceipts), icon: 'receipt_long', tone: 'primary' },
+    { id: 'posted-receipts', label: copy.policyApproved, value: numbers.format(data.summary.postedReceipts), icon: 'check_circle', tone: 'success' },
+    { id: 'reversed-receipts', label: copy.customerReversedReceiptsLabel, value: numbers.format(data.summary.reversedReceipts), icon: 'undo', tone: 'warning' },
+    { id: 'active-targets', label: copy.customerActiveTargetsLabel, value: numbers.format(data.summary.activeTargets), icon: 'assignment', tone: 'info' },
   ];
 
   return (
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.collectionsWorkbench}
         subtitle={copy.customerCollectionQuoteNote}
+        illustration={<DashboardIllustration variant="ledger-pulse" size="sm" />}
         actions={reviewerRole ? (
-          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setCollectDrawerOpen(true)}>
+          <ActionButton
+            variant="primary-pill"
+            size="md"
+            icon="receipt_long"
+            disabled={!ready}
+            onClick={() => setCollectDrawerOpen(true)}
+          >
             {copy.customerCollectionQuoteTitle}
-          </button>
+          </ActionButton>
         ) : undefined}
       />
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.collectionsWorkbench} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.collectionsWorkbench} />
 
       <SectionTabs
         ariaLabel={copy.collectionsWorkbench}

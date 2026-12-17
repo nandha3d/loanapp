@@ -6,6 +6,8 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import {
+  ActionButton,
+  DashboardIllustration,
   DataTable,
   DetailLayout,
   Drawer,
@@ -327,9 +329,9 @@ export default function CustomerMembersClient({
   const pendingCount = members.filter((m) => m.membershipStatus === 'verification_pending').length;
 
   const metrics: MetricItem[] = [
-    { id: 'total-members', label: copy.members, value: numbers.format(members.length), icon: 'groups' },
-    { id: 'approved-members', label: copy.policyApproved, value: numbers.format(approvedCount), icon: 'verified' },
-    { id: 'pending-members', label: copy.policyPending, value: numbers.format(pendingCount), icon: 'pending_actions' },
+    { id: 'total-members', label: copy.members, value: numbers.format(members.length), icon: 'groups', tone: 'primary' },
+    { id: 'approved-members', label: copy.policyApproved, value: numbers.format(approvedCount), icon: 'verified', tone: 'success' },
+    { id: 'pending-members', label: copy.policyPending, value: numbers.format(pendingCount), icon: 'pending_actions', tone: 'warning' },
     ...(shareTerms ? [{
       id: 'nominal-value',
       label: copy.customerShareNominalValue,
@@ -428,21 +430,26 @@ export default function CustomerMembersClient({
     <div className="workspace-stack">
       {!focusedWorkflow && <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.members}
         subtitle={copy.customerNavMembers}
+        illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
         actions={reviewerRole === 'maker' ? (
-          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setNewMemberOpen(true)}>
+          <ActionButton variant="primary-pill" size="md" icon="person_add" disabled={!ready} onClick={() => setNewMemberOpen(true)}>
             {copy.customerNewMemberTitle}
-          </button>
+          </ActionButton>
         ) : undefined}
       />}
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      {!focusedWorkflow && <MetricStrip items={metrics} ariaLabel={copy.members} />}
+      {!focusedWorkflow && <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.members} />}
 
       {!focusedWorkflow && <SectionTabs
         ariaLabel={copy.members}
+        variant="pill-bar"
+        size="md"
         activeTab={activeTab}
         onChange={setActiveTab}
         tabs={[

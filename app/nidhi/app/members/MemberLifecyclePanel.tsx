@@ -1,3 +1,11 @@
+import {
+  ChecklistTimeline,
+  DashboardIllustration,
+  PanelCard,
+  StatusBadge,
+  type ChecklistStepItem,
+  type UiTone,
+} from '@/components/nidhi/ui';
 import type { MemberLifecycleSnapshot } from '@/lib/nidhi/membership/onboardingPolicy';
 import type { Labels } from './onboardingUi';
 
@@ -57,6 +65,14 @@ function stepTitle(copy: Labels, key: MemberLifecycleSnapshot['steps'][number]['
   return map[key];
 }
 
+function stepTone(status: string): UiTone {
+  if (status === 'DONE') return 'success';
+  if (status === 'CURRENT') return 'info';
+  if (status === 'RETURNED') return 'warning';
+  if (status === 'BLOCKED') return 'danger';
+  return 'neutral';
+}
+
 export default function MemberLifecyclePanel({
   lifecycle,
   copy,
@@ -67,78 +83,85 @@ export default function MemberLifecyclePanel({
   memberReference?: string | null;
 }) {
   const m = copy.memberOnboarding;
+
+  const steps: ChecklistStepItem[] = lifecycle.steps.map((step) => ({
+    key: step.key,
+    title: stepTitle(copy, step.key),
+    subtitle: step.status === 'SKIPPED'
+      ? m.stepSkippedZeroShares
+      : `${roleLabel(copy, step.responsibleRole)}`,
+    status: step.status,
+    statusLabel: step.status === 'SKIPPED'
+      ? m.stepSkippedZeroShares
+      : step.status === 'DONE'
+        ? m.complete
+        : step.status === 'RETURNED'
+          ? copy.wp28StageReturned
+          : step.status === 'BLOCKED'
+            ? copy.wp28StageRejected
+            : step.status === 'CURRENT'
+              ? m.actionNeeded
+              : m.incomplete,
+    statusTone: stepTone(step.status),
+  }));
+
   return (
-    <section className="card workspace-panel member-lifecycle" aria-labelledby="member-lifecycle-heading">
-      <div className="member-row-heading">
-        <h2 id="member-lifecycle-heading">{m.lifecycleTitle}</h2>
+    <PanelCard
+      id="member-lifecycle-heading"
+      variant="elevated"
+      size="md"
+      icon="verified_user"
+      iconTone="primary"
+      title={m.lifecycleTitle}
+      className="member-lifecycle"
+      headerAction={
         <div className="workspace-row-actions">
-          <span className="badge badge-pending">
-            {m.responsibleRoleLabel}: {roleLabel(copy, lifecycle.responsibleRole)}
-          </span>
+          <StatusBadge
+            status={lifecycle.responsibleRole === 'COMPLETED' ? 'APPROVED' : 'PENDING'}
+            label={`${m.responsibleRoleLabel}: ${roleLabel(copy, lifecycle.responsibleRole)}`}
+            size="sm"
+          />
           {memberReference && (
-            <span className="badge badge-approved">
-              {copy.memberNumber}: {memberReference}
-            </span>
+            <StatusBadge
+              status="ACTIVE"
+              tone="primary"
+              label={`${copy.memberNumber}: ${memberReference}`}
+              size="sm"
+            />
           )}
         </div>
-      </div>
-
-      <dl className="workspace-kv-list">
-        <div>
-          <dt>{m.responsibleRoleLabel}</dt>
-          <dd>{roleLabel(copy, lifecycle.responsibleRole)}</dd>
-        </div>
-        <div>
-          <dt>{m.pendingActionLabel}</dt>
-          <dd>{actionCopy(copy, lifecycle.pendingActionCode)}</dd>
-        </div>
-        <div>
-          <dt>{m.nextStageLabel}</dt>
-          <dd>{nextStageCopy(copy, lifecycle.nextStageCode)}</dd>
-        </div>
-      </dl>
-
-      <ol className="member-lifecycle-rail" aria-label={m.lifecycleTitle}>
-        {lifecycle.steps.map((step, index) => (
-          <li key={step.key} data-status={step.status} className="member-lifecycle-step">
-            <span className="member-lifecycle-marker" aria-hidden="true">
-              {step.status === 'DONE' ? '✓' : step.status === 'SKIPPED' ? '—' : step.status === 'CURRENT' ? '●' : index + 1}
-            </span>
-            <div className="member-lifecycle-copy">
-              <strong>{stepTitle(copy, step.key)}</strong>
-              <small>
-                {step.status === 'SKIPPED'
-                  ? m.stepSkippedZeroShares
-                  : step.status === 'DONE'
-                    ? m.complete
-                    : step.status === 'RETURNED'
-                      ? copy.wp28StageReturned
-                      : step.status === 'BLOCKED'
-                        ? copy.wp28StageRejected
-                        : `${step.status === 'CURRENT' ? m.actionNeeded : m.incomplete} · ${roleLabel(copy, step.responsibleRole)}`}
-              </small>
+      }
+    >
+      <div className="nidhi-lifecycle-layout">
+        <div className="nidhi-lifecycle-main">
+          <dl className="nidhi-lifecycle-summary">
+            <div className="nidhi-lifecycle-summary__item">
+              <dt>{m.responsibleRoleLabel}</dt>
+              <dd>{roleLabel(copy, lifecycle.responsibleRole)}</dd>
             </div>
-          </li>
-        ))}
-      </ol>
-      {lifecycle.shareBreakdown && (
-        <dl className="workspace-kv-list">
-          <div>
-            <dt>{m.admissionShares}</dt>
-            <dd>{lifecycle.shareBreakdown.admissionSharesRequired} {m.sharesCountSuffix}</dd>
-          </div>
-          <div>
-            <dt>{m.additionalPurchasedSharesLabel}</dt>
-            <dd>
-              {lifecycle.shareBreakdown.additionalAllottedShares} {m.sharesCountSuffix} ({lifecycle.shareBreakdown.additionalShareAppsCount})
-            </dd>
-          </div>
-          <div>
-            <dt>{m.existingHoldings}</dt>
-            <dd>{lifecycle.shareBreakdown.totalQualifyingShares} {m.sharesCountSuffix}</dd>
-          </div>
-        </dl>
-      )}
-    </section>
+            <div className="nidhi-lifecycle-summary__item">
+              <dt>{m.pendingActionLabel}</dt>
+              <dd>{actionCopy(copy, lifecycle.pendingActionCode)}</dd>
+            </div>
+            <div className="nidhi-lifecycle-summary__item">
+              <dt>{m.nextStageLabel}</dt>
+              <dd>{nextStageCopy(copy, lifecycle.nextStageCode)}</dd>
+            </div>
+          </dl>
+
+          <ChecklistTimeline
+            variant="lifecycle-track"
+            size="md"
+            steps={steps}
+            ariaLabel={m.lifecycleTitle}
+            listClassName="member-lifecycle-rail"
+          />
+        </div>
+
+        <aside className="nidhi-lifecycle-aside" aria-hidden="true">
+          <DashboardIllustration variant="kyc-checklist" size="lg" />
+        </aside>
+      </div>
+    </PanelCard>
   );
 }

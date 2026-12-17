@@ -195,6 +195,8 @@ export default function CustomerDepositsClient({
     <div className="workspace-stack">
       <PageHeader
         as="h1"
+        variant="banner"
+        size="md"
         title={copy.customerNavDeposits}
         subtitle={`${companyName ?? ''} · ${activeBranchName ?? activeBranchId} · ${businessDate}`}
         actions={

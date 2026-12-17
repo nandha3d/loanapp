@@ -252,11 +252,11 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
             if (await requiresHostedNidhiStaffMfaInTx(prisma, user)) return null;
           }
           if (user.totpSecret) {
-            const totpCode = credentials.totpCode as string;
+            const totpCode = String(credentials.totpCode ?? '').trim();
             if (!totpCode) {
               throw new Error('2FA_REQUIRED');
             }
-            const { valid: isTotpValid } = verifySync({ token: totpCode, secret: user.totpSecret });
+            const { valid: isTotpValid } = verifySync({ token: totpCode, secret: user.totpSecret, epochTolerance: 30 });
             if (!isTotpValid) {
               throw new Error('INVALID_TOTP');
             }

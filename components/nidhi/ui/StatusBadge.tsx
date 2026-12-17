@@ -1,4 +1,7 @@
-export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'primary' | 'neutral';
+import type { UiSize, UiTone } from './uiTypes';
+
+export type StatusTone = UiTone;
+export type StatusBadgeVariant = 'soft' | 'dot' | 'solid' | 'outline';
 
 const STATUS_TONE_MAP: Record<string, { tone: StatusTone; icon: string }> = {
   ACTIVE: { tone: 'success', icon: 'check_circle' },
@@ -45,18 +48,26 @@ export function StatusBadge({
   label,
   tone,
   icon,
+  variant = 'soft',
+  size = 'md',
 }: {
   status: string;
   label?: string;
   tone?: StatusTone;
   icon?: string;
+  variant?: StatusBadgeVariant;
+  size?: UiSize;
 }) {
   const resolved = resolveStatusTone(status);
   const finalTone = tone ?? resolved.tone;
   const finalIcon = icon ?? resolved.icon;
   return (
-    <span className={`nidhi-status nidhi-status--${finalTone}`}>
-      <span className="material-icons-outlined" aria-hidden="true">{finalIcon}</span>
+    <span className={`nidhi-status nidhi-status--${finalTone} nidhi-status--${variant} nidhi-status--${size}`}>
+      {variant === 'dot' ? (
+        <span className="nidhi-status__dot" aria-hidden="true" />
+      ) : (
+        <span className="material-icons-outlined" aria-hidden="true">{finalIcon}</span>
+      )}
       <span>{label ?? status}</span>
     </span>
   );

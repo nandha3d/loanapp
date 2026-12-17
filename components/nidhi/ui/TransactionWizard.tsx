@@ -17,7 +17,7 @@ export function TransactionSummary({
 }) {
   return (
     <section className="workspace-panel" aria-label={title ?? 'Summary'}>
-      {title && <h3 style={{ marginBottom: 'var(--space-sm)' }}>{title}</h3>}
+      {title && <h3 className="nidhi-heading-gap">{title}</h3>}
       <dl className="nidhi-kv-grid">
         {items.map((item) => (
           <div key={item.label} className="nidhi-kv-item">
@@ -74,7 +74,7 @@ export function TransactionWizard({
         })}
       </ol>
       <div>{children}</div>
-      <div className="workspace-row-actions" style={{ justifyContent: 'space-between' }}>
+      <div className="workspace-row-actions nidhi-row-between">
         <button
           type="button"
           className="btn btn-secondary"

@@ -171,6 +171,8 @@ export default function CustomerProfileClient({
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.customerNavProfile}
         subtitle={`${profile.user.name} (@${profile.user.username})`}
         actions={
@@ -182,7 +184,7 @@ export default function CustomerProfileClient({
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.customerNavProfile} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.customerNavProfile} />
 
       <SectionTabs
         ariaLabel={copy.customerNavProfile}

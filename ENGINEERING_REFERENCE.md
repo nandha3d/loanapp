@@ -929,6 +929,28 @@ ships, never by reshaping it.
   headers and legends reflow at 320px and at the supported 1.6 text scale.
   An explicit theme choice made while preferences load takes precedence over
   the saved value; hydration must not undo the user's toggle.
+- **UI-3 — Zero hardcoded UI values.** Never hardcode colors (`#...`, `rgb(...)`),
+  spacing/sizing pixel literals in TSX, user-visible strings (`STABLE-5`), route
+  strings (`X-9`), or computed figures (`STABLE-8`) inside UI pages or components.
+  Every colour, surface, spacing, radius, and shadow MUST come from global CSS
+  custom properties (`--primary`, `--primary-dark`, `--primary-light`, `--primary-tint`,
+  `--primary-border`, `--primary-glow`, `--surface`, `--bg`, `--text`, `--text-secondary`,
+  `--border`, `--success`, `--warning`, `--danger`, `--info`, `--space-*`, `--radius-*`).
+- **UI-4 — Zero inline styling (`style={{ ... }}`).** Never use inline `style={{ ... }}`
+  in UI components or pages. The sole permitted exception is binding dynamic CSS custom
+  properties at the single theme-root provider (`CustomerWorkspaceFrame` / `ModuleThemeSync`).
+  All layout, typography, sizing, alignment, and decorative styling belong in global CSS
+  classes (`app/globals.css`, `app/nidhi/app/customer.css`).
+- **UI-5 — Multi-variant, size-adjustable global UI templates.** Never build one-off
+  page markup or single-variant wrappers. Shared primitives under `components/nidhi/ui/`
+  (`PageHeader`, `MetricStrip`, `PanelCard`, `QueueList`, `TimelineList`, `StatusBadge`,
+  `ActionLink`/`ActionButton`, `DashboardIllustration`) MUST expose multiple visual
+  templates (`variant`), adjustable size presets (`size`: `'sm' | 'md' | 'lg'`), and
+  semantic tones (`tone`: `'primary' | 'info' | 'success' | 'warning' | 'danger' | 'neutral'`)
+  so any screen picks the appropriate template and size without inventing ad-hoc styles.
+- **UI-6 — Global design parity across similar pages.** Sibling workspace pages
+  (dashboard, operational workbenches, registers, and detail views) MUST compose these
+  global templates rather than hand-rolling divergent headers, metric cards, or panels.
 
 ### Adding an API endpoint
 1. `/api/v1/<resource>/route.ts` (or a permanent `/api/*` namespace — §8).

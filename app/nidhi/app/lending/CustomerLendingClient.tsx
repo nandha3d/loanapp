@@ -6,6 +6,8 @@ import CustomerCollateralCustodyPanel from '@/components/nidhi/CustomerCollatera
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { CollateralCustodyRecord } from '@/lib/nidhi/collateralCustody';
 import {
+  ActionButton,
+  DashboardIllustration,
   Drawer,
   InlineNotice,
   MetricStrip,
@@ -305,28 +307,31 @@ export default function CustomerLendingClient({
 
   const pendingLoans = data.loans.filter((l) => l.status === 'sanctioned' && !l.funded);
   const metrics: MetricItem[] = [
-    { id: 'total-loans', label: copy.securedLoansWorkbench, value: numbers.format(data.summary.totalLoans), icon: 'account_balance_wallet' },
-    { id: 'pending-funding', label: copy.customerPendingFunding, value: numbers.format(data.summary.pendingFunding), icon: 'hourglass_top' },
-    { id: 'active-loans', label: copy.customerActiveLoans, value: numbers.format(data.summary.activeLoans), icon: 'trending_up' },
-    { id: 'approved-terms', label: copy.lendingTermsTitle, value: numbers.format(data.summary.approvedTerms), icon: 'verified_user' },
+    { id: 'total-loans', label: copy.securedLoansWorkbench, value: numbers.format(data.summary.totalLoans), icon: 'account_balance_wallet', tone: 'primary' },
+    { id: 'pending-funding', label: copy.customerPendingFunding, value: numbers.format(data.summary.pendingFunding), icon: 'hourglass_top', tone: 'warning' },
+    { id: 'active-loans', label: copy.customerActiveLoans, value: numbers.format(data.summary.activeLoans), icon: 'trending_up', tone: 'success' },
+    { id: 'approved-terms', label: copy.lendingTermsTitle, value: numbers.format(data.summary.approvedTerms), icon: 'verified_user', tone: 'info' },
   ];
 
   return (
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.securedLoansWorkbench}
         subtitle={copy.customerLoanQuoteNote}
+        illustration={<DashboardIllustration variant="growth-coins" size="sm" />}
         actions={reviewerRole ? (
-          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setQuoteDrawerOpen(true)}>
+          <ActionButton variant="primary-pill" size="md" icon="calculate" disabled={!ready} onClick={() => setQuoteDrawerOpen(true)}>
             {copy.customerLoanQuoteTitle}
-          </button>
+          </ActionButton>
         ) : undefined}
       />
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.securedLoansWorkbench} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.securedLoansWorkbench} />
 
       <SectionTabs
         ariaLabel={copy.securedLoansWorkbench}

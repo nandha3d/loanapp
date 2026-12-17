@@ -26,16 +26,21 @@ reference for this project. It is binding, not advisory.
 - If a change makes a rule false, update `ENGINEERING_REFERENCE.md` in the same commit (rule DOC-1).
 - Where any other document (`docs/**`, `.planning/**`, older specs) disagrees with it, it wins.
 
-# Strict UI/UX Design Rule (No Default AI Styling & Theme Fidelity)
+# Strict UI/UX Design Rule (No Default AI Styling, Template-First & Zero Inline Styles)
 
 - **BANNED "AI default" UI patterns — NEVER use any of these**:
   - **NEVER use thick left-side accent borders / left-side shade bars on rounded cards or callout boxes** (e.g., `border-left: 3px/4px/5px solid ...`, crescent left-edge stripes on cards/banners/alerts).
   - **NEVER clip popovers, dropdowns, or `(i)` help tooltips inside scrollable/overflow containers** (`overflow: hidden` / `overflow-x: auto`). Always render floating tooltips and popovers using `createPortal(..., document.body)` with `position: fixed` anchored via `getBoundingClientRect()` and viewport edge clamping.
   - **NEVER ship generic stacked white boxes**, monotonous grey borders, unstyled vertical `form-control` walls, raw developer JSON textareas for end-users, or cookie-cutter boilerplate cards.
-- **MANDATORY Project Theme & Template Usage (NO Hardcoding)**:
-  - **NEVER hardcode UI surface/text/accent colors** (`#0f172a`, `#f8fafc`, `#cbd5e1`, `#16a34a` gradients, etc.) where project CSS theme variables belong. **ALWAYS** style components using the active tenant/module CSS custom properties from `app/globals.css` and module stylesheets (`var(--primary)`, `var(--primary-dark)`, `var(--primary-light)`, `var(--primary-tint)`, `var(--primary-border)`, `var(--primary-glow)`, `var(--surface)`, `var(--bg)`, `var(--text)`, `var(--text-secondary)`, `var(--border)`, `var(--success)`, `var(--warning)`, `var(--danger)`), and reuse the module's existing hero banner (`*-hero`), card shell (`*-card`), and button classes.
-  - **NEVER hardcode non-localized user-facing strings when module `dict` translations apply** — every new label/action must integrate with `i18n/{en,ta,hi,te,kn,ml}.ts` (`STABLE-5`).
-- **Visual hierarchy & polish are mandatory**: use intentional depth (layered shadows, subtle ambient glows, uniform crisp borders, tinted header strips, spacious accessible fonts, minimal clicks, and plain-language `(i)` guidance for non-technical users).
+- **MANDATORY Zero-Hardcoding & Zero-Inline-Styling Rules (`UI-3`, `UI-4`)**:
+  - **NEVER hardcode values anywhere**: Never hardcode hex/rgb/rgba colors, pixel/rem layout literals in TSX, non-localized user-facing strings (`STABLE-5`, all 6 locales `en,ta,hi,te,kn,ml`), route literals (`X-9`), or client-side calculations (`STABLE-8`).
+  - **NEVER use inline styling (`style={{ ... }}`)** in UI pages or components. The sole permitted exception is binding dynamic CSS custom properties (`--primary`, `--primary-dark`, `--primary-light`, `--primary-tint`, `--primary-border`, `--primary-glow`, `--accent`) at the single theme-root wrapper (`CustomerWorkspaceFrame` / `ModuleThemeSync`). Every layout, spacing, font-size, alignment, border, shadow, wave, and tone rule MUST live in global semantic CSS classes (`app/globals.css`, `app/nidhi/app/customer.css`) consuming CSS variables.
+  - **ALWAYS** style components using the active tenant/module CSS custom properties (`var(--primary)`, `var(--primary-dark)`, `var(--primary-light)`, `var(--primary-tint)`, `var(--primary-border)`, `var(--primary-glow)`, `var(--surface)`, `var(--bg)`, `var(--text)`, `var(--text-secondary)`, `var(--border)`, `var(--success)`, `var(--success-bg)`, `var(--warning)`, `var(--warning-bg)`, `var(--danger)`, `var(--danger-bg)`, `var(--info)`, `var(--info-bg)`).
+- **MANDATORY Multi-Variant Global Template System (`UI-5`, `UI-6`)**:
+  - **NEVER write bespoke one-off markup in pages**: Whenever a UI element (hero/header, KPI card, panel card, queue list, timeline, status badge, action pill, illustration, table) is needed, create or call a named global template from `components/nidhi/ui/`.
+  - **NEVER create only a single template per primitive**: Every UI primitive MUST provide **multiple template variants (`variant`)**, **adjustable size presets (`size`: `'sm' | 'md' | 'lg'`)**, and **semantic tones (`tone`: `'primary' | 'info' | 'success' | 'warning' | 'danger' | 'neutral'`)** so each page picks the most suitable template & size (`PageHeader`, `MetricStrip`, `PanelCard`, `QueueList`, `TimelineList`, `StatusBadge`, `ActionLink`/`ActionButton`, `DashboardIllustration`).
+  - **Similar pages MUST share the same global design system**: Dashboard, module workbenches, and detail/report pages compose the shared templates so spacing, depth, typography, and theme adaptation stay uniform across the entire application.
+- **Visual hierarchy & polish are mandatory**: use intentional depth (layered shadows, subtle ambient glows, soft wave accents, uniform crisp borders, tinted header surfaces, spacious accessible fonts, minimal clicks, and plain-language `(i)` guidance for non-technical users).
 
 # Persistent Project Session Memory (`SESSION_MEMORY.md`)
 

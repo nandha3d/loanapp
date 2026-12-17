@@ -64,7 +64,16 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
       if (tab === 'review' && access !== 'checker') notFound();
       const data = await listOnboarding(actor, access, { tab, search: params.q, cursor: params.cursor, stage: params.stage });
       return <CustomerWorkspaceFrame {...shell}>
-        <OnboardingDirectory {...shared} data={data} tab={tab} search={params.q ?? ''} stage={params.stage ?? ''} introducerFor={params.introducerFor} />
+        <OnboardingDirectory
+          {...shared}
+          branchName={workspace.activeBranch.name}
+          companyName={workspace.companyName}
+          data={data}
+          tab={tab}
+          search={params.q ?? ''}
+          stage={params.stage ?? ''}
+          introducerFor={params.introducerFor}
+        />
       </CustomerWorkspaceFrame>;
     }
     if (!params.memberId || !access) notFound();

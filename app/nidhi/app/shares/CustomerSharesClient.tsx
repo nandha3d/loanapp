@@ -565,6 +565,8 @@ export default function CustomerSharesClient({
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.shares}
         subtitle={data.shareTerms ? `${copy.customerShareNominalValue}: ${data.shareTerms.nominalValue}` : undefined}
         actions={reviewerRole === 'maker' ? (
@@ -576,7 +578,7 @@ export default function CustomerSharesClient({
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.shares} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.shares} />
 
       <SectionTabs
         ariaLabel={copy.shares}

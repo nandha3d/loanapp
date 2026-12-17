@@ -672,6 +672,8 @@ export default function CustomerComplianceClient({
     <div className="workspace-stack">
       <PageHeader
         as="h1"
+        variant="banner"
+        size="md"
         title={copy.customerNavCompliance}
         subtitle={`${companyName} · ${activeBranchName} · ${copy.forecastAsOf}: ${businessDate}`}
         scope={data.snapshot ? (
@@ -681,7 +683,7 @@ export default function CustomerComplianceClient({
           />
         ) : undefined}
         actions={(
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="nidhi-row-gap-sm">
             {returnTo && returnTo.startsWith('/nidhi/app/') && (
               <Link className="btn btn-secondary btn-sm" href={returnTo}>{copy.backToSetupBtn}</Link>
             )}

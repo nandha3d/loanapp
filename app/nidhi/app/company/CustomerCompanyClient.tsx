@@ -185,6 +185,8 @@ export default function CustomerCompanyClient({
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.customerNavCompany}
         subtitle={profile.legalName}
         actions={<>
@@ -221,7 +223,7 @@ export default function CustomerCompanyClient({
       <InlineNotice tone="warning" message={copy.prodDisabledBanner} />
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.customerNavCompany} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.customerNavCompany} />
 
       <SectionTabs
         ariaLabel={copy.customerNavCompany}

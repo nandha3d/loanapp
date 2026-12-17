@@ -8,6 +8,8 @@ import CustomerBankGovernancePanel from '@/components/nidhi/CustomerBankGovernan
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { BankReconCloseRecord, RegisteredBankAccount } from '@/lib/nidhi/banking/bankGovernance';
 import {
+  ActionLink,
+  DashboardIllustration,
   InlineNotice,
   MetricStrip,
   PageHeader,
@@ -310,31 +312,37 @@ export default function CustomerAccountingClient({
   })}`;
 
   const metrics: MetricItem[] = [
-    { id: 'coa', label: copy.customerCoaTitle, value: numbers.format(data.summary.coaCount), icon: 'account_balance' },
-    { id: 'periods', label: copy.customerOpenPeriodsLabel, value: numbers.format(data.summary.openPeriods), icon: 'event_note' },
+    { id: 'coa', label: copy.customerCoaTitle, value: numbers.format(data.summary.coaCount), icon: 'account_balance', tone: 'primary' },
+    { id: 'periods', label: copy.customerOpenPeriodsLabel, value: numbers.format(data.summary.openPeriods), icon: 'event_note', tone: 'info' },
     {
       id: 'tb',
       label: copy.customerTrialBalanceTitle,
       value: data.summary.isBalanced ? copy.customerBalancedLabel : copy.customerUnbalancedLabel,
       icon: 'balance',
+      tone: data.summary.isBalanced ? 'success' : 'danger',
     },
-    { id: 'tally', label: copy.bankingAndTally, value: numbers.format(data.summary.tallyManifests), icon: 'description' },
+    { id: 'tally', label: copy.bankingAndTally, value: numbers.format(data.summary.tallyManifests), icon: 'description', tone: 'warning' },
   ];
 
   return (
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.customerNavAccounting}
         subtitle={`${copy.customerTrialBalanceTitle} · ${data.asOf ?? businessDate}`}
+        illustration={<DashboardIllustration variant="ledger-pulse" size="sm" />}
         actions={data.canExportTrialBalance ? (
-          <a className="btn btn-secondary" href={trialBalanceCsvUrl}>{copy.customerDownloadCsvBtn}</a>
+          <ActionLink href={trialBalanceCsvUrl} variant="outline-pill" size="sm" icon="download">
+            {copy.customerDownloadCsvBtn}
+          </ActionLink>
         ) : undefined}
       />
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.customerNavAccounting} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.customerNavAccounting} />
 
       <SectionTabs
         ariaLabel={copy.customerNavAccounting}

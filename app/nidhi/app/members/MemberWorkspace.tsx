@@ -1,4 +1,22 @@
-import Link from 'next/link';
+import {
+  ActionButton,
+  ActionLink,
+  DashboardIllustration,
+  EmptyState,
+  InlineNotice,
+  MetricStrip,
+  PageHeader,
+  PanelCard,
+  RecordList,
+  ServiceCardGrid,
+  StatusBadge,
+  TabLinkStrip,
+  type MetricItem,
+  type NavTabItem,
+  type RecordListItem,
+  type ServiceCardItem,
+  type UiTone,
+} from '@/components/nidhi/ui';
 import type { getMemberWorkspace, MemberServiceBlocker } from '@/lib/nidhi/membership/memberWorkspace';
 import type { OnboardingAccess } from '@/lib/nidhi/membership/onboarding';
 import {
@@ -13,6 +31,16 @@ import { membersHref, stageLabel, type Labels } from './onboardingUi';
 import { StartOnboardingButton } from './OnboardingActions';
 
 type Data = Awaited<ReturnType<typeof getMemberWorkspace>>;
+
+const SERVICE_META: Record<string, { icon: string; tone: UiTone }> = {
+  shares: { icon: 'shopping_cart', tone: 'info' },
+  fd: { icon: 'savings', tone: 'success' },
+  rd: { icon: 'sync', tone: 'warning' },
+  savings: { icon: 'account_balance_wallet', tone: 'primary' },
+  lending: { icon: 'payments', tone: 'success' },
+  statements: { icon: 'description', tone: 'info' },
+  collections: { icon: 'receipt_long', tone: 'primary' },
+};
 
 function serviceRequirementCopy(
   copy: Labels,
@@ -52,16 +80,39 @@ function serviceRequirementCopy(
   }
 }
 
-export default function MemberWorkspace({ copy, data, language, scope, branch, access, tab }: {
-  copy: Labels; data: Data; language: string; scope: string; branch: string; access: OnboardingAccess; tab?: string;
+export default function MemberWorkspace({
+  copy,
+  data,
+  language,
+  scope,
+  branch,
+  access,
+  tab,
+}: {
+  copy: Labels;
+  data: Data;
+  language: string;
+  scope: string;
+  branch: string;
+  access: OnboardingAccess;
+  tab?: string;
 }) {
   const m = copy.memberOnboarding;
   const selected = tab ?? 'overview';
   const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' });
-  const tabs: [string, string][] = [['overview', m.overview], ['personal', m.contact], ['documents', m.documents],
-    ['nominees', copy.customerNomineesTitle], ['shares', m.shares], ['deposits', m.deposits], ['loans', m.loans],
-    ['collections', copy.customerNavCollections], ['statements', m.statements], ['activity', m.timeline]];
-  const href = (tab: string) => membersHref(scope, { view: 'profile', memberId: data.id, memberTab: tab });
+  const tabDefs: [string, string, string][] = [
+    ['overview', m.overview, 'dashboard'],
+    ['personal', m.contact, 'person'],
+    ['documents', m.documents, 'badge'],
+    ['nominees', copy.customerNomineesTitle, 'family_restroom'],
+    ['shares', m.shares, 'pie_chart'],
+    ['deposits', m.deposits, 'savings'],
+    ['loans', m.loans, 'account_balance_wallet'],
+    ['collections', copy.customerNavCollections, 'receipt_long'],
+    ['statements', m.statements, 'description'],
+    ['activity', m.timeline, 'history'],
+  ];
+  const href = (nextTab: string) => membersHref(scope, { view: 'profile', memberId: data.id, memberTab: nextTab });
   const service = (path: string, extra?: Record<string, string>) => {
     const params = new URLSearchParams(scope);
     params.set('member', data.id);
@@ -74,6 +125,7 @@ export default function MemberWorkspace({ copy, data, language, scope, branch, a
   const canManage = data.membershipStatus === 'approved' && access === 'maker';
   const overview = selected === 'overview';
   const nomineesWorkspaceHref = membersHref(scope, { view: 'nominees', memberId: data.id });
+
   const serviceTitleMap: Record<string, string> = {
     shares: m.purchaseShares,
     fd: m.fd,
@@ -127,143 +179,421 @@ export default function MemberWorkspace({ copy, data, language, scope, branch, a
   };
   const eligibleCount = data.eligibility.services.filter((s) => s.eligible).length;
 
-  return <>
-    <nav className="member-breadcrumb" aria-label={copy.customerNavMembers}><Link href={membersHref(scope)}>{copy.customerNavMembers}</Link> / {m.profile}</nav>
-    <header className="workspace-dashboard-heading member-heading">
-      <div><h1>{data.name}</h1><p>{data.memberNumber} · {data.customerCode}</p></div>
-      <div className="workspace-row-actions">
-        <span className="badge badge-pending">{stageLabel(copy, data.membershipStatus)}</span>
-        <span className="badge badge-pending">{data.currentKyc ? m.kycComplete : copy.wp28CheckKycRequired}</span>
-      </div>
-    </header>
-    {data.legacyReview && <p className="workspace-alert workspace-alert--warn">{m.legacy}</p>}
-    <nav className="member-tabs" aria-label={m.profile}>{tabs.map(([key, label]) => <Link href={href(key)}
-      key={key} aria-current={selected === key ? 'page' : undefined}>{label}</Link>)}</nav>
-    {overview && <>
-      <div className="workspace-metrics member-metrics">
-        {[[m.shares, data.netShareCount], [m.deposits, amount(data.totals.depositPrincipal)], [m.loans, amount(data.totals.loanOutstanding)]].map(([label, value]) =>
-          <div className="card workspace-metric" key={label}><div><span>{label}</span><strong className="stat-value">{value}</strong><small>{data.asOf}</small></div></div>)}
-      </div>
-      <MemberLifecyclePanel lifecycle={data.lifecycle} copy={copy} memberReference={data.memberNumber} />
-      {data.nominationSummary.pendingCount > 0 && (
-        <div role="status" className="workspace-alert workspace-alert--warn member-row-heading">
-          <span>
-            <strong>{copy.wp28OpVerifyNominees}:</strong>{' '}
-            {data.nominationSummary.nominationRef ?? data.nominationSummary.pendingRevision} ({data.nominationSummary.pendingStatus})
-          </span>
-          <div className="workspace-row-actions">
-            <Link className="btn btn-primary" href={nomineesWorkspaceHref}>{copy.customerNomineesTitle}</Link>
-            {data.nominationSummary.onboardingCaseId && (
-              <Link className="btn btn-secondary" href={membersHref(scope, { view: 'case', caseId: data.nominationSummary.onboardingCaseId })}>
-                {m.open}
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
-      <section className="card workspace-panel member-status" aria-labelledby="member-services-eligibility-heading">
-        <div className="member-row-heading">
-          <h2 id="member-services-eligibility-heading">{m.services}</h2>
-          <span className={data.eligibility.overallEligible ? 'badge badge-approved' : 'badge badge-pending'}>
-            {eligibleCount} / {data.eligibility.services.length}
-          </span>
-        </div>
-        <div className="member-services">
-          {data.eligibility.services.map((item) => {
-            const targetHref = serviceActionMap[item.key];
-            const minReq = item.key === 'fd' ? data.eligibility.minimumFd : item.key === 'rd' ? data.eligibility.minimumRd : item.key === 'savings' ? data.eligibility.minimumSavings : null;
-            const minVal = item.key === 'fd' ? data.eligibility.minimumFdValue : item.key === 'rd' ? data.eligibility.minimumRdValue : item.key === 'savings' ? data.eligibility.minimumSavingsValue : null;
-            const blockerMsg = serviceRequirementCopy(copy, data, item.blockingRequirement, minReq, minVal, money);
-            const corrective = correctiveActionMap(item);
-            return (
-              <div key={item.key} className="member-service-card">
-                <div className="member-row-heading">
-                  <strong>{serviceTitleMap[item.key] ?? item.key}</strong>
-                  <span className={item.eligible ? 'badge badge-approved' : item.initiationAllowed ? 'badge badge-pending' : 'badge badge-rejected'}>
-                    {item.eligible ? m.eligibleStatus : item.initiationAllowed ? m.initiationPermittedBadge : copy.statusBlockedLabel}
-                  </span>
-                </div>
-                {blockerMsg && <small>{blockerMsg}</small>}
-                <dl className="workspace-kv-list">
-                  <div>
-                    <dt>{m.observedStatusLabel}</dt>
-                    <dd>{item.observedValue}</dd>
-                  </div>
-                  <div>
-                    <dt>{m.requiredStatusLabel}</dt>
-                    <dd>{item.requiredValue}</dd>
-                  </div>
-                  {item.responsibleRole !== 'NONE' && (
-                    <div>
-                      <dt>{m.responsibleRoleLabel}</dt>
-                      <dd>{item.responsibleRole === 'CHECKER' ? m.roleChecker : m.roleMaker}</dd>
-                    </div>
-                  )}
-                </dl>
-                <div className="workspace-row-actions">
-                  {item.eligible && targetHref && (canManage || item.key === 'statements') ? (
-                    <Link className="btn btn-primary" href={targetHref}>{serviceTitleMap[item.key] ?? item.key}</Link>
-                  ) : (
-                    <>
-                      <button className="btn btn-secondary" type="button" disabled>{serviceTitleMap[item.key] ?? item.key}</button>
-                      {corrective && (access === 'maker' || (access === 'checker' && (corrective.href === nomineesWorkspaceHref || item.blockingRequirement === 'PRODUCT_REQUIRED'))) && (
-                        <Link className="btn btn-secondary" href={corrective.href}>{corrective.label}</Link>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    </>}
-    {selected === 'personal' && <section className="card workspace-panel member-status">
-      <h2>{m.contact}</h2><dl className="workspace-kv-list">
-        {[[copy.customerDobLabel, data.dateOfBirth], [m.phone, data.maskedPhone], [m.email, data.maskedEmail],
-          [m.address, access ? data.address : null]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
-      </dl>
-      {canManage && <StartOnboardingButton scope={scope} branch={branch} copy={copy} memberId={data.id} kind="CHANGE">{m.change}</StartOnboardingButton>}
-    </section>}
-    {selected === 'documents' && <section className="card workspace-panel member-status">
-      <h2>{m.documents}</h2><p>{data.currentKyc ? m.manual : m.legacy}</p>
-      {canManage && <StartOnboardingButton scope={scope} branch={branch} copy={copy} memberId={data.id} kind="KYC_RENEWAL">{m.renew}</StartOnboardingButton>}
-      {access && <CaseLinks copy={copy} scope={scope} cases={data.cases} />}
-    </section>}
-    {selected === 'nominees' && <section className="card workspace-panel member-status">
-      <h2>{copy.customerNomineesTitle}</h2>
-      {data.nominees.length ? <ul className="member-records">{data.nominees.map((item) => <li key={item.id}>
-        <strong>{item.nomineeRef}</strong><span>{item.relationship} · {item.sharePct}%</span><small>{item.effectiveFrom}</small></li>)}</ul> : <p>{m.empty}</p>}
-      {access && <Link className="btn btn-secondary" href={membersHref(scope, { view: 'nominees', memberId: data.id })}>{copy.customerNomineesTitle}</Link>}
-    </section>}
-    {selected === 'shares' && <section className="card workspace-panel member-status"><h2>{m.shares}</h2>
-      <p>{data.netShareCount}</p><ul className="member-records">{data.allotments.map((item) => <li key={item.id}>
-        <strong>{item.certificateNo}</strong><span>{item.shareCount} · {money.format(item.paidAmount as `${number}`)}</span><small>{item.allotmentDate}</small></li>)}</ul>
-    </section>}
-    {['deposits', 'loans', 'statements'].includes(selected) && <section className="card workspace-panel member-status">
-      <h2>{tabs.find(([key]) => key === selected)?.[1]}</h2>
-      <ul className="member-records">
-        {selected !== 'loans' && data.deposits.map((item) => <li key={item.id}><strong>{item.accountNumber}</strong>
-          <span>{item.kind} · {amount(item.postedPrincipal)}</span><a className="btn btn-secondary" href={statement('deposit', item.id)}>{m.download}</a></li>)}
-        {selected !== 'deposits' && data.loans.map((item) => <li key={item.id}><strong>{item.loanCode}</strong>
-          <span>{amount(item.outstandingPrincipal)}</span><a className="btn btn-secondary" href={statement('loan', item.id)}>{m.download}</a></li>)}
-      </ul>
-      {!(selected === 'deposits' ? data.deposits.length : selected === 'loans' ? data.loans.length : data.deposits.length + data.loans.length) && <p>{m.noAccounts}</p>}
-    </section>}
-    {(overview || selected === 'collections') && <section className="card workspace-panel member-status"><h2>{copy.customerNavCollections}</h2>
-      {data.collections.length ? <ul className="member-records">{data.collections.map((item) => <li key={item.ref}><strong>{item.ref}</strong>
-        <span>{amount(item.amount)}</span><small>{item.date}</small></li>)}</ul> : <p>{copy.customerNoReceipts}</p>}
-    </section>}
-    {(overview || selected === 'activity') && <section className="card workspace-panel member-status"><h2>{m.timeline}</h2>
-      {access && <CaseLinks copy={copy} scope={scope} cases={data.cases} />}
-      {access && <Link className="btn btn-secondary" href={membersHref(scope, { view: 'exit', memberId: data.id })}>{copy.customerMemberExitTitle}</Link>}
-    </section>}
-  </>;
-}
+  const metrics: MetricItem[] = [
+    {
+      id: 'member-shares',
+      label: m.shares,
+      value: data.netShareCount,
+      asOf: data.asOf,
+      icon: 'pie_chart',
+      watermarkIcon: 'pie_chart',
+      tone: 'primary',
+    },
+    {
+      id: 'member-deposits',
+      label: m.deposits,
+      value: amount(data.totals.depositPrincipal),
+      asOf: data.asOf,
+      icon: 'savings',
+      watermarkIcon: 'savings',
+      tone: 'success',
+    },
+    {
+      id: 'member-loans',
+      label: m.loans,
+      value: amount(data.totals.loanOutstanding),
+      asOf: data.asOf,
+      icon: 'account_balance_wallet',
+      watermarkIcon: 'account_balance_wallet',
+      tone: 'info',
+    },
+  ];
 
-function CaseLinks({ cases, scope, copy }: { cases: Data['cases']; scope: string; copy: Labels }) {
-  return <ul className="member-records">{cases.map((item) => <li key={item.id}>
-    <strong>{item.caseRef}</strong><span>{stageLabel(copy, item.stage)}</span>
-    <Link href={membersHref(scope, { view: 'case', caseId: item.id })}>{copy.memberOnboarding.open}</Link>
-  </li>)}</ul>;
+  const navTabs: NavTabItem[] = tabDefs.map(([key, label, icon]) => ({
+    id: key,
+    label,
+    icon,
+    href: href(key),
+    active: selected === key,
+  }));
+
+  const serviceCards: ServiceCardItem[] = data.eligibility.services.map((item) => {
+    const targetHref = serviceActionMap[item.key];
+    const minReq = item.key === 'fd' ? data.eligibility.minimumFd : item.key === 'rd' ? data.eligibility.minimumRd : item.key === 'savings' ? data.eligibility.minimumSavings : null;
+    const minVal = item.key === 'fd' ? data.eligibility.minimumFdValue : item.key === 'rd' ? data.eligibility.minimumRdValue : item.key === 'savings' ? data.eligibility.minimumSavingsValue : null;
+    const blockerMsg = serviceRequirementCopy(copy, data, item.blockingRequirement, minReq, minVal, money);
+    const corrective = correctiveActionMap(item);
+    const meta = SERVICE_META[item.key] ?? { icon: 'apps', tone: 'primary' as UiTone };
+    const titleText = serviceTitleMap[item.key] ?? item.key;
+
+    return {
+      id: item.key,
+      title: titleText,
+      subtitle: blockerMsg,
+      icon: meta.icon,
+      tone: meta.tone,
+      status: item.eligible ? 'APPROVED' : item.initiationAllowed ? 'PENDING' : 'REJECTED',
+      statusLabel: item.eligible ? m.eligibleStatus : item.initiationAllowed ? m.initiationPermittedBadge : copy.statusBlockedLabel,
+      statusTone: item.eligible ? 'success' : item.initiationAllowed ? 'warning' : 'danger',
+      rows: [
+        { label: m.observedStatusLabel, value: item.observedValue },
+        { label: m.requiredStatusLabel, value: item.requiredValue },
+        ...(item.responsibleRole !== 'NONE'
+          ? [{ label: m.responsibleRoleLabel, value: item.responsibleRole === 'CHECKER' ? m.roleChecker : m.roleMaker }]
+          : []),
+      ],
+      actions: item.eligible && targetHref && (canManage || item.key === 'statements') ? (
+        <ActionLink href={targetHref} variant="primary-pill" size="sm">
+          {titleText}
+        </ActionLink>
+      ) : (
+        <>
+          <ActionButton type="button" variant="secondary" size="sm" disabled>
+            {titleText}
+          </ActionButton>
+          {corrective && (access === 'maker' || (access === 'checker' && (corrective.href === nomineesWorkspaceHref || item.blockingRequirement === 'PRODUCT_REQUIRED'))) && (
+            <ActionLink href={corrective.href} variant="outline-pill" size="sm">
+              {corrective.label}
+            </ActionLink>
+          )}
+        </>
+      ),
+    };
+  });
+
+  const collectionItems: RecordListItem[] = data.collections.map((item) => ({
+    id: item.ref,
+    title: item.ref,
+    subtitle: amount(item.amount),
+    meta: item.date,
+    avatarIcon: 'receipt_long',
+    avatarTone: 'primary',
+  }));
+
+  const caseItems: RecordListItem[] = data.cases.map((item) => ({
+    id: item.id,
+    title: item.caseRef,
+    avatarIcon: 'assignment_ind',
+    avatarTone: 'info',
+    badges: [
+      {
+        status: item.stage,
+        label: stageLabel(copy, item.stage),
+        tone: item.stage === 'ADMITTED' ? 'success' : 'warning',
+      },
+    ],
+    actions: (
+      <ActionLink
+        href={membersHref(scope, { view: 'case', caseId: item.id })}
+        variant="outline-pill"
+        size="sm"
+        icon="open_in_new"
+      >
+        {m.open}
+      </ActionLink>
+    ),
+  }));
+
+  return (
+    <div className="workspace-stack">
+      <PageHeader
+        variant="hero"
+        size="md"
+        breadcrumbs={[{ label: copy.customerNavMembers, href: membersHref(scope) }, { label: m.profile }]}
+        title={data.name}
+        subtitle={`${data.memberNumber} · ${data.customerCode}`}
+        scope={<>
+          <StatusBadge
+            status={data.membershipStatus}
+            label={stageLabel(copy, data.membershipStatus)}
+            tone={data.membershipStatus === 'approved' ? 'success' : 'warning'}
+            size="sm"
+          />
+          <StatusBadge
+            status={data.currentKyc ? 'APPROVED' : 'PENDING'}
+            label={data.currentKyc ? m.kycComplete : copy.wp28CheckKycRequired}
+            tone={data.currentKyc ? 'success' : 'warning'}
+            size="sm"
+          />
+        </>}
+        illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
+        actions={
+          <ActionLink href={membersHref(scope)} variant="outline-pill" size="sm" icon="arrow_back">
+            {copy.customerNavMembers}
+          </ActionLink>
+        }
+      />
+
+      {data.legacyReview && <InlineNotice tone="warning" message={m.legacy} />}
+
+      <TabLinkStrip variant="pill-bar" size="md" ariaLabel={m.profile} tabs={navTabs} />
+
+      {overview && (
+        <>
+          <MetricStrip variant="wave-compact" size="md" items={metrics} ariaLabel={m.profile} />
+
+          <MemberLifecyclePanel lifecycle={data.lifecycle} copy={copy} memberReference={data.memberNumber} />
+
+          {data.nominationSummary.pendingCount > 0 && (
+            <InlineNotice
+              tone="warning"
+              message={`${copy.wp28OpVerifyNominees}: ${data.nominationSummary.nominationRef ?? data.nominationSummary.pendingRevision} (${data.nominationSummary.pendingStatus})`}
+              action={
+                <div className="workspace-row-actions">
+                  <ActionLink href={nomineesWorkspaceHref} variant="primary-pill" size="sm">
+                    {copy.customerNomineesTitle}
+                  </ActionLink>
+                  {data.nominationSummary.onboardingCaseId && (
+                    <ActionLink
+                      href={membersHref(scope, { view: 'case', caseId: data.nominationSummary.onboardingCaseId })}
+                      variant="outline-pill"
+                      size="sm"
+                    >
+                      {m.open}
+                    </ActionLink>
+                  )}
+                </div>
+              }
+            />
+          )}
+
+          <PanelCard
+            id="member-services-eligibility-heading"
+            variant="elevated"
+            size="md"
+            icon="apps"
+            iconTone="primary"
+            title={m.services}
+            headerAction={
+              <StatusBadge
+                status={data.eligibility.overallEligible ? 'APPROVED' : 'PENDING'}
+                label={`${eligibleCount} / ${data.eligibility.services.length}`}
+                size="sm"
+              />
+            }
+          >
+            <ServiceCardGrid variant="elevated" size="md" items={serviceCards} />
+          </PanelCard>
+        </>
+      )}
+
+      {selected === 'personal' && (
+        <PanelCard id="member-personal-heading" variant="elevated" size="md" icon="person" iconTone="primary" title={m.contact}>
+          <dl className="workspace-kv-list">
+            {[
+              [copy.customerDobLabel, data.dateOfBirth],
+              [m.phone, data.maskedPhone],
+              [m.email, data.maskedEmail],
+              [m.address, access ? data.address : null],
+            ].map(([lbl, value]) => (
+              <div key={String(lbl)}>
+                <dt>{lbl}</dt>
+                <dd>{value || '—'}</dd>
+              </div>
+            ))}
+          </dl>
+          {canManage && (
+            <StartOnboardingButton
+              scope={scope}
+              branch={branch}
+              copy={copy}
+              memberId={data.id}
+              kind="CHANGE"
+              className="nidhi-action nidhi-action--primary-pill nidhi-action--md"
+            >
+              {m.change}
+            </StartOnboardingButton>
+          )}
+        </PanelCard>
+      )}
+
+      {selected === 'documents' && (
+        <PanelCard id="member-documents-heading" variant="elevated" size="md" icon="badge" iconTone="primary" title={m.documents}>
+          <p className="workspace-muted">{data.currentKyc ? m.manual : m.legacy}</p>
+          {canManage && (
+            <StartOnboardingButton
+              scope={scope}
+              branch={branch}
+              copy={copy}
+              memberId={data.id}
+              kind="KYC_RENEWAL"
+              className="nidhi-action nidhi-action--primary-pill nidhi-action--md"
+            >
+              {m.renew}
+            </StartOnboardingButton>
+          )}
+          {access && caseItems.length > 0 && (
+            <RecordList variant="compact-rows" size="md" listClassName="member-records" items={caseItems} />
+          )}
+        </PanelCard>
+      )}
+
+      {selected === 'nominees' && (
+        <PanelCard
+          id="member-nominees-heading"
+          variant="elevated"
+          size="md"
+          icon="family_restroom"
+          iconTone="primary"
+          title={copy.customerNomineesTitle}
+          headerAction={access ? (
+            <ActionLink href={nomineesWorkspaceHref} variant="outline-pill" size="sm" icon="open_in_new">
+              {copy.customerNomineesTitle}
+            </ActionLink>
+          ) : undefined}
+        >
+          {data.nominees.length > 0 ? (
+            <RecordList
+              variant="directory-cards"
+              size="md"
+              listClassName="member-records"
+              items={data.nominees.map((item) => ({
+                id: item.id,
+                title: item.nomineeRef,
+                subtitle: `${item.relationship} · ${item.sharePct}%`,
+                meta: item.effectiveFrom,
+                avatarIcon: 'family_restroom',
+                avatarTone: 'info',
+              }))}
+            />
+          ) : (
+            <EmptyState icon="family_restroom" title={m.empty} />
+          )}
+        </PanelCard>
+      )}
+
+      {selected === 'shares' && (
+        <PanelCard
+          id="member-shares-heading"
+          variant="elevated"
+          size="md"
+          icon="pie_chart"
+          iconTone="primary"
+          title={m.shares}
+          headerAction={<StatusBadge status="ACTIVE" tone="primary" label={String(data.netShareCount)} size="sm" />}
+        >
+          {data.allotments.length > 0 ? (
+            <RecordList
+              variant="directory-cards"
+              size="md"
+              listClassName="member-records"
+              items={data.allotments.map((item) => ({
+                id: item.id,
+                title: item.certificateNo,
+                subtitle: `${item.shareCount} · ${money.format(item.paidAmount as `${number}`)}`,
+                meta: item.allotmentDate,
+                avatarIcon: 'workspace_premium',
+                avatarTone: 'success',
+              }))}
+            />
+          ) : (
+            <EmptyState icon="pie_chart" title={m.noAccounts} />
+          )}
+        </PanelCard>
+      )}
+
+      {['deposits', 'loans', 'statements'].includes(selected) && (
+        <PanelCard
+          id="member-accounts-heading"
+          variant="elevated"
+          size="md"
+          icon="account_balance"
+          iconTone="primary"
+          title={tabDefs.find(([key]) => key === selected)?.[1] ?? m.deposits}
+        >
+          {(() => {
+            const accountItems: RecordListItem[] = [
+              ...(selected !== 'loans'
+                ? data.deposits.map((item): RecordListItem => ({
+                    id: item.id,
+                    title: item.accountNumber,
+                    subtitle: `${item.kind} · ${amount(item.postedPrincipal)}`,
+                    avatarIcon: 'savings',
+                    avatarTone: 'success',
+                    actions: (
+                      <ActionLink href={statement('deposit', item.id)} variant="outline-pill" size="sm" icon="download">
+                        {m.download}
+                      </ActionLink>
+                    ),
+                  }))
+                : []),
+              ...(selected !== 'deposits'
+                ? data.loans.map((item): RecordListItem => ({
+                    id: item.id,
+                    title: item.loanCode,
+                    subtitle: amount(item.outstandingPrincipal),
+                    avatarIcon: 'account_balance_wallet',
+                    avatarTone: 'info',
+                    actions: (
+                      <ActionLink href={statement('loan', item.id)} variant="outline-pill" size="sm" icon="download">
+                        {m.download}
+                      </ActionLink>
+                    ),
+                  }))
+                : []),
+            ];
+            return accountItems.length > 0 ? (
+              <RecordList variant="directory-cards" size="md" listClassName="member-records" items={accountItems} />
+            ) : (
+              <EmptyState icon="account_balance" title={m.noAccounts} />
+            );
+          })()}
+        </PanelCard>
+      )}
+
+      {(overview || selected === 'collections') && (
+        <PanelCard
+          id="member-collections-heading"
+          variant="elevated"
+          size="md"
+          icon="receipt_long"
+          iconTone="primary"
+          title={copy.customerNavCollections}
+          headerAction={
+            <ActionLink
+              href={`${NIDHI_CUSTOMER_COLLECTIONS_PATH}?${scope}&member=${encodeURIComponent(data.id)}`}
+              variant="outline-pill"
+              size="sm"
+              trailingIcon="arrow_forward"
+            >
+              {copy.customerNavCollections}
+            </ActionLink>
+          }
+        >
+          {collectionItems.length > 0 ? (
+            <RecordList variant="compact-rows" size="md" listClassName="member-records" items={collectionItems} />
+          ) : (
+            <EmptyState icon="receipt_long" title={copy.customerNoReceipts} />
+          )}
+        </PanelCard>
+      )}
+
+      {(overview || selected === 'activity') && (
+        <PanelCard
+          id="member-activity-heading"
+          variant="elevated"
+          size="md"
+          icon="analytics"
+          iconTone="primary"
+          title={m.timeline}
+          headerAction={access ? (
+            <ActionLink
+              href={membersHref(scope, { view: 'exit', memberId: data.id })}
+              variant="outline-pill"
+              size="sm"
+              icon="logout"
+            >
+              {copy.customerMemberExitTitle}
+            </ActionLink>
+          ) : undefined}
+        >
+          {access && caseItems.length > 0 ? (
+            <RecordList variant="compact-rows" size="md" listClassName="member-records" items={caseItems} />
+          ) : (
+            <EmptyState icon="history" title={m.empty} />
+          )}
+        </PanelCard>
+      )}
+    </div>
+  );
 }

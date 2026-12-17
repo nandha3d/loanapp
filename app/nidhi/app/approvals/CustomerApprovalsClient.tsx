@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  DashboardIllustration,
   Drawer,
   FilterBar,
   InlineNotice,
@@ -302,25 +303,28 @@ export default function CustomerApprovalsClient({
   );
 
   const metrics: MetricItem[] = [
-    { id: 'pending', label: copy.pendingApprovalsCount, value: numbers.format(unifiedInbox?.counts.awaitingReview ?? data.queues.pendingApprovals), icon: 'fact_check' },
-    { id: 'held-days', label: copy.heldLedgerDaysCount, value: numbers.format(data.queues.heldLedgerDays), icon: 'event_busy' },
-    { id: 'settlements', label: copy.reviewSettlementsCount, value: numbers.format(data.queues.reviewSettlements), icon: 'rule' },
-    { id: 'payouts', label: copy.unknownPayoutAttemptsCount, value: numbers.format(data.queues.unknownPayoutAttempts), icon: 'warning_amber' },
-    { id: 'teller', label: copy.tellerExceptionsCount, value: numbers.format(data.queues.tellerExceptions), icon: 'point_of_sale' },
+    { id: 'pending', label: copy.pendingApprovalsCount, value: numbers.format(unifiedInbox?.counts.awaitingReview ?? data.queues.pendingApprovals), icon: 'fact_check', tone: 'info' },
+    { id: 'held-days', label: copy.heldLedgerDaysCount, value: numbers.format(data.queues.heldLedgerDays), icon: 'event_busy', tone: 'warning' },
+    { id: 'settlements', label: copy.reviewSettlementsCount, value: numbers.format(data.queues.reviewSettlements), icon: 'rule', tone: 'primary' },
+    { id: 'payouts', label: copy.unknownPayoutAttemptsCount, value: numbers.format(data.queues.unknownPayoutAttempts), icon: 'warning_amber', tone: 'danger' },
+    { id: 'teller', label: copy.tellerExceptionsCount, value: numbers.format(data.queues.tellerExceptions), icon: 'point_of_sale', tone: 'success' },
   ];
 
   return (
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.customerApprovalRequestsTitle}
         subtitle={copy.customerReviewOnly}
-        scope={<StatusBadge status="REVIEW_ONLY" label={copy.uiReviewOnlyLabel} />}
+        scope={<StatusBadge status="REVIEW_ONLY" label={copy.uiReviewOnlyLabel} size="sm" />}
+        illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
       />
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.opsQueueSummary} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.opsQueueSummary} />
 
       <SectionTabs
         ariaLabel={copy.customerApprovalRequestsTitle}

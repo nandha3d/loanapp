@@ -44,14 +44,14 @@ export function ReceiptTemplate({
           <h2>{documentType}</h2>
           <p className="workspace-cell-secondary">{reference} &middot; {effectiveDate}</p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+        <div className="nidhi-row-gap-sm">
           <StatusBadge status={status} label={statusLabel} />
           <button
             type="button"
             className="btn btn-secondary btn-sm nidhi-no-print"
             onClick={() => window.print()}
           >
-            <span className="material-icons-outlined" aria-hidden="true" style={{ fontSize: 16 }}>print</span>
+            <span className="material-icons-outlined nidhi-icon--xs" aria-hidden="true">print</span>
             <span>{copy.uiPrint}</span>
           </button>
         </div>
@@ -86,7 +86,7 @@ export function ReceiptTemplate({
       )}
 
       {(journalReference || footerNote) && (
-        <footer className="workspace-cell-secondary" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 'var(--space-sm)' }}>
+        <footer className="workspace-cell-secondary nidhi-row-between">
           {journalReference && <span>{copy.customerJournalReference}: <code>{journalReference}</code></span>}
           {footerNote && <span>{footerNote}</span>}
         </footer>

@@ -53,14 +53,14 @@ export function OnboardingError({ message, children }: { message: string; childr
   </div>;
 }
 
-export function StartOnboardingButton({ scope, branch, copy, customerId, memberId, kind = 'ADMISSION', children }: {
+export function StartOnboardingButton({ scope, branch, copy, customerId, memberId, kind = 'ADMISSION', className = 'btn btn-primary', children }: {
   scope: string; branch: string; copy: Labels; customerId?: string; memberId?: string;
-  kind?: 'ADMISSION' | 'KYC_RENEWAL' | 'CHANGE'; children: ReactNode;
+  kind?: 'ADMISSION' | 'KYC_RENEWAL' | 'CHANGE'; className?: string; children: ReactNode;
 }) {
   const router = useRouter();
   const action = useOnboardingAction(copy, branch);
   return <div>
-    <button type="button" className="btn btn-primary" disabled={action.busy} onClick={async () => {
+    <button type="button" className={className} disabled={action.busy} onClick={async () => {
       const result = await action.send({ command: 'start', kind, customerId, memberId });
       if (result?.caseId) router.push(membersHref(scope, { view: 'case', caseId: result.caseId }));
       else if (result?.memberId) router.push(membersHref(scope, { view: 'profile', memberId: result.memberId }));

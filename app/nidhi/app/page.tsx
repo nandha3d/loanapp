@@ -1,10 +1,17 @@
-import Link from 'next/link';
 import {
+  ActionLink,
+  DashboardIllustration,
   InlineNotice,
   MetricStrip,
   PageHeader,
+  PanelCard,
+  QueueList,
   StatusBadge,
+  TimelineList,
   type MetricItem,
+  type QueueListItem,
+  type TimelineEvent,
+  type UiTone,
 } from '@/components/nidhi/ui';
 import { getNidhiCustomerDashboard } from '@/lib/nidhi/customerDashboard';
 import {
@@ -24,6 +31,8 @@ import CustomerWorkspaceFrame, {
   loadCustomerWorkspaceContext,
   type CustomerPreferences,
 } from './CustomerWorkspaceFrame';
+
+const ACTIVITY_TONES: UiTone[] = ['primary', 'info', 'success', 'warning'];
 
 export default async function NidhiCustomerDashboard({
   searchParams,
@@ -49,7 +58,7 @@ export default async function NidhiCustomerDashboard({
   const authority = [
     reviewer === 'maker' ? label.customerMaker : reviewer === 'checker' ? label.customerChecker : null,
     workspace.financialAuthority.teller ? label.tellerWorkbench : null,
-  ].filter(Boolean).join(' \u00b7 ');
+  ].filter(Boolean).join(' · ');
   const role = dict.roles[workspace.role as keyof typeof dict.roles];
 
   const primaryAction = reviewer === 'checker' && workspace.capabilities.viewGovernance
@@ -65,7 +74,9 @@ export default async function NidhiCustomerDashboard({
       id: 'deposit-liability',
       label: label.customerDepositBalanceLabel,
       value: inr.format(Number(dashboard.depositLiability)),
-      icon: 'savings',
+      icon: 'account_balance',
+      tone: 'info',
+      trendIcon: 'trending_up',
       asOf: `${label.uiAsOfLabel} ${formattedDate}`,
       href: workspace.capabilities.viewDeposits ? NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery : undefined,
     },
@@ -73,7 +84,9 @@ export default async function NidhiCustomerDashboard({
       id: 'loan-outstanding',
       label: label.customerLoanPrincipalLabel,
       value: inr.format(Number(dashboard.loanOutstanding)),
-      icon: 'account_balance_wallet',
+      icon: 'swap_horiz',
+      tone: 'success',
+      trendIcon: 'trending_up',
       asOf: `${label.uiAsOfLabel} ${formattedDate}`,
       href: workspace.capabilities.viewLending ? NIDHI_CUSTOMER_LENDING_PATH + scopeQuery : undefined,
     },
@@ -83,14 +96,16 @@ export default async function NidhiCustomerDashboard({
       value: dashboard.tellerSession ? inr.format(Number(dashboard.tellerSession.availableCash)) : label.uiUnavailableLabel,
       unavailable: !dashboard.tellerSession,
       helper: dashboard.tellerSession ? dashboard.tellerSession.status : label.customerNoActiveSession,
-      icon: 'point_of_sale',
+      icon: 'account_balance_wallet',
+      tone: 'primary',
       href: workspace.capabilities.viewTeller ? NIDHI_CUSTOMER_TELLER_PATH + scopeQuery : undefined,
     },
     {
       id: 'pending-approvals',
       label: label.pendingApprovalsCount,
       value: numbers.format(dashboard.queues.pendingApprovals),
-      icon: 'verified',
+      icon: 'groups',
+      tone: 'warning',
       asOf: `${label.uiAsOfLabel} ${formattedDate}`,
       href: workspace.capabilities.viewGovernance ? NIDHI_CUSTOMER_APPROVALS_PATH + scopeQuery : undefined,
     },
@@ -101,7 +116,9 @@ export default async function NidhiCustomerDashboard({
       id: 'active-members',
       label: label.customerActiveMembers,
       value: numbers.format(dashboard.members),
-      icon: 'groups',
+      icon: 'check_circle',
+      watermarkIcon: 'groups',
+      tone: 'success',
       href: workspace.capabilities.viewMembers ? NIDHI_CUSTOMER_MEMBERS_PATH + scopeQuery : undefined,
     },
     {
@@ -109,112 +126,195 @@ export default async function NidhiCustomerDashboard({
       label: label.customerActiveFixed,
       value: numbers.format(dashboard.fixedDeposits),
       icon: 'account_balance',
+      watermarkIcon: 'account_balance',
+      tone: 'primary',
       href: workspace.capabilities.viewDeposits ? NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery : undefined,
     },
     {
       id: 'active-rd',
       label: label.customerActiveRecurring,
       value: numbers.format(dashboard.recurringDeposits),
-      icon: 'calendar_month',
+      icon: 'sync',
+      watermarkIcon: 'sync',
+      tone: 'info',
       href: workspace.capabilities.viewDeposits ? NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery : undefined,
     },
     {
       id: 'maturing-soon',
       label: label.customerMaturityPayoutDate,
       value: numbers.format(dashboard.maturingSoonCount),
-      helper: `${label.customerOverdueLoansLabel ?? 'Overdue'}: ${numbers.format(dashboard.overdueLoansCount)}`,
-      icon: 'event_upcoming',
+      helper: `${label.customerOverdueLoansLabel}: ${numbers.format(dashboard.overdueLoansCount)}`,
+      icon: 'event_available',
+      watermarkIcon: 'event_note',
+      tone: 'danger',
       href: workspace.capabilities.viewDeposits ? NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery : undefined,
     },
   ] : [];
 
+  const queueItems: QueueListItem[] = dashboard ? [
+    {
+      id: 'pending-approvals-row',
+      label: label.pendingApprovalsCount,
+      value: numbers.format(dashboard.queues.pendingApprovals),
+      tone: 'info',
+    },
+    {
+      id: 'held-ledger-days-row',
+      label: label.heldLedgerDaysCount,
+      value: numbers.format(dashboard.queues.heldLedgerDays),
+      tone: 'warning',
+    },
+    {
+      id: 'review-settlements-row',
+      label: label.reviewSettlementsCount,
+      value: numbers.format(dashboard.queues.reviewSettlements),
+      tone: 'primary',
+    },
+    {
+      id: 'unknown-payouts-row',
+      label: label.unknownPayoutAttemptsCount,
+      value: numbers.format(dashboard.queues.unknownPayoutAttempts),
+      tone: 'neutral',
+    },
+    {
+      id: 'teller-exceptions-row',
+      label: label.tellerExceptionsCount,
+      value: numbers.format(dashboard.queues.tellerExceptions),
+      tone: 'success',
+    },
+  ] : [];
+
+  const activityEvents: TimelineEvent[] = dashboard
+    ? dashboard.recentAudit.map((item, idx) => ({
+        id: item.id,
+        title: `${item.action} · ${item.entityType}`,
+        timestamp: dateFmt.format(new Date(item.createdAt)),
+        tone: ACTIVITY_TONES[idx % ACTIVITY_TONES.length],
+      }))
+    : [];
+
+  const activityHref = workspace.capabilities.viewGovernance
+    ? NIDHI_CUSTOMER_APPROVALS_PATH + scopeQuery
+    : NIDHI_CUSTOMER_PROFILE_PATH + scopeQuery;
+
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={dict.sidebar.dashboard} activePath={NIDHI_CUSTOMER_APP_PATH}>
       <PageHeader
+        variant="hero"
+        size="lg"
         title={dict.sidebar.dashboard}
-        subtitle={`${workspace.companyName} \u00b7 ${workspace.activeBranch.name} \u00b7 ${formattedDate}`}
+        subtitle={`${workspace.companyName} · ${workspace.activeBranch.name} · ${formattedDate}`}
         scope={<>
-          <span>{session.user.name}</span>
-          <span>&middot;</span>
-          <StatusBadge status="ACTIVE" label={role} />
-          {authority && <StatusBadge status="REVIEW_ONLY" label={authority} />}
+          <StatusBadge status="ACTIVE" variant="dot" tone="primary" size="sm" label={session.user.name} />
+          <StatusBadge status="ACTIVE" variant="soft" tone="success" size="sm" label={role} />
+          <StatusBadge
+            status={authority ? 'REVIEW_ONLY' : 'ACTIVE'}
+            variant="soft"
+            tone="info"
+            size="sm"
+            label={authority || label.customerStatusActive}
+          />
         </>}
+        illustration={<DashboardIllustration variant="growth-coins" size="lg" />}
         actions={
-          <Link href={primaryAction.href} className="btn btn-primary">
-            <span className="material-icons-outlined" aria-hidden="true" style={{ fontSize: 18 }}>{primaryAction.icon}</span>
-            <span>{primaryAction.label}</span>
-          </Link>
+          <ActionLink
+            href={primaryAction.href}
+            variant="primary-pill"
+            size="md"
+            icon={primaryAction.icon}
+            trailingIcon="arrow_forward"
+          >
+            {primaryAction.label}
+          </ActionLink>
         }
       />
 
       {dashboard ? (
         <div className="workspace-stack">
-          <MetricStrip items={primaryMetrics} ariaLabel={dict.sidebar.dashboard} />
-          <MetricStrip items={secondaryMetrics} ariaLabel={label.uiOverview} />
+          <MetricStrip
+            variant="wave-featured"
+            size="lg"
+            items={primaryMetrics}
+            ariaLabel={dict.sidebar.dashboard}
+          />
+          <MetricStrip
+            variant="wave-compact"
+            size="md"
+            items={secondaryMetrics}
+            ariaLabel={label.uiOverview}
+          />
 
-          <div className="workspace-grid-2">
-            <section className="card workspace-panel" aria-labelledby="dashboard-queues-title">
-              <div className="card-header">
-                <h2 id="dashboard-queues-title">{label.opsQueueSummary}</h2>
-                {workspace.capabilities.viewGovernance && (
-                  <Link href={NIDHI_CUSTOMER_APPROVALS_PATH + scopeQuery} className="btn btn-secondary btn-sm">
-                    {label.customerNavApprovals}
-                  </Link>
-                )}
-              </div>
-              <dl className="workspace-kv-list">
-                <div>
-                  <dt>{label.pendingApprovalsCount}</dt>
-                  <dd>{numbers.format(dashboard.queues.pendingApprovals)}</dd>
+          <div className="nidhi-dashboard-split">
+            <PanelCard
+              id="dashboard-queues-title"
+              variant="elevated"
+              size="md"
+              icon="list_alt"
+              iconTone="primary"
+              title={label.opsQueueSummary}
+              headerAction={workspace.capabilities.viewGovernance ? (
+                <ActionLink
+                  href={NIDHI_CUSTOMER_APPROVALS_PATH + scopeQuery}
+                  variant="outline-pill"
+                  size="sm"
+                  trailingIcon="arrow_forward"
+                >
+                  {label.customerNavApprovals}
+                </ActionLink>
+              ) : undefined}
+              footer={(workspace.capabilities.viewFinance || workspace.capabilities.viewGovernance) ? (
+                <div className="nidhi-action-grid-2">
+                  {workspace.capabilities.viewFinance && (
+                    <ActionLink
+                      href={NIDHI_CUSTOMER_ACCOUNTING_PATH + scopeQuery}
+                      variant="soft-tile"
+                      size="md"
+                      icon="analytics"
+                    >
+                      {label.customerNavAccounting}
+                    </ActionLink>
+                  )}
+                  {workspace.capabilities.viewGovernance && (
+                    <ActionLink
+                      href={NIDHI_CUSTOMER_COMPLIANCE_PATH + scopeQuery}
+                      variant="soft-tile"
+                      size="md"
+                      icon="verified_user"
+                    >
+                      {label.customerNavCompliance}
+                    </ActionLink>
+                  )}
                 </div>
-                <div>
-                  <dt>{label.heldLedgerDaysCount}</dt>
-                  <dd>{numbers.format(dashboard.queues.heldLedgerDays)}</dd>
-                </div>
-                <div>
-                  <dt>{label.reviewSettlementsCount}</dt>
-                  <dd>{numbers.format(dashboard.queues.reviewSettlements)}</dd>
-                </div>
-                <div>
-                  <dt>{label.unknownPayoutAttemptsCount}</dt>
-                  <dd>{numbers.format(dashboard.queues.unknownPayoutAttempts)}</dd>
-                </div>
-                <div>
-                  <dt>{label.tellerExceptionsCount}</dt>
-                  <dd>{numbers.format(dashboard.queues.tellerExceptions)}</dd>
-                </div>
-              </dl>
-              <div className="workspace-row-actions">
-                {workspace.capabilities.viewFinance && (
-                  <Link href={NIDHI_CUSTOMER_ACCOUNTING_PATH + scopeQuery} className="btn btn-secondary btn-sm">
-                    {label.customerNavAccounting}
-                  </Link>
-                )}
-                {workspace.capabilities.viewGovernance && (
-                  <Link href={NIDHI_CUSTOMER_COMPLIANCE_PATH + scopeQuery} className="btn btn-secondary btn-sm">
-                    {label.customerNavCompliance}
-                  </Link>
-                )}
-              </div>
-            </section>
+              ) : undefined}
+            >
+              <QueueList variant="status-dots" size="md" items={queueItems} />
+            </PanelCard>
 
-            <section className="card workspace-panel" aria-labelledby="dashboard-activity-title">
-              <div className="card-header">
-                <h2 id="dashboard-activity-title">{label.customerAuditLogTitle}</h2>
-              </div>
-              {dashboard.recentAudit.length === 0 ? (
-                <p className="workspace-muted">{label.uiNoRecords}</p>
-              ) : (
-                <dl className="workspace-kv-list">
-                  {dashboard.recentAudit.map((item) => (
-                    <div key={item.id}>
-                      <dt>{item.action} &middot; {item.entityType}</dt>
-                      <dd>{dateFmt.format(new Date(item.createdAt))}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </section>
+            <PanelCard
+              id="dashboard-activity-title"
+              variant="elevated"
+              size="md"
+              icon="history"
+              iconTone="primary"
+              title={label.customerAuditLogTitle}
+              headerAction={
+                <ActionLink
+                  href={activityHref}
+                  variant="outline-pill"
+                  size="sm"
+                  trailingIcon="arrow_forward"
+                >
+                  {dict.dashboard.viewAll}
+                </ActionLink>
+              }
+            >
+              <TimelineList
+                variant="vertical-track"
+                size="md"
+                events={activityEvents}
+                emptyMessage={label.uiNoRecords}
+              />
+            </PanelCard>
           </div>
         </div>
       ) : (
@@ -222,9 +322,9 @@ export default async function NidhiCustomerDashboard({
           tone="info"
           message={label.customerSummaryUnavailable}
           action={
-            <Link href={NIDHI_CUSTOMER_PROFILE_PATH + scopeQuery} className="btn btn-secondary btn-sm">
+            <ActionLink href={NIDHI_CUSTOMER_PROFILE_PATH + scopeQuery} variant="outline-pill" size="sm">
               {label.customerNavProfile}
-            </Link>
+            </ActionLink>
           }
         />
       )}

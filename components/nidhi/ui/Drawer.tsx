@@ -140,7 +140,7 @@ export function ConfirmDialog({
         <div className="nidhi-dialog__body">
           <p>{message}</p>
           {consequences && consequences.length > 0 && (
-            <ul style={{ paddingLeft: '1.25rem', display: 'grid', gap: '4px', color: 'var(--text-secondary)' }}>
+            <ul className="nidhi-consequence-list">
               {consequences.map((item) => <li key={item}>{item}</li>)}
             </ul>
           )}

@@ -6,6 +6,7 @@ import CustomerCashTransferPanel from '@/components/nidhi/CustomerCashTransferPa
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import type { VaultDrawerTransferRecord } from '@/lib/nidhi/tellerCustodyOps';
 import {
+  DashboardIllustration,
   InlineNotice,
   MetricStrip,
   PageHeader,
@@ -176,24 +177,27 @@ export default function CustomerTellerClient({
   }
 
   const metrics: MetricItem[] = [
-    { id: 'session-status', label: copy.statusLabel, value: data.summary.activeSessionStatus, icon: 'point_of_sale' },
-    { id: 'expected-closing', label: copy.tellerBalance, value: data.summary.expectedClosing, icon: 'account_balance' },
-    { id: 'movements', label: copy.customerCashMovementsTitle, value: numbers.format(data.movements.length), icon: 'payments' },
-    { id: 'pending-cheques', label: copy.customerPendingChequesLabel, value: numbers.format(data.summary.pendingCheques), icon: 'fact_check' },
+    { id: 'session-status', label: copy.statusLabel, value: data.summary.activeSessionStatus, icon: 'point_of_sale', tone: 'primary' },
+    { id: 'expected-closing', label: copy.tellerBalance, value: data.summary.expectedClosing, icon: 'account_balance', tone: 'success' },
+    { id: 'movements', label: copy.customerCashMovementsTitle, value: numbers.format(data.movements.length), icon: 'payments', tone: 'info' },
+    { id: 'pending-cheques', label: copy.customerPendingChequesLabel, value: numbers.format(data.summary.pendingCheques), icon: 'fact_check', tone: 'warning' },
   ];
 
   return (
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.tellerWorkbench}
         subtitle={businessDate}
-        scope={<StatusBadge status={data.summary.activeSessionStatus} />}
+        scope={<StatusBadge status={data.summary.activeSessionStatus} size="sm" />}
+        illustration={<DashboardIllustration variant="growth-coins" size="sm" />}
       />
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.tellerWorkbench} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.tellerWorkbench} />
 
       <SectionTabs
         ariaLabel={copy.tellerWorkbench}

@@ -287,6 +287,8 @@ export default function CustomerStaffClient({
     <div className="workspace-stack">
       <PageHeader
         as="h2"
+        variant="banner"
+        size="md"
         title={copy.customerNavStaff}
         subtitle={copy.customerAuthorityScopeNote}
         actions={<>
@@ -301,7 +303,7 @@ export default function CustomerStaffClient({
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.customerNavStaff} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.customerNavStaff} />
 
       <SectionTabs
         ariaLabel={copy.customerNavStaff}

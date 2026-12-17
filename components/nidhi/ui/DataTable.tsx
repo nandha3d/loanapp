@@ -123,7 +123,7 @@ export function DataTable<T>({
                             onClick={() => toggleSort(col.key)}
                           >
                             <span>{col.label}</span>
-                            <span className="material-icons-outlined" aria-hidden="true" style={{ fontSize: 16 }}>
+                            <span className="material-icons-outlined nidhi-icon--xs" aria-hidden="true">
                               {isSorted ? (sortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more'}
                             </span>
                           </button>

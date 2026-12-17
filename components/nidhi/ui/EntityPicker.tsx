@@ -47,7 +47,7 @@ export function EntityPicker({
 
   return (
     <div className="workspace-field">
-      <label htmlFor={`picker-${name}`} style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
+      <label htmlFor={`picker-${name}`} className="nidhi-field-label">
         {label}
       </label>
       {options.length > 6 && searchPlaceholder && (
