@@ -204,10 +204,17 @@ export default function CustomerCompanyClient({
           </Link>
           <Link
             href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}${scopeQuery ? `${scopeQuery.startsWith('?') ? scopeQuery : `?${scopeQuery}`}&phase=3` : `?branch=${encodeURIComponent(activeBranchId)}&phase=3`}`}
-            className="btn btn-primary"
+            className="btn btn-secondary"
             data-testid="company-phase3-setup-cta"
           >
             {copy.ph3PhaseSwitch3}
+          </Link>
+          <Link
+            href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}${scopeQuery ? `${scopeQuery.startsWith('?') ? scopeQuery : `?${scopeQuery}`}&phase=4` : `?branch=${encodeURIComponent(activeBranchId)}&phase=4`}`}
+            className="btn btn-primary"
+            data-testid="company-phase4-setup-cta"
+          >
+            {copy.ph4PhaseSwitch4}
           </Link>
           <button type="button" className="btn btn-secondary" onClick={() => setProfileDrawerOpen(true)}>
             {copy.customerCompanyProfileTitle}

@@ -55,6 +55,8 @@ export const quoteSettlementInputSchema = z.object({
   claimantRelation: z.string().trim().min(2).max(64).optional(),
   legalApprovalRef: nidhiReference.optional(),
   specialInterestRule: deceasedClaimSpecialRuleSchema.optional(),
+  payoutDestinationAccount: z.string().trim().min(4).max(64).optional(),
+  payoutDestinationReviewRef: nidhiReference.optional(),
 }).strict();
 
 export type QuoteNidhiSettlementInput = z.input<typeof quoteSettlementInputSchema>;
@@ -259,6 +261,18 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       );
       reviewReason = `LEGAL_APPROVED:${input.legalApprovalRef}:${rule}`;
     }
+  }
+  const destObj = pos.account.payoutDestination as { maskedAccountNo?: string; accountNumber?: string } | null;
+  const recordedDest = destObj?.maskedAccountNo ?? destObj?.accountNumber;
+  if (
+    status === 'QUOTED' &&
+    input.payoutDestinationAccount &&
+    recordedDest &&
+    input.payoutDestinationAccount !== recordedDest &&
+    !input.payoutDestinationReviewRef
+  ) {
+    status = 'REVIEW_REQUIRED';
+    reviewReason = 'PAYOUT_DESTINATION_CHANGED_REQUIRES_REVIEW';
   }
   if (status === 'QUOTED' && !policy && !dbClosurePolicy) {
     status = 'REVIEW_REQUIRED';

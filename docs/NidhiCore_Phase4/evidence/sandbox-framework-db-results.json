@@ -1,0 +1,145 @@
+{
+  "branch": "feature/nidhi-phase4-products",
+  "businessDate": "2026-12-17",
+  "executedCount": 23,
+  "outcomes": {
+    "P4-00-AC07B": {
+      "criterionId": "P4-00-AC07B",
+      "status": "PASS",
+      "actual": "Virtual Payment Gateway timeout -> PENDING_RECONCILIATION -> retry blocked -> delayed HMAC webhook + 3 duplicates ignored + pause/resume + DB immutability verified",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-10-AC12B": {
+      "criterionId": "P4-10-AC12B",
+      "status": "PASS",
+      "actual": "Unavailable renewal scheme preserved active FD; changed destination flagged REVIEW_REQUIRED; repeat payout rejected after settlement",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC06B": {
+      "criterionId": "P4-11-AC06B",
+      "status": "PASS",
+      "actual": "Cross-kind FD scheme with RD quote hash rejected cleanly; re-quote & re-accept required",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC10A": {
+      "criterionId": "P4-11-AC10A",
+      "status": "PASS",
+      "actual": "SandboxBusinessClock progressed through missed due & late/partial receipt; getRdScheduleStatus reflected exact overdue timing trace",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC07B": {
+      "criterionId": "P4-11-AC07B",
+      "status": "PASS",
+      "actual": "Wrong-account RD payment webhook rejected (403) with zero duplicate allocation or posting",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC08B": {
+      "criterionId": "P4-11-AC08B",
+      "status": "PASS",
+      "actual": "Foreign RD account due & post-authorization amount tampering rejected (NIDHI_RD_RECEIPT_CONFLICT)",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC11A": {
+      "criterionId": "P4-11-AC11A",
+      "status": "PASS",
+      "actual": "Authorized RD CONTRIBUTION_REVERSAL recomputed principal to 400.00 with linked reversal + statement lineage",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC11B": {
+      "criterionId": "P4-11-AC11B",
+      "status": "PASS",
+      "actual": "Duplicate RD contribution reversal blocked without direct deletion",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC14B": {
+      "criterionId": "P4-11-AC14B",
+      "status": "PASS",
+      "actual": "RD passbook issued; duplicate issuance and foreign-branch access rejected",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC12A": {
+      "criterionId": "P4-11-AC12A",
+      "status": "PASS",
+      "actual": "RD actual cash-flow maturity quoted paid principal 400.00 + earned 31.56 = net 431.56",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC12B": {
+      "criterionId": "P4-11-AC12B",
+      "status": "PASS",
+      "actual": "Overridden imported maturity quote & duplicate execution on closed/pending settlement blocked",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC15A": {
+      "criterionId": "P4-11-AC15A",
+      "status": "PASS",
+      "actual": "Deposit ledger report matches posted receipts minus reversals and separates future dues",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-11-AC15B": {
+      "criterionId": "P4-11-AC15B",
+      "status": "PASS",
+      "actual": "Prior-date historical report guard (NIDHI_REPORT_HISTORICAL_UNAVAILABLE) prevented mislabeled historical snapshot",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC04B": {
+      "criterionId": "P4-13-AC04B",
+      "status": "PASS",
+      "actual": "Ineligible net>gross collateral and foreign member intake blocked cleanly",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC06B": {
+      "criterionId": "P4-13-AC06B",
+      "status": "PASS",
+      "actual": "Concurrent duplicate collateral custody pledge rejected cleanly",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC08B": {
+      "criterionId": "P4-13-AC08B",
+      "status": "PASS",
+      "actual": "Changing principal after quote/decision invalidates sanction intent cleanly",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC09B": {
+      "criterionId": "P4-13-AC09B",
+      "status": "PASS",
+      "actual": "Maker self-approval / mismatched request sanction rejected",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC17B": {
+      "criterionId": "P4-13-AC17B",
+      "status": "PASS",
+      "actual": "Sanctioned un-disbursed loan has zero loan_funded GL receivable (separated from active receivables) and foreign custody isolated",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC12B": {
+      "criterionId": "P4-13-AC12B",
+      "status": "PASS",
+      "actual": "Conflicting duplicate repayment receipt rejected with NIDHI_COLLECTION_REPLAY_CONFLICT",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC13A": {
+      "criterionId": "P4-13-AC13A",
+      "status": "PASS",
+      "actual": "Partial loan repayment receipt posted & reversed with full lineage, restoring outstanding principal to 50,000.00",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC15B": {
+      "criterionId": "P4-13-AC15B",
+      "status": "PASS",
+      "actual": "Collateral release blocked with NIDHI_COLLATERAL_RELEASE_LOAN_NOT_CLOSED while loan remains active",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC16B": {
+      "criterionId": "P4-13-AC16B",
+      "status": "PASS",
+      "actual": "Premature disposal before waiting period & self-approval blocked; custody unchanged",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    },
+    "P4-13-AC17A": {
+      "criterionId": "P4-13-AC17A",
+      "status": "PASS",
+      "actual": "All 14 GL journals balanced post-disposal & custody register reconciled to DISPOSED",
+      "evidence": "tests/e2e-business/nidhiSandboxFrameworkDb.test.ts"
+    }
+  }
+}

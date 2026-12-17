@@ -11,10 +11,12 @@ import {
   NIDHI_CUSTOMER_LENDING_PATH,
   NIDHI_CUSTOMER_MEMBERS_PATH,
   NIDHI_CUSTOMER_PROFILE_PATH,
+  NIDHI_CUSTOMER_SANDBOX_PATH,
   NIDHI_CUSTOMER_SHARES_PATH,
   NIDHI_CUSTOMER_STAFF_PATH,
   NIDHI_CUSTOMER_TELLER_PATH,
 } from './edition';
+import { isProductionFinancialExecutionEnabled } from './execution/router';
 
 export type NidhiCustomerCapabilities = {
   viewDashboard: boolean;
@@ -76,6 +78,9 @@ export function getNidhiCustomerNavigation(
   const managementItems = [];
   if (capabilities.viewGovernance || capabilities.adminCompany) {
     managementItems.push({ href: NIDHI_CUSTOMER_COMPANY_SETUP_PATH + scopeQuery, label: dict.nidhi.ph1NavCompanySetup, icon: 'verified_user' });
+    if (!isProductionFinancialExecutionEnabled()) {
+      managementItems.push({ href: NIDHI_CUSTOMER_SANDBOX_PATH + scopeQuery, label: dict.nidhi.sbxNavTitle, icon: 'science' });
+    }
   }
   if (capabilities.adminStaff) {
     managementItems.push({ href: NIDHI_CUSTOMER_STAFF_PATH + scopeQuery, label: dict.nidhi.customerNavStaff, icon: 'badge' });

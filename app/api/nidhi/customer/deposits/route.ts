@@ -67,6 +67,12 @@ import {
   openSavingsAccount,
   postSavingsDeposit,
   withdrawSavings,
+  clearSavingsDeposit,
+  placeOrReleaseSavingsHold,
+  reverseSavingsTransaction,
+  saveSavingsSchemeDraft,
+  submitSavingsSchemeVersion,
+  reviewSavingsSchemeVersion,
 } from '@/lib/nidhi/deposits/savingsAccount';
 import {
   approveNidhiDepositLimits, approveNidhiDepositProduct,
@@ -452,6 +458,43 @@ const commandSchema = z.discriminatedUnion('command', [
     reason: z.string().trim().min(3).max(255),
     scope: z.enum(['DEBIT_ONLY', 'FULL']).optional(),
     evidenceHash: nidhiEvidenceHash.optional(),
+    finalInterestGross: nidhiMoney.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('clearSavingsDeposit'),
+    accountNumber: z.string().trim().min(3).max(40),
+    transactionId: nidhiReference,
+    businessDate: z.iso.date().optional(),
+    bankStatementLineId: nidhiReference.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('placeOrReleaseSavingsHold'),
+    accountNumber: z.string().trim().min(3).max(40),
+    action: z.enum(['PLACE', 'RELEASE']),
+    holdAmount: nidhiMoney.optional(),
+    holdId: nidhiReference.optional(),
+    reason: z.string().trim().min(3).max(255),
+    evidenceHash: nidhiEvidenceHash.optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('reverseSavingsTransaction'),
+    accountNumber: z.string().trim().min(3).max(40),
+    transactionId: nidhiReference,
+    reason: z.string().trim().min(3).max(255),
+  }).strict(),
+  z.object({
+    command: z.literal('saveSavingsSchemeDraft'),
+    scheme: z.record(z.string(), z.unknown()),
+  }).strict(),
+  z.object({
+    command: z.literal('submitSavingsSchemeVersion'),
+    schemeVersionId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('reviewSavingsSchemeVersion'),
+    schemeVersionId: nidhiReference,
+    decision: z.enum(['APPROVE', 'RETURN', 'REJECT', 'RETIRE']),
+    reason: z.string().trim().max(255).optional(),
   }).strict(),
   z.object({
     command: z.literal('runDepositAccrualBatch'),
@@ -471,6 +514,8 @@ const MAKER_COMMANDS = new Set([
   'saveSchemeDraft', 'cloneSchemeDraft', 'submitSchemeVersion',
   'stageChartImport', 'saveDepositDraft', 'submitDepositApplication', 'stageDepositFunding',
   'dryRunLegacyMigration',
+  'saveSavingsSchemeDraft',
+  'submitSavingsSchemeVersion',
 ]);
 
 function withNoStore(res: Response) {
@@ -1030,6 +1075,31 @@ export async function POST(request: Request) {
     if (input.command === 'freezeOrCloseSavingsAccount') {
       const { command: _cmd, ...rest } = input;
       return withNoStore(ok(await freezeOrCloseSavingsAccount(actor, rest)));
+    }
+    if (input.command === 'clearSavingsDeposit') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await clearSavingsDeposit(actor, rest)));
+    }
+    if (input.command === 'placeOrReleaseSavingsHold') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await placeOrReleaseSavingsHold(actor, rest)));
+    }
+    if (input.command === 'reverseSavingsTransaction') {
+      const { command: _cmd, ...rest } = input;
+      return withNoStore(ok(await reverseSavingsTransaction(actor, rest)));
+    }
+    if (input.command === 'saveSavingsSchemeDraft') {
+      return withNoStore(ok(await saveSavingsSchemeDraft(actor, input.scheme as Parameters<typeof saveSavingsSchemeDraft>[1])));
+    }
+    if (input.command === 'submitSavingsSchemeVersion') {
+      return withNoStore(ok(await submitSavingsSchemeVersion(actor, input.schemeVersionId)));
+    }
+    if (input.command === 'reviewSavingsSchemeVersion') {
+      return withNoStore(ok(await reviewSavingsSchemeVersion(actor, {
+        schemeVersionId: input.schemeVersionId,
+        decision: input.decision,
+        reason: input.reason,
+      })));
     }
     if (input.command === 'runDepositAccrualBatch') {
       let accountDecisions = input.accountDecisions ? { ...input.accountDecisions } : undefined;

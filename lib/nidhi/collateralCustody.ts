@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
 import prisma from '@/lib/db';
+import { NIDHI_APP_TYPE } from './edition';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from './approvalIntent';
 import {
   allocateDisposalProceeds,
@@ -77,6 +78,63 @@ export interface CollateralCustodyRecord {
 
 function custodyKey(barcode: string) {
   return `nidhi_custody:${barcode}`;
+}
+
+async function recordCustodyAuditAndValuationInTx(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  input: {
+    collateralRef: string;
+    collateralClass: 'GOLD' | 'PROPERTY' | 'FD_LIEN';
+    customerId: string;
+    grossMarketValue: string;
+    haircutPct: string;
+    eligibleValue: string;
+    evidenceHash: string;
+    eventType: 'INTAKE' | 'DUAL_CUSTODY' | 'LIEN_CREATED' | 'MOVED' | 'DISCREPANCY' | 'RELEASED' | 'DISPOSED';
+    vaultLocation?: string;
+    notes?: string;
+  },
+) {
+  const member = await tx.nidhiMemberProfile.findFirst({
+    where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId, customerId: input.customerId },
+    select: { id: true },
+  });
+  const now = new Date();
+  const validUntil = new Date(now.getTime() + 90 * 86_400_000);
+  if (member) {
+    await tx.nidhiCollateralValuation.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: actor.branchId,
+        collateralRef: input.collateralRef,
+        collateralClass: input.collateralClass,
+        memberProfileId: member.id,
+        valuerId: actor.userId,
+        valuationDate: now,
+        validUntilDate: validUntil,
+        grossMarketValue: input.grossMarketValue,
+        haircutPct: input.haircutPct,
+        eligibleValue: input.eligibleValue,
+        evidenceHash: input.evidenceHash.toLowerCase(),
+        status: 'ACTIVE',
+      },
+    });
+  }
+  await tx.nidhiCollateralCustodyEvent.create({
+    data: {
+      tenantId: actor.tenantId,
+      appType: NIDHI_APP_TYPE,
+      branchId: actor.branchId,
+      collateralRef: input.collateralRef,
+      eventType: input.eventType,
+      vaultLocation: input.vaultLocation ?? null,
+      evidenceHash: input.evidenceHash.toLowerCase(),
+      actorId: actor.userId,
+      notes: input.notes ?? null,
+    },
+  });
 }
 
 async function readCustodyRecord(tx: Prisma.TransactionClient, tenantId: string, barcode: string) {
@@ -176,6 +234,18 @@ export async function intakeGoldOrSilverAppraisal(
       movements: [],
     };
     await writeCustodyRecord(tx, actor.tenantId, record);
+    await recordCustodyAuditAndValuationInTx(tx, actor, {
+      collateralRef: parsed.packetBarcode,
+      collateralClass: 'GOLD',
+      customerId: parsed.customerId,
+      grossMarketValue: marketValue,
+      haircutPct: '0.00',
+      eligibleValue: marketValue,
+      evidenceHash: parsed.overrideEvidenceHash ?? createHash('sha256').update(`${parsed.packetBarcode}:${marketValue}:${parsed.rateSource}`).digest('hex'),
+      eventType: 'INTAKE',
+      vaultLocation: parsed.vaultLocation,
+      notes: `Gold intake ${parsed.metalType} ${parsed.netWeightGrams}g`,
+    });
     await tx.auditLog.create({
       data: {
         tenantId: actor.tenantId,
@@ -267,6 +337,18 @@ export async function intakePropertyCollateral(
       movements: [],
     };
     await writeCustodyRecord(tx, actor.tenantId, record);
+    await recordCustodyAuditAndValuationInTx(tx, actor, {
+      collateralRef: parsed.packetBarcode,
+      collateralClass: 'PROPERTY',
+      customerId: parsed.customerId,
+      grossMarketValue: valuation.toFixed(2),
+      haircutPct: '0.00',
+      eligibleValue: valuation.toFixed(2),
+      evidenceHash: parsed.evidenceHash,
+      eventType: 'INTAKE',
+      vaultLocation: parsed.vaultLocation,
+      notes: `Property intake title ${parsed.titleNumber}`,
+    });
     await tx.auditLog.create({
       data: {
         tenantId: actor.tenantId,
@@ -309,6 +391,19 @@ export function acceptCollateralDualCustody(
       status: record.discrepancyFlagged ? 'DISCREPANCY_LOCKED' : 'IN_CUSTODY',
     };
     await writeCustodyRecord(tx, actor.tenantId, updated);
+    await tx.nidhiCollateralCustodyEvent.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: actor.branchId,
+        collateralRef: cleanBarcode,
+        eventType: 'DUAL_CUSTODY',
+        vaultLocation: updated.vaultLocation,
+        actorId: record.createdById,
+        checkerId: actor.userId,
+        notes: 'Dual custody accepted',
+      },
+    });
     await tx.auditLog.create({
       data: {
         tenantId: actor.tenantId,
@@ -584,6 +679,21 @@ export function approveCollateralRelease(actor: Actor, approvalId: string) {
       },
     };
     await writeCustodyRecord(tx, actor.tenantId, updated);
+    await tx.nidhiCollateralCustodyEvent.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: actor.branchId,
+        collateralRef: payload.barcode,
+        loanId: payload.loanId,
+        eventType: 'RELEASED',
+        handoverReceiptRef: payload.recipientIdProof,
+        evidenceHash: payload.evidenceHash,
+        actorId: approval.requestedById,
+        checkerId: actor.userId,
+        notes: `Released to ${payload.recipientName}`,
+      },
+    });
 
     if (record.collateralClass === 'GOLD') {
       await tx.goldLoanCollateral.updateMany({
@@ -718,6 +828,21 @@ export function approveCollateralDisposal(actor: Actor, approvalId: string) {
       },
     };
     await writeCustodyRecord(tx, actor.tenantId, updated);
+    await tx.nidhiCollateralCustodyEvent.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: actor.branchId,
+        collateralRef: payload.barcode,
+        loanId: payload.loanId,
+        eventType: 'DISPOSED',
+        handoverReceiptRef: null,
+        evidenceHash: payload.noticeEvidenceHash,
+        actorId: approval.requestedById,
+        checkerId: actor.userId,
+        notes: 'Disposed via auction',
+      },
+    });
 
     if (record.collateralClass === 'GOLD') {
       await tx.goldLoanCollateral.updateMany({

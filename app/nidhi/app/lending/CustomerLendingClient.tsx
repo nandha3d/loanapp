@@ -120,6 +120,40 @@ type LendingData = {
     effectiveTo: string;
     retiredAt: string | null;
   }[];
+  canonicalLoanSchemes?: {
+    id: string;
+    schemeCode: string;
+    name: string;
+    revisionNumber: number;
+    lendingTermsId: string;
+    collateralClass: string;
+    status: string;
+    effectiveFrom: string;
+    effectiveTo: string;
+    minPrincipal: string;
+    maxPrincipal: string;
+    annualRatePct: string;
+    maxLtvPct: string;
+  }[];
+  collateralValuations?: {
+    id: string;
+    collateralRef: string;
+    collateralClass: string;
+    valuationDate: string;
+    validUntilDate: string;
+    grossMarketValue: string;
+    eligibleValue: string;
+    status: string;
+  }[];
+  collateralCustodyEvents?: {
+    id: string;
+    collateralRef: string;
+    loanId: string | null;
+    eventType: string;
+    vaultLocation: string | null;
+    handoverReceiptRef: string | null;
+    createdAt: string;
+  }[];
   pendingLoanSchemes?: {
     approvalId: string;
     schemeId: string;
@@ -1323,6 +1357,58 @@ export default function CustomerLendingClient({
                       <td>{s.annualRatePct}%</td>
                       <td>{s.maxLtvPct}%</td>
                       <td>{s.retiredAt ? copy.dep.retiredBadge : copy.policyApproved}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {(data.canonicalLoanSchemes?.length ?? 0) > 0 && (
+            <div className="table-container workspace-subtable">
+              <h3>{copy.ph4CanonicalLoanSchemesTitle}</h3>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>{copy.ph4SchemeCodeLabel}</th>
+                    <th>{copy.collateralClass}</th>
+                    <th>{copy.customerDepositBandRate}</th>
+                    <th>{copy.maxLtvPct}</th>
+                    <th>{copy.statusLabel}</th>
+                    <th>{copy.customerActionsLabel}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.canonicalLoanSchemes ?? []).map((cs) => (
+                    <tr key={cs.id}>
+                      <td>{cs.schemeCode} v{cs.revisionNumber}</td>
+                      <td>{cs.collateralClass}</td>
+                      <td>{cs.annualRatePct}%</td>
+                      <td>{cs.maxLtvPct}%</td>
+                      <td>{cs.status}</td>
+                      <td>
+                        <div className="workspace-row-actions">
+                          {reviewerRole === 'maker' && cs.status === 'DRAFT' && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={busy || !ready}
+                              onClick={() => void postLending({ command: 'reviewCanonicalLoanScheme', schemeVersionId: cs.id, decision: 'SUBMIT' })}
+                            >
+                              {copy.ph4SubmitBtn}
+                            </button>
+                          )}
+                          {reviewerRole === 'checker' && cs.status === 'SUBMITTED' && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={busy || !ready}
+                              onClick={() => void postLending({ command: 'reviewCanonicalLoanScheme', schemeVersionId: cs.id, decision: 'APPROVE' })}
+                            >
+                              {copy.ph4ApproveBtn}
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

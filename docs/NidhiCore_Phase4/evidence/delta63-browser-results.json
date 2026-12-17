@@ -1,0 +1,14 @@
+{
+  "branch": "feature/nidhi-phase4-products",
+  "businessDate": "2026-05-15",
+  "makerDirectApiSelfApproveStatus": 403,
+  "viewerDirectApiStatus": {
+    "r1": 403,
+    "r2": 403
+  },
+  "checkerUiApproved": true,
+  "keyboardFocusedTag": "BUTTON",
+  "overflow768Readiness": 0,
+  "overflow768Savings": 0,
+  "server5xxCount": 0
+}
