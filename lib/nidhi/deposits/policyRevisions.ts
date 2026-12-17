@@ -59,6 +59,7 @@ export const policyRevisionDraftSchema = z.object({
   maximumDepositLiability: z.union([z.string(), z.number()]).transform(normalizeMoneyDecimalInput),
   branchAllocations: z.array(branchAllocationSchema).max(50).optional(),
   notes: z.string().trim().max(500).optional(),
+  supersedesId: nidhiReference.optional(),
   evidenceHash: nidhiEvidenceHash.optional(),
 }).strict().refine(
   (row) =>
@@ -171,6 +172,19 @@ export function saveDepositPolicyRevisionDraft(
       branchAllocations: parsed.branchAllocations,
     });
 
+    let resolvedSupersedesId: string | null | undefined;
+    if (parsed.supersedesId !== undefined) {
+      if (parsed.revisionId && parsed.supersedesId === parsed.revisionId) {
+        throw new Error('NIDHI_DEPOSIT_POLICY_SUPERSESSION_INVALID');
+      }
+      const targetRev = await tx.nidhiDepositPolicyRevision.findFirst({
+        where: { id: parsed.supersedesId, tenantId, appType, policyVersionId: parsed.policyVersionId },
+        select: { id: true },
+      });
+      if (!targetRev) throw new Error('NIDHI_DEPOSIT_POLICY_SUPERSESSION_INVALID');
+      resolvedSupersedesId = targetRev.id;
+    }
+
     if (parsed.revisionId) {
       const existing = await tx.nidhiDepositPolicyRevision.findFirstOrThrow({
         where: { id: parsed.revisionId, tenantId, appType },
@@ -196,6 +210,7 @@ export function saveDepositPolicyRevisionDraft(
           notes: parsed.notes ?? null,
           returnReason: null,
           evidenceHash,
+          ...(resolvedSupersedesId !== undefined ? { supersedesId: resolvedSupersedesId } : {}),
           makerId,
         },
       });
@@ -207,9 +222,12 @@ export function saveDepositPolicyRevisionDraft(
       select: { id: true, revisionNumber: true, status: true },
     });
     const nextRevision = (latest?.revisionNumber ?? 0) + 1;
-    const supersedesId = latest && ['ACTIVE', 'SCHEDULED_FUTURE', 'AUTHORIZED'].includes(latest.status)
-      ? latest.id
-      : null;
+    const supersedesId: string | null =
+      resolvedSupersedesId !== undefined
+        ? resolvedSupersedesId
+        : latest && ['ACTIVE', 'SCHEDULED_FUTURE', 'AUTHORIZED'].includes(latest.status)
+          ? latest.id
+          : null;
 
     return tx.nidhiDepositPolicyRevision.create({
       data: {
@@ -259,6 +277,23 @@ export function submitDepositPolicyRevision(actor: Actor, revisionId: string) {
         ? (rev.branchAllocations as Array<{ branchId: string; allocatedCap: string }>)
         : undefined,
     });
+
+    const overlappingApproved = await tx.nidhiDepositPolicyRevision.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        policyVersionId: rev.policyVersionId,
+        id: { not: rev.id },
+        status: { in: ['ACTIVE', 'SCHEDULED_FUTURE'] },
+        approvedAt: { not: null },
+        effectiveFrom: { lt: rev.effectiveTo },
+        effectiveTo: { gt: rev.effectiveFrom },
+      },
+      select: { id: true },
+    });
+    if (overlappingApproved && rev.supersedesId !== overlappingApproved.id) {
+      throw new Error('NIDHI_DEPOSIT_POLICY_WINDOW_OVERLAP');
+    }
 
     const payloadHash = createHash('sha256').update(JSON.stringify({
       revisionId: rev.id,
@@ -514,17 +549,39 @@ export async function reviewDepositPolicyRevision(
     }
 
     const isImmediate = rev.effectiveFrom.getTime() <= bDate.getTime() && rev.effectiveTo.getTime() > bDate.getTime();
+    const overlappingApproved = await tx.nidhiDepositPolicyRevision.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        policyVersionId: rev.policyVersionId,
+        id: { not: rev.id },
+        status: { in: ['ACTIVE', 'SCHEDULED_FUTURE'] },
+        approvedAt: { not: null },
+        effectiveFrom: { lt: rev.effectiveTo },
+        effectiveTo: { gt: rev.effectiveFrom },
+      },
+      select: { id: true },
+    });
+    if (overlappingApproved && rev.supersedesId !== overlappingApproved.id) {
+      throw new Error('NIDHI_DEPOSIT_POLICY_WINDOW_OVERLAP');
+    }
+
     const now = new Date();
     const nextStatus = isImmediate ? 'ACTIVE' : 'SCHEDULED_FUTURE';
 
-    if (isImmediate) {
+    if (isImmediate || rev.supersedesId) {
       await tx.nidhiDepositPolicyRevision.updateMany({
         where: {
           tenantId: actor.tenantId,
           appType: actor.appType,
           policyVersionId: rev.policyVersionId,
-          status: 'ACTIVE',
           id: { not: rev.id },
+          OR: [
+            ...(isImmediate ? [{ status: 'ACTIVE' }] : []),
+            ...(rev.supersedesId
+              ? [{ id: rev.supersedesId, status: isImmediate ? { in: ['ACTIVE', 'SCHEDULED_FUTURE'] } : 'SCHEDULED_FUTURE' }]
+              : []),
+          ],
         },
         data: { status: 'SUPERSEDED' },
       });
@@ -722,6 +779,7 @@ export function evaluateRule14ReadinessRow(input: {
     sourceDocumentRef: string | null;
   } | null;
   referenceDeposits: string;
+  ledgerReferenceDeposits?: string;
   currentDeposits: string;
   ledgerDeposits: string;
   depositDiscrepancy: boolean;
@@ -790,9 +848,14 @@ export function evaluateRule14ReadinessRow(input: {
     if (!evidenceValid && isStatutoryEffective && isRefDateValid) {
       missingInfo.push('CA/CS evidence hash or source document reference missing/invalid');
     }
-    if (!ledgerReconciled) {
+    if (input.depositDiscrepancy) {
       missingInfo.push(
-        `Underlying deposit/ledger mismatch (sub-ledger ₹${input.currentDeposits} vs GL ₹${input.ledgerDeposits})`,
+        `Underlying deposit/ledger mismatch as of ${businessDateIso} (sub-ledger ₹${input.currentDeposits} vs GL ₹${input.ledgerDeposits})`,
+      );
+    }
+    if (input.historicalDepositDiscrepancy) {
+      missingInfo.push(
+        `Rule 14 historical deposit/ledger mismatch as of ${expectedRule14RefDate} (sub-ledger ₹${input.referenceDeposits} vs GL ₹${input.ledgerReferenceDeposits ?? input.ledgerDeposits})`,
       );
     }
   }
@@ -1092,6 +1155,7 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
         }
       : null,
     referenceDeposits: rule14Compliance.referenceDeposits,
+    ledgerReferenceDeposits: rule14Compliance.ledgerCheck.ledgerReferenceDepositsOutstanding,
     currentDeposits: rule14Compliance.currentDeposits,
     ledgerDeposits: rule14Compliance.ledgerCheck.ledgerDepositsOutstanding,
     depositDiscrepancy: rule14Compliance.ledgerCheck.depositDiscrepancy,

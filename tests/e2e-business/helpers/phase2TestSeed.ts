@@ -16,6 +16,7 @@ import {
   submitLegalIdentityRevision,
 } from '../../../lib/nidhi/phase1Setup';
 import { deriveSecondPrecedingYearMonth } from '../../../lib/nidhi/phase1Calculators';
+import { computeRule14ReferenceDate } from '../../../lib/nidhi/reports';
 import type { NidhiPolicyActor } from '../../../lib/nidhi/policyStore';
 import { proposeClauseRevision, publishRegulatoryBundle, reviewClauseRevision } from '../../../lib/nidhi/regulatory/bundleService';
 import { STARTER_STATUTORY_CLAUSES } from '../../../lib/nidhi/regulatory/clauseCatalogue';
@@ -55,7 +56,7 @@ export async function seedPhase2TenantWithCompletedPhase1(opts?: {
   const appType = NIDHI_APP_TYPE;
   const businessDate = opts?.businessDate ?? '2026-12-15';
   const secPrevMonth = deriveSecondPrecedingYearMonth(businessDate);
-  const lastWorkingDay = `${secPrevMonth}-30`;
+  const lastWorkingDay = computeRule14ReferenceDate(businessDate);
   const password = opts?.password ?? 'Ph2Pass#2026';
   const pwHash = await hash(password, 8);
 

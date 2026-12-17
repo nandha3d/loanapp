@@ -55,7 +55,10 @@ import {
   saveCanonicalLoanSchemeDraft,
   reviewCanonicalLoanScheme,
 } from '@/lib/nidhi/loanSchemes';
-import { loanSchemeInputSchema } from '@/lib/nidhi/deposits/productLifecycleRules';
+import {
+  loanSchemeOptionalEvidenceSchema,
+  proposeLoanSchemeFlatSchema,
+} from '@/lib/nidhi/deposits/productLifecycleRules';
 
 const collateralClassSchema = z.enum(['GOLD', 'PROPERTY', 'FD_LIEN']);
 
@@ -236,14 +239,10 @@ const commandSchema = z.discriminatedUnion('command', [
     collateralClass: collateralClassSchema,
     collateralId: nidhiReference,
   }).strict(),
-  loanSchemeInputSchema.extend({
-    command: z.literal('proposeLoanScheme'),
-    evidenceHash: nidhiEvidenceHash.optional(),
-    evidenceArtifactId: nidhiReference.optional(),
-  }).strict(),
+  proposeLoanSchemeFlatSchema,
   z.object({
     command: z.literal('proposeLoanScheme'),
-    scheme: loanSchemeInputSchema.extend({ evidenceHash: nidhiEvidenceHash.optional() }),
+    scheme: loanSchemeOptionalEvidenceSchema,
     evidenceArtifactId: nidhiReference.optional(),
   }).strict(),
   z.object({
