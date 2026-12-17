@@ -226,4 +226,48 @@ test('P3-09B & P3-09C: exact calendar month boundaries, 30-day ban, XSS rejectio
   assert.match(rendered.renderedText, /50000\.00/);
   assert.match(rendered.renderedText, /SANDBOX DEMO DOCUMENT/);
   assert.equal(rendered.renderedDigest.length, 64);
+
+  // P3-09B-AC01B: Reject lock-in < 3m and no-interest < 6m (Rule 13(6))
+  const lowLockIn = validateClosureRuleSchedule({
+    monthConvention: 'EXACT_CALENDAR_MONTH',
+    minLockInMonths: 2,
+    noInterestBeforeMonths: 4,
+    penaltyRateReductionPct: '2.00',
+    maximumCompanyRatePct: '11.00',
+    elapsedRateSchedule: [{ fromMonths: 6, toMonths: 12, annualRate: '8.00' }],
+  });
+  assert.equal(lowLockIn.valid, false);
+  assert.equal(lowLockIn.code, 'NIDHI_DEPOSIT_CLOSURE_RULE_INVALID');
+
+  // P3-09B-AC03B: Reject overlapping elapsed-rate bands
+  const overlapClosure = validateClosureRuleSchedule({
+    monthConvention: 'EXACT_CALENDAR_MONTH',
+    minLockInMonths: 3,
+    noInterestBeforeMonths: 6,
+    penaltyRateReductionPct: '2.00',
+    maximumCompanyRatePct: '11.00',
+    elapsedRateSchedule: [
+      { fromMonths: 6, toMonths: 12, annualRate: '8.00' },
+      { fromMonths: 12, toMonths: 24, annualRate: '9.00' },
+    ],
+  });
+  assert.equal(overlapClosure.valid, false);
+  assert.equal(overlapClosure.code, 'NIDHI_DEPOSIT_CLOSURE_RATE_OVERLAP');
+
+  // P3-09C-AC01B: Reject missing required notices or missing sandbox notice
+  const missingNotice = sanitizeAndValidateDisclosureBody({
+    bodyMarkdown: '{{sandboxNotice}} Valid member terms with principal {{principalAmount}}.',
+    requiredNotices: [],
+    depositKind: 'FD',
+  });
+  assert.equal(missingNotice.valid, false);
+  assert.equal(missingNotice.code, 'NIDHI_DISCLOSURE_REQUIRED_NOTICES_MISSING');
+
+  const missingSandbox = sanitizeAndValidateDisclosureBody({
+    bodyMarkdown: 'Member {{memberName}} deposit declaration at INR {{principalAmount}}.',
+    requiredNotices: ['Rule 12 statutory notice'],
+    depositKind: 'FD',
+  });
+  assert.equal(missingSandbox.valid, false);
+  assert.equal(missingSandbox.code, 'NIDHI_DISCLOSURE_SANDBOX_NOTICE_REQUIRED');
 });

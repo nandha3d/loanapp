@@ -124,9 +124,9 @@ export function applyNidhiDepositAccount(actor: Actor, input: z.input<typeof app
         });
       }
       if (prior.makerId !== makerId || prior.memberProfileId !== application.memberId || prior.quoteHash !== application.quoteHash ||
-          prior.evidenceHash !== application.evidenceHash || prior.openedOn.getTime() !== openedOn.getTime() ||
-          prior.productVersion.product.code !== application.productCode || prior.tenureMonths !== application.tenureMonths ||
-          !prior.contractedAmount.eq(application.amount)) throw new Error('NIDHI_DEPOSIT_REQUEST_CONFLICT');
+        prior.evidenceHash !== application.evidenceHash || prior.openedOn.getTime() !== openedOn.getTime() ||
+        prior.productVersion.product.code !== application.productCode || prior.tenureMonths !== application.tenureMonths ||
+        !prior.contractedAmount.eq(application.amount)) throw new Error('NIDHI_DEPOSIT_REQUEST_CONFLICT');
       return prior;
     }
     const quoted = await quoteNidhiDepositInTx(tx, actor, application.productCode, application);
@@ -134,13 +134,15 @@ export function applyNidhiDepositAccount(actor: Actor, input: z.input<typeof app
     const { shares, termsId } = await requireNidhiDepositShareEligibility(tx, actor, application.memberId, quoted.kind);
     const nomineeRevision = await effectiveNomineeRevision(tx, actor, application.memberId, openedOn);
     const accountNumber = `${quoted.kind}-${application.openedOn.replace(/-/g, '').slice(0, 6)}-${randomUUID().slice(0, 8).toUpperCase()}`;
-    return tx.nidhiDepositAccount.create({ data: {
-      tenantId, appType, branchId, memberProfileId: application.memberId, productVersionId: quoted.versionId,
-      shareTermsId: termsId, eligibleShareCount: shares, nomineeRevision, accountNumber, requestKey: application.requestKey,
-      kind: quoted.kind, status: 'approval_pending', openedOn, maturityDate: depositCalendarDay(quoted.quote.maturityDate),
-      tenureMonths: application.tenureMonths, contractedAmount: application.amount, annualRate: quoted.quote.annualRate,
-      quoteHash: quoted.quoteHash, evidenceHash: application.evidenceHash, makerId, submittedAt: new Date(),
-    } });
+    return tx.nidhiDepositAccount.create({
+      data: {
+        tenantId, appType, branchId, memberProfileId: application.memberId, productVersionId: quoted.versionId,
+        shareTermsId: termsId, eligibleShareCount: shares, nomineeRevision, accountNumber, requestKey: application.requestKey,
+        kind: quoted.kind, status: 'approval_pending', openedOn, maturityDate: depositCalendarDay(quoted.quote.maturityDate),
+        tenureMonths: application.tenureMonths, contractedAmount: application.amount, annualRate: quoted.quote.annualRate,
+        quoteHash: quoted.quoteHash, evidenceHash: application.evidenceHash, makerId, submittedAt: new Date(),
+      }
+    });
   });
 }
 
@@ -154,7 +156,29 @@ export async function recheckNidhiDepositApplication(
   const eligibility = await requireNidhiDepositShareEligibility(tx, actor, account.memberProfileId, depositKind.parse(account.kind));
   const nomineeRevision = await effectiveNomineeRevision(tx, actor, account.memberProfileId, account.openedOn);
   if (latest.quoteHash !== account.quoteHash || account.shareTermsId !== eligibility.termsId ||
-      nomineeRevision !== account.nomineeRevision) throw new Error('NIDHI_DEPOSIT_REQUOTE');
+    nomineeRevision !== account.nomineeRevision) throw new Error('NIDHI_DEPOSIT_REQUOTE');
+
+  const acceptanceTotal = await tx.nidhiMemberDocumentAcceptance.count({
+    where: {
+      tenantId: actor.tenantId,
+      appType: actor.appType,
+      branchId: actor.branchId,
+      applicationKey: account.requestKey,
+    },
+  });
+  if (acceptanceTotal > 0) {
+    const validForQuote = await tx.nidhiMemberDocumentAcceptance.count({
+      where: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        applicationKey: account.requestKey,
+        quoteHash: account.quoteHash,
+        status: 'VALID',
+      },
+    });
+    if (validForQuote === 0) throw new Error('NIDHI_DEPOSIT_DISCLOSURE_ACCEPTANCE_REQUIRED');
+  }
 }
 
 export function approveNidhiDepositAccount(actor: Actor, id: string, decisionId: string) {
@@ -174,14 +198,18 @@ export function approveNidhiDepositAccount(actor: Actor, id: string, decisionId:
     });
     if (account.kind === 'RD') {
       const { quote } = contractedDepositQuote(account);
-      await tx.nidhiDepositInstallment.createMany({ data: quote.contributions.map((installment, index) => ({
-        tenantId, appType, branchId, accountId: id, sequence: index + 1,
-        dueDate: depositCalendarDay(installment.valueDate), amount: installment.amount,
-      })) });
+      await tx.nidhiDepositInstallment.createMany({
+        data: quote.contributions.map((installment, index) => ({
+          tenantId, appType, branchId, accountId: id, sequence: index + 1,
+          dueDate: depositCalendarDay(installment.valueDate), amount: installment.amount,
+        }))
+      });
     }
-    return tx.nidhiDepositAccount.update({ where: { id, tenantId, appType, branchId }, data: {
-      checkerId, approvalDecisionId: decisionId, approvedAt: new Date(), status: 'funding_pending',
-    } });
+    return tx.nidhiDepositAccount.update({
+      where: { id, tenantId, appType, branchId }, data: {
+        checkerId, approvalDecisionId: decisionId, approvedAt: new Date(), status: 'funding_pending',
+      }
+    });
   });
 }
 
@@ -202,9 +230,9 @@ export async function assertNidhiDepositCapacity(tx: Tx, actor: Actor, matrix: N
     }),
     limits.companyExposureIncludePending
       ? tx.nidhiDepositReservation.aggregate({
-          where: { tenantId, appType, reservationType: 'CAPACITY_RESERVATION', status: { in: ['RESERVED', 'ACTIVE'] } },
-          _sum: { amount: true },
-        })
+        where: { tenantId, appType, reservationType: 'CAPACITY_RESERVATION', status: { in: ['RESERVED', 'ACTIVE'] } },
+        _sum: { amount: true },
+      })
       : Promise.resolve({ _sum: { amount: null } }),
     tx.journalLine.aggregate({
       where: {
@@ -215,9 +243,9 @@ export async function assertNidhiDepositCapacity(tx: Tx, actor: Actor, matrix: N
     }),
     limits.companyExposureIncludePending
       ? tx.nidhiDepositReservation.aggregate({
-          where: { tenantId, appType, branchId: actor.branchId, reservationType: 'CAPACITY_RESERVATION', status: { in: ['RESERVED', 'ACTIVE'] } },
-          _sum: { amount: true },
-        })
+        where: { tenantId, appType, branchId: actor.branchId, reservationType: 'CAPACITY_RESERVATION', status: { in: ['RESERVED', 'ACTIVE'] } },
+        _sum: { amount: true },
+      })
       : Promise.resolve({ _sum: { amount: null } }),
   ]);
   const liability = new DepositDecimal(_sum.credit ?? 0).minus(_sum.debit ?? 0);
@@ -303,9 +331,11 @@ export function fundNidhiFixedDeposit(
       if (prior.eventId !== event.id) throw new Error('NIDHI_DEPOSIT_FUNDING_CONFLICT');
       return prior;
     }
-    const contribution = await tx.nidhiDepositContribution.create({ data: {
-      tenantId, appType, branchId, accountId: id, requestKey, amount: account.contractedAmount, valueDate: account.openedOn, eventId: event.id,
-    } });
+    const contribution = await tx.nidhiDepositContribution.create({
+      data: {
+        tenantId, appType, branchId, accountId: id, requestKey, amount: account.contractedAmount, valueDate: account.openedOn, eventId: event.id,
+      }
+    });
     await tx.nidhiDepositAccount.update({ where: { id, tenantId, appType, branchId }, data: { status: 'active' } });
     const [appProfileExists, statutoryExists, calendarExists, opSetting] = await Promise.all([
       tx.nidhiCompanyApplicabilityProfile.findFirst({

@@ -2543,8 +2543,27 @@ export async function dispatchPhase3Action(
         },
       });
     }
-    case 'submitDepositPolicy':
-      return submitDepositPolicyRevision(actor, String(body.revisionId ?? ''));
+    case 'submitDepositPolicy': {
+      const revisionId = String(body.revisionId ?? '');
+      const latestApp = await prisma.nidhiCompanyApplicabilityProfile.findFirst({
+        where: { tenantId: actor.tenantId, appType: actor.appType, approvedAt: { not: null } },
+        orderBy: { revision: 'desc' },
+        select: { externalRateSourceRef: true, externalDepositRateCapPct: true, externalRateEffectiveTo: true },
+      });
+      if (!latestApp?.externalRateSourceRef || !latestApp?.externalDepositRateCapPct) {
+        throw new Error('NIDHI_DEPOSIT_RATE_SOURCE_UNRESOLVED');
+      }
+      if (latestApp.externalRateEffectiveTo) {
+        const rev = await prisma.nidhiDepositPolicyRevision.findFirst({
+          where: { id: revisionId, tenantId: actor.tenantId, appType: actor.appType },
+          select: { effectiveFrom: true },
+        });
+        if (rev && latestApp.externalRateEffectiveTo < rev.effectiveFrom) {
+          throw new Error('NIDHI_DEPOSIT_RATE_SOURCE_UNRESOLVED');
+        }
+      }
+      return submitDepositPolicyRevision(actor, revisionId);
+    }
     case 'reviewDepositPolicy':
       return reviewDepositPolicyRevision(actor, {
         revisionId: String(body.revisionId ?? ''),

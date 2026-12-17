@@ -63,7 +63,7 @@
     "test:ci:nidhi-phase2": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-phase2",
     "test:e2e-nidhi-phase2-browser": "tsx --test tests/e2e-business/nidhiPhase2Browser.test.ts",
     "test:ci:nidhi-phase2-browser": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-phase2-browser",
-    "test:e2e-nidhi-phase3": "tsx --test tests/e2e-business/nidhiPhase3LifecycleDb.test.ts",
+    "test:e2e-nidhi-phase3": "tsx --test tests/e2e-business/nidhiPhase3LifecycleDb.test.ts && tsx --test tests/e2e-business/nidhiPhase3EdgeCasesDb.test.ts",
     "test:ci:nidhi-phase3": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-phase3",
     "test:e2e-nidhi-phase3-browser": "tsx --test tests/e2e-business/nidhiPhase3Browser.test.ts",
     "test:ci:nidhi-phase3-browser": "tsx scripts/test-nidhi-migrated-ledger.ts test:e2e-nidhi-phase3-browser",
