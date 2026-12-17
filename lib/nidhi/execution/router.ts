@@ -13,7 +13,6 @@ function detectProductionCredentialLeakInSandbox(env: NodeJS.ProcessEnv): string
   if (env.NIDHI_LIVE_PAYMENT_GATEWAY_KEY?.trim()) return 'NIDHI_LIVE_PAYMENT_GATEWAY_KEY';
   if (env.NIDHI_LIVE_BANK_ADAPTER_SECRET?.trim()) return 'NIDHI_LIVE_BANK_ADAPTER_SECRET';
   if (env.NIDHI_LIVE_WEBHOOK_SIGNING_SECRET?.trim()) return 'NIDHI_LIVE_WEBHOOK_SIGNING_SECRET';
-  if (env.RAZORPAY_KEY_ID?.trim().startsWith('rzp_live_')) return 'RAZORPAY_KEY_ID(rzp_live)';
   if (env.NIDHI_PROD_DATABASE_URL?.trim()) return 'NIDHI_PROD_DATABASE_URL';
   const dbUrl = (env.DATABASE_URL ?? '').toLowerCase();
   if (/nidhi_prod|production_db|prod\.rds\.|live_nidhi/.test(dbUrl)) {

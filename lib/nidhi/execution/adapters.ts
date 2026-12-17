@@ -211,7 +211,7 @@ function createSandboxBankAdapter(): BankSettlementAdapter {
             where: {
               tenantId: actor.tenantId,
               isActive: true,
-              OR: [{ code: '1020' }, { code: '1010' }, { code: { startsWith: '10' } }],
+              OR: [{ code: '1201' }, { code: '1101' }, { code: { startsWith: '12' } }, { code: { startsWith: '11' } }],
             },
             orderBy: { code: 'asc' },
             select: { id: true },
