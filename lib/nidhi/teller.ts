@@ -574,6 +574,15 @@ export async function executeNidhiBusinessDayCloseInTx(
   const pendingHandovers = await tx.cashHandover.count({
     where: { tenantId, appType, branchId, status: 'pending' },
   });
+  const pendingUnknownPayments = await tx.nidhiExecutionIntent.count({
+    where: {
+      tenantId,
+      appType,
+      branchId,
+      businessDate: day,
+      status: { in: ['PENDING_RECONCILIATION', 'CONFLICT_HELD'] },
+    },
+  });
   const intentRef = buildNidhiDayCloseApprovalIntent(actor, {
     sessionId: session.id, businessDate: input.businessDate, openingCash: formatPaise(openingPaise),
     collectedCash: formatPaise(inPaise), disbursedCash: formatPaise(outPaise),
@@ -582,10 +591,11 @@ export async function executeNidhiBusinessDayCloseInTx(
   });
   await requireNidhiSandboxDecision(tx, actor, input.closeDecisionId, session.id, 'transferBranchCash', intentRef);
 
-  if (variancePaise !== BigInt(0) || pendingHandovers > 0) {
+  if (variancePaise !== BigInt(0) || pendingHandovers > 0 || pendingUnknownPayments > 0) {
     const blockers = [
       ...(variancePaise !== BigInt(0) ? ['CASH_VARIANCE'] : []),
       ...(pendingHandovers > 0 ? ['AGENT_HANDOVER_PENDING'] : []),
+      ...(pendingUnknownPayments > 0 ? ['UNKNOWN_PAYMENT_PENDING_RECONCILIATION'] : []),
     ];
     await tx.nidhiTellerSession.update({
       where: { id: session.id },

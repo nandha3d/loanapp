@@ -3,6 +3,7 @@ import { getPhase1SetupOverview } from '@/lib/nidhi/phase1Setup';
 import { getPhase2SetupOverview } from '@/lib/nidhi/phase2Setup';
 import { getPhase3SetupOverview } from '@/lib/nidhi/phase3Setup';
 import { getPhase4SetupOverview } from '@/lib/nidhi/phase4Setup';
+import { getPhase5SetupOverview } from '@/lib/nidhi/phase5Setup';
 import CustomerWorkspaceFrame, {
   CustomerDeniedView,
   loadCustomerWorkspaceContext,
@@ -12,6 +13,7 @@ import Phase1CompanySetupClient from './Phase1CompanySetupClient';
 import Phase2CompanySetupClient from './Phase2CompanySetupClient';
 import Phase3CompanySetupClient from './Phase3CompanySetupClient';
 import Phase4CompanySetupClient from './Phase4CompanySetupClient';
+import Phase5CompanySetupClient from './Phase5CompanySetupClient';
 
 function pickSingle(raw?: string | string[]): string | null {
   if (Array.isArray(raw)) return raw[0]?.trim() || null;
@@ -50,6 +52,25 @@ export default async function NidhiCompanySetupPage({
   const initialSection = pickSingle(requested.section);
   const initialTab = pickSingle(requested.tab);
   const initialScreen = pickSingle(requested.screen);
+
+  if (phaseParam === '5') {
+    const initialPhase5 = await getPhase5SetupOverview(result.staff, asOfParam ?? undefined, workspace.activeBranch.id);
+    return (
+      <CustomerWorkspaceFrame
+        ctx={ctx}
+        title={label.ph5WorkspaceTitle}
+        activePath={NIDHI_CUSTOMER_COMPANY_SETUP_PATH}
+      >
+        <Phase5CompanySetupClient
+          copy={label}
+          activeBranchId={workspace.activeBranch.id}
+          scopeQuery={ctx.scopeQuery}
+          initialData={initialPhase5}
+          initialTab={initialTab ?? initialSection}
+        />
+      </CustomerWorkspaceFrame>
+    );
+  }
 
   if (phaseParam === '4') {
     const initialPhase4 = await getPhase4SetupOverview(result.staff, asOfParam ?? undefined, workspace.activeBranch.id);

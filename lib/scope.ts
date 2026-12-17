@@ -92,6 +92,9 @@ export const SCOPED_MODELS = [
   'NidhiSandboxClockState',
   'NidhiScenarioRun',
   'NidhiScenarioStepLog',
+  'NidhiOperationalBlocker',
+  'NidhiReleaseManifest',
+  'NidhiUatEvidenceRecord',
 ] as const;
 
 /**

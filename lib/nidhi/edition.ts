@@ -55,6 +55,7 @@ export const NIDHI_CUSTOMER_PHASE1_API_PATH = '/api/nidhi/customer/phase1';
 export const NIDHI_CUSTOMER_PHASE2_API_PATH = '/api/nidhi/customer/phase2';
 export const NIDHI_CUSTOMER_PHASE3_API_PATH = '/api/nidhi/customer/phase3';
 export const NIDHI_CUSTOMER_PHASE4_API_PATH = '/api/nidhi/customer/phase4';
+export const NIDHI_CUSTOMER_PHASE5_API_PATH = '/api/nidhi/customer/phase5';
 export const NIDHI_CUSTOMER_SANDBOX_PATH = '/nidhi/app/sandbox';
 export const NIDHI_CUSTOMER_SANDBOX_API_PATH = '/api/nidhi/customer/sandbox';
 export const NIDHI_PAYMENT_WEBHOOK_API_PATH = '/api/nidhi/webhooks/payment';
@@ -261,6 +262,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
     NIDHI_CUSTOMER_PHASE2_API_PATH,
     NIDHI_CUSTOMER_PHASE3_API_PATH,
     NIDHI_CUSTOMER_PHASE4_API_PATH,
+    NIDHI_CUSTOMER_PHASE5_API_PATH,
     NIDHI_CUSTOMER_SANDBOX_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
     NIDHI_LOGIN_PATH,
@@ -289,6 +291,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
       NIDHI_CUSTOMER_PHASE2_API_PATH,
       NIDHI_CUSTOMER_PHASE3_API_PATH,
       NIDHI_CUSTOMER_PHASE4_API_PATH,
+    NIDHI_CUSTOMER_PHASE5_API_PATH,
       NIDHI_CUSTOMER_SANDBOX_API_PATH,
       NIDHI_PAYMENT_WEBHOOK_API_PATH,
       NIDHI_CUSTOMER_PROFILE_API_PATH,
@@ -372,6 +375,7 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
     NIDHI_CUSTOMER_PHASE2_API_PATH,
     NIDHI_CUSTOMER_PHASE3_API_PATH,
     NIDHI_CUSTOMER_PHASE4_API_PATH,
+    NIDHI_CUSTOMER_PHASE5_API_PATH,
     NIDHI_CUSTOMER_SANDBOX_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
   ].includes(path)) {
