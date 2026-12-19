@@ -38,10 +38,6 @@ export default async function NidhiCustomerStaffPage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavStaff} activePath={NIDHI_CUSTOMER_STAFF_PATH}>
-      <header className="workspace-dashboard-heading">
-        <h1>{label.customerNavStaff}</h1>
-        <p>{label.staffAdminDesc}</p>
-      </header>
       <CustomerStaffClient
         copy={label}
         roleLabels={dict.roles}

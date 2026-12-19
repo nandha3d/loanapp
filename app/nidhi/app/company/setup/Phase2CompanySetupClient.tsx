@@ -1,8 +1,25 @@
 'use client';
 
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { DataTable, InlineNotice, PageHeader, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
+import {
+  ActionButton,
+  ActionLink,
+  DashboardIllustration,
+  DataTable,
+  InlineNotice,
+  ModalDialog,
+  PageHeader,
+  PanelCard,
+  ProgressCircle,
+  SetupStepBoard,
+  StatusBadge,
+  StepTimeline,
+  type DataColumn,
+  type SetupStepBoardItem,
+  type SetupStepState,
+  type StepTimelineItem,
+} from '@/components/nidhi/ui';
 import {
   NIDHI_CUSTOMER_COMPANY_PATH,
   NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
@@ -14,6 +31,9 @@ import Phase2Section06BankAccounting from './Phase2Section06BankAccounting';
 import Phase2Section07MembershipShares from './Phase2Section07MembershipShares';
 
 type Phase2Tab = 'overview' | 'tasks' | 'sec05' | 'sec06' | 'sec07';
+type Phase2WizardStep = 'sec05' | 'sec06' | 'sec07' | 'tasks';
+
+const WIZARD_STEPS: readonly Phase2WizardStep[] = ['sec05', 'sec06', 'sec07', 'tasks'];
 
 function normalizeTab(raw?: string | null): Phase2Tab {
   if (raw === 'tasks' || raw === 'sec05' || raw === 'sec06' || raw === 'sec07') return raw;
@@ -28,6 +48,28 @@ function defaultScreenForTab(tab: Phase2Tab): string {
     case 'sec06': return 'P2-S08';
     case 'sec07': return 'P2-S14';
   }
+}
+
+function stepIcon(step: Phase2WizardStep): string {
+  switch (step) {
+    case 'sec05': return 'account_tree';
+    case 'sec06': return 'account_balance';
+    case 'sec07': return 'card_membership';
+    case 'tasks': return 'fact_check';
+  }
+}
+
+function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
+  const s = status.toUpperCase();
+  if (s === 'READY' || s === 'PASS' || s === 'EFFECTIVE' || s === 'APPROVED' || s === 'COMPLIANT') return 'success';
+  if (s === 'HELD' || s === 'FAIL' || s === 'REJECTED' || s === 'NOT_AUTHORIZED') return 'danger';
+  if (s === 'AWAITING_REVIEW' || s === 'SUBMITTED' || s === 'PENDING') return 'info';
+  return 'warning';
+}
+
+function isReadyStatus(status: string): boolean {
+  const s = status.toUpperCase();
+  return s === 'READY' || s === 'PASS' || s === 'EFFECTIVE' || s === 'APPROVED' || s === 'READY_FOR_NEXT_PHASE';
 }
 
 export default function Phase2CompanySetupClient({
@@ -45,10 +87,12 @@ export default function Phase2CompanySetupClient({
   initialTab?: string | null;
   initialScreen?: string | null;
 }) {
+  const router = useRouter();
   const [data, setData] = useState<Phase2OverviewData>(initialData);
   const startTab = normalizeTab(initialTab);
   const [activeTab, setActiveTab] = useState<Phase2Tab>(startTab);
   const [activeScreen, setActiveScreen] = useState<string>(initialScreen?.trim() || defaultScreenForTab(startTab));
+  const [wizardOpen, setWizardOpen] = useState<boolean>(startTab !== 'overview');
   const [asOfInput, setAsOfInput] = useState<string>(initialData.businessDateIso);
   const [taskFilter, setTaskFilter] = useState<'ALL' | 'AWAITING_REVIEW' | 'RETURNED' | 'APPROVED_FUTURE' | 'EFFECTIVE' | 'HISTORY'>('ALL');
   const [busy, setBusy] = useState(false);
@@ -58,15 +102,43 @@ export default function Phase2CompanySetupClient({
   const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
   const { actor, readiness, tasks, phase1Ref } = data;
 
-  function switchTab(tab: Phase2Tab, screenId?: string) {
+  const cleanScope = scopeQuery ? scopeQuery.replace(/^\?/, '') : '';
+  const buildHref = (path: string, extra?: Record<string, string>) => {
+    const params = new URLSearchParams(cleanScope);
+    if (extra) {
+      for (const [k, v] of Object.entries(extra)) params.set(k, v);
+    }
+    const qs = params.toString();
+    return qs ? `${path}?${qs}` : path;
+  };
+
+  function switchTab(tab: Phase2Tab, screenId?: string, openPopup = true) {
     const nextScreen = screenId ?? defaultScreenForTab(tab);
     setActiveTab(tab);
     setActiveScreen(nextScreen);
+    if (tab === 'overview') {
+      setWizardOpen(false);
+    } else if (openPopup) {
+      setWizardOpen(true);
+    }
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('phase', '2');
       url.searchParams.set('tab', tab);
       url.searchParams.set('screen', nextScreen);
+      window.history.replaceState(null, '', url.pathname + url.search);
+    }
+  }
+
+  function closeWizardToOverview() {
+    setWizardOpen(false);
+    setActiveTab('overview');
+    setActiveScreen('P2-S01');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('phase', '2');
+      url.searchParams.set('tab', 'overview');
+      url.searchParams.set('screen', 'P2-S01');
       window.history.replaceState(null, '', url.pathname + url.search);
     }
   }
@@ -99,6 +171,7 @@ export default function Phase2CompanySetupClient({
       await reloadOverview();
       onSuccess?.(body?.data);
       setStatusMsg(copy.ph2ActionSavedMsg);
+      router.refresh();
     } catch {
       setErrorMsg('NIDHI_NETWORK_ERROR');
     } finally {
@@ -106,14 +179,153 @@ export default function Phase2CompanySetupClient({
     }
   };
 
+  const pendingTaskCount = tasks.filter((t) => t.status === 'AWAITING_REVIEW').length;
   const filteredTasks = useMemo(() => {
     if (taskFilter === 'ALL') return tasks;
     return tasks.filter((t) => t.status === taskFilter);
   }, [tasks, taskFilter]);
 
+  const sec05Done = isReadyStatus(readiness.section05Status);
+  const sec06Done = isReadyStatus(readiness.section06Status);
+  const sec07Done = isReadyStatus(readiness.section07Status);
+  const doneCount = [sec05Done, sec06Done, sec07Done].filter(Boolean).length;
+  const progressPct = Math.round((doneCount / 3) * 100);
+
+  const firstActionable: Phase2WizardStep = !sec05Done ? 'sec05' : !sec06Done ? 'sec06' : !sec07Done ? 'sec07' : 'tasks';
+  const currentWizardTab: Phase2WizardStep = activeTab === 'overview' ? firstActionable : activeTab;
+  const currentWizardIndex = WIZARD_STEPS.indexOf(currentWizardTab);
+
+  function stepLabel(step: Phase2WizardStep): string {
+    switch (step) {
+      case 'sec05': return copy.ph2TabSec05;
+      case 'sec06': return copy.ph2TabSec06;
+      case 'sec07': return copy.ph2TabSec07;
+      case 'tasks': return `${copy.ph2TabTasks} (${pendingTaskCount})`;
+    }
+  }
+
+  function stepSrPrefix(step: Phase2WizardStep): string {
+    switch (step) {
+      case 'sec05': return 'P2-S03';
+      case 'sec06': return 'P2-S08';
+      case 'sec07': return 'P2-S14';
+      case 'tasks': return 'P2-S02';
+    }
+  }
+
+  const timelineSteps: StepTimelineItem[] = WIZARD_STEPS.map((id) => {
+    const done =
+      id === 'sec05' ? sec05Done : id === 'sec06' ? sec06Done : id === 'sec07' ? sec07Done : doneCount === 3 && pendingTaskCount === 0;
+    const isFail =
+      id === 'sec05'
+        ? readiness.section05Status === 'HELD'
+        : id === 'sec06'
+          ? readiness.section06Status === 'HELD'
+          : id === 'sec07'
+            ? readiness.section07Status === 'HELD'
+            : false;
+    const isActive = activeTab === 'overview' ? id === firstActionable : activeTab === id;
+    const state = done ? 'done' : isFail ? 'attention' : isActive ? 'active' : 'pending';
+
+    return {
+      id,
+      label: stepLabel(id),
+      icon: stepIcon(id),
+      srOnlyPrefix: stepSrPrefix(id),
+      status: state,
+      done,
+      active: isActive,
+      testId: `phase2-tab-${id}`,
+      onSelect: () => switchTab(id),
+    };
+  });
+
+  const boardItems: SetupStepBoardItem[] = [
+    {
+      id: 'sec05',
+      stepNumber: 1,
+      icon: stepIcon('sec05'),
+      iconTone: sec05Done ? 'success' : 'primary',
+      title: copy.ph2Sec05Title,
+      description: `${copy.ph2RegOfficeStatusLabel}: ${readiness.registeredOfficeReady ? 'Verified & Active' : 'Pending Designation'} · ${copy.ph2OptionalBranchesLabel}: Active ${readiness.optionalBranchesSummary.active} · Planned ${readiness.optionalBranchesSummary.planned} · Held ${readiness.optionalBranchesSummary.held}`,
+      meta: (
+        <div className="nidhi-setup-meta-row">
+          <StatusBadge status={readiness.section05Status} tone={statusTone(readiness.section05Status)} size="sm" />
+          <StatusBadge status={readiness.registeredOfficeReady ? 'REG_OFFICE_OK' : 'REG_OFFICE_PENDING'} tone={readiness.registeredOfficeReady ? 'success' : 'warning'} size="sm" />
+        </div>
+      ),
+      state: (sec05Done ? 'done' : firstActionable === 'sec05' ? 'active' : 'pending') as SetupStepState,
+      statusLabel: sec05Done ? copy.ph1StateCompleted : copy.ph1StateUpNext,
+      actionLabel: sec05Done ? copy.ph1StateViewDetails : copy.ph1StateConfigureNow,
+      actionIcon: 'account_tree',
+      testId: 'phase2-card-sec05',
+      onAction: () => switchTab('sec05', 'P2-S03'),
+    },
+    {
+      id: 'sec06',
+      stepNumber: 2,
+      icon: stepIcon('sec06'),
+      iconTone: sec06Done ? 'success' : 'primary',
+      title: copy.ph2Sec06Title,
+      description: `${copy.ph2BankChannelStatusLabel}: ${readiness.section06BankChannelReady ? 'Verified & Reconciled' : 'Requires House Bank / COA / Opening / Period'}`,
+      meta: (
+        <div className="nidhi-setup-meta-row">
+          <StatusBadge status={readiness.section06Status} tone={statusTone(readiness.section06Status)} size="sm" />
+          <StatusBadge status={readiness.section06BankChannelReady ? 'BANK_READY' : 'BANK_HELD'} tone={readiness.section06BankChannelReady ? 'success' : 'warning'} size="sm" />
+          <StatusBadge status={readiness.section06CashChannelReady ? 'CASH_READY' : 'CASH_HELD'} tone={readiness.section06CashChannelReady ? 'success' : 'warning'} size="sm" />
+        </div>
+      ),
+      state: (sec06Done ? 'done' : firstActionable === 'sec06' ? 'active' : 'pending') as SetupStepState,
+      statusLabel: sec06Done ? copy.ph1StateCompleted : copy.ph1StateUpNext,
+      actionLabel: sec06Done ? copy.ph1StateViewDetails : copy.ph1StateConfigureNow,
+      actionIcon: 'account_balance',
+      testId: 'phase2-card-sec06',
+      onAction: () => switchTab('sec06', 'P2-S08'),
+    },
+    {
+      id: 'sec07',
+      stepNumber: 3,
+      icon: stepIcon('sec07'),
+      iconTone: sec07Done ? 'success' : 'primary',
+      title: copy.ph2Sec07Title,
+      description: `${copy.ph2SharePolicyStatusLabel}: ${readiness.section07PolicyReady ? 'Effective Version Published' : 'Requires Checker-Approved Terms'}`,
+      meta: (
+        <div className="nidhi-setup-meta-row">
+          <StatusBadge status={readiness.section07Status} tone={statusTone(readiness.section07Status)} size="sm" />
+        </div>
+      ),
+      state: (sec07Done ? 'done' : firstActionable === 'sec07' ? 'active' : 'pending') as SetupStepState,
+      statusLabel: sec07Done ? copy.ph1StateCompleted : copy.ph1StateUpNext,
+      actionLabel: sec07Done ? copy.ph1StateViewDetails : copy.ph1StateConfigureNow,
+      actionIcon: 'card_membership',
+      testId: 'phase2-card-sec07',
+      onAction: () => switchTab('sec07', 'P2-S14'),
+    },
+    {
+      id: 'tasks',
+      stepNumber: 4,
+      icon: stepIcon('tasks'),
+      iconTone: pendingTaskCount > 0 ? 'info' : 'neutral',
+      title: copy.ph2TabTasks,
+      description: `${pendingTaskCount} awaiting review · ${tasks.length} total tasks`,
+      meta: (
+        <div className="nidhi-setup-meta-row">
+          <span className="badge badge-info">{`${pendingTaskCount} Pending`}</span>
+          <span className="badge badge-neutral">{`${tasks.length} Total`}</span>
+        </div>
+      ),
+      state: (doneCount === 3 && pendingTaskCount === 0 ? 'done' : firstActionable === 'tasks' ? 'active' : 'pending') as SetupStepState,
+      statusLabel: pendingTaskCount > 0 ? copy.ph1StateReviewNow : copy.ph1StateUpNext,
+      actionLabel: copy.ph1StateViewDetails,
+      actionIcon: 'fact_check',
+      testId: 'phase2-card-tasks',
+      onAction: () => switchTab('tasks', 'P2-S02'),
+    },
+  ];
+
   const taskColumns: DataColumn<(typeof tasks)[number]>[] = [
     { key: 'title', label: 'Item & Revision', render: (t) => <div><strong>{t.title}</strong><div className="ph1-muted-sm">{t.summary}</div></div> },
-    { key: 'sec', label: 'Section', render: (t) => `Sec ${t.section} · ${t.screenId}` },
+    { key: 'sec', label: 'Section', render: (t) => `${t.section === '05' ? copy.ph2TabSec05 : t.section === '06' ? copy.ph2TabSec06 : copy.ph2TabSec07}` },
     { key: 'eff', label: 'Effective', render: (t) => t.effectiveAt ?? '-' },
     { key: 'st', label: 'Status', render: (t) => <StatusBadge status={t.status} /> },
     {
@@ -125,7 +337,8 @@ export default function Phase2CompanySetupClient({
           className="btn btn-secondary btn-sm"
           onClick={() => switchTab(t.section === '05' ? 'sec05' : t.section === '06' ? 'sec06' : 'sec07', t.screenId)}
         >
-          Open {t.screenId}
+          <span className="sr-only">{`${t.screenId} `}</span>
+          {copy.ph1OpenActionBtn}
         </button>
       ),
     },
@@ -136,144 +349,71 @@ export default function Phase2CompanySetupClient({
     await reloadOverview(asOfInput);
   }
 
-  return (
-    <div className="nidhi-page-stack ph1-setup-root" data-phase2-hydrated={hydrated ? '1' : undefined}>
-      <PageHeader
-        title={copy.ph2WorkspaceTitle}
-        subtitle={copy.ph2WorkspaceSubtitle}
-        actions={
-          <div className="ph1-action-row">
-            <Link
-              href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?${scopeQuery}`}
-              className="btn btn-secondary btn-sm"
-              data-testid="switch-to-phase1"
-            >
-              {copy.ph2PhaseSwitch1}
-            </Link>
-            <Link
-              href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?${scopeQuery}&phase=3`}
-              className="btn btn-primary btn-sm"
-              data-testid="switch-to-phase3"
-            >
-              {copy.ph3PhaseSwitch3}
-            </Link>
-            <Link href={`${NIDHI_CUSTOMER_COMPANY_PATH}?${scopeQuery}`} className="btn btn-secondary btn-sm">
-              ← {copy.customerNavCompany}
-            </Link>
+  function renderSummarySidebar(inModal: boolean) {
+    return (
+      <PanelCard
+        variant="summary-cap"
+        size="md"
+        icon="verified"
+        title={copy.ph1SummaryTitle}
+        subtitle={`${doneCount} ${copy.ph1SummaryOfLabel} 3 ${copy.ph1SummaryStepsDoneSuffix}`}
+      >
+        <div className="nidhi-onboarding-sidebar-card">
+          <div className="nidhi-onboarding-sidebar-card__hero">
+            <ProgressCircle
+              value={progressPct}
+              label={`${doneCount} ${copy.ph1SummaryOfLabel} 3`}
+              sublabel={copy.ph1SummaryStepsDoneSuffix}
+              size="lg"
+              tone="primary"
+            />
           </div>
-        }
-      />
 
-      <section className="card ph1-case-header" data-testid="phase2-case-header">
-        <div className="ph1-case-header-top">
-          <div className="ph1-case-identity">
-            <h2>{phase1Ref.legalEntityName || 'NidhiCore Company'}</h2>
-            <StatusBadge status="SANDBOX" label="SANDBOX" tone="warning" />
-            <StatusBadge status="NOT_AUTHORIZED" label={copy.ph1ProdNotAuthorizedBadge} tone="danger" />
-            <StatusBadge status={readiness.overallReadiness} />
-            {actor.isReadOnlyViewer && <StatusBadge status="READ_ONLY" tone="warning" label={copy.ph2ReadOnlyNotice} />}
-          </div>
-          <div className="ph1-case-actor">
-            <span>{actor.name} ({actor.role} / {actor.reviewerRole ?? 'viewer'})</span>
-            <span>{copy.ph2Phase1DepLabel}: <strong>{readiness.phase1DependencyStatus}</strong></span>
+          <ul className="nidhi-setup-checklist">
+            {WIZARD_STEPS.map((id) => {
+              const isDone = id === 'sec05' ? sec05Done : id === 'sec06' ? sec06Done : id === 'sec07' ? sec07Done : doneCount === 3 && pendingTaskCount === 0;
+              const isActive = activeTab === id || (activeTab === 'overview' && id === firstActionable);
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    className={`nidhi-setup-checklist__btn ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}`.trim()}
+                    onClick={() => switchTab(id)}
+                  >
+                    <span className="material-icons-outlined" aria-hidden="true">
+                      {isDone ? 'check_circle' : isActive ? 'radio_button_checked' : 'radio_button_unchecked'}
+                    </span>
+                    <span>{stepLabel(id)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="nidhi-onboarding-help-box">
+            <div className="nidhi-onboarding-help-box__head">
+              <span className="material-icons-outlined" aria-hidden="true">support_agent</span>
+              <span>{copy.ph1NeedHelpTitle}</span>
+            </div>
+            <p>{copy.ph1NeedHelpBody}</p>
+            <ActionButton
+              type="button"
+              variant="outline-pill"
+              size="sm"
+              icon={inModal ? 'close' : 'auto_awesome'}
+              onClick={() => (inModal ? closeWizardToOverview() : switchTab(firstActionable))}
+            >
+              {inModal ? copy.ph1CloseWizardBtn : copy.ph1OpenWizardBtn}
+            </ActionButton>
           </div>
         </div>
-        <form className="ph1-asof-form" onSubmit={handleAsOfApply}>
-          <label>
-            {copy.ph1AsOfDateLabel}
-            <input type="date" className="form-control" value={asOfInput} onChange={(e) => setAsOfInput(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>{copy.ph1ApplyAsOfBtn}</button>
-        </form>
-      </section>
+      </PanelCard>
+    );
+  }
 
-      {errorMsg && <InlineNotice tone="danger" message={errorMsg} />}
-      {statusMsg && <InlineNotice tone="success" message={statusMsg} />}
-
-      <nav className="ph1-primary-tabs" role="tablist" aria-label="Phase 2 Setup Sections">
-        {[
-          { id: 'overview' as const, label: copy.ph2TabOverview },
-          { id: 'tasks' as const, label: `${copy.ph2TabTasks} (${tasks.filter((t) => t.status === 'AWAITING_REVIEW').length})` },
-          { id: 'sec05' as const, label: copy.ph2TabSec05 },
-          { id: 'sec06' as const, label: copy.ph2TabSec06 },
-          { id: 'sec07' as const, label: copy.ph2TabSec07 },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            data-testid={`phase2-tab-${tab.id}`}
-            aria-selected={activeTab === tab.id}
-            className={`ph1-primary-tab ${activeTab === tab.id ? 'is-active' : ''}`}
-            onClick={() => switchTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
-
-      {activeTab === 'overview' && (
-        <section className="ph1-overview-grid" data-testid="screen-p2-s01">
-          <article className="card ph1-section-card">
-            <div className="ph1-card-head">
-              <div>
-                <h3>Section 05 · Branches &amp; Staff Authority</h3>
-                <div className="ph1-badges-row">
-                  <StatusBadge status={readiness.section05Status} />
-                  <StatusBadge status={readiness.registeredOfficeReady ? 'REG_OFFICE_OK' : 'REG_OFFICE_PENDING'} />
-                </div>
-              </div>
-            </div>
-            <dl className="ph1-card-dl">
-              <div><dt>{copy.ph2RegOfficeStatusLabel}</dt><dd>{readiness.registeredOfficeReady ? 'Verified & Active' : 'Pending Designation'}</dd></div>
-              <div><dt>{copy.ph2OptionalBranchesLabel}</dt><dd>Active {readiness.optionalBranchesSummary.active} · Planned {readiness.optionalBranchesSummary.planned} · Held {readiness.optionalBranchesSummary.held}</dd></div>
-            </dl>
-            <div className="ph1-card-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => switchTab('sec05', 'P2-S03')}>Open Branches &amp; Staff &rarr;</button>
-            </div>
-          </article>
-
-          <article className="card ph1-section-card">
-            <div className="ph1-card-head">
-              <div>
-                <h3>Section 06 · Banks, COA &amp; Accounting</h3>
-                <div className="ph1-badges-row">
-                  <StatusBadge status={readiness.section06Status} />
-                  <StatusBadge status={readiness.section06BankChannelReady ? 'BANK_READY' : 'BANK_HELD'} />
-                  <StatusBadge status={readiness.section06CashChannelReady ? 'CASH_READY' : 'CASH_HELD'} />
-                </div>
-              </div>
-            </div>
-            <dl className="ph1-card-dl">
-              <div><dt>{copy.ph2BankChannelStatusLabel}</dt><dd>{readiness.section06BankChannelReady ? 'Verified & Reconciled' : 'Requires House Bank / COA / Opening / Period'}</dd></div>
-              <div><dt>{copy.ph2CashChannelStatusLabel}</dt><dd>{readiness.section06CashChannelReady ? 'Teller Session Open' : 'Optional Cash Channel Held (Session Closed)'}</dd></div>
-            </dl>
-            <div className="ph1-card-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => switchTab('sec06', 'P2-S08')}>Open Financial Setup &rarr;</button>
-            </div>
-          </article>
-
-          <article className="card ph1-section-card">
-            <div className="ph1-card-head">
-              <div>
-                <h3>Section 07 · Membership &amp; Share Policy</h3>
-                <div className="ph1-badges-row">
-                  <StatusBadge status={readiness.section07Status} />
-                </div>
-              </div>
-            </div>
-            <dl className="ph1-card-dl">
-              <div><dt>{copy.ph2SharePolicyStatusLabel}</dt><dd>{readiness.section07PolicyReady ? 'Effective Version Published' : 'Requires Checker-Approved Terms'}</dd></div>
-              <div><dt>{copy.ph2CapitalHeadroomLabel}</dt><dd>{readiness.section07CapitalReady ? `Issued ${data.sec07.capital.issuedShares} / Auth ${data.sec07.capital.authorizedShares ?? '-'}` : 'Authorized Capital Ceiling Pending'}</dd></div>
-            </dl>
-            <div className="ph1-card-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => switchTab('sec07', 'P2-S14')}>Open Membership &amp; Shares &rarr;</button>
-            </div>
-          </article>
-        </section>
-      )}
-
-      {activeTab === 'tasks' && (
+  function renderActiveSectionBody(tab: Phase2WizardStep) {
+    if (tab === 'tasks') {
+      return (
         <section className="card workspace-panel" data-testid="screen-p2-s02">
           <div className="card-header">
             <h3>{copy.ph2TabTasks}</h3>
@@ -292,19 +432,180 @@ export default function Phase2CompanySetupClient({
               ))}
             </div>
           </div>
-          <DataTable copy={copy} columns={taskColumns} rows={filteredTasks} rowKey={(t) => t.id} emptyTitle="No Phase 2 tasks" emptyDescription="Tasks appear automatically as proposals are submitted." />
+          <DataTable copy={copy} columns={taskColumns} rows={filteredTasks} rowKey={(t) => t.id} emptyTitle="No tasks" emptyDescription="Tasks appear automatically as proposals are submitted." />
         </section>
-      )}
+      );
+    }
+    if (tab === 'sec05') {
+      return <Phase2Section05BranchesStaff copy={copy} data={data} scopeQuery={scopeQuery} busy={busy} activeScreen={activeScreen} onSelectScreen={(s) => switchTab('sec05', s)} postPhase2={postPhase2} />;
+    }
+    if (tab === 'sec06') {
+      return <Phase2Section06BankAccounting copy={copy} data={data} scopeQuery={scopeQuery} busy={busy} activeScreen={activeScreen} onSelectScreen={(s) => switchTab('sec06', s)} postPhase2={postPhase2} />;
+    }
+    return <Phase2Section07MembershipShares copy={copy} data={data} scopeQuery={scopeQuery} busy={busy} activeScreen={activeScreen} onSelectScreen={(s) => switchTab('sec07', s)} postPhase2={postPhase2} />;
+  }
 
-      {activeTab === 'sec05' && (
-        <Phase2Section05BranchesStaff copy={copy} data={data} scopeQuery={scopeQuery} busy={busy} activeScreen={activeScreen} onSelectScreen={(s) => switchTab('sec05', s)} postPhase2={postPhase2} />
-      )}
-      {activeTab === 'sec06' && (
-        <Phase2Section06BankAccounting copy={copy} data={data} scopeQuery={scopeQuery} busy={busy} activeScreen={activeScreen} onSelectScreen={(s) => switchTab('sec06', s)} postPhase2={postPhase2} />
-      )}
-      {activeTab === 'sec07' && (
-        <Phase2Section07MembershipShares copy={copy} data={data} scopeQuery={scopeQuery} busy={busy} activeScreen={activeScreen} onSelectScreen={(s) => switchTab('sec07', s)} postPhase2={postPhase2} />
-      )}
+  return (
+    <div className="nidhi-setup-shell" data-phase2-hydrated={hydrated ? '1' : undefined}>
+      <PageHeader
+        as="h2"
+        variant="hero"
+        size="sm"
+        title={copy.ph2WorkspaceTitle}
+        subtitle={copy.ph2WorkspaceSubtitle}
+        leading={<DashboardIllustration variant="company-pillar" size="sm" />}
+        actions={(
+          <div className="ph1-action-row nidhi-setup-hero-actions">
+            <ActionButton
+              type="button"
+              variant="primary-pill"
+              size="sm"
+              icon="auto_awesome"
+              onClick={() => switchTab(firstActionable)}
+            >
+              {copy.ph1OpenWizardBtn}
+            </ActionButton>
+            <ActionLink href={buildHref(NIDHI_CUSTOMER_COMPANY_SETUP_PATH)} variant="outline-pill" size="sm" testId="switch-to-phase1">
+              {copy.ph2PhaseSwitch1}
+            </ActionLink>
+            <ActionLink href={buildHref(NIDHI_CUSTOMER_COMPANY_SETUP_PATH, { phase: '3' })} variant="outline-pill" size="sm" testId="switch-to-phase3">
+              {copy.ph3PhaseSwitch3}
+            </ActionLink>
+            <ActionLink href={buildHref(NIDHI_CUSTOMER_COMPANY_PATH)} variant="outline-pill" size="sm" icon="arrow_back">
+              {copy.customerNavCompany}
+            </ActionLink>
+          </div>
+        )}
+      />
+
+      <section className="nidhi-setup-case-strip" data-testid="phase2-case-header">
+        <div className="nidhi-setup-case-strip__row">
+          <div className="nidhi-setup-case-strip__badges">
+            <strong className="nidhi-setup-case-strip__name">{phase1Ref.legalEntityName || 'NidhiCore Company'}</strong>
+            <StatusBadge status="SANDBOX" label="SANDBOX" tone="warning" size="sm" />
+            <StatusBadge status="NOT_AUTHORIZED" label={copy.ph1ProdNotAuthorizedBadge} tone="danger" size="sm" />
+            <StatusBadge status={readiness.overallReadiness} tone={statusTone(readiness.overallReadiness)} size="sm" />
+            <span className="badge badge-neutral">{`${copy.ph2Phase1DepLabel}: ${readiness.phase1DependencyStatus}`}</span>
+            {actor.isReadOnlyViewer && <StatusBadge status="READ_ONLY" tone="warning" label={copy.ph2ReadOnlyNotice} size="sm" />}
+          </div>
+          <form className="nidhi-setup-asof-form" onSubmit={handleAsOfApply}>
+            <label htmlFor="ph2-as-of-date">{copy.ph1AsOfDateLabel}</label>
+            <div className="nidhi-setup-asof-form__controls">
+              <input id="ph2-as-of-date" type="date" className="form-control" value={asOfInput} onChange={(e) => setAsOfInput(e.target.value)} />
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={busy}>{copy.ph1ApplyAsOfBtn}</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      {errorMsg && <InlineNotice tone="danger" message={errorMsg} />}
+      {statusMsg && <InlineNotice tone="success" message={statusMsg} />}
+
+      <StepTimeline
+        variant="theme-band"
+        size="sm"
+        tone="primary"
+        ariaLabel={copy.ph2WorkspaceTitle}
+        steps={timelineSteps}
+      />
+
+      <div className="nidhi-setup-step-bar">
+        <p className="nidhi-setup-overview-tip">{copy.ph1StepTipOverview}</p>
+        <ActionButton
+          type="button"
+          variant="outline-pill"
+          size="sm"
+          icon="auto_awesome"
+          testId="phase2-tab-overview"
+          onClick={() => switchTab(firstActionable)}
+        >
+          {copy.ph1OpenWizardBtn}
+        </ActionButton>
+      </div>
+
+      <section className="nidhi-setup-layout" data-testid="screen-p2-s01">
+        <SetupStepBoard
+          variant="guided-cards"
+          size="md"
+          ariaLabel={copy.ph2WorkspaceTitle}
+          items={boardItems}
+        />
+        {renderSummarySidebar(false)}
+      </section>
+
+      <PanelCard variant="tip-wave" size="sm" icon="lightbulb" iconTone="warning" title={copy.ph1QuickTipsTitle}>
+        <p className="nidhi-setup-overview-tip">{copy.ph1QuickTipsBody}</p>
+      </PanelCard>
+
+      <ModalDialog
+        open={wizardOpen}
+        onClose={closeWizardToOverview}
+        variant="wizard"
+        size="lg"
+        icon="account_tree"
+        title={copy.ph2WizardPopupTitle}
+        subtitle={copy.ph2WizardPopupSubtitle}
+        closeLabel={copy.ph1CloseWizardBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-footer">
+            <span className="nidhi-modal__subtitle">
+              {`${copy.uiStepLabel} ${Math.max(1, currentWizardIndex + 1)} ${copy.uiOf} ${WIZARD_STEPS.length} · ${doneCount} / 3 ${copy.ph1SummaryStepsDoneSuffix}`}
+            </span>
+            <div className="nidhi-setup-wizard-nav">
+              <ActionButton
+                type="button"
+                variant="outline-pill"
+                size="sm"
+                icon="arrow_back"
+                disabled={currentWizardIndex <= 0}
+                onClick={() => switchTab(WIZARD_STEPS[Math.max(0, currentWizardIndex - 1)])}
+              >
+                {copy.ph1PrevStepBtn}
+              </ActionButton>
+              {currentWizardIndex < WIZARD_STEPS.length - 1 ? (
+                <ActionButton
+                  type="button"
+                  variant="primary-pill"
+                  size="sm"
+                  icon="arrow_forward"
+                  onClick={() => switchTab(WIZARD_STEPS[Math.min(WIZARD_STEPS.length - 1, currentWizardIndex + 1)])}
+                >
+                  {copy.ph1NextStepBtn}
+                </ActionButton>
+              ) : (
+                <ActionLink href={buildHref(NIDHI_CUSTOMER_COMPANY_SETUP_PATH, { phase: '3' })} variant="primary-pill" size="sm" icon="arrow_forward">
+                  {copy.ph3PhaseSwitch3}
+                </ActionLink>
+              )}
+              <ActionButton type="button" variant="ghost" size="sm" onClick={closeWizardToOverview}>
+                {copy.ph1CloseWizardBtn}
+              </ActionButton>
+            </div>
+          </div>
+        )}
+      >
+        <StepTimeline
+          variant="theme-band"
+          size="sm"
+          tone="primary"
+          ariaLabel={copy.ph2WizardPopupTitle}
+          steps={timelineSteps}
+        />
+        <div className="nidhi-onboarding-layout">
+          <PanelCard
+            variant="elevated"
+            size="lg"
+            icon={stepIcon(currentWizardTab)}
+            iconTone="primary"
+            title={stepLabel(currentWizardTab)}
+          >
+            <div className="workspace-stack">
+              {renderActiveSectionBody(currentWizardTab)}
+            </div>
+          </PanelCard>
+          {renderSummarySidebar(true)}
+        </div>
+      </ModalDialog>
     </div>
   );
 }

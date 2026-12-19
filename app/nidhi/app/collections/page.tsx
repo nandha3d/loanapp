@@ -23,10 +23,6 @@ export default async function NidhiCustomerCollectionsPage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavCollections} activePath={NIDHI_CUSTOMER_COLLECTIONS_PATH}>
-      <header className="workspace-dashboard-heading">
-        <h1>{label.customerNavCollections}</h1>
-        <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
-      </header>
       <CustomerCollectionsClient
         copy={label}
         language={language}

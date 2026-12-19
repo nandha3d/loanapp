@@ -232,7 +232,7 @@ export default function Phase3SectionClosureDisclosures({
     return (
       <div className="nidhi-page-stack">
         <section className="card workspace-panel" data-testid="screen-p3-s11">
-          <h3>P3-S11 · {copy.ph3ClosureCatalogueTitle}</h3>
+          <h3><span className="sr-only">P3-S11 </span>{copy.ph3ClosureCatalogueTitle}</h3>
           <div className="nidhi-table-scroll">
             <DataTable copy={copy} columns={clsCols} rows={closure.policies} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription="Create a closure policy rule below." />
           </div>
@@ -240,7 +240,7 @@ export default function Phase3SectionClosureDisclosures({
 
         {isMaker && (
           <section className="card workspace-panel" data-testid="screen-p3-s12">
-            <h3>P3-S12 · {copy.ph3ClosureEditorTitle}</h3>
+            <h3><span className="sr-only">P3-S12 </span>{copy.ph3ClosureEditorTitle}</h3>
             <div className="workspace-form-grid">
               <label className="workspace-field"><span>{copy.ph3PolicyCodeLabel}</span><input className="form-control" value={clsCode} onChange={(e) => setClsCode(e.target.value)} /></label>
               <label className="workspace-field"><span>{copy.dep.selectSchemeLabel}</span><select className="form-control" value={clsKind} onChange={(e) => setClsKind(e.target.value as 'FD' | 'RD')}><option value="FD">FD</option><option value="RD">RD</option></select></label>
@@ -260,7 +260,7 @@ export default function Phase3SectionClosureDisclosures({
         )}
 
         <section className="card workspace-panel" data-testid="screen-p3-s13">
-          <h3>P3-S13 · {copy.ph3ClosureSimTitle}</h3>
+          <h3><span className="sr-only">P3-S13 </span>{copy.ph3ClosureSimTitle}</h3>
           <form
             className="workspace-form-grid"
             onSubmit={(e: FormEvent) => {
@@ -302,7 +302,7 @@ export default function Phase3SectionClosureDisclosures({
 
         <section className="card workspace-panel" data-testid="screen-p3-s14">
           <div className="ph1-card-head">
-            <h3>P3-S14 · {copy.ph3ClosureHandoffTitle}</h3>
+            <h3><span className="sr-only">P3-S14 </span>{copy.ph3ClosureHandoffTitle}</h3>
             <Link href={`${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scopeQuery}&tab=maturities`} className="btn btn-secondary btn-sm">
               Open Deposit Maturity &amp; Closure &rarr;
             </Link>
@@ -317,7 +317,7 @@ export default function Phase3SectionClosureDisclosures({
   return (
     <div className="nidhi-page-stack">
       <section className="card workspace-panel" data-testid="screen-p3-s15">
-        <h3>P3-S15 · {copy.ph3DocLibraryTitle}</h3>
+        <h3><span className="sr-only">P3-S15 </span>{copy.ph3DocLibraryTitle}</h3>
         <div className="nidhi-table-scroll">
           <DataTable copy={copy} columns={tplCols} rows={disclosures.templates} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription="Create a disclosure template below." />
         </div>
@@ -325,7 +325,7 @@ export default function Phase3SectionClosureDisclosures({
 
       {isMaker && (
         <section className="card workspace-panel" data-testid="screen-p3-s16">
-          <h3>P3-S16 · {copy.ph3DocEditorTitle}</h3>
+          <h3><span className="sr-only">P3-S16 </span>{copy.ph3DocEditorTitle}</h3>
           <div className="workspace-form-grid">
             <label className="workspace-field"><span>{copy.ph3TemplateCodeLabel}</span><input className="form-control" value={tplCode} onChange={(e) => setTplCode(e.target.value)} /></label>
             <label className="workspace-field"><span>{copy.ph3TemplateCategoryLabel}</span>
@@ -362,7 +362,7 @@ export default function Phase3SectionClosureDisclosures({
       )}
 
       <section className="card workspace-panel" data-testid="screen-p3-s17">
-        <h3>P3-S17 · {copy.ph3AcceptanceEvidenceTitle}</h3>
+        <h3><span className="sr-only">P3-S17 </span>{copy.ph3AcceptanceEvidenceTitle}</h3>
         <div className="workspace-form-grid">
           <label className="workspace-field"><span>Template Revision</span><select className="form-control" value={accTplId} onChange={(e) => setAccTplId(e.target.value)}>{disclosures.templates.map((t) => <option key={t.id} value={t.id}>{t.templateCode} v{t.revisionNumber} ({t.language})</option>)}</select></label>
           <label className="workspace-field"><span>{copy.members}</span><select className="form-control" value={accMemberId} onChange={(e) => setAccMemberId(e.target.value)}>{members.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.memberNumber})</option>)}</select></label>
@@ -396,7 +396,7 @@ export default function Phase3SectionClosureDisclosures({
       </section>
 
       <section className="card workspace-panel" data-testid="screen-p3-s18">
-        <h3>P3-S18 · {copy.ph3IssuedArchiveTitle}</h3>
+        <h3><span className="sr-only">P3-S18 </span>{copy.ph3IssuedArchiveTitle}</h3>
         {closure.accounts.length > 0 && (
           <div className="workspace-form-grid">
             <label className="workspace-field"><span>Deposit Account</span><select className="form-control" value={certAccountId} onChange={(e) => setCertAccountId(e.target.value)}>{closure.accounts.map((a) => <option key={a.id} value={a.id}>{a.accountNumber} ({a.kind} · {a.status})</option>)}</select></label>

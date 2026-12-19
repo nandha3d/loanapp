@@ -27,10 +27,6 @@ export default async function NidhiCustomerLendingPage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavLending} activePath={NIDHI_CUSTOMER_LENDING_PATH}>
-      <header className="workspace-dashboard-heading">
-        <h1>{label.customerNavLending}</h1>
-        <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
-      </header>
       <CustomerLendingClient
         copy={label}
         language={language}

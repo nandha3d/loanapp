@@ -150,9 +150,9 @@ export default function Phase1Section03FinancialNof({
     <div className="workspace-stack" data-testid="phase1-section-03">
       <div className="ph1-subnav">
         {[
-          { id: 'P1-S08', label: `P1-S08 · ${copy.ph1FinancialWizardTitle}` },
-          { id: 'P1-S09', label: `P1-S09 · ${copy.ph1ReconciliationTitle}` },
-          { id: 'P1-S10', label: `P1-S10 · ${copy.ph1FinancialReviewTitle}` },
+          { id: 'P1-S08', label: copy.ph1FinancialWizardTitle },
+          { id: 'P1-S09', label: copy.ph1ReconciliationTitle },
+          { id: 'P1-S10', label: copy.ph1FinancialReviewTitle },
         ].map((item) => (
           <button
             key={item.id}
@@ -160,6 +160,7 @@ export default function Phase1Section03FinancialNof({
             className={`btn btn-sm ${activeScreen === item.id ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => onSelectScreen(item.id)}
           >
+            <span className="sr-only">{`${item.id} `}</span>
             {item.label}
           </button>
         ))}

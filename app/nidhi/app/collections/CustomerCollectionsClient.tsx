@@ -217,12 +217,12 @@ export default function CustomerCollectionsClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
+        size="sm"
         title={copy.collectionsWorkbench}
         subtitle={copy.customerCollectionQuoteNote}
-        illustration={<DashboardIllustration variant="ledger-pulse" size="sm" />}
+        leading={<DashboardIllustration variant="ledger-pulse" size="sm" />}
         actions={reviewerRole ? (
           <ActionButton
             variant="primary-pill"

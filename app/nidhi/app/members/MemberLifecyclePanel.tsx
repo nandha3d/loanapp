@@ -73,6 +73,19 @@ function stepTone(status: string): UiTone {
   return 'neutral';
 }
 
+function stepIcon(key: MemberLifecycleSnapshot['steps'][number]['key']): string {
+  switch (key) {
+    case 'registration': return 'how_to_reg';
+    case 'kyc': return 'badge';
+    case 'membershipReview': return 'gavel';
+    case 'shareSubscription': return 'pie_chart';
+    case 'sharePayment': return 'payments';
+    case 'shareAllotment': return 'assignment_turned_in';
+    case 'activation': return 'verified';
+    case 'services': return 'account_balance';
+  }
+}
+
 export default function MemberLifecyclePanel({
   lifecycle,
   copy,
@@ -86,6 +99,7 @@ export default function MemberLifecyclePanel({
 
   const steps: ChecklistStepItem[] = lifecycle.steps.map((step) => ({
     key: step.key,
+    icon: stepIcon(step.key),
     title: stepTitle(copy, step.key),
     subtitle: step.status === 'SKIPPED'
       ? m.stepSkippedZeroShares
@@ -108,7 +122,7 @@ export default function MemberLifecyclePanel({
   return (
     <PanelCard
       id="member-lifecycle-heading"
-      variant="elevated"
+      variant="summary-cap"
       size="md"
       icon="verified_user"
       iconTone="primary"

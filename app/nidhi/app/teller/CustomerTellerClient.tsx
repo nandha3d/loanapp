@@ -186,13 +186,13 @@ export default function CustomerTellerClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
+        size="sm"
         title={copy.tellerWorkbench}
         subtitle={businessDate}
         scope={<StatusBadge status={data.summary.activeSessionStatus} size="sm" />}
-        illustration={<DashboardIllustration variant="growth-coins" size="sm" />}
+        leading={<DashboardIllustration variant="growth-coins" size="sm" />}
       />
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}

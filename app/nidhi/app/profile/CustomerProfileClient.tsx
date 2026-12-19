@@ -5,6 +5,7 @@ import { signOut } from 'next-auth/react';
 import PasswordInput from '@/components/ui/PasswordInput';
 import {
   ConfirmDialog,
+  DashboardIllustration,
   DataTable,
   InlineNotice,
   MetricStrip,
@@ -170,11 +171,12 @@ export default function CustomerProfileClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
+        size="sm"
         title={copy.customerNavProfile}
         subtitle={`${profile.user.name} (@${profile.user.username})`}
+        leading={<DashboardIllustration variant="vault-shield" size="sm" />}
         actions={
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setRevokeConfirmOpen(true)}>
             {copy.customerRevokeOwnSessionsBtn}

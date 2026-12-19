@@ -327,12 +327,12 @@ export default function CustomerAccountingClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
+        size="sm"
         title={copy.customerNavAccounting}
         subtitle={`${copy.customerTrialBalanceTitle} · ${data.asOf ?? businessDate}`}
-        illustration={<DashboardIllustration variant="ledger-pulse" size="sm" />}
+        leading={<DashboardIllustration variant="ledger-pulse" size="sm" />}
         actions={data.canExportTrialBalance ? (
           <ActionLink href={trialBalanceCsvUrl} variant="outline-pill" size="sm" icon="download">
             {copy.customerDownloadCsvBtn}

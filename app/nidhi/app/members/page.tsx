@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import prisma from '@/lib/db';
 import { getNidhiCustomerMembersData } from '@/lib/nidhi/customerMembers';
 import { NIDHI_CUSTOMER_MEMBERS_PATH } from '@/lib/nidhi/edition';
@@ -47,7 +47,10 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
   }
 
   if (guided) {
-    if ((view === 'start' && access !== 'maker') || (view === 'review' && access !== 'checker')) notFound();
+    if (view === 'start') {
+      redirect(`${NIDHI_CUSTOMER_MEMBERS_PATH}?${scopeQuery}&tab=cases`);
+    }
+    if (view === 'review' && access !== 'checker') notFound();
     if (view === 'case' || view === 'review') {
       if (!params.caseId) notFound();
       const value = await getOnboardingCase(actor, access, params.caseId).catch((error: unknown) => {
@@ -111,10 +114,10 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
   const exit = guided && params.view === 'exit' && params.memberId ? await getMemberWorkspace(actor, params.memberId) : null;
   return (
     <CustomerWorkspaceFrame {...shell}>
-      <header className="workspace-dashboard-heading">
-        <h1>{guided ? params.view === 'exit' ? label.customerMemberExitTitle : label.customerNomineesTitle : title}</h1>
+      {guided && <header className="workspace-dashboard-heading">
+        <h1>{params.view === 'exit' ? label.customerMemberExitTitle : label.customerNomineesTitle}</h1>
         <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
-      </header>
+      </header>}
       {exit && <section className="card workspace-panel member-status">
         <h2>{exit.name} · {exit.memberNumber}</h2>
         <dl className="workspace-kv-list">

@@ -295,9 +295,14 @@ export default function OnboardingDirectory({
         illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
         actions={<>
           {!isStart && access === 'maker' && !introducerFor && (
-            <ActionLink href={membersHref(scope, { view: 'start' })} variant="primary-pill" size="md" icon="add">
+            <StartOnboardingButton
+              scope={scope}
+              branch={branch}
+              copy={copy}
+              className="nidhi-action nidhi-action--primary-pill nidhi-action--md"
+            >
               {m.add}
-            </ActionLink>
+            </StartOnboardingButton>
           )}
           {!isStart && access === 'checker' && tab !== 'review' && (
             <ActionLink href={membersHref(scope, { tab: 'review' })} variant="primary-pill" size="md" icon="fact_check">

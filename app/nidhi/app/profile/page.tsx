@@ -24,10 +24,6 @@ export default async function NidhiCustomerProfilePage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavProfile} activePath={NIDHI_CUSTOMER_PROFILE_PATH}>
-      <header className="workspace-dashboard-heading">
-        <h1>{label.customerNavProfile}</h1>
-        <p>{ownProfile.user.name} &middot; {workspace.activeBranch.name}</p>
-      </header>
       <CustomerProfileClient
         copy={label}
         roleLabels={dict.roles}

@@ -148,7 +148,7 @@ export default function Phase3SectionTax({
       {/* P3-S07 Tax Policy Catalogue */}
       <section className="card workspace-panel" data-testid="screen-p3-s07">
         <div className="ph1-card-head">
-          <h3>P3-S07 · {copy.ph3TaxCatalogueTitle}</h3>
+          <h3><span className="sr-only">P3-S07 </span>{copy.ph3TaxCatalogueTitle}</h3>
           <select className="form-control" style={{ maxWidth: '240px' }} value={regimeFilter} onChange={(e) => setRegimeFilter(e.target.value)}>
             <option value="ALL">All Regimes</option>
             <option value="ITA_1961">ITA 1961 (Pre-Apr 2026)</option>
@@ -164,7 +164,7 @@ export default function Phase3SectionTax({
       {/* P3-S08 Tax Rules & Declarations Editor */}
       {isMaker && (
         <section className="card workspace-panel" data-testid="screen-p3-s08">
-          <h3>P3-S08 · {copy.ph3TaxEditorTitle}</h3>
+          <h3><span className="sr-only">P3-S08 </span>{copy.ph3TaxEditorTitle}</h3>
           <div className="workspace-form-grid">
             <label className="workspace-field">
               <span>{copy.customerWithholdingPolicyCode}</span>
@@ -248,7 +248,7 @@ export default function Phase3SectionTax({
 
       {/* P3-S09 Tax Simulator & Checker Review */}
       <section className="card workspace-panel" data-testid="screen-p3-s09">
-        <h3>P3-S09 · {copy.ph3TaxSimTitle}</h3>
+        <h3><span className="sr-only">P3-S09 </span>{copy.ph3TaxSimTitle}</h3>
         <form className="workspace-form-grid" onSubmit={handleSimulateTax}>
           <label className="workspace-field">
             <span>{copy.members}</span>
@@ -289,7 +289,7 @@ export default function Phase3SectionTax({
 
       {/* P3-S10 Tax Control & Reconciliation */}
       <section className="card workspace-panel" data-testid="screen-p3-s10">
-        <h3>P3-S10 · {copy.ph3TaxReconTitle}</h3>
+        <h3><span className="sr-only">P3-S10 </span>{copy.ph3TaxReconTitle}</h3>
         <dl className="ph1-card-dl">
           <div><dt>Booked Gross Interest</dt><dd>INR {tax.reconciliation.bookedGrossTotal}</dd></div>
           <div><dt>Booked Withholding Tax</dt><dd>INR {tax.reconciliation.bookedTaxTotal}</dd></div>

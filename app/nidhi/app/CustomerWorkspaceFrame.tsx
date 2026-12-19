@@ -128,6 +128,10 @@ export default function CustomerWorkspaceFrame({
     .map((part: string) => part[0]?.toUpperCase() ?? '')
     .join('') || 'N';
 
+  const activeHref = activePath.includes('?')
+    ? `${activePath}&${scopeQuery.replace(/^\?/, '')}`
+    : activePath + scopeQuery;
+
   return (
     <div lang={language} style={variables} className="nidhi-customer">
       <ModuleThemeSync {...theme} />
@@ -135,7 +139,7 @@ export default function CustomerWorkspaceFrame({
         brand={NIDHI_PRODUCT_NAME}
         home={NIDHI_CUSTOMER_APP_PATH + scopeQuery}
         title={title}
-        activeHref={activePath + scopeQuery}
+        activeHref={activeHref}
         navigation={getNidhiCustomerNavigation(dict, workspace.capabilities, scopeQuery)}
         labels={{
           navigation: label.workspace,
@@ -189,18 +193,11 @@ export default function CustomerWorkspaceFrame({
           <SignOutButton label={label.signOut} error={label.readError} />
         </>}
       >
-        <div className="nidhi-env-strip" role="status">
-          <span className="nidhi-env-pill">
-            <span className="material-icons-outlined" aria-hidden="true">science</span>
-            <span>{ctx.profile.workspace === 'hosted_demo' ? label.hostedDemoBanner : label.customerDemo}</span>
-          </span>
-          {workspace.isReadOnlyViewer && (
+        {workspace.isReadOnlyViewer && (
+          <div className="nidhi-env-strip" role="status">
             <span className="nidhi-env-pill">{label.demoReadOnlyNotice}</span>
-          )}
-          <span className="nidhi-env-company">
-            {workspace.companyName} &middot; {workspace.activeBranch.name} &middot; {roleLabel}
-          </span>
-        </div>
+          </div>
+        )}
         {children}
       </WorkspaceShell>
     </div>

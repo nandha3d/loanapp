@@ -166,6 +166,7 @@ export default function Phase2Section05BranchesStaff({
               className={`ph1-subtab ${currentScreen === id ? 'is-active' : ''}`}
               onClick={() => onSelectScreen(id)}
             >
+              <span className="sr-only">{`${id} `}</span>
               {label}
             </button>
           ))}

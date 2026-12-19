@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { UiSize } from './uiTypes';
 
-export type IllustrationVariant = 'growth-coins' | 'vault-shield' | 'ledger-pulse' | 'kyc-checklist';
+export type IllustrationVariant = 'growth-coins' | 'vault-shield' | 'ledger-pulse' | 'kyc-checklist' | 'company-pillar';
 
 export function DashboardIllustration({
   variant = 'growth-coins',
@@ -145,6 +145,44 @@ export function DashboardIllustration({
           <path d="M136 134 C139 124, 165 124, 168 134" className="nidhi-illus__avatar-head" />
           <path d="M174 126 L190 132 V144 C190 154 182 160 174 164 C166 160 158 154 158 144 V132 L174 126 Z" className="nidhi-illus__badge-success" />
           <path d="M168 144 L172 148 L180 139" className="nidhi-illus__check-stroke" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+
+      {variant === 'company-pillar' && (
+        <svg viewBox="0 0 220 132" className="nidhi-illus__svg" fill="none">
+          <defs>
+            <radialGradient id={haloGradId} cx="50%" cy="55%" r="50%">
+              <stop offset="0%" className="nidhi-illus__stop-tint" />
+              <stop offset="100%" className="nidhi-illus__stop-fade" />
+            </radialGradient>
+            <linearGradient id={barGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" className="nidhi-illus__stop-primary" />
+              <stop offset="100%" className="nidhi-illus__stop-dark" />
+            </linearGradient>
+          </defs>
+          <circle cx="110" cy="70" r="60" fill={`url(#${haloGradId})`} />
+          <ellipse cx="110" cy="112" rx="88" ry="9" className="nidhi-illus__ground" />
+          {/* Left & right soft foliage */}
+          <circle cx="48" cy="84" r="16" className="nidhi-illus__badge-success" opacity="0.22" />
+          <circle cx="38" cy="94" r="11" className="nidhi-illus__badge-success" opacity="0.34" />
+          <rect x="46" y="92" width="4" height="18" rx="2" className="nidhi-illus__line-bar" />
+          <circle cx="174" cy="82" r="17" className="nidhi-illus__badge-success" opacity="0.22" />
+          <circle cx="185" cy="93" r="11" className="nidhi-illus__badge-success" opacity="0.34" />
+          <rect x="172" y="91" width="4" height="19" rx="2" className="nidhi-illus__line-bar" />
+          {/* Classical facade */}
+          <path d="M58 50 L110 20 L162 50 Z" fill={`url(#${barGradId})`} />
+          <path d="M72 47 L110 26 L148 47 Z" className="nidhi-illus__avatar-head" opacity="0.2" />
+          <rect x="56" y="50" width="108" height="8" rx="3" className="nidhi-illus__line-bar" />
+          {/* Pillars */}
+          <rect x="66" y="58" width="11" height="40" rx="3" className="nidhi-illus__card-bg" />
+          <rect x="88" y="58" width="11" height="40" rx="3" className="nidhi-illus__card-bg" />
+          <rect x="121" y="58" width="11" height="40" rx="3" className="nidhi-illus__card-bg" />
+          <rect x="143" y="58" width="11" height="40" rx="3" className="nidhi-illus__card-bg" />
+          {/* Entrance arch */}
+          <rect x="103" y="72" width="14" height="26" rx="7" fill={`url(#${barGradId})`} opacity="0.88" />
+          {/* Steps */}
+          <rect x="54" y="98" width="112" height="6" rx="2.5" className="nidhi-illus__card-bg" />
+          <rect x="46" y="104" width="128" height="7" rx="3" fill={`url(#${barGradId})`} opacity="0.28" />
         </svg>
       )}
     </div>

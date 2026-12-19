@@ -171,10 +171,10 @@ export default function Phase1Section02Applicability({
     <div className="workspace-stack" data-testid="phase1-section-02">
       <div className="ph1-subnav">
         {[
-          { id: 'P1-S04', label: `P1-S04 · ${copy.wp29TabSources}` },
-          { id: 'P1-S05', label: `P1-S05 · ${copy.wp29TabApplicability}` },
-          { id: 'P1-S06', label: `P1-S06 · ${copy.wp29TabCompare}` },
-          { id: 'P1-S07', label: `P1-S07 · ${copy.ph1StatutoryReviewTitle}` },
+          { id: 'P1-S04', label: copy.wp29TabSources },
+          { id: 'P1-S05', label: copy.wp29TabApplicability },
+          { id: 'P1-S06', label: copy.wp29TabCompare },
+          { id: 'P1-S07', label: copy.ph1StatutoryReviewTitle },
         ].map((item) => (
           <button
             key={item.id}
@@ -182,6 +182,7 @@ export default function Phase1Section02Applicability({
             className={`btn btn-sm ${activeScreen === item.id ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => onSelectScreen(item.id)}
           >
+            <span className="sr-only">{`${item.id} `}</span>
             {item.label}
           </button>
         ))}
@@ -247,7 +248,7 @@ export default function Phase1Section02Applicability({
                 className={`ph1-step-pill ${wizardStep === s.id ? 'is-active' : ''}`}
                 onClick={() => setWizardStep(s.id)}
               >
-                {s.id}. {s.label}
+                {s.label}
               </button>
             ))}
           </div>

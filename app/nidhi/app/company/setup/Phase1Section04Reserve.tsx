@@ -138,9 +138,9 @@ export default function Phase1Section04Reserve({
     <div className="workspace-stack" data-testid="phase1-section-04">
       <div className="ph1-subnav">
         {[
-          { id: 'P1-S11', label: `P1-S11 · ${copy.ph1ReserveRefLedgerTitle}` },
-          { id: 'P1-S12', label: `P1-S12 · ${copy.ph1InvestmentScheduleTitle}` },
-          { id: 'P1-S13', label: `P1-S13 · ${copy.ph1ReserveReviewTitle}` },
+          { id: 'P1-S11', label: copy.ph1ReserveRefLedgerTitle },
+          { id: 'P1-S12', label: copy.ph1InvestmentScheduleTitle },
+          { id: 'P1-S13', label: copy.ph1ReserveReviewTitle },
         ].map((item) => (
           <button
             key={item.id}
@@ -148,6 +148,7 @@ export default function Phase1Section04Reserve({
             className={`btn btn-sm ${activeScreen === item.id ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => onSelectScreen(item.id)}
           >
+            <span className="sr-only">{`${item.id} `}</span>
             {item.label}
           </button>
         ))}

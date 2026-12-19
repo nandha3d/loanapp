@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { UiSize, UiTone } from './uiTypes';
 
-export type PanelVariant = 'elevated' | 'tinted' | 'outlined' | 'compact';
+export type PanelVariant = 'elevated' | 'tinted' | 'outlined' | 'compact' | 'summary-cap' | 'tip-wave';
 
 export function PanelCard({
   id,
