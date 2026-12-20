@@ -8,6 +8,7 @@ import 'package:hive/hive.dart';
 
 import 'package:zolofund/app.dart';
 import 'package:zolofund/core/network/dio_client.dart';
+import 'package:zolofund/shared/widgets/app_logo.dart';
 
 class _SmokeAdapter implements HttpClientAdapter {
   @override
@@ -55,6 +56,7 @@ void main() {
     });
 
     expect(find.byType(App), findsOneWidget);
-    expect(find.textContaining('ZoloFund'), findsWidgets);
+    expect(find.byType(AppLogo), findsWidgets);
+    expect(find.text('Get WhatsApp OTP'), findsOneWidget);
   });
 }
