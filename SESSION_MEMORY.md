@@ -872,3 +872,39 @@
   - Extended global `InlineNotice` (`components/nidhi/ui/EmptyState.tsx`) with optional `onDismiss` + `dismissLabel` (`.nidhi-notice__actions`, `.nidhi-notice__close`) and made both `copy.prodDisabledBanner` and action notices closeable in `CustomerDepositsClient.tsx` (zero inline styles).
   - Moved `Open Savings Account`, `Manage deposit schemes`, and `Open FD / RD` (`ActionButton` pills with icons) right before the `← Back` button inside `OpenDepositWizard.tsx` (`headerActions` slot), and into a compact `.nidhi-compact-actions` strip above `SectionTabs` when outside the wizard.
   - Explained why the warning appears (`NIDHI_CORE` sandbox mode disables production/live financial execution per `NIDHI-1`/`NIDHI-3`/`NIDHI-32`).
+
+### 2026-12-20 — Imported `TRIAL SHEET (3).xlsx` into Local Sandbox (`nidhi_sandbox_local`, KYC Pending)
+- **Imported via idempotent scratch script (zero PII in git, Aadhaar masked `XXXX-XXXX-****`, PAN masked `******-****`):**
+  - **15 Customers & Members** (`TRIAL-CIF-001..015`, `TRIAL-MEM-001..015`, `TRIAL-APP-001..015`): all set to `kycStatus: 'pending'`, `membershipStatus: 'verification_pending'`, and `NidhiOnboardingCase` (`stage: 'KYC_REVIEW_REQUIRED'`, `kind: 'ADMISSION'`) with `NidhiOnboardingRevision`.
+  - **3 Nominees** (`NidhiMemberNominee`, `status: 'DRAFT'`) for the 3 shareholders.
+  - **3 Share Applications** (`NidhiShareApplication`, pending allotment/KYC): `D.JANANI` (10 shares, ₹10), `K.SUDHARANI` (100 shares, ₹100), `V.KARUNAIAMMAL` (10 shares, ₹10).
+  - **2 Approved Deposit Schemes** (`fd-trial-1025` @ `10.25%` monthly with pre-closure chart; `rd-trial-911` @ `9%/10%/11%` maturity chart).
+  - **3 FD Draft Accounts** (`FD-TRIAL-001..003`: ₹2,14,400, ₹22,50,000, ₹5,00,000 closing balance; full tranche/refund history preserved in `applicationMetadata`).
+  - **4 RD Draft Accounts** (`RD-101-2025` ₹15k/12m/9%, `RD-102-2025` ₹2k/12m/9%, `RD-103-2025` ₹10k/36m/11%, `RD-46-2026` ₹5k/36m/11% reconciled from `50000/-` typo per Maturity Chart row 29).
+  - **5 Loan Drafts** (`AppSetting` `group: 'nidhi_loan_drafts'`, `LN-TRIAL-001..005`, `status: 'DRAFT_ENTRY'`): ₹4,94,000, ₹2,00,000 (₹20,000 principal paid), ₹55,581, ₹5,00,000, ₹3,50,000 (slabs `14.75%/15.25%/16%/18%` and repayment notes preserved).
+- **Data Anomalies Flagged (preserved without guessing silently):** ₹1/share vs approved ₹10/share `NidhiShareTerms`; 2 RD Aadhaar numbers have 11 digits; `K.BANUMATHI` cell `F10` `50000/-` reconciled to ₹5,000/mo matching ₹2,13,700 maturity; `FD-TRIAL-003` row 22 `17.01.2026` precedes `03.04.2026`; placeholder DOB `1990-01-01` pending KYC.
+
+### 2026-12-20 — Single Common KYC/Membership Warning, Locked Module Toggles & Held Shares in Member Account
+- **UI/UX (`ServiceCardGrid.tsx`, `MemberWorkspace.tsx`, `customer.css`):**
+  - Extended `ServiceCardGrid` additively with optional `enabled?: boolean` / `toggleLabel?: string` (clean read-only `.nidhi-service-toggle` ON/OFF pill, muted `.nidhi-service-card--locked` styling, hides empty KV list & actions footer, zero inline styles, uses CSS theme vars).
+  - Deduplicated identical base blockers in `MemberWorkspace.tsx` (`MEMBERSHIP_REQUIRED` / `KYC_REQUIRED` / `POLICY_REQUIRED`): renders **ONE single `InlineNotice`** with `Observed → Required · Responsible role` and CTA (`Renew KYC` or `Open application`), plus `ServiceCardGrid variant="compact"` showing all 7 modules as clean OFF toggle tiles instead of repeating the same 3-line block in all 7 cards. Per-card details still display when blockers differ by service.
+- **Held Shares & Existing Members (`memberWorkspace.ts`, `MemberWorkspace.tsx`, `nidhi_sandbox_local`):**
+  - Promoted all 15 imported `TRIAL-MEM-001..015` members to `membershipStatus: 'approved'` (existing members) with `NidhiOnboardingCase` set to `kind: 'KYC_RENEWAL'` / `stage: 'KYC_REVIEW_REQUIRED'` while keeping `kycStatus: 'pending'` (so all 7 services remain locked until KYC is renewed).
+  - Surfaced un-allotted `pendingShareApplications` and `pendingShareTotal` inside `getMemberWorkspace`, the top Shares KPI (`+10 Pending` / `+100 Pending`), and the Member `Shares` tab (`10` / `100` / `10` recorded equity shares pending KYC renewal & allotment, with zero fabricated GL ledger events).
+
+### 2026-12-20 — Read-Only Executive Dashboard Insights for `superadmin` + Pending/Draft Queue Metrics
+- **Updated `NIDHI-25` (`ENGINEERING_REFERENCE.md` per `DOC-1`):** Allowed `superadmin` read-only Dashboard oversight on their active scoped branch (`SCOPE-1/2/3/15`) without widening any Maker/Checker write or approval permissions (`NIDHI-22`).
+- **Server & UI (`lib/nidhi/customerDashboard.ts`, `app/nidhi/app/page.tsx`):** Updated the Dashboard guard to `(!workspace.financialAuthority.reviewer && staff.role !== 'superadmin') || staff.role === 'agent'` and added server-computed pending/draft insight counts (`pendingKycMembers`, `pendingShareApplications`, `draftDepositsCount`, `draftDepositsAmount`, `draftLoansCount`) rendered in `QueueList` reusing existing 6-locale dictionary keys. Zero inline styles, zero new i18n keys needed.
+
+### 2026-12-20 — Activated All 15 Imported Trial Sheet Members, Shares, FDs, RDs & Secured Loans (`nidhi_sandbox_local`)
+- **Append-only sandbox activation (zero trigger bypasses, zero app-code edits, zero PII in git):**
+  - Synced `NIDHI_SANDBOX_COA` (18 accounts including `2125` `savings_liability`) and updated local gitignored `.env.nidhi` `NIDHI_SANDBOX_LEDGER_MATRIX_SHA256` to `8734f5ad45812bf70ad9d9e0a4948b590d1dfc2b2b0e0f415535263299a88d67` (restarted `nidhi` via EnvKit).
+  - Created open `AccountingPeriod` rows (`2025-10`..`2026-12`), a 2025–2026 `BankStatement`, `NidhiDepositPolicyRevision` rev 3 (`₹2.5 Cr` cap under V1), historical append-only `NidhiPolicyVersion` `NIDHI-TRIAL-HIST-2025` (`2025-01-01..2026-12-06`) + `GOLD` `NidhiLendingPolicyTerms` (`maxRateSpreadPct: 7.50%`) + `NidhiDepositLimits` (`₹2.5 Cr`), and updated `NidhiCompanyApplicabilityProfile` (`highestOfferedDepositRatePct: 11.00%`, `approvedWorkingDays`, unencumbered reserve).
+  - Verified synthetic evidence-backed KYC + `VERIFIED` nominees for all 15 `TRIAL-MEM-001..015` members (`requireCurrentOnboardingKyc` passes `16/16` including pre-existing `Training Member A`).
+  - Allotted equity shares & issued share certificates for all 15 members (`100` for `TRIAL-MEM-002`, `10` each for the other 14; `16` total allotments/certificates including pre-existing member).
+  - Published Rule 13(6)-compliant FD scheme `fd-trial-1025-r13` (`v1`, `10.25%` monthly, `minLockInMonths: 3`, `noInterestBeforeMonths: 6`, `penaltyRateReductionPct: 2.00%`), retired legacy non-compliant `fd-trial-1025 v1`, and transitioned all 7 existing `'draft'` deposit rows in place to `active` (`FD-TRIAL-001..003` funded via bank statement; `RD-101-2025`, `RD-102-2025`, `RD-103-2025`, `RD-46-2026` opening instalments funded via branch cash).
+  - Sanctioned & funded all 5 gold-backed secured loans (`LN-TRIAL-001..005` @ `14.75%` on their sheet dates `2026-04-01..2026-07-16`, total `₹15,99,581.00`) using synthetic pledged `GoldLoanCollateral` rows and removed all 5 superseded `nidhi_loan_draft` `AppSetting` entries.
+- **Verified Live Dashboard & Ledger Totals (`getNidhiCustomerDashboard` for `nidhi_superadmin`):**
+  - `members: 17`, `fixedDeposits: 3`, `recurringDeposits: 4`, `depositLiability: '2996400.00'`, `loanOutstanding: '1599581.00'`, `pendingKycMembers: 0`, `pendingShareApplications: 0`, `draftDepositsCount: 0`, `draftLoansCount: 0`.
+  - GL balanced: `totalDebit === totalCredit === '4601081.00'` (`88` journal lines).
+  - `https://nidhi.test/nidhi/app` responds `307` (unauthenticated redirect) with zero errors in `site-nidhi.log`.

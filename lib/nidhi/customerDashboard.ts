@@ -24,7 +24,7 @@ export async function getNidhiCustomerBranches({ staff, workspace }: CustomerWor
 }
 
 export async function getNidhiCustomerDashboard({ staff, workspace }: CustomerWorkspace) {
-  if (!workspace.financialAuthority.reviewer || staff.role === 'agent') return null;
+  if ((!workspace.financialAuthority.reviewer && staff.role !== 'superadmin') || staff.role === 'agent') return null;
   const scope = { tenantId: staff.tenantId, appType: staff.appType, branchId: staff.branchId };
   const deposits = { ...scope, status: 'active' };
   const bizDate = new Date(workspace.businessDate + 'T00:00:00Z');
@@ -40,6 +40,11 @@ export async function getNidhiCustomerDashboard({ staff, workspace }: CustomerWo
     maturingSoonCount,
     openTeller,
     recentAudit,
+    pendingKycMembers,
+    pendingShareApplications,
+    draftDepositsCount,
+    draftDepositsSum,
+    draftLoansCount,
   ] = await Promise.all([
     prisma.nidhiMemberProfile.count({
       where: { ...scope, membershipStatus: 'approved', customer: { ...scope, status: 'active', deletedAt: null } },
@@ -69,6 +74,26 @@ export async function getNidhiCustomerDashboard({ staff, workspace }: CustomerWo
       take: 6,
       select: { id: true, action: true, entityType: true, createdAt: true },
     }),
+    prisma.nidhiMemberProfile.count({
+      where: { ...scope, customer: { ...scope, kycStatus: 'pending', deletedAt: null } },
+    }),
+    prisma.nidhiShareApplication.count({
+      where: { ...scope, allotment: { is: null } },
+    }),
+    prisma.nidhiDepositAccount.count({
+      where: { ...scope, status: { in: ['draft', 'approval_pending'] } },
+    }),
+    prisma.nidhiDepositAccount.aggregate({
+      where: { ...scope, status: { in: ['draft', 'approval_pending'] } },
+      _sum: { contractedAmount: true },
+    }),
+    prisma.appSetting.count({
+      where: {
+        tenantId: staff.tenantId,
+        group: 'nidhi_loan_drafts',
+        key: { startsWith: `nidhi_loan_draft:${staff.branchId}:` },
+      },
+    }),
   ]);
 
   const loanIds = securedLoans.map((row) => row.loanId);
@@ -97,6 +122,11 @@ export async function getNidhiCustomerDashboard({ staff, workspace }: CustomerWo
     loanOutstanding: loanOutstanding.toFixed(2),
     overdueLoansCount,
     maturingSoonCount,
+    pendingKycMembers,
+    pendingShareApplications,
+    draftDepositsCount,
+    draftDepositsAmount: draftDepositsSum._sum?.contractedAmount?.toFixed(2) ?? '0.00',
+    draftLoansCount,
     tellerSession: openTeller
       ? {
           status: openTeller.status,
