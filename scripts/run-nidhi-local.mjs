@@ -113,9 +113,12 @@ if (action === 'dev' || action === 'start') {
 } else if (action === 'seed') {
   ensurePrismaClientCurrent();
   run(require.resolve('tsx/cli'), ['scripts/seed-nidhi-hosted-demo.ts', '--local', ...rest]);
+} else if (action === 'migrate-trial') {
+  ensurePrismaClientCurrent();
+  run(require.resolve('tsx/cli'), ['scripts/migrate-nidhi-trial-data.ts', ...rest]);
 } else if (action === 'prisma') {
   run(require.resolve('prisma'), rest);
 } else {
-  console.error(`Unknown action "${action}". Expected: dev | start | provision | seed | prisma`);
+  console.error(`Unknown action "${action}". Expected: dev | start | provision | seed | migrate-trial | prisma`);
   process.exit(1);
 }

@@ -908,3 +908,14 @@
   - `members: 17`, `fixedDeposits: 3`, `recurringDeposits: 4`, `depositLiability: '2996400.00'`, `loanOutstanding: '1599581.00'`, `pendingKycMembers: 0`, `pendingShareApplications: 0`, `draftDepositsCount: 0`, `draftLoansCount: 0`.
   - GL balanced: `totalDebit === totalCredit === '4601081.00'` (`88` journal lines).
   - `https://nidhi.test/nidhi/app` responds `307` (unauthenticated redirect) with zero errors in `site-nidhi.log`.
+
+### 2026-12-20 — Pushed Commit `248648d5` & Added Portable Contributor Data Migration (`npm run nidhi:db:migrate-trial`)
+- **Git Push:** Pushed `248648d5` (`feat(nidhi): compact member KYC module toggles, pending shares, and superadmin dashboard insights`) to `origin/integration/nidhi-v4-customer-product` (`test:calc` `185/185`).
+- **Portable Migration Script (`scripts/migrate-nidhi-trial-data.ts`, `scripts/run-nidhi-local.mjs`, `package.json`):**
+  - Added idempotent `npm run nidhi:db:migrate-trial` using 100% synthetic member profiles (`TRIAL-CIF-001..015` / `TRIAL-MEM-001..015`, zero real PII in git) paired with the exact financial figures (`3` FDs + `4` RDs = `₹29,96,400.00`, `5` active gold-backed loans = `₹15,99,581.00`, `15` share allotments/certificates).
+  - Dynamically discovers branch, active `maker`/`checker` authority grants, COA (`18` accounts including `2125`), settlement bank account, active policy version, and computes historical `NIDHI-TRIAL-HIST-2025` boundaries (`appliesUntil = v1Policy.appliesFrom`) with zero hardcoded CUIDs.
+  - Creates unsubmitted `NidhiOnboardingRevision` before attaching `NidhiOnboardingDocument` (respecting `NIDHI_ONBOARDING_REVISION_IMMUTABLE` trigger on fresh schemas).
+- **Verified:**
+  - `eslint`: 0 errors; `tsc`: 0 errors in `scripts/migrate-nidhi-trial-data.ts`; `test:nidhi-gates`: `126/126`; `test:calc`: `185/185`.
+  - Existing `nidhi_sandbox_local`: `members: 17`, `activeFDs: 3`, `activeRDs: 4`, `depositLiability: '2996400.00'`, `activeLoans: 5`, `loanOutstanding: '1599581.00'`, `shareAllotments: 16`, `glBalanced: true`, `totalDebit === totalCredit === '4601081.00'` (`88` lines).
+  - Disposable fresh contributor schema (`nidhi_sandbox_contrib_verify`, dropped after test): `provision-nidhi-sandbox.ts --customer-workspace` + Run 1 + Run 2 both passed identically (`members: 16`, `activeFDs: 3`, `activeRDs: 4`, `depositLiability: '2996400.00'`, `activeLoans: 5`, `loanOutstanding: '1599581.00'`, `shareAllotments: 15`, `shareCertificates: 15`, `glBalanced: true`, `totalDebit === totalCredit === '4600781.00'`, `84` lines).
