@@ -51,6 +51,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "895293019400-idg01j6nutq7td83cr7urg2sm51bb8nd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.zolofund.app",
+            "certificate_hash": "f8b68034ff83336cacc26b57da6c25f812732639"
+          }
+        },
+        {
           "client_id": "895293019400-rq9kon7r00kifpaq5o94svbe26a9e11p.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

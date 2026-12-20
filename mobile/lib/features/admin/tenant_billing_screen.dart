@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -5,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
+import 'package:zolofund/core/network/api_exception.dart';
 import 'package:zolofund/core/network/dio_client.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
@@ -55,6 +59,39 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     });
   }
 
+  String _readableBillingError(Object e) {
+    if (e is ApiException) return e.message;
+    if (e is DioException) {
+      if (e.response?.statusCode == 401) {
+        return 'Your session has expired. Please sign in again.';
+      }
+      final serverMsg = e.response?.data is Map
+          ? (e.response?.data['error']?.toString())
+          : null;
+      if (serverMsg != null && serverMsg.trim().isNotEmpty) return serverMsg;
+      return 'Unable to load billing info. Check your connection and try again.';
+    }
+    final s = e.toString();
+    return s.startsWith('Exception: ') ? s.substring(11) : s;
+  }
+
+  Future<void> _openWebUri(Uri uri) async {
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open browser. Visit: $uri')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open browser. Visit: $uri')),
+        );
+      }
+    }
+  }
+
   Future<void> _fetchBilling() async {
     setState(() {
       _isLoading = true;
@@ -66,10 +103,11 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
         _billingData = data;
         _isLoading = false;
       });
+      unawaited(ref.read(authControllerProvider.notifier).refreshProfile());
       _scrollToHighlight();
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = _readableBillingError(e);
         _isLoading = false;
       });
     }
@@ -477,7 +515,7 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
             yearlyView: _yearlyView,
             isOwner: isOwner,
             t: t,
-            onUpgrade: () => launchUrl(webUri, mode: LaunchMode.externalApplication),
+            onUpgrade: () => _openWebUri(webUri),
           ),
           const SizedBox(height: 12),
         ],
@@ -487,69 +525,76 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
 
   List<Widget> _buildAddonList(User? user, bool isDev) {
     final t = T.of(ref);
+    final sub = (_billingData['subscription'] as Map?)?.cast<String, dynamic>();
+    bool flag(String subKey, bool? userFlag) {
+      if (isDev) return true;
+      if (sub != null && sub.containsKey(subKey)) return sub[subKey] == true;
+      return userFlag == true;
+    }
+
     final addons = [
       _BillingAddonItem(
         key: 'npa',
         name: 'NPA Monitoring & Provisioning',
         desc: 'Overdue classification (SMA 0/1/2/NPA) & RBI provisioning engine',
         icon: Icons.health_and_safety_outlined,
-        isSubscribed: user?.npaEnabled == true || isDev,
+        isSubscribed: flag('npaEnabled', user?.npaEnabled),
       ),
       _BillingAddonItem(
         key: 'gps_tracking',
         name: 'GPS Live Tracking',
         desc: 'Real-time agent location, geotagged collections & route audit',
         icon: Icons.gps_fixed_rounded,
-        isSubscribed: user?.gpsTrackingEnabled == true || isDev,
+        isSubscribed: flag('gpsTrackingEnabled', user?.gpsTrackingEnabled),
       ),
       _BillingAddonItem(
         key: 'kyc',
         name: 'KYC Verification Suite',
         desc: 'Instant Aadhaar OTP verification, document OCR & Video KYC',
         icon: Icons.verified_user_outlined,
-        isSubscribed: user?.kycEnabled == true || isDev,
+        isSubscribed: flag('kycEnabled', user?.kycEnabled),
       ),
       _BillingAddonItem(
         key: 'bureau',
         name: 'Credit Bureau Integration',
         desc: 'Instant CRIF High Mark credit reports and risk scoring',
         icon: Icons.assignment_ind_outlined,
-        isSubscribed: user?.bureauEnabled == true || isDev,
+        isSubscribed: flag('bureauEnabled', user?.bureauEnabled),
       ),
       _BillingAddonItem(
         key: 'premium_accounting',
         name: 'Premium Ledger & Accounting',
         desc: 'Automated double-entry journals, trial balance & P&L exports',
         icon: Icons.account_balance_outlined,
-        isSubscribed: user?.premiumAccountingEnabled == true || isDev,
+        isSubscribed: flag('premiumAccountingEnabled', user?.premiumAccountingEnabled),
       ),
       _BillingAddonItem(
         key: 'whatsapp_sms',
         name: 'WhatsApp & SMS Notifications',
         desc: 'Instant collection receipts and automated repayment reminders',
         icon: Icons.chat_bubble_outline_rounded,
-        isSubscribed: user?.whatsappSmsEnabled == true || isDev,
+        isSubscribed: flag('whatsappSmsEnabled', user?.whatsappSmsEnabled),
       ),
       _BillingAddonItem(
         key: 'foreclosure',
         name: t.x('plan.feature.foreclosure'),
         desc: '',
         icon: Icons.lock_open_outlined,
-        isSubscribed: user?.foreclosureEnabled == true || isDev,
+        isSubscribed: flag('foreclosureEnabled', user?.foreclosureEnabled),
       ),
       _BillingAddonItem(
         key: 'receipt_pdf',
         name: t.x('plan.feature.receipt_pdf'),
         desc: '',
         icon: Icons.picture_as_pdf_outlined,
-        isSubscribed: user?.receiptPdfAllowed == true || isDev,
+        isSubscribed: flag('receiptPdfAllowed', user?.receiptPdfAllowed),
       ),
       _BillingAddonItem(
         key: 'nach',
         name: t.x('plan.feature.nach'),
         desc: '',
         icon: Icons.account_balance_outlined,
-        isSubscribed: user?.nachEnabled == true || isDev,
+        isSubscribed: flag('nachEnabled', user?.nachEnabled),
       ),
     ];
 

@@ -193,6 +193,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final googleName = state.uri.queryParameters['googleName'];
           final googleId = state.uri.queryParameters['googleId'];
           final googleIdToken = state.uri.queryParameters['googleIdToken'];
+          final whatsappPhone = state.uri.queryParameters['whatsappPhone'];
+          final whatsappToken = state.uri.queryParameters['whatsappToken'];
           final referralCode = state.uri.queryParameters['ref'] ??
               state.uri.queryParameters['referralCode'];
           return RegistrationScreen(
@@ -200,6 +202,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             googleName: googleName,
             googleId: googleId,
             googleIdToken: googleIdToken,
+            whatsappPhone: whatsappPhone,
+            whatsappToken: whatsappToken,
             referralCode: referralCode,
           );
         },

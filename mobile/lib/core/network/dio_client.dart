@@ -133,6 +133,14 @@ class _AuthInterceptor extends Interceptor {
       return;
     }
 
+    // Borrower sessions use their own JWT family with no staff refresh token —
+    // never attempt staff `/auth/refresh` or trigger staff logout on 401.
+    final activeAppType = await _storage.readAppType();
+    if (activeAppType == 'borrower') {
+      handler.next(err);
+      return;
+    }
+
     // If another request is already refreshing, wait for it.
     if (_refreshCompleter != null) {
       final newToken = await _refreshCompleter!.future;

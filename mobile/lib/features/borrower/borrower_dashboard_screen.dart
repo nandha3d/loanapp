@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:printing/printing.dart';
 
 import 'package:zolofund/core/currency/currency_controller.dart';
+import 'package:zolofund/core/network/api_exception.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -211,10 +213,75 @@ class _BorrowerDashboardScreenState
 
   // ─── Loans view (previous whole-screen body) ────────
 
+  bool _isUnauthorizedError(Object e) {
+    if (e is ApiException) return e.statusCode == 401;
+    if (e is DioException) return e.response?.statusCode == 401;
+    return false;
+  }
+
+  String _readableLoanError(Object e) {
+    if (_isUnauthorizedError(e)) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (e is ApiException) return e.message;
+    if (e is DioException) {
+      final serverMsg = e.response?.data is Map
+          ? (e.response?.data['error']?.toString())
+          : null;
+      if (serverMsg != null && serverMsg.trim().isNotEmpty) return serverMsg;
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout ||
+          e.type == DioExceptionType.connectionError) {
+        return 'Unable to reach the server. Check your internet and try again.';
+      }
+      return 'Unable to load your loans. Please try again.';
+    }
+    final s = e.toString();
+    return s.startsWith('Exception: ') ? s.substring(11) : s;
+  }
+
   Widget _loansBody(AsyncValue<List<BorrowerLoan>> loans, NumberFormat fmt) {
     return loans.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text(e.toString())),
+      error: (e, _) {
+        final isAuth = _isUnauthorizedError(e);
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isAuth ? Icons.lock_clock_outlined : Icons.cloud_off_outlined,
+                  size: 46,
+                  color: isAuth ? AppColors.warning : AppColors.textSecondary,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _readableLoanError(e),
+                  style: AppTypography.body.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                if (isAuth)
+                  ElevatedButton(
+                    onPressed: () => context.go('/borrower/login'),
+                    child: const Text('Sign In Again'),
+                  )
+                else
+                  ElevatedButton(
+                    onPressed: () => ref.invalidate(_borrowerLoansProvider),
+                    child: const Text('Retry'),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
       data: (loanList) {
         if (loanList.isEmpty) {
           return _emptyState(

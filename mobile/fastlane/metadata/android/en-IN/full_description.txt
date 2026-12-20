@@ -1,0 +1,40 @@
+ZoloFund is an enterprise B2B finance operations and field collection ERP built exclusively for authorized staff, branch managers, and administrators of registered lending businesses and micro-finance institutions (NBFCs / MFIs).
+
+IMPORTANT: ZoloFund is business management software for company staff only. ZoloFund does NOT offer, arrange, advertise, or disburse personal loans to consumers. Accounts are provisioned by your organization.
+
+KEY CAPABILITIES FOR FINANCE TEAMS
+
+Role-Based Lending & Branch Hub
+• Manage loan books, customers, field staff, and branch operations from one workspace
+• Role-based dashboards for Business Owners, Branch Managers, and Field Collection Agents
+• Strict branch-level isolation with instant branch switching for superadmins
+
+Field Collection & Daily Beat Operations (Vasool / Pigmy / Thandal)
+• Daily, weekly, biweekly, and monthly collection sheets organized by route and beat
+• Record cash and UPI repayments in seconds with instant digital receipts
+• Offline-first collection queue that syncs automatically when back online
+• Voice-assisted data entry and biometric / device-PIN app lock
+
+Live Agent GPS Radar & Visit Verification
+• Real-time agent GPS radar showing active field staff and geotagged customer stops
+• Verified field visit audit trails, live route monitoring, and date-wise collection history
+• Smart route planning to cover daily field stops accurately
+
+Portfolio Analytics, Cashbook & Maker-Checker Controls
+• Live KPIs for expected vs. collected totals, capital balance, agent float, and overdue alerts
+• Customer 360 profile with internal risk score gauge, loan history, and PDF passbooks
+• Visual instalment calendar heatmap, penalty tracking, NPA aging buckets, and PDF statements
+• Maker-checker approval workflows for new entries, edits, and cash handovers
+
+Built for Indian Finance Operations
+• Full 6-language support: English, Tamil, Hindi, Telugu, Kannada, and Malayalam
+• High-contrast Light & Dark mode for indoor and outdoor field readability
+
+PRIVACY, COMPLIANCE & DATA SECURITY
+• Encrypted data in transit (TLS) and strict tenant-level data isolation
+• Privacy Policy: https://zolofunds.com/privacy
+• Terms of Service: https://zolofunds.com/terms
+• Account Deletion Request: https://zolofunds.com/delete-account
+• Support: support@zolofunds.com
+
+Developed by Animazon, Erode, Tamil Nadu, India.

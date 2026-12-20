@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:dio/dio.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -36,8 +37,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _submitting = false;
   String? _selectedTenantSlug;
 
-  // WhatsApp OTP login state
-  bool _useWhatsApp = false;
+  // WhatsApp OTP unified login/registration state (default entry flow)
+  bool _useWhatsApp = true;
   final _phone = TextEditingController();
   final _otp = TextEditingController();
   bool _otpSent = false;
@@ -80,8 +81,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Future<void> _sendWhatsAppOtp() async {
-    final phone = _phone.text.trim();
-    if (phone.length < 10) {
+    final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 10) {
       setState(() => _localError = 'Enter a valid 10-digit mobile number');
       return;
     }
@@ -92,7 +93,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     try {
       final token = await ref
           .read(authControllerProvider.notifier)
-          .sendWhatsAppOtp(phone);
+          .sendWhatsAppOtp(
+            digits,
+            purpose: 'login_or_register',
+            tenantSlug: _selectedTenantSlug,
+          );
       if (mounted) {
         setState(() {
           _challengeToken = token;
@@ -109,8 +114,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
-  Future<void> _submitWhatsAppOtp() async {
-    final otp = _otp.text.trim();
+  Future<void> _submitWhatsAppOtp([String? overrideTenantSlug]) async {
+    final otp = _otp.text.replaceAll(RegExp(r'\D'), '');
     if (otp.length != 6) {
       setState(() => _localError = 'Enter the 6-digit WhatsApp OTP');
       return;
@@ -119,18 +124,63 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       setState(() => _localError = 'Session expired. Please request a new OTP.');
       return;
     }
+    final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
     setState(() {
       _submitting = true;
       _localError = null;
     });
     try {
-      await ref
+      final res = await ref
           .read(authControllerProvider.notifier)
           .loginWithWhatsAppOtp(
-            phone: _phone.text.trim(),
+            phone: digits,
             otp: otp,
             challengeToken: _challengeToken!,
+            tenantSlug: overrideTenantSlug ?? _selectedTenantSlug,
           );
+      if (!mounted || res == null) return;
+
+      if (res.requiresTenant && res.tenants.isNotEmpty) {
+        final pickedSlug = await showDialog<String>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: const Text('Select Organization'),
+            children: [
+              for (final org in res.tenants)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(ctx, org['slug']),
+                  child: Text('${org['name']} (${org['slug']})'),
+                ),
+            ],
+          ),
+        );
+        if (pickedSlug != null && pickedSlug.isNotEmpty && mounted) {
+          setState(() => _selectedTenantSlug = pickedSlug);
+          await _submitWhatsAppOtp(pickedSlug);
+        }
+        return;
+      }
+
+      if (res.needsRegistration) {
+        final t = T.of(ref);
+        if (kPlayRelease) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(t.x('play.no_account_ask_admin'))),
+          );
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(t.x('login.thanks_registering')),
+            backgroundColor: const Color(0xFF16A34A),
+          ),
+        );
+        final verifiedPhone = res.phone ?? digits;
+        final regToken = res.registrationToken ?? '';
+        context.push(
+          '/register?whatsappPhone=${Uri.encodeComponent(verifiedPhone)}&whatsappToken=${Uri.encodeComponent(regToken)}',
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _localError = e.toString().replaceFirst('Exception: ', ''));
@@ -233,9 +283,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           );
         }
       }
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      final raw = '${e.code} ${e.message ?? ''}'.toLowerCase();
+      if (raw.contains('sign_in_canceled') || raw.contains('12501')) {
+        return; // User cancelled picker
+      }
+      final t = T.of(ref);
+      final msg = (raw.contains('network_error') || RegExp(r'\b7\b').hasMatch(raw))
+          ? t.x('login.google_network_error')
+          : t.x('login.google_config_error');
+      setState(() => _localError = msg);
     } catch (e) {
       if (mounted) {
-        setState(() => _localError = 'Google Sign-In failed: $e');
+        final raw = e.toString().toLowerCase();
+        if (raw.contains('sign_in_canceled') || raw.contains('12501')) return;
+        final t = T.of(ref);
+        setState(
+          () => _localError = raw.contains('network')
+              ? t.x('login.google_network_error')
+              : t.x('login.google_config_error'),
+        );
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -652,10 +720,10 @@ class _LoginCard extends ConsumerWidget {
     }();
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 32),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         boxShadow: AppTokens.shadowLg,
       ),
       child: Column(
@@ -664,91 +732,54 @@ class _LoginCard extends ConsumerWidget {
         children: [
           const Center(
             child: AppLogo.horizontal(
-              height: 52,
+              height: 48,
             ),
           ),
-          const SizedBox(height: 28),
-          if (!isSamurai) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 24),
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => onToggleMode(false),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        decoration: BoxDecoration(
-                          color: !useWhatsApp ? AppColors.surface : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: !useWhatsApp ? AppTokens.shadow : null,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          t.x('login.password'),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: !useWhatsApp ? AppColors.textPrimary : AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => onToggleMode(true),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        decoration: BoxDecoration(
-                          color: useWhatsApp ? const Color(0xFF25D366) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: useWhatsApp ? AppTokens.shadow : null,
-                        ),
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.chat,
-                              size: 14,
-                              color: useWhatsApp ? Colors.white : AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  t.x('login.whatsapp_otp'),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: useWhatsApp ? Colors.white : AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+          const SizedBox(height: 18),
+          if (useWhatsApp && !isSamurai) ...[
+            Text(
+              t.x('login.wa_title'),
+              textAlign: TextAlign.center,
+              style: AppTypography.sectionTitle.copyWith(
+                fontSize: 20,
+                color: AppColors.textPrimary,
               ),
             ),
+            const SizedBox(height: 6),
+            Text(
+              t.x('login.wa_subtitle'),
+              textAlign: TextAlign.center,
+              style: AppTypography.bodySmall.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 22),
+          ] else if (!isSamurai) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => onToggleMode(true),
+                icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                label: Text(
+                  t.x('login.back_to_wa'),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
           ],
           if (error != null) ...[
             _ErrorBanner(
               message: error!,
               serverUrl: ref.watch(apiBaseUrlProvider) ?? kDefaultBaseUrl,
               onConfigureServer: onConfigureServer,
-              onRetry: onSubmit,
+              onRetry: useWhatsApp && !isSamurai
+                  ? (otpSent ? onSubmitOtp : onSendOtp)
+                  : onSubmit,
             ),
             const SizedBox(height: 16),
           ],
@@ -764,7 +795,7 @@ class _LoginCard extends ConsumerWidget {
                 AutofillHints.email,
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             AppTextField(
               label: t.x('login.password'),
               controller: password,
@@ -783,7 +814,7 @@ class _LoginCard extends ConsumerWidget {
               ),
             ),
             if (tenantChoices.isNotEmpty) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               Text(
                 'Select Organization',
                 style: AppTypography.label.copyWith(color: AppColors.textSecondary),
@@ -802,7 +833,7 @@ class _LoginCard extends ConsumerWidget {
                 ],
               ),
             ],
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             SizedBox(
               height: 48,
               child: AppButton(
@@ -812,121 +843,234 @@ class _LoginCard extends ConsumerWidget {
                 onPressed: onSubmit,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
             Center(
               child: TextButton(
                 onPressed: () => context.push('/forgot-password'),
                 child: Text(
                   t.x('login.forgot'),
                   style:
-                      AppTypography.body.copyWith(color: AppColors.primaryDark),
+                      AppTypography.bodySmall.copyWith(color: AppColors.primaryDark),
                 ),
+              ),
+            ),
+          ] else if (!otpSent) ...[
+            TextField(
+              controller: phone,
+              keyboardType: TextInputType.phone,
+              autofillHints: const [AutofillHints.telephoneNumber],
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 10,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.8,
+                color: AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                labelText: t.x('login.wa_mobile_label'),
+                counterText: '',
+                prefixIcon: const Icon(Icons.phone_android_rounded, size: 20),
+                prefixText: '+91  ',
+                prefixStyle: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 50,
+              child: ElevatedButton.icon(
+                icon: loading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.chat_rounded, color: Colors.white, size: 20),
+                label: Text(
+                  loading ? t.x('login.wa_sending') : t.x('login.wa_send_otp'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: loading ? null : onSendOtp,
               ),
             ),
           ] else ...[
-            AppTextField(
-              label: 'Mobile Number',
-              controller: phone,
-              prefixIcon: Icons.phone_android,
-              autofillHints: const [AutofillHints.telephoneNumber],
-              keyboardType: TextInputType.phone,
-              enabled: !otpSent,
-            ),
-            const SizedBox(height: 16),
-            if (!otpSent) ...[
-              SizedBox(
-                height: 48,
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.chat, color: Colors.white, size: 20),
-                  label: Text(
-                    loading ? 'Sending OTP…' : 'Send WhatsApp OTP',
-                    style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF25D366),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: loading ? null : onSendOtp,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF16A34A).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFF16A34A).withValues(alpha: 0.25),
                 ),
               ),
-            ] else ...[
-              AppTextField(
-                label: '6-digit WhatsApp OTP',
-                controller: otp,
-                prefixIcon: Icons.lock_clock_outlined,
-                keyboardType: TextInputType.number,
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                height: 48,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF25D366),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: loading ? null : onSubmitOtp,
-                  child: Text(
-                    loading ? 'Verifying…' : 'Verify & Sign In',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Row(
                 children: [
-                  TextButton(
-                    onPressed: loading ? null : onResetOtp,
-                    child: const Text('Change number', style: TextStyle(fontSize: 12)),
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    size: 16,
+                    color: Color(0xFF16A34A),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      t.x('login.wa_otp_sent_to').replaceAll('{phone}', phone.text.trim()),
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                   TextButton(
-                    onPressed: (cooldown > 0 || loading) ? null : onSendOtp,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: loading ? null : onResetOtp,
                     child: Text(
-                      cooldown > 0 ? 'Resend in ${cooldown}s' : 'Resend WhatsApp OTP',
+                      t.x('login.wa_change'),
                       style: TextStyle(
                         fontSize: 12,
-                        color: cooldown > 0 ? AppColors.textSecondary : AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
                       ),
                     ),
                   ),
                 ],
               ),
-            ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: otp,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 6,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 6,
+                color: AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                labelText: t.x('login.wa_otp_label'),
+                counterText: '',
+                prefixIcon: const Icon(Icons.lock_clock_outlined, size: 20),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 50,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: loading ? null : onSubmitOtp,
+                child: loading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        t.x('login.wa_verify_continue'),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                onPressed: (cooldown > 0 || loading) ? null : onSendOtp,
+                child: Text(
+                  cooldown > 0
+                      ? t.x('login.wa_resend_in').replaceAll('{sec}', '$cooldown')
+                      : t.x('login.wa_resend'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: cooldown > 0 ? AppColors.textSecondary : AppColors.primary,
+                  ),
+                ),
+              ),
+            ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) ...[
             Row(
               children: [
                 Expanded(child: Divider(color: AppColors.border)),
                 Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: Text('OR',
-                      style: TextStyle(
-                          color: AppColors.textSecondary, fontSize: 12)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Text(
+                    'OR',
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                  ),
                 ),
                 Expanded(child: Divider(color: AppColors.border)),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             SizedBox(
-              height: 48,
+              height: 46,
               child: OutlinedButton.icon(
                 icon: Icon(Icons.g_mobiledata,
-                    color: AppColors.textPrimary, size: 28),
-                label: Text('Continue with Google',
-                    style: TextStyle(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600)),
+                    color: AppColors.textPrimary, size: 26),
+                label: Text(
+                  'Continue with Google',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
                 style: OutlinedButton.styleFrom(
                   side: BorderSide(color: AppColors.border),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                onPressed: onGoogleSignIn,
+                onPressed: loading ? null : onGoogleSignIn,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
           ],
           if (kPlayRelease)
             Center(
@@ -936,24 +1080,44 @@ class _LoginCard extends ConsumerWidget {
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
               ),
             )
-          else ...[
+          else
             Center(
               child: Wrap(
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
                 children: [
-                  Text(
-                    'New to ZoloFund? ',
-                    style:
-                        TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                  ),
-                  GestureDetector(
-                    onTap: () => context.push('/register'),
+                  if (useWhatsApp && !isSamurai) ...[
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: loading ? null : () => onToggleMode(false),
+                      child: Text(
+                        t.x('login.use_password'),
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    Text('·', style: TextStyle(color: AppColors.textSecondary)),
+                  ],
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => context.push('/borrower/login'),
                     child: Text(
-                      'Register Business',
+                      t.x('login.borrower_portal'),
                       style: TextStyle(
                         color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                         fontSize: 13,
                       ),
                     ),
@@ -961,23 +1125,7 @@ class _LoginCard extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            Center(
-              child: GestureDetector(
-                onTap: () => context.push('/borrower/login'),
-                child: Text(
-                  'Are you a Borrower? Access Borrower Portal',
-                  style: TextStyle(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    decoration: TextDecoration.underline,
-                  ),
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
           Center(
             child: Wrap(
               alignment: WrapAlignment.center,

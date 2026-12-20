@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json().catch(() => null)) as {
       phone?: string;
-      purpose?: 'login' | 'borrower_login' | '2fa' | 'reset_password' | 'registration';
+      purpose?: 'login' | 'login_or_register' | 'borrower_login' | '2fa' | 'reset_password' | 'registration';
       tenantSlug?: string;
     } | null;
 
@@ -73,6 +73,21 @@ export async function POST(req: NextRequest) {
       });
       if (existingUser) {
         return fail('An account with this phone number already exists. Please log in instead.', 409);
+      }
+    } else if (purpose === 'login_or_register') {
+      // Unified WhatsApp OTP flow: existing users sign in, unknown numbers proceed to registration.
+      const user = await prisma.user.findFirst({
+        where: {
+          phone: normalised.digits10,
+          deletedAt: null,
+          status: { in: ['active', 'pending'] },
+          ...(tenantId ? { tenantId } : { tenant: { status: 'active' } }),
+        },
+        select: { id: true, tenantId: true },
+      });
+      if (user) {
+        userId = user.id;
+        tenantId = user.tenantId;
       }
     } else if (purpose === 'borrower_login') {
       const customer = await prisma.customer.findFirst({

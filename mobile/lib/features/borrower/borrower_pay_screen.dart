@@ -1,7 +1,10 @@
-import 'package:zolofund/core/currency/currency_controller.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:zolofund/core/currency/currency_controller.dart';
+import 'package:zolofund/core/network/api_exception.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
@@ -44,6 +47,34 @@ class _BorrowerPayScreenState extends ConsumerState<BorrowerPayScreen> {
     return next?.outstanding ?? 0;
   }
 
+  bool _isUnauthorizedError(Object e) {
+    if (e is ApiException) return e.statusCode == 401;
+    if (e is DioException) return e.response?.statusCode == 401;
+    return false;
+  }
+
+  String _readableError(Object e) {
+    if (_isUnauthorizedError(e)) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (e is ApiException) return e.message;
+    if (e is DioException) {
+      final serverMsg = e.response?.data is Map
+          ? (e.response?.data['error']?.toString())
+          : null;
+      if (serverMsg != null && serverMsg.trim().isNotEmpty) return serverMsg;
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout ||
+          e.type == DioExceptionType.connectionError) {
+        return 'Unable to reach the server. Check your internet and try again.';
+      }
+      return 'Could not complete the request. Please try again.';
+    }
+    final s = e.toString();
+    return s.startsWith('Exception: ') ? s.substring(11) : s;
+  }
+
   Future<void> _submit(BorrowerLoan loan) async {
     final amount = _computeAmount(loan);
     if (amount <= 0) {
@@ -66,7 +97,7 @@ class _BorrowerPayScreenState extends ConsumerState<BorrowerPayScreen> {
           );
       setState(() => _success = 'Payment submitted successfully!');
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = _readableError(e));
     }
     setState(() => _loading = false);
   }
@@ -81,7 +112,54 @@ class _BorrowerPayScreenState extends ConsumerState<BorrowerPayScreen> {
       appBar: AppBar(title: const Text('Make Payment'), centerTitle: true),
       body: loans.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text(e.toString())),
+        error: (e, _) {
+          final isAuth = _isUnauthorizedError(e);
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isAuth
+                        ? Icons.lock_clock_outlined
+                        : Icons.cloud_off_outlined,
+                    size: 48,
+                    color: isAuth ? AppColors.warning : AppColors.textSecondary,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _readableError(e),
+                    style: AppTypography.body.copyWith(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 18),
+                  if (isAuth)
+                    ElevatedButton(
+                      onPressed: () => context.go('/borrower/login'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: const Text('Sign In Again'),
+                    )
+                  else
+                    ElevatedButton(
+                      onPressed: () => ref.invalidate(_borrowerLoansPayProvider),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: const Text('Retry'),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
         data: (loanList) {
           if (loanList.isEmpty) {
             return const Center(child: Text('No loans found'));

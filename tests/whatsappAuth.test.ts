@@ -57,6 +57,15 @@ async function runTests() {
   assert.equal(blockedSend.success, false);
   assert.match(blockedSend.error || '', /not permitted/i);
 
+  // Unified login_or_register must also be rejected on loan.samuraibuiness.in
+  const blockedUnifiedSend = await sendWhatsAppAuthOtp({
+    phone: '9876543210',
+    host: 'loan.samuraibuiness.in',
+    purpose: 'login_or_register',
+  });
+  assert.equal(blockedUnifiedSend.success, false);
+  assert.match(blockedUnifiedSend.error || '', /not permitted/i);
+
   // Attempting to verify OTP for loan.samuraibuiness.in must be rejected
   const blockedVerify = await verifyWhatsAppAuthOtp({
     phone: '9876543210',
@@ -106,6 +115,26 @@ async function runTests() {
     host: 'app.animazon.in',
   });
   assert.equal(verifyWrongPhone.success, false);
+
+  // 4b. Unified login_or_register OTP send and verify flow
+  const unifiedSend = await sendWhatsAppAuthOtp({
+    phone: '9988776655',
+    host: 'app.zolofunds.com',
+    purpose: 'login_or_register',
+  });
+  assert.equal(unifiedSend.success, true);
+  assert.ok(unifiedSend.challengeToken, 'unified challengeToken must be issued');
+  assert.ok(unifiedSend.testOtp, 'unified testOtp must be present for test verification');
+
+  const unifiedVerify = await verifyWhatsAppAuthOtp({
+    phone: '9988776655',
+    otp: unifiedSend.testOtp!,
+    challengeToken: unifiedSend.challengeToken!,
+    host: 'app.zolofunds.com',
+  });
+  assert.equal(unifiedVerify.success, true);
+  assert.equal(unifiedVerify.claims?.phone, '9988776655');
+  assert.equal(unifiedVerify.claims?.purpose, 'login_or_register');
 
   // 5. Registration verification token flow
   const { issueRegistrationVerificationToken, verifyRegistrationToken } = await import('../lib/whatsappAuth');

@@ -597,7 +597,9 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
                           child: Text(
                             isAgent
                                 ? t.x('map.live_field_gps')
-                                : 'LIVE AGENT RADAR',
+                                : widget.isSubscribed
+                                    ? 'LIVE AGENT RADAR'
+                                    : 'CUSTOMER COLLECTION MAP',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.caption.copyWith(
@@ -608,7 +610,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
                           ),
                         ),
                         const SizedBox(width: 6),
-                        if (!isAgent)
+                        if (!isAgent && widget.isSubscribed)
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
@@ -641,7 +643,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
                               ],
                             ),
                           )
-                        else
+                        else if (isAgent)
                           GestureDetector(
                             onTap: () => _activateOrFocusGps(t),
                             child: Container(

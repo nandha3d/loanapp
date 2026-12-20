@@ -19,6 +19,10 @@ on:
         description: "Automatically upload signed bundle to Google Play Console"
         type: boolean
         default: false
+      sync_play_listing:
+        description: "Audit and sync store listing text + screenshots via Play Developer API"
+        type: boolean
+        default: false
       play_track:
         description: "Google Play release track (internal or production)"
         type: choice
@@ -136,6 +140,8 @@ jobs:
           npm run typecheck
           npm run i18n:check
           npm run play:policy:check
+          npm run play:listing:audit
+          npx tsx tests/playListingAudit.test.ts
           npm run test:ci
           python3 tests/play_bundle_verifier_test.py
       - name: Test scoped staff operations on synthetic MySQL
@@ -281,3 +287,27 @@ jobs:
           mappingFile: mobile/build/app/outputs/mapping/release/mapping.txt
           track: ${{ inputs.play_track || 'internal' }}
           status: completed
+      - name: Sync Play Store listing and screenshots
+        if: ${{ inputs.sync_play_listing && steps.check-play-sa.outputs.available == 'true' }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: npm run play:listing:sync -- --commit
+
+  play-listing:
+    if: github.event_name == 'workflow_dispatch' && inputs.sync_play_listing && !inputs.play_bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    environment: google-play
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Audit and sync Play Store listing
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          npm run play:listing:audit
+          npm run play:listing:sync -- --commit

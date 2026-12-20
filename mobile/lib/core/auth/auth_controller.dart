@@ -150,10 +150,18 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<String> sendWhatsAppOtp(String phone, {String? tenantSlug}) async {
+  Future<String> sendWhatsAppOtp(
+    String phone, {
+    String purpose = 'login_or_register',
+    String? tenantSlug,
+  }) async {
     state = state.copyWith(clearError: true);
     try {
-      final res = await _repo.sendWhatsAppOtp(phone: phone, tenantSlug: tenantSlug);
+      final res = await _repo.sendWhatsAppOtp(
+        phone: phone,
+        purpose: purpose,
+        tenantSlug: tenantSlug,
+      );
       return res['challengeToken'] as String;
     } on Object catch (e) {
       state = state.copyWith(error: _readable(e));
@@ -161,7 +169,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> loginWithWhatsAppOtp({
+  Future<WhatsAppAuthResult?> loginWithWhatsAppOtp({
     required String phone,
     required String otp,
     required String challengeToken,
@@ -169,16 +177,22 @@ class AuthController extends StateNotifier<AuthState> {
   }) async {
     state = state.copyWith(clearError: true);
     try {
-      final user = await _repo.loginWithWhatsAppOtp(
+      final res = await _repo.loginWithWhatsAppOtp(
         phone: phone,
         otp: otp,
         challengeToken: challengeToken,
         tenantSlug: tenantSlug,
       );
-      clearDomainCaches();
-      state = AuthState(stage: AuthStage.authenticated, user: user);
-      _fcm.startTokenSync();
-      unawaited(refreshUser());
+      if (res.requiresTenant || res.needsRegistration) {
+        return res;
+      }
+      if (res.user != null) {
+        clearDomainCaches();
+        state = AuthState(stage: AuthStage.authenticated, user: res.user);
+        _fcm.startTokenSync();
+        unawaited(refreshUser());
+      }
+      return res;
     } on Object catch (e) {
       state = state.copyWith(error: _readable(e));
       rethrow;
@@ -267,11 +281,12 @@ class AuthController extends StateNotifier<AuthState> {
     required String ownerPhone,
     String? ownerEmail,
     required String ownerUsername,
-    required String ownerPassword,
+    String? ownerPassword,
     required String selectedPlan,
     required List<String> selectedModules,
     required List<String> selectedAddons,
     String? referralCode,
+    String? whatsappVerificationToken,
   }) async {
     state = state.copyWith(clearError: true);
     try {
@@ -286,6 +301,7 @@ class AuthController extends StateNotifier<AuthState> {
         selectedModules: selectedModules,
         selectedAddons: selectedAddons,
         referralCode: referralCode,
+        whatsappVerificationToken: whatsappVerificationToken,
       );
       clearDomainCaches();
       state = AuthState(stage: AuthStage.authenticated, user: user);

@@ -19,6 +19,8 @@ class RegistrationScreen extends ConsumerStatefulWidget {
     this.googleName,
     this.googleId,
     this.googleIdToken,
+    this.whatsappPhone,
+    this.whatsappToken,
     this.referralCode,
   });
 
@@ -27,6 +29,8 @@ class RegistrationScreen extends ConsumerStatefulWidget {
   final String? googleId;
   // The Google idToken (JWT) the backend re-verifies to complete registration.
   final String? googleIdToken;
+  final String? whatsappPhone;
+  final String? whatsappToken;
   final String? referralCode;
 
   @override
@@ -66,6 +70,14 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
       final emailPrefix = widget.googleEmail!.split('@')[0];
       _ownerUsernameCtrl.text = emailPrefix.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
     }
+    if (widget.whatsappPhone != null && widget.whatsappPhone!.isNotEmpty) {
+      final digits = widget.whatsappPhone!.replaceAll(RegExp(r'\D'), '');
+      final phone10 = digits.length >= 10 ? digits.substring(digits.length - 10) : digits;
+      _ownerPhoneCtrl.text = phone10;
+      if (_ownerUsernameCtrl.text.isEmpty) {
+        _ownerUsernameCtrl.text = phone10;
+      }
+    }
     _loadCatalog();
   }
 
@@ -84,6 +96,9 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   bool get _isGoogleRegister =>
       widget.googleIdToken != null || widget.googleId != null;
 
+  bool get _isWhatsAppRegister =>
+      widget.whatsappToken != null && widget.whatsappToken!.isNotEmpty;
+
   Future<void> _loadCatalog() async {
     try {
       final catalog = await ref.read(pricingServiceProvider).fetchPricingCatalog();
@@ -91,7 +106,8 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
         _plans = catalog.plans;
         _modules = catalog.modules;
         if (_plans.isNotEmpty) {
-          _selectedPlan = _plans.first.plan;
+          final hasFree = _plans.any((p) => p.plan == 'free');
+          _selectedPlan = hasFree ? 'free' : _plans.first.plan;
         }
         _catalogLoading = false;
       });
@@ -104,25 +120,25 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   }
 
   int _calculateTotal() {
-    int total = 0;
-    final plan = _plans.firstWhere((p) => p.plan == _selectedPlan, orElse: () => _plans.first);
-    total += plan.monthlyPrice;
-
-    for (final m in _modules) {
-      if (_selectedModules.contains(m.module)) {
-        total += m.monthlyPrice;
-      }
-    }
-    return total;
+    if (_plans.isEmpty) return 0;
+    final plan = _plans.firstWhere(
+      (p) => p.plan == _selectedPlan,
+      orElse: () => _plans.first,
+    );
+    if (plan.monthlyPrice == 0) return 0;
+    final verticalCount = _selectedModules.isEmpty ? 1 : _selectedModules.length;
+    return plan.monthlyPrice * verticalCount;
   }
 
   void _nextStep() {
     if (_step == 1) {
-      if (_businessNameCtrl.text.isEmpty ||
-          _ownerNameCtrl.text.isEmpty ||
-          _ownerPhoneCtrl.text.isEmpty ||
-          _ownerUsernameCtrl.text.isEmpty ||
-          (!_isGoogleRegister && _ownerPasswordCtrl.text.isEmpty)) {
+      if (_businessNameCtrl.text.trim().isEmpty ||
+          _ownerNameCtrl.text.trim().isEmpty ||
+          _ownerPhoneCtrl.text.trim().isEmpty ||
+          _ownerUsernameCtrl.text.trim().isEmpty ||
+          (!_isGoogleRegister &&
+              !_isWhatsAppRegister &&
+              _ownerPasswordCtrl.text.isEmpty)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Please fill in all owner and business details.')),
         );
@@ -165,18 +181,21 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
             );
       } else {
         await ref.read(authControllerProvider.notifier).registerWithEmail(
-              businessName: _businessNameCtrl.text,
-              ownerName: _ownerNameCtrl.text,
-              ownerPhone: _ownerPhoneCtrl.text,
+              businessName: _businessNameCtrl.text.trim(),
+              ownerName: _ownerNameCtrl.text.trim(),
+              ownerPhone: _ownerPhoneCtrl.text.trim(),
               ownerEmail: _ownerEmailCtrl.text.trim().isEmpty
                   ? null
                   : _ownerEmailCtrl.text.trim().toLowerCase(),
-              ownerUsername: _ownerUsernameCtrl.text,
-              ownerPassword: _ownerPasswordCtrl.text,
+              ownerUsername: _ownerUsernameCtrl.text.trim(),
+              ownerPassword: _ownerPasswordCtrl.text.trim().isEmpty
+                  ? null
+                  : _ownerPasswordCtrl.text,
               selectedPlan: _selectedPlan,
               selectedModules: _selectedModules,
               selectedAddons: const <String>[],
               referralCode: _referralCtrl.text.trim(),
+              whatsappVerificationToken: widget.whatsappToken,
             );
       }
 
@@ -255,7 +274,8 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Register Business'),
-        backgroundColor: Colors.transparent,
+        backgroundColor: const Color(0xFF1A1D23),
+        foregroundColor: Colors.white,
         elevation: 0,
       ),
       body: Container(
@@ -266,7 +286,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
             stops: [0.0, 0.5, 1.0],
             colors: [
               Color(0xFF1A1D23),
-              Color(0xFF2D1F0E),
+              Color(0xFF281429),
               Color(0xFF1A1D23),
             ],
           ),
@@ -349,6 +369,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   }
 
   Widget _buildStep1() {
+    final t = T.of(ref);
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -363,6 +384,59 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
           const SizedBox(height: 8),
           Text('Enter owner credentials and lending business details.', style: TextStyle(color: AppColors.textSecondary)),
           const SizedBox(height: 24),
+          if (_isWhatsAppRegister) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF16A34A).withValues(alpha: 0.1),
+                border: Border.all(
+                  color: const Color(0xFF16A34A).withValues(alpha: 0.35),
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFF16A34A),
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t.x('reg.wa_welcome_title'),
+                          style: const TextStyle(
+                            color: Color(0xFF16A34A),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          t
+                              .x('reg.wa_welcome_body')
+                              .replaceAll('{phone}', _ownerPhoneCtrl.text),
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
           if (_isGoogleRegister) ...[
             Container(
               padding: const EdgeInsets.all(12),
@@ -403,6 +477,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
             controller: _ownerPhoneCtrl,
             prefixIcon: Icons.phone_android,
             keyboardType: TextInputType.phone,
+            enabled: !_isWhatsAppRegister,
           ),
           if (!_isGoogleRegister) ...[
             const SizedBox(height: 16),
@@ -422,11 +497,23 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
           if (!_isGoogleRegister) ...[
             const SizedBox(height: 16),
             AppTextField(
-              label: 'Login Password',
+              label: _isWhatsAppRegister
+                  ? 'Login Password (optional)'
+                  : 'Login Password',
               controller: _ownerPasswordCtrl,
               prefixIcon: Icons.lock_outline,
               obscureText: true,
             ),
+            if (_isWhatsAppRegister) ...[
+              const SizedBox(height: 6),
+              Text(
+                t.x('reg.password_optional_hint'),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: 16),
           AppTextField(
@@ -523,17 +610,28 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                 children: [
                   Text(
                     p.displayName,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: isSelected ? AppColors.primary : Colors.grey[850],
+                      color: isSelected ? AppColors.primary : AppColors.background,
                       borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isSelected ? AppColors.primary : AppColors.border,
+                      ),
                     ),
                     child: Text(
-                      '₹${p.monthlyPrice}/mo',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                      p.monthlyPrice == 0 ? 'Free' : '₹${p.monthlyPrice}/mo',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: isSelected ? Colors.white : AppColors.textPrimary,
+                      ),
                     ),
                   ),
                 ],
@@ -680,7 +778,14 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
             child: Text(label, style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
           ),
           Expanded(
-            child: Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+            child: Text(
+              value,
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),

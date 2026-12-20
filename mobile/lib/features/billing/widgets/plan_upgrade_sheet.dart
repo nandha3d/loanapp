@@ -124,9 +124,28 @@ Future<void> showPlanUpgradeSheet(
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton(
-                    onPressed: () {
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.maybeOf(context);
                       Navigator.of(ctx).pop();
-                      launchUrl(webUri, mode: LaunchMode.externalApplication);
+                      try {
+                        final opened = await launchUrl(
+                          webUri,
+                          mode: LaunchMode.externalApplication,
+                        );
+                        if (!opened) {
+                          messenger?.showSnackBar(
+                            SnackBar(
+                              content: Text('Could not open browser. Visit: $webUri'),
+                            ),
+                          );
+                        }
+                      } catch (_) {
+                        messenger?.showSnackBar(
+                          SnackBar(
+                            content: Text('Could not open browser. Visit: $webUri'),
+                          ),
+                        );
+                      }
                     },
                     child: Text(t.x('plan.upgrade_open_web')),
                   ),

@@ -71,20 +71,21 @@ class AuthService {
 
   Future<Map<String, dynamic>> sendWhatsAppOtp({
     required String phone,
+    String purpose = 'login_or_register',
     String? tenantSlug,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       Endpoints.whatsappSendOtp,
       data: {
         'phone': phone,
-        'purpose': 'login',
+        'purpose': purpose,
         if (tenantSlug != null && tenantSlug.isNotEmpty) 'tenantSlug': tenantSlug,
       },
     );
     return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
   }
 
-  Future<LoginResult> loginWithWhatsAppOtp({
+  Future<WhatsAppAuthResult> loginWithWhatsAppOtp({
     required String phone,
     required String otp,
     required String challengeToken,
@@ -101,10 +102,35 @@ class AuthService {
     );
     return unwrapEnvelope(res, (dynamic d) {
       final map = d as Map<String, dynamic>;
-      return LoginResult(
-        token: map['token'] as String,
+      if (map['needsRegistration'] == true) {
+        return WhatsAppAuthResult(
+          needsRegistration: true,
+          phone: map['phone'] as String?,
+          registrationToken: map['registrationToken'] as String?,
+          message: map['message'] as String?,
+        );
+      }
+      if (map['requiresTenant'] == true) {
+        final rawTenants = map['tenants'] as List<dynamic>? ?? const [];
+        return WhatsAppAuthResult(
+          requiresTenant: true,
+          phone: map['phone'] as String?,
+          tenants: rawTenants
+              .whereType<Map<String, dynamic>>()
+              .map((t) => {
+                    'slug': (t['slug'] ?? '').toString(),
+                    'name': (t['name'] ?? t['slug'] ?? '').toString(),
+                  })
+              .toList(growable: false),
+        );
+      }
+      return WhatsAppAuthResult(
+        token: map['token'] as String?,
         refreshToken: map['refreshToken'] as String?,
-        user: User.fromJson(map['user'] as Map<String, dynamic>),
+        user: map['user'] != null
+            ? User.fromJson(map['user'] as Map<String, dynamic>)
+            : null,
+        phone: map['phone'] as String?,
       );
     });
   }
@@ -115,11 +141,12 @@ class AuthService {
     required String ownerPhone,
     String? ownerEmail,
     required String ownerUsername,
-    required String ownerPassword,
+    String? ownerPassword,
     required String selectedPlan,
     required List<String> selectedModules,
     required List<String> selectedAddons,
     String? referralCode,
+    String? whatsappVerificationToken,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       Endpoints.register,
@@ -130,12 +157,16 @@ class AuthService {
         if (ownerEmail != null && ownerEmail.trim().isNotEmpty)
           'ownerEmail': ownerEmail.trim().toLowerCase(),
         'ownerUsername': ownerUsername,
-        'ownerPassword': ownerPassword,
+        if (ownerPassword != null && ownerPassword.isNotEmpty)
+          'ownerPassword': ownerPassword,
         'selectedPlan': selectedPlan,
         'selectedModules': selectedModules,
         'selectedAddons': selectedAddons,
         if (referralCode != null && referralCode.isNotEmpty)
           'referralCode': referralCode,
+        if (whatsappVerificationToken != null &&
+            whatsappVerificationToken.isNotEmpty)
+          'whatsappVerificationToken': whatsappVerificationToken,
       },
     );
     return unwrapEnvelope(res, (dynamic d) {
@@ -250,6 +281,30 @@ class AuthService {
     );
     unwrapEnvelope(res, (_) => null);
   }
+}
+
+class WhatsAppAuthResult {
+  const WhatsAppAuthResult({
+    this.token,
+    this.refreshToken,
+    this.user,
+    this.needsRegistration = false,
+    this.requiresTenant = false,
+    this.tenants = const [],
+    this.phone,
+    this.registrationToken,
+    this.message,
+  });
+
+  final String? token;
+  final String? refreshToken;
+  final User? user;
+  final bool needsRegistration;
+  final bool requiresTenant;
+  final List<Map<String, String>> tenants;
+  final String? phone;
+  final String? registrationToken;
+  final String? message;
 }
 
 class GoogleAuthResult {

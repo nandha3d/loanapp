@@ -73,6 +73,93 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Handle unified WhatsApp OTP login or registration flow
+    if (claims.purpose === 'login_or_register') {
+      const matchingUsers = await prisma.user.findMany({
+        where: {
+          phone: claims.phone,
+          deletedAt: null,
+          status: { in: ['active', 'pending'] },
+          ...(tenantSlug
+            ? { tenant: { OR: [{ slug: tenantSlug }, { customDomain: tenantSlug }], status: 'active' } }
+            : { tenant: { status: 'active' } }),
+        },
+        include: {
+          tenant: {
+            select: {
+              name: true,
+              slug: true,
+              status: true,
+              subscription: {
+                select: {
+                  gpsTrackingEnabled: true,
+                  npaEnabled: true,
+                  kycEnabled: true,
+                  bureauEnabled: true,
+                  premiumAccountingEnabled: true,
+                  whatsappSmsEnabled: true,
+                  foreclosureEnabled: true,
+                  receiptPdfAllowed: true,
+                  nachEnabled: true,
+                },
+              },
+            },
+          },
+        },
+        take: 10,
+      });
+
+      if (matchingUsers.length === 0) {
+        const { issueRegistrationVerificationToken } = await import('@/lib/whatsappAuth');
+        const registrationToken = await issueRegistrationVerificationToken(claims.phone);
+        return ok({
+          isNewUser: true,
+          needsRegistration: true,
+          verified: true,
+          phone: claims.phone,
+          registrationToken,
+          message: 'Thanks for registering with us! Complete your business details to get started.',
+        });
+      }
+
+      const distinctTenantIds = new Set(matchingUsers.map((u) => u.tenantId));
+      if (distinctTenantIds.size > 1 && !tenantSlug) {
+        return ok({
+          requiresTenant: true,
+          tenants: matchingUsers.map((u) => ({ slug: u.tenant.slug, name: u.tenant.name })),
+          phone: claims.phone,
+        });
+      }
+
+      const matchedUser = matchingUsers[0];
+      const windowFailure = loginWindowFailure(matchedUser);
+      if (windowFailure) return windowFailure;
+
+      const patch: Record<string, unknown> = { lastLoginAt: new Date() };
+      if (matchedUser.status === 'pending') patch.status = 'active';
+      await prisma.user.update({ where: { id: matchedUser.id }, data: patch }).catch(() => {});
+
+      const [token, refreshToken, verticals] = await Promise.all([
+        issueMobileToken({
+          userId: matchedUser.id,
+          tenantId: matchedUser.tenantId,
+          branchId: matchedUser.branchId,
+          role: matchedUser.role,
+          appType: matchedUser.appType,
+        }),
+        issueRefreshToken(matchedUser.id, matchedUser.tenantId).catch(() => null),
+        resolveUserVerticals(matchedUser),
+      ]);
+
+      return ok({
+        isNewUser: false,
+        needsRegistration: false,
+        token,
+        refreshToken,
+        user: serializeUser(matchedUser, verticals),
+      });
+    }
+
     // Handle borrower login
     if (claims.purpose === 'borrower_login' || claims.customerId) {
       const customer = await prisma.customer.findFirst({
@@ -144,6 +231,8 @@ export async function POST(req: NextRequest) {
                 premiumAccountingEnabled: true,
                 whatsappSmsEnabled: true,
                 foreclosureEnabled: true,
+                receiptPdfAllowed: true,
+                nachEnabled: true,
               },
             },
           },
@@ -200,6 +289,8 @@ function serializeUser(user: any, verticals: string[] = []) {
     premiumAccountingEnabled: Boolean(sub?.premiumAccountingEnabled),
     whatsappSmsEnabled: Boolean(sub?.whatsappSmsEnabled),
     foreclosureEnabled: Boolean(sub?.foreclosureEnabled),
+    receiptPdfAllowed: Boolean(sub?.receiptPdfAllowed),
+    nachEnabled: Boolean(sub?.nachEnabled),
     enabledModules: enabledModulesForRole(user.role, user.appType),
     verticals,
   };

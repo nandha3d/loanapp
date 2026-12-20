@@ -57,12 +57,17 @@ class AuthRepository {
 
   Future<Map<String, dynamic>> sendWhatsAppOtp({
     required String phone,
+    String purpose = 'login_or_register',
     String? tenantSlug,
   }) {
-    return _service.sendWhatsAppOtp(phone: phone, tenantSlug: tenantSlug);
+    return _service.sendWhatsAppOtp(
+      phone: phone,
+      purpose: purpose,
+      tenantSlug: tenantSlug,
+    );
   }
 
-  Future<User> loginWithWhatsAppOtp({
+  Future<WhatsAppAuthResult> loginWithWhatsAppOtp({
     required String phone,
     required String otp,
     required String challengeToken,
@@ -74,12 +79,17 @@ class AuthRepository {
       challengeToken: challengeToken,
       tenantSlug: tenantSlug,
     );
-    await _persist(
-      result.token!,
-      result.user!,
-      refreshToken: result.refreshToken,
-    );
-    return result.user!;
+    if (!result.needsRegistration &&
+        !result.requiresTenant &&
+        result.token != null &&
+        result.user != null) {
+      await _persist(
+        result.token!,
+        result.user!,
+        refreshToken: result.refreshToken,
+      );
+    }
+    return result;
   }
 
   /// Session bootstrap. A stored token + cached profile mean the user IS
@@ -153,11 +163,12 @@ class AuthRepository {
     required String ownerPhone,
     String? ownerEmail,
     required String ownerUsername,
-    required String ownerPassword,
+    String? ownerPassword,
     required String selectedPlan,
     required List<String> selectedModules,
     required List<String> selectedAddons,
     String? referralCode,
+    String? whatsappVerificationToken,
   }) async {
     final result = await _service.registerWithEmail(
       businessName: businessName,
@@ -170,6 +181,7 @@ class AuthRepository {
       selectedModules: selectedModules,
       selectedAddons: selectedAddons,
       referralCode: referralCode,
+      whatsappVerificationToken: whatsappVerificationToken,
     );
     await _persist(
       result.token!,

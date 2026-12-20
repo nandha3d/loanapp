@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { planFeatureUpdate } from '@/lib/planFeatures';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
@@ -27,12 +28,13 @@ export async function POST(req: NextRequest) {
       selectedModules = [],
       selectedAddons: _legacyAddons = [],
       referralCode,
+      whatsappVerificationToken,
     } = body;
     // Add-ons are bundled into plans (planFeatures.ts); any client-sent list is ignored.
     const selectedAddons: string[] = [];
 
     // Validate fields (username is optional — defaults to the phone number)
-    if (!businessName || !ownerName || !ownerPhone || !ownerPassword || !selectedPlan) {
+    if (!businessName || !ownerName || !ownerPhone || !selectedPlan) {
       return fail('Missing required fields', 400);
     }
 
@@ -41,6 +43,21 @@ export async function POST(req: NextRequest) {
       return fail(phoneCheck.error, 400);
     }
     const phone = phoneCheck.value;
+
+    let isWhatsAppVerified = false;
+    if (whatsappVerificationToken) {
+      const { verifyRegistrationToken } = await import('@/lib/whatsappAuth');
+      isWhatsAppVerified = await verifyRegistrationToken(whatsappVerificationToken, phone);
+    }
+
+    const providedPassword = typeof ownerPassword === 'string' ? ownerPassword : '';
+    if (!isWhatsAppVerified && !providedPassword) {
+      return fail('Missing required fields', 400);
+    }
+    const effectivePassword =
+      providedPassword.trim().length > 0
+        ? providedPassword
+        : crypto.randomBytes(24).toString('hex');
     // Phone number doubles as the default login username.
     const username = (typeof ownerUsername === 'string' && ownerUsername.trim())
       ? ownerUsername.trim().toLowerCase()
@@ -82,7 +99,7 @@ export async function POST(req: NextRequest) {
     );
 
     // Hash password
-    const hashedPassword = await hash(ownerPassword, 10);
+    const hashedPassword = await hash(effectivePassword, 10);
 
     // Run transaction
     const result = await prisma.$transaction(async (tx) => {
@@ -155,7 +172,26 @@ export async function POST(req: NextRequest) {
           status: 'active',
           canCreateLoan: true
         },
-        include: { tenant: { select: { slug: true } } }
+        include: {
+          tenant: {
+            select: {
+              slug: true,
+              subscription: {
+                select: {
+                  gpsTrackingEnabled: true,
+                  npaEnabled: true,
+                  kycEnabled: true,
+                  bureauEnabled: true,
+                  premiumAccountingEnabled: true,
+                  whatsappSmsEnabled: true,
+                  foreclosureEnabled: true,
+                  receiptPdfAllowed: true,
+                  nachEnabled: true,
+                },
+              },
+            },
+          },
+        }
       });
 
       // 5. Update branch to link the superadmin owner
@@ -287,6 +323,8 @@ function serializeUser(user: any, verticals: string[] = []) {
     premiumAccountingEnabled: Boolean(sub?.premiumAccountingEnabled),
     whatsappSmsEnabled: Boolean(sub?.whatsappSmsEnabled),
     foreclosureEnabled: Boolean(sub?.foreclosureEnabled),
+    receiptPdfAllowed: Boolean(sub?.receiptPdfAllowed),
+    nachEnabled: Boolean(sub?.nachEnabled),
     enabledModules: enabledModulesForRole(user.role, user.appType),
     verticals,
   };

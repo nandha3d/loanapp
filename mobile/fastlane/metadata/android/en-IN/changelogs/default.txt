@@ -1,0 +1,5 @@
+• Simplified WhatsApp OTP sign-in and onboarding for staff and owners
+• Live Agent GPS Radar with verified field routes and geotagged stops
+• Updated Customer 360 risk score gauge and visual repayment calendar heatmap
+• Instant PDF passbooks, statements, and multi-language field reports
+• Friendly session-expiry recovery and faster dark-mode UI polish

@@ -161,7 +161,7 @@ export interface SendWhatsAppOtpOptions {
   tenantId?: string | null;
   host?: string | null;
   tenantSlug?: string | null;
-  purpose?: 'login' | 'borrower_login' | '2fa' | 'reset_password' | 'registration';
+  purpose?: 'login' | 'login_or_register' | 'borrower_login' | '2fa' | 'reset_password' | 'registration';
   userId?: string | null;
   customerId?: string | null;
   otpCode?: string;

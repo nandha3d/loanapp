@@ -15,3 +15,8 @@
 -dontwarn org.slf4j.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.annotations.**
+
+# Preserve Google Sign-In / GMS Auth classes for R8 release builds
+-keep class com.google.android.gms.auth.** { *; }
+-keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
