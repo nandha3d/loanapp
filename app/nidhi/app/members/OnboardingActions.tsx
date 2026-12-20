@@ -53,18 +53,21 @@ export function OnboardingError({ message, children }: { message: string; childr
   </div>;
 }
 
-export function StartOnboardingButton({ scope, branch, copy, customerId, memberId, kind = 'ADMISSION', className = 'btn btn-primary', children }: {
+export function StartOnboardingButton({ scope, branch, copy, customerId, memberId, kind = 'ADMISSION', className = 'btn btn-primary', icon, children }: {
   scope: string; branch: string; copy: Labels; customerId?: string; memberId?: string;
-  kind?: 'ADMISSION' | 'KYC_RENEWAL' | 'CHANGE'; className?: string; children: ReactNode;
+  kind?: 'ADMISSION' | 'KYC_RENEWAL' | 'CHANGE'; className?: string; icon?: string; children: ReactNode;
 }) {
   const router = useRouter();
   const action = useOnboardingAction(copy, branch);
-  return <div>
+  return <div className="nidhi-inline-action">
     <button type="button" className={className} disabled={action.busy} onClick={async () => {
       const result = await action.send({ command: 'start', kind, customerId, memberId });
       if (result?.caseId) router.push(membersHref(scope, { view: 'case', caseId: result.caseId }));
       else if (result?.memberId) router.push(membersHref(scope, { view: 'profile', memberId: result.memberId }));
-    }}>{action.busy ? copy.memberOnboarding.busy : children}</button>
+    }}>
+      {icon && <span className="material-icons-outlined nidhi-action__icon" aria-hidden="true">{icon}</span>}
+      <span className="nidhi-action__label">{action.busy ? copy.memberOnboarding.busy : children}</span>
+    </button>
     <OnboardingError message={action.error} />
   </div>;
 }

@@ -287,40 +287,28 @@ export default function OnboardingDirectory({
 
   return (
     <div className="workspace-stack">
-      <PageHeader
-        variant="banner"
-        size="md"
-        title={isStart ? m.add : copy.customerNavMembers}
-        subtitle={headerSubtitle}
-        illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
-        actions={<>
-          {!isStart && access === 'maker' && !introducerFor && (
+      {(isStart || introducerFor) ? (
+        <PageHeader
+          variant="banner"
+          size="md"
+          title={isStart ? m.add : copy.customerNavMembers}
+          subtitle={headerSubtitle}
+          illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
+          actions={isStart && access === 'maker' ? (
             <StartOnboardingButton
               scope={scope}
               branch={branch}
               copy={copy}
-              className="nidhi-action nidhi-action--primary-pill nidhi-action--md"
-            >
-              {m.add}
-            </StartOnboardingButton>
-          )}
-          {!isStart && access === 'checker' && tab !== 'review' && (
-            <ActionLink href={membersHref(scope, { tab: 'review' })} variant="primary-pill" size="md" icon="fact_check">
-              {m.reviewQueue}
-            </ActionLink>
-          )}
-          {isStart && access === 'maker' && (
-            <StartOnboardingButton
-              scope={scope}
-              branch={branch}
-              copy={copy}
+              icon="person_add"
               className="nidhi-action nidhi-action--primary-pill nidhi-action--md"
             >
               {m.start}
             </StartOnboardingButton>
-          )}
-        </>}
-      />
+          ) : undefined}
+        />
+      ) : (
+        <h1 className="sr-only">{copy.customerNavMembers}</h1>
+      )}
 
       {!isStart && !introducerFor && (
         <>
@@ -330,6 +318,27 @@ export default function OnboardingDirectory({
             variant="pill-bar"
             size="md"
             tabs={access ? tabs : tabs.slice(0, 1)}
+            actions={access === 'maker' ? (
+              <StartOnboardingButton
+                scope={scope}
+                branch={branch}
+                copy={copy}
+                icon="person_add"
+                className="nidhi-action nidhi-tab-cta nidhi-action--sm"
+              >
+                {m.add}
+              </StartOnboardingButton>
+            ) : access === 'checker' && tab !== 'review' ? (
+              <ActionLink
+                href={membersHref(scope, { tab: 'review' })}
+                variant="outline-pill"
+                size="sm"
+                icon="fact_check"
+                className="nidhi-tab-cta"
+              >
+                {m.reviewQueue}
+              </ActionLink>
+            ) : undefined}
           />
         </>
       )}

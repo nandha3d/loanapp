@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { StatusBadge } from '@/components/nidhi/ui';
+import { StatusBadge, StepTimeline, type StepTimelineItem } from '@/components/nidhi/ui';
 import { NIDHI_CUSTOMER_DEPOSITS_API_PATH } from '@/lib/nidhi/edition';
 import {
   formatDepositInr,
@@ -223,29 +223,49 @@ export default function DepositAccountWorkspace({
       </div>
 
       {/* Horizontal Lifecycle Timeline */}
-      <div className="dep-timeline">
-        {[
-          ['submitted', '1. Submitted', acc.submittedAt ? acc.openedOn : acc.status],
-          ['approval', '2. Checker review', acc.approvedAt ? 'Approved' : acc.status === 'approval_pending' ? 'Awaiting Checker' : acc.status],
-          ['funded', '3. Funded', Number(detail.metrics.postedPrincipal) > 0 ? formatDepositInr(language, detail.metrics.postedPrincipal) : 'Pending'],
-          ['active', '4. Active', acc.status === 'active' ? 'Live' : acc.status],
-          ['maturity', '5. Maturity', acc.maturityDate],
-        ].map(([key, title, sub]) => (
-          <div
-            key={key}
-            className={`dep-timeline-node${
-              (key === 'approval' && acc.status === 'approval_pending') ||
-              (key === 'funded' && ['approved', 'funding_pending'].includes(acc.status)) ||
-              (key === 'active' && acc.status === 'active')
-                ? ' is-current'
-                : ''
-            }`}
-          >
-            <strong>{title}</strong>
-            <div className="workspace-cell-secondary">{sub}</div>
-          </div>
-        ))}
-      </div>
+      <StepTimeline
+        variant="horizontal-stepper"
+        size="md"
+        tone="primary"
+        ariaLabel={d.applicationTimelineTitle}
+        steps={[
+          {
+            id: 'submitted',
+            label: '1. Submitted',
+            icon: 'assignment',
+            description: acc.submittedAt ? acc.openedOn : acc.status,
+            status: acc.submittedAt ? 'done' : 'pending',
+          },
+          {
+            id: 'approval',
+            label: '2. Checker review',
+            icon: 'fact_check',
+            description: acc.approvedAt ? 'Approved' : acc.status === 'approval_pending' ? 'Awaiting Checker' : acc.status,
+            status: acc.approvedAt ? 'done' : acc.status === 'approval_pending' ? 'active' : acc.status === 'returned' ? 'attention' : 'pending',
+          },
+          {
+            id: 'funded',
+            label: '3. Funded',
+            icon: 'payments',
+            description: Number(detail.metrics.postedPrincipal) > 0 ? formatDepositInr(language, detail.metrics.postedPrincipal) : 'Pending',
+            status: Number(detail.metrics.postedPrincipal) > 0 ? 'done' : ['approved', 'funding_pending'].includes(acc.status) ? 'active' : 'pending',
+          },
+          {
+            id: 'active',
+            label: '4. Active',
+            icon: 'verified',
+            description: acc.status === 'active' ? 'Live' : acc.status,
+            status: acc.status === 'active' ? 'active' : ['matured', 'closed'].includes(acc.status) ? 'done' : 'pending',
+          },
+          {
+            id: 'maturity',
+            label: '5. Maturity',
+            icon: 'event_available',
+            description: acc.maturityDate,
+            status: ['matured', 'closed'].includes(acc.status) ? 'done' : 'pending',
+          },
+        ] satisfies StepTimelineItem[]}
+      />
 
       {/* Application Review & Bank Settlement */}
       {(acc.status === 'approval_pending' || acc.status === 'returned' || acc.status === 'approved' || acc.status === 'funding_pending') && (

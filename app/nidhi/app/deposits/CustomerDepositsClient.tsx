@@ -3,10 +3,10 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  ActionButton,
   DataTable,
   Drawer,
   InlineNotice,
-  PageHeader,
   SectionTabs,
   StatusBadge,
   type DataColumn,
@@ -88,6 +88,7 @@ export default function CustomerDepositsClient({
   const [wizardKind, setWizardKind] = useState<'FD' | 'RD' | 'SAVINGS' | undefined>(initialKind);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
+  const [showProdBanner, setShowProdBanner] = useState(true);
 
   // Savings Drawer states (preserved wp23 continuity)
   const [savMemberId, setSavMemberId] = useState(initialMember ?? data.approvedMembers[0]?.id ?? '');
@@ -96,6 +97,7 @@ export default function CustomerDepositsClient({
   const [savingsDrawerOpen, setSavingsDrawerOpen] = useState(initialKind === 'SAVINGS');
 
   void initialWorkflowRequestId;
+  void activeBranchName;
 
   async function runCommand(
     payload: Record<string, unknown>,
@@ -192,60 +194,86 @@ export default function CustomerDepositsClient({
     },
   ];
 
+  const depositQuickActions = (
+    <>
+      <ActionButton
+        type="button"
+        variant="outline-pill"
+        size="sm"
+        icon="savings"
+        onClick={() => setSavingsDrawerOpen(true)}
+      >
+        {copy.memberOnboarding.savings}
+      </ActionButton>
+      <ActionButton
+        type="button"
+        variant="outline-pill"
+        size="sm"
+        icon="tune"
+        onClick={() => handleNavigateTab('schemes', 'readiness')}
+      >
+        {d.manageSchemesBtn}
+      </ActionButton>
+      {reviewerRole === 'maker' && data.products.length > 0 && (
+        <ActionButton
+          type="button"
+          variant="primary-pill"
+          size="sm"
+          icon="add"
+          onClick={() => {
+            setSelectedAccountId(null);
+            setWizardKind(undefined);
+            setWizardOpen(true);
+          }}
+        >
+          {d.openNewDepositBtn}
+        </ActionButton>
+      )}
+    </>
+  );
+
   return (
     <div className="workspace-stack">
-      <PageHeader
-        as="h1"
-        variant="banner"
-        size="md"
-        title={copy.customerNavDeposits}
-        subtitle={`${companyName ?? ''} · ${activeBranchName ?? activeBranchId} · ${businessDate}`}
-        actions={
-          <div className="workspace-row-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => setSavingsDrawerOpen(true)}>
-              {copy.memberOnboarding.savings}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => handleNavigateTab('schemes', 'readiness')}>
-              {d.manageSchemesBtn}
-            </button>
-            {reviewerRole === 'maker' && data.products.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  setSelectedAccountId(null);
-                  setWizardKind(undefined);
-                  setWizardOpen(true);
-                }}
-              >
-                + {d.openNewDepositBtn}
-              </button>
-            )}
-          </div>
-        }
-      />
+      <h1 className="sr-only">{copy.customerNavDeposits}</h1>
 
-      <InlineNotice tone="warning" message={copy.prodDisabledBanner} />
-      {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}
+      {showProdBanner && (
+        <InlineNotice
+          tone="warning"
+          message={copy.prodDisabledBanner}
+          onDismiss={() => setShowProdBanner(false)}
+          dismissLabel={copy.uiClose}
+        />
+      )}
+      {notice && (
+        <InlineNotice
+          tone={notice.error ? 'danger' : 'success'}
+          message={notice.message}
+          onDismiss={() => setNotice(undefined)}
+          dismissLabel={copy.uiClose}
+        />
+      )}
 
       {!wizardOpen && (
-        <SectionTabs
-          ariaLabel={copy.customerNavDeposits}
-          activeTab={activeTab}
-          onChange={(next) => handleNavigateTab(next as DepositTabId)}
-          tabs={[
-            { id: 'overview', label: d.tabOverview, icon: 'dashboard' },
-            { id: 'accounts', label: d.tabAccounts, count: data.accounts.length, icon: 'account_balance_wallet' },
-            { id: 'applications', label: d.tabApplications, count: applicationRows.length, icon: 'assignment' },
-            { id: 'rd', label: d.tabRdCollections, count: rdAccounts.length, icon: 'event_repeat' },
-            { id: 'payouts', label: d.tabInterestPayouts, count: data.payoutBatches.length, icon: 'payments' },
-            { id: 'maturity', label: d.tabMaturityClosure, count: data.settlements.length, icon: 'event_available' },
-            { id: 'certificates', label: d.tabCertificates, count: data.certificates.length, icon: 'verified' },
-            { id: 'reports', label: d.tabReportsImports, icon: 'summarize' },
-            { id: 'schemes', label: d.tabSchemesSettings, count: data.productVersions.length, icon: 'tune' },
-            { id: 'savings', label: copy.memberOnboarding.savings, count: data.savingsAccounts.length, icon: 'savings' },
-          ]}
-        />
+        <>
+          <div className="nidhi-compact-actions">{depositQuickActions}</div>
+          <SectionTabs
+            ariaLabel={copy.customerNavDeposits}
+            activeTab={activeTab}
+            onChange={(next) => handleNavigateTab(next as DepositTabId)}
+            tabs={[
+              { id: 'overview', label: d.tabOverview, icon: 'dashboard' },
+              { id: 'accounts', label: d.tabAccounts, count: data.accounts.length, icon: 'account_balance_wallet' },
+              { id: 'applications', label: d.tabApplications, count: applicationRows.length, icon: 'assignment' },
+              { id: 'rd', label: d.tabRdCollections, count: rdAccounts.length, icon: 'event_repeat' },
+              { id: 'payouts', label: d.tabInterestPayouts, count: data.payoutBatches.length, icon: 'payments' },
+              { id: 'maturity', label: d.tabMaturityClosure, count: data.settlements.length, icon: 'event_available' },
+              { id: 'certificates', label: d.tabCertificates, count: data.certificates.length, icon: 'verified' },
+              { id: 'reports', label: d.tabReportsImports, icon: 'summarize' },
+              { id: 'schemes', label: d.tabSchemesSettings, count: data.productVersions.length, icon: 'tune' },
+              { id: 'savings', label: copy.memberOnboarding.savings, count: data.savingsAccounts.length, icon: 'savings' },
+            ]}
+          />
+        </>
       )}
 
       {wizardOpen ? (
@@ -260,6 +288,7 @@ export default function CustomerDepositsClient({
           initialKind={wizardKind}
           busy={busy}
           runCommand={runCommand}
+          headerActions={depositQuickActions}
           onCreatedAccount={(id) => openAccount360(id)}
           onCancel={() => setWizardOpen(false)}
         />
