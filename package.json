@@ -94,6 +94,7 @@
     "start:nidhi": "node scripts/run-nidhi-local.mjs start",
     "nidhi:db:provision": "node scripts/run-nidhi-local.mjs provision",
     "nidhi:db:seed": "node scripts/run-nidhi-local.mjs seed",
+    "nidhi:db:migrate-trial": "node scripts/run-nidhi-local.mjs migrate-trial",
     "nidhi:db:diff": "node scripts/run-nidhi-local.mjs prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code",
     "nidhi:db:studio": "node scripts/run-nidhi-local.mjs prisma studio",
     "test:play-staff": "tsx --test tests/playStaff.test.ts",

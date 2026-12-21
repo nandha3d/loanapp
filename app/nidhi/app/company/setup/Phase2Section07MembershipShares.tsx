@@ -91,6 +91,7 @@ export default function Phase2Section07MembershipShares({
               className={`ph1-subtab ${currentScreen === id ? 'is-active' : ''}`}
               onClick={() => onSelectScreen(id)}
             >
+              <span className="sr-only">{`${id} `}</span>
               {label}
             </button>
           ))}

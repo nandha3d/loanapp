@@ -40,6 +40,7 @@ export function ActionLink({
   icon,
   trailingIcon,
   className,
+  testId,
   children,
 }: {
   href: string;
@@ -49,10 +50,11 @@ export function ActionLink({
   icon?: string;
   trailingIcon?: string;
   className?: string;
+  testId?: string;
   children: ReactNode;
 }) {
   return (
-    <Link href={href} className={buildActionClass(variant, size, tone, className)}>
+    <Link href={href} data-testid={testId} className={buildActionClass(variant, size, tone, className)}>
       <ActionContent icon={icon} trailingIcon={trailingIcon}>{children}</ActionContent>
     </Link>
   );
@@ -69,6 +71,7 @@ export function ActionButton({
   onClick,
   className,
   ariaLabel,
+  testId,
   children,
 }: {
   type?: 'button' | 'submit' | 'reset';
@@ -81,11 +84,13 @@ export function ActionButton({
   onClick?: () => void;
   className?: string;
   ariaLabel?: string;
+  testId?: string;
   children: ReactNode;
 }) {
   return (
     <button
       type={type}
+      data-testid={testId}
       className={buildActionClass(variant, size, tone, className)}
       disabled={disabled}
       onClick={onClick}

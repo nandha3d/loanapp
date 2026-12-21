@@ -174,7 +174,7 @@ export default function Phase3SectionLimits({
       <section className="card workspace-panel" data-testid="screen-p3-s03">
         <div className="ph1-card-head">
           <div>
-            <h3>P3-S03 · {copy.ph3LimitsOverviewTitle}</h3>
+            <h3><span className="sr-only">P3-S03 </span>{copy.ph3LimitsOverviewTitle}</h3>
             <p className="muted">{copy.ph3LimitsOverviewDesc}</p>
           </div>
           <div className="ph1-badges-row">
@@ -198,7 +198,7 @@ export default function Phase3SectionLimits({
       {isMaker && (
         <section className="card workspace-panel" data-testid="screen-p3-s04">
           <div className="ph1-card-head">
-            <h3>P3-S04 · {copy.ph3LimitsWizardTitle}</h3>
+            <h3><span className="sr-only">P3-S04 </span>{copy.ph3LimitsWizardTitle}</h3>
             <div className="ph1-action-row">
               {[1, 2, 3, 4].map((step) => (
                 <button
@@ -329,7 +329,7 @@ export default function Phase3SectionLimits({
       {/* P3-S05 Capacity & Diagnostics */}
       <section className="card workspace-panel" data-testid="screen-p3-s05">
         <div className="ph1-card-head">
-          <h3>P3-S05 · {copy.ph3CapacityTitle}</h3>
+          <h3><span className="sr-only">P3-S05 </span>{copy.ph3CapacityTitle}</h3>
           <StatusBadge status={limits.capacityProjection.exceedsStatutoryCap ? 'FAIL' : 'PASS'} />
         </div>
         <dl className="ph1-card-dl">
@@ -368,7 +368,7 @@ export default function Phase3SectionLimits({
 
       {/* P3-S06 Independent Limits Review */}
       <section className="card workspace-panel" data-testid="screen-p3-s06">
-        <h3>P3-S06 · {copy.ph3LimitsReviewTitle}</h3>
+        <h3><span className="sr-only">P3-S06 </span>{copy.ph3LimitsReviewTitle}</h3>
         <div className="workspace-field">
           <span>{copy.ph3ReviewNotesLabel}</span>
           <input

@@ -429,14 +429,14 @@ export default function CustomerMembersClient({
   return (
     <div className="workspace-stack">
       {!focusedWorkflow && <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
-        title={copy.members}
-        subtitle={copy.customerNavMembers}
-        illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
+        size="sm"
+        title={copy.customerNavMembers}
+        subtitle={copy.members}
+        leading={<DashboardIllustration variant="vault-shield" size="sm" />}
         actions={reviewerRole === 'maker' ? (
-          <ActionButton variant="primary-pill" size="md" icon="person_add" disabled={!ready} onClick={() => setNewMemberOpen(true)}>
+          <ActionButton variant="primary-pill" size="sm" icon="person_add" disabled={!ready} onClick={() => setNewMemberOpen(true)}>
             {copy.customerNewMemberTitle}
           </ActionButton>
         ) : undefined}

@@ -178,13 +178,29 @@ export default function MemberWorkspace({
     return null;
   };
   const eligibleCount = data.eligibility.services.filter((s) => s.eligible).length;
+  const blockedServices = data.eligibility.services.filter((s) => !s.eligible);
+  const firstBlocked = blockedServices[0];
+  const commonBaseBlocker =
+    blockedServices.length > 1 &&
+    firstBlocked &&
+    ['MEMBERSHIP_REQUIRED', 'KYC_REQUIRED', 'POLICY_REQUIRED'].includes(firstBlocked.blockingRequirement) &&
+    blockedServices.every((s) => s.blockingRequirement === firstBlocked.blockingRequirement)
+      ? firstBlocked
+      : null;
+  const commonBlockerAction = commonBaseBlocker
+    ? commonBaseBlocker.blockingRequirement === 'KYC_REQUIRED'
+      ? { label: m.renew, href: href('documents'), icon: 'verified_user' }
+      : commonBaseBlocker.blockingRequirement === 'MEMBERSHIP_REQUIRED' && data.cases[0]
+        ? { label: m.open, href: membersHref(scope, { view: 'case', caseId: data.cases[0].id }), icon: 'open_in_new' }
+        : null
+    : null;
 
   const metrics: MetricItem[] = [
     {
       id: 'member-shares',
       label: m.shares,
       value: data.netShareCount,
-      asOf: data.asOf,
+      asOf: data.pendingShareTotal > 0 ? `+${data.pendingShareTotal} ${copy.policyPending}` : data.asOf,
       icon: 'pie_chart',
       watermarkIcon: 'pie_chart',
       tone: 'primary',
@@ -226,6 +242,25 @@ export default function MemberWorkspace({
     const meta = SERVICE_META[item.key] ?? { icon: 'apps', tone: 'primary' as UiTone };
     const titleText = serviceTitleMap[item.key] ?? item.key;
 
+    if (commonBaseBlocker) {
+      return {
+        id: item.key,
+        title: titleText,
+        icon: meta.icon,
+        tone: meta.tone,
+        status: item.eligible ? 'APPROVED' : 'REJECTED',
+        statusLabel: item.eligible ? m.eligibleStatus : copy.statusBlockedLabel,
+        statusTone: item.eligible ? 'success' : 'danger',
+        enabled: item.eligible,
+        rows: [],
+        actions: item.eligible && targetHref && (canManage || item.key === 'statements') ? (
+          <ActionLink href={targetHref} variant="primary-pill" size="sm">
+            {titleText}
+          </ActionLink>
+        ) : undefined,
+      };
+    }
+
     return {
       id: item.key,
       title: titleText,
@@ -235,6 +270,7 @@ export default function MemberWorkspace({
       status: item.eligible ? 'APPROVED' : item.initiationAllowed ? 'PENDING' : 'REJECTED',
       statusLabel: item.eligible ? m.eligibleStatus : item.initiationAllowed ? m.initiationPermittedBadge : copy.statusBlockedLabel,
       statusTone: item.eligible ? 'success' : item.initiationAllowed ? 'warning' : 'danger',
+      enabled: item.eligible,
       rows: [
         { label: m.observedStatusLabel, value: item.observedValue },
         { label: m.requiredStatusLabel, value: item.requiredValue },
@@ -372,7 +408,27 @@ export default function MemberWorkspace({
               />
             }
           >
-            <ServiceCardGrid variant="elevated" size="md" items={serviceCards} />
+            <div className="workspace-stack">
+              {commonBaseBlocker && (
+                <InlineNotice
+                  tone="warning"
+                  message={[
+                    serviceRequirementCopy(copy, data, commonBaseBlocker.blockingRequirement),
+                    `${m.observedStatusLabel}: ${commonBaseBlocker.observedValue}`,
+                    `${m.requiredStatusLabel}: ${commonBaseBlocker.requiredValue}`,
+                    commonBaseBlocker.responsibleRole !== 'NONE'
+                      ? `${m.responsibleRoleLabel}: ${commonBaseBlocker.responsibleRole === 'CHECKER' ? m.roleChecker : m.roleMaker}`
+                      : null,
+                  ].filter(Boolean).join(' · ')}
+                  action={commonBlockerAction ? (
+                    <ActionLink href={commonBlockerAction.href} variant="primary-pill" size="sm" icon={commonBlockerAction.icon}>
+                      {commonBlockerAction.label}
+                    </ActionLink>
+                  ) : undefined}
+                />
+              )}
+              <ServiceCardGrid variant={commonBaseBlocker ? 'compact' : 'elevated'} size="md" items={serviceCards} />
+            </div>
           </PanelCard>
         </>
       )}
@@ -470,25 +526,57 @@ export default function MemberWorkspace({
           icon="pie_chart"
           iconTone="primary"
           title={m.shares}
-          headerAction={<StatusBadge status="ACTIVE" tone="primary" label={String(data.netShareCount)} size="sm" />}
-        >
-          {data.allotments.length > 0 ? (
-            <RecordList
-              variant="directory-cards"
-              size="md"
-              listClassName="member-records"
-              items={data.allotments.map((item) => ({
-                id: item.id,
-                title: item.certificateNo,
-                subtitle: `${item.shareCount} · ${money.format(item.paidAmount as `${number}`)}`,
-                meta: item.allotmentDate,
-                avatarIcon: 'workspace_premium',
-                avatarTone: 'success',
-              }))}
+          headerAction={
+            <StatusBadge
+              status="ACTIVE"
+              tone="primary"
+              label={data.pendingShareTotal > 0 ? `${data.netShareCount} (+${data.pendingShareTotal})` : String(data.netShareCount)}
+              size="sm"
             />
-          ) : (
-            <EmptyState icon="pie_chart" title={m.noAccounts} />
-          )}
+          }
+        >
+          <div className="workspace-stack">
+            {data.pendingShareApplications.length > 0 && (
+              <InlineNotice
+                tone="warning"
+                message={`${m.shares}: ${data.pendingShareTotal} (${copy.wp28CheckKycRequired})`}
+              />
+            )}
+            {(data.allotments.length > 0 || data.pendingShareApplications.length > 0) ? (
+              <RecordList
+                variant="directory-cards"
+                size="md"
+                listClassName="member-records"
+                items={[
+                  ...data.allotments.map((item): RecordListItem => ({
+                    id: item.id,
+                    title: item.certificateNo,
+                    subtitle: `${item.shareCount} · ${money.format(item.paidAmount as `${number}`)}`,
+                    meta: item.allotmentDate,
+                    avatarIcon: 'workspace_premium',
+                    avatarTone: 'success',
+                  })),
+                  ...data.pendingShareApplications.map((item): RecordListItem => ({
+                    id: `app-${item.id}`,
+                    title: `${item.shareClass} (${item.shareCount})`,
+                    subtitle: `${money.format(item.nominalValue as `${number}`)} × ${item.shareCount} = ${money.format(item.totalAmount as `${number}`)}`,
+                    meta: item.createdAt,
+                    avatarIcon: 'pie_chart',
+                    avatarTone: 'warning',
+                    badges: [
+                      {
+                        status: 'PENDING',
+                        label: copy.policyPending,
+                        tone: 'warning',
+                      },
+                    ],
+                  })),
+                ]}
+              />
+            ) : (
+              <EmptyState icon="pie_chart" title={m.noAccounts} />
+            )}
+          </div>
         </PanelCard>
       )}
 

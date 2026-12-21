@@ -63,10 +63,6 @@ export default async function NidhiCustomerSharesPage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavShares} activePath={NIDHI_CUSTOMER_SHARES_PATH}>
-      <header className="workspace-dashboard-heading">
-        <h1>{label.customerNavShares}</h1>
-        <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
-      </header>
       <CustomerSharesClient
         copy={label}
         language={language}
@@ -74,6 +70,7 @@ export default async function NidhiCustomerSharesPage({
         businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
+        scopeSubtitle={`${workspace.companyName} · ${workspace.activeBranch.name}`}
         initialMember={selected}
         initialShares={parsedShares}
         initialAppId={resolvedAppId}

@@ -4,6 +4,18 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  ActionButton,
+  ActionLink,
+  InlineNotice,
+  ModalDialog,
+  PageHeader,
+  PanelCard,
+  ProgressCircle,
+  StatusBadge,
+  StepTimeline,
+  type StepTimelineItem,
+} from '@/components/nidhi/ui';
 import type { OnboardingCaseView } from '@/lib/nidhi/membership/onboarding';
 import { onboardingSteps, type OnboardingStep } from '@/lib/nidhi/membership/onboardingSteps';
 import { NIDHI_CUSTOMER_APPROVALS_PATH, NIDHI_CUSTOMER_SHARES_PATH } from '@/lib/nidhi/edition';
@@ -11,13 +23,44 @@ import MemberLifecyclePanel from './MemberLifecyclePanel';
 import { caseDocumentHref, documentLabel, duplicateLabel, membersHref, paymentConditionLabel, stageLabel, type Labels } from './onboardingUi';
 import { OnboardingError, useOnboardingAction } from './OnboardingActions';
 
+function stepIcon(step: OnboardingStep): string {
+  switch (step) {
+    case 'personal': return 'person';
+    case 'contact': return 'contact_mail';
+    case 'documents': return 'badge';
+    case 'duplicates': return 'manage_search';
+    case 'membership': return 'card_membership';
+    case 'submit': return 'fact_check';
+  }
+}
+
+function stepTip(copy: Labels, step: OnboardingStep): string {
+  const m = copy.memberOnboarding;
+  switch (step) {
+    case 'personal': return m.wizardStepTipPersonal;
+    case 'contact': return m.wizardStepTipContact;
+    case 'documents': return m.wizardStepTipDocuments;
+    case 'duplicates': return m.wizardStepTipDuplicates;
+    case 'membership': return m.wizardStepTipMembership;
+    case 'submit': return m.wizardStepTipSubmit;
+  }
+}
+
 type Case = OnboardingCaseView;
 type Document = Case['documents'][number];
 type Send = (command: string, value?: Record<string, unknown>, file?: File, skipRefresh?: boolean) => Promise<boolean>;
 type Navigate = (step?: OnboardingStep) => void;
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="workspace-field"><span>{label}</span>{children}</label>;
+function Field({ label, icon, children }: { label: string; icon?: string; children: ReactNode }) {
+  return (
+    <label className="workspace-field">
+      <span className="nidhi-field-label__head">
+        {icon && <span className="material-icons-outlined" aria-hidden="true">{icon}</span>}
+        <span>{label}</span>
+      </span>
+      {children}
+    </label>
+  );
 }
 
 function Definition({ fields }: { fields: [string, ReactNode][] }) {
@@ -44,7 +87,13 @@ function Summary({ value, copy, edit }: { value: Case; copy: Labels; edit?: (ste
   ];
   return <div className="member-summary">
     {sections.map(([step, fields]) => <section key={step}>
-      <div className="member-row-heading"><h3>{m[step]}</h3>{edit && <button type="button" className="btn btn-secondary" onClick={() => edit(step)}>{m.editField}</button>}</div>
+      <div className="member-row-heading">
+        <h3 className="nidhi-section-heading-icon">
+          <span className="material-icons-outlined" aria-hidden="true">{stepIcon(step)}</span>
+          <span>{m[step]}</span>
+        </h3>
+        {edit && <button type="button" className="btn btn-secondary" onClick={() => edit(step)}>{m.editField}</button>}
+      </div>
       {fields.length ? <Definition fields={fields} /> : <p>{m.missing}</p>}
     </section>)}
   </div>;
@@ -67,7 +116,10 @@ function DocumentUpload({ value, requirement, copy, branch, send, busy }: {
   }
   return <section className="member-document">
     <div className="member-row-heading">
-      <h3>{documentLabel(copy, requirement.key)}</h3>
+      <h3 className="nidhi-section-heading-icon">
+        <span className="material-icons-outlined" aria-hidden="true">badge</span>
+        <span>{documentLabel(copy, requirement.key)}</span>
+      </h3>
       <span className="badge badge-pending">{requirement.required ? m.required : m.optional}</span>
     </div>
     {current && <div className="member-file">
@@ -76,16 +128,16 @@ function DocumentUpload({ value, requirement, copy, branch, send, busy }: {
       <a href={caseDocumentHref(branch, value.id, value.revision.id, current.id, true)}>{m.download}</a>
     </div>}
     <form className="workspace-form-grid" onSubmit={upload}>
-      <Field label={m.docType}><select className="form-control" value={type} onChange={(event) => setType(event.target.value)}>
+      <Field label={m.docType} icon="description"><select className="form-control" value={type} onChange={(event) => setType(event.target.value)}>
         {requirement.types.map((option) => <option value={option} key={option}>{documentLabel(copy, option)}</option>)}
       </select></Field>
-      {!['ADDRESS_PROOF', 'NOMINEE_PROOF'].includes(type) && <Field label={m.docRef}>
+      {!['ADDRESS_PROOF', 'NOMINEE_PROOF'].includes(type) && <Field label={m.docRef} icon="tag">
         <input className="form-control" name="reference" placeholder={current?.maskedReference ?? (type === 'PAN' ? 'ABCDE1234F' : undefined)}
           required maxLength={type === 'AADHAAR_LAST4' ? 4 : 40} pattern={type === 'PAN' ? '[A-Za-z]{5}[0-9]{4}[A-Za-z]' :
             type === 'AADHAAR_LAST4' ? '[0-9]{4}' : undefined} autoComplete="off" />
       </Field>}
-      {type === 'PASSPORT' && <Field label={m.expiry}><input className="form-control" name="expiry" type="date" required /></Field>}
-      <Field label={requirement.key === 'nominee' ? copy.customerNomineeProofLabel : m.attach}>
+      {type === 'PASSPORT' && <Field label={m.expiry} icon="event"><input className="form-control" name="expiry" type="date" required /></Field>}
+      <Field label={requirement.key === 'nominee' ? copy.customerNomineeProofLabel : m.attach} icon="upload_file">
         <input aria-label={m.attach + ' ' + documentLabel(copy, requirement.key)} className="form-control" name="proof" type="file"
           accept="application/pdf,image/png,image/jpeg" required />
       </Field>
@@ -174,24 +226,24 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
   }
   return <form onSubmit={save} onChange={() => setDirty(true)} className="workspace-form-grid">
     {step === 'personal' && <>
-      <Field label={copy.fullNameLabel}><input name="name" className="form-control" maxLength={120} defaultValue={personal?.name} autoComplete="off" /></Field>
-      <Field label={copy.customerDobLabel}><input name="birthDate" type="date" className="form-control" defaultValue={personal?.birthDate} /></Field>
-      <Field label={m.applicantType}><select className="form-control" name="applicantType"><option>{m.individual}</option></select></Field>
+      <Field label={copy.fullNameLabel} icon="person"><input name="name" className="form-control" maxLength={120} defaultValue={personal?.name} autoComplete="off" /></Field>
+      <Field label={copy.customerDobLabel} icon="cake"><input name="birthDate" type="date" className="form-control" defaultValue={personal?.birthDate} /></Field>
+      <Field label={m.applicantType} icon="badge"><select className="form-control" name="applicantType"><option>{m.individual}</option></select></Field>
     </>}
     {step === 'contact' && <>
-      <Field label={m.phone}><input name="phone" type="tel" className="form-control" defaultValue={contact?.phone} /></Field>
-      <Field label={m.email}><input name="email" type="email" className="form-control" defaultValue={contact?.email} /></Field>
-      <Field label={m.address}><input name="address" className="form-control" defaultValue={contact?.address} /></Field>
-      <Field label={m.city}><input name="city" className="form-control" defaultValue={contact?.city} /></Field>
-      <Field label={m.region}><input name="region" className="form-control" defaultValue={contact?.region} /></Field>
-      <Field label={m.postalCode}><input name="postalCode" inputMode="numeric" className="form-control" pattern="[1-9][0-9]{5}" defaultValue={contact?.postalCode} /></Field>
-      <Field label={m.correspondence}><input name="correspondence" className="form-control" defaultValue={contact?.correspondence} /></Field>
+      <Field label={m.phone} icon="phone"><input name="phone" type="tel" className="form-control" defaultValue={contact?.phone} /></Field>
+      <Field label={m.email} icon="mail"><input name="email" type="email" className="form-control" defaultValue={contact?.email} /></Field>
+      <Field label={m.address} icon="home"><input name="address" className="form-control" defaultValue={contact?.address} /></Field>
+      <Field label={m.city} icon="location_city"><input name="city" className="form-control" defaultValue={contact?.city} /></Field>
+      <Field label={m.region} icon="map"><input name="region" className="form-control" defaultValue={contact?.region} /></Field>
+      <Field label={m.postalCode} icon="pin_drop"><input name="postalCode" inputMode="numeric" className="form-control" pattern="[1-9][0-9]{5}" defaultValue={contact?.postalCode} /></Field>
+      <Field label={m.correspondence} icon="mark_email_read"><input name="correspondence" className="form-control" defaultValue={contact?.correspondence} /></Field>
     </>}
     {step === 'membership' && <>
       {value.kind !== 'ADMISSION' ? <p>{m.manual}</p> : <>
         <section className="workspace-field--full member-document" aria-labelledby="member-age-eligibility-heading">
           <div className="member-row-heading">
-            <h3 id="member-age-eligibility-heading">{m.ageCheckHeading}</h3>
+            <h3 id="member-age-eligibility-heading" className="nidhi-section-heading-icon"><span className="material-icons-outlined" aria-hidden="true">verified_user</span><span>{m.ageCheckHeading}</span></h3>
             <span className={summary.ageEligible ? 'badge badge-approved' : 'badge badge-rejected'}>
               {summary.ageStatus === 'ELIGIBLE' ? m.eligibleStatus : summary.ageStatus === 'UNDERAGE' ? m.ineligibleUnderageStatus : m.incomplete}
             </span>
@@ -212,7 +264,7 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
 
         <section className="workspace-field--full member-document" aria-labelledby="member-share-requirements-heading">
           <div className="member-row-heading">
-            <h3 id="member-share-requirements-heading">{m.shareRequirementsTitle}</h3>
+            <h3 id="member-share-requirements-heading" className="nidhi-section-heading-icon"><span className="material-icons-outlined" aria-hidden="true">pie_chart</span><span>{m.shareRequirementsTitle}</span></h3>
             {summary.isSyntheticTraining && <span className="badge badge-pending">{m.syntheticPolicyBadge}</span>}
           </div>
           <p className="member-note"><strong>{m.membershipVsServicesTitle}:</strong> {m.membershipScopeNote}</p>
@@ -235,7 +287,7 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
         </section>
 
         <section className="workspace-field--full member-document" aria-labelledby="member-services-prereq-heading">
-          <h3 id="member-services-prereq-heading">{m.availableServicesTitle}</h3>
+          <h3 id="member-services-prereq-heading" className="nidhi-section-heading-icon"><span className="material-icons-outlined" aria-hidden="true">account_balance</span><span>{m.availableServicesTitle}</span></h3>
           <ul className="member-prereq-list">
             <li><strong>{m.purchaseShares}</strong><span>{m.prereqPurchaseShares}</span></li>
             <li><strong>{m.savings}</strong><span>{paymentConditionLabel(copy, summary.sharePaymentCondition)}</span></li>
@@ -728,6 +780,9 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
   const action = useOnboardingAction(copy, branch);
   const [confirmedStage, setConfirmedStage] = useState<string | null>(null);
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
+  const [wizardOpen, setWizardOpen] = useState<boolean>(
+    () => Boolean(value.editor && !value.data.personal?.name && !requestedStep),
+  );
   const m = copy.memberOnboarding;
   const dates = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   const found = onboardingSteps.find((step) => step === requestedStep);
@@ -754,68 +809,305 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
     review ||
     ['DUPLICATE_REVIEW_REQUIRED', 'KYC_REVIEW_REQUIRED', 'MEMBERSHIP_REVIEW_REQUIRED', 'SHARE_SUBSCRIPTION_PENDING', 'SHARE_PAYMENT_PENDING', 'SHARE_ALLOTMENT_PENDING', 'ACTIVATION_PENDING'].includes(value.stage)
   );
-  return <>
-    <nav className="member-breadcrumb" aria-label={copy.customerNavMembers}>
-      <Link href={membersHref(scope, { tab: review ? 'review' : 'cases' })}>{review ? m.reviewQueue : copy.customerNavMembers}</Link>
-      <span aria-hidden="true"> / </span><span>{value.reference}</span>
-    </nav>
-    <header className="workspace-dashboard-heading member-heading">
-      <div><h1>{value.data.personal?.name || value.reference}</h1><p>{value.reference}{value.customerRef && ' · ' + value.customerRef} · {copy.versionLabel} {value.revision.number}</p></div>
-      <div className="workspace-row-actions"><span className="badge badge-pending">{access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox}</span>
-        <span className="badge badge-pending">{stageLabel(copy, value.stage)}</span></div>
-    </header>
-    <OnboardingError message={action.error}>
-      <button type="button" className="btn btn-secondary" onClick={() => router.refresh()}>{m.refresh}</button>
-    </OnboardingError>
-    {confirmedStage && confirmedStage === value.stage && ['SHARE_SUBSCRIPTION_PENDING', 'ADMITTED'].includes(value.stage) && (
-      <div role="status" className="workspace-alert">
-        <strong>{m.approvalConfirmedTitle}:</strong>{' '}
-        {value.stage === 'ADMITTED' ? m.memberActivatedMsg : m.applicationApprovedMsg}
-      </div>
-    )}
-    <div className="member-live" role="status">{isBusy ? m.busy : stageLabel(copy, value.stage)}</div>
-    {value.editor && <div className="member-wizard">
-      <nav className="card member-rail" aria-label={m.onboarding}>
-        {onboardingSteps.map((id) => <button type="button" aria-current={id === step ? 'step' : undefined} key={id} onClick={() => navigate(id)}>
-          <span aria-hidden="true">{id !== 'submit' && value.completeness[id] ? '✓' : '○'}</span><span>{m[id]}</span>
-          <span className="member-live">{id !== 'submit' && value.completeness[id] ? m.complete : m.incomplete}</span></button>)}
-      </nav>
-      <section className="card workspace-panel member-step" aria-busy={action.busy}>
-        <h2>{m[step]}</h2>
-        {!value.policy && !['personal', 'contact'].includes(step) && <p className="workspace-alert workspace-alert--warn">{m.policyBlock}</p>}
-        {['personal', 'contact', 'membership'].includes(step) && <Fields key={step + value.revision.id} value={value} step={step}
-          copy={copy} language={language} scope={scope} introducer={introducer} send={send} busy={action.busy} navigate={navigate} />}
-        {step === 'membership' && !!value.data.membership?.nominees?.length &&
-          <DocumentUpload key={value.documents.find((doc) => doc.requirement === 'nominee')?.evidenceId ?? 'nominee'}
-            value={value} requirement={{ key: 'nominee', types: ['NOMINEE_PROOF'], required: true }}
-            copy={copy} branch={branch} send={send} busy={action.busy} />}
-        {step === 'documents' && <>
-          <p>{m.trainingOnly}</p>
-          {value.policy?.documents.map((slot) => <DocumentUpload key={slot.key + ':' + (value.documents.find((doc) => doc.requirement === slot.key)?.evidenceId ?? '')}
-            value={value} requirement={slot} copy={copy} branch={branch} send={send} busy={action.busy} />)}
-          <div className="member-footer"><button className="btn btn-secondary" type="button" onClick={() => navigate('contact')}>{m.back}</button>
-            <button className="btn btn-primary" type="button" disabled={action.busy || !value.completeness.documents}
-              onClick={async () => { if (await send('screen', undefined, undefined, true)) navigate('duplicates'); }}>{m.continue}</button></div>
-    </>}
-        {step === 'duplicates' && <>
-          <p>{duplicateLabel(copy, value.screening.status)}</p>
-          <ul className="member-records">{value.screening.candidates.map((candidate) => <li key={candidate.id}>{candidate.maskedName} · {candidate.customerCode}</li>)}</ul>
-          <div className="member-footer"><button className="btn btn-secondary" type="button" onClick={() => navigate('documents')}>{m.back}</button>
-            <button className="btn btn-secondary" type="button" disabled={action.busy} onClick={() => void send('screen')}>{m.screen}</button>
-            <button className="btn btn-primary" type="button" disabled={action.busy || !value.completeness.duplicates} onClick={() => navigate('membership')}>{m.continue}</button></div>
-    </>}
-        {step === 'submit' && <>
-          <Summary value={value} copy={copy} edit={navigate} />
-          {!value.submitReady && <p className="workspace-alert workspace-alert--warn">{!value.completeness.documents ? m.missing : value.kind === 'ADMISSION' && !value.membershipSummary.ageEligible ? m.ageError : m.invalid}</p>}
-          {value.submitReady && <p>{m.waiting}</p>}
-          <button type="button" className="btn btn-primary" disabled={action.busy || !value.submitReady}
-            onClick={() => void send('submit')}>{copy.wp28SubmitForReviewBtn}</button>
-    </>}
-      </section>
-      <aside className="card workspace-panel member-aside"><h2>{m.status}</h2><Definition fields={[
-        [copy.statusLabel, stageLabel(copy, value.stage)], [copy.customerRequestedByLabel, value.owner], [copy.createdAtLabel, dates.format(new Date(value.updatedAt))],
-      ]} /></aside>
-    </div>}
+
+  const timelineSteps: StepTimelineItem[] = onboardingSteps.map((id) => ({
+    id,
+    label: m[id],
+    icon: stepIcon(id),
+    done: id !== 'submit' && Boolean(value.completeness[id]),
+    active: id === step,
+    onSelect: () => navigate(id),
+  }));
+  const completedStepsCount = onboardingSteps.filter((id) => id !== 'submit' && value.completeness[id]).length;
+  const progressPct = Math.round((completedStepsCount / onboardingSteps.length) * 100);
+  const stepPositionLabel = `${copy.uiStepLabel} ${onboardingSteps.indexOf(step) + 1} ${copy.uiOf} ${onboardingSteps.length}`;
+
+  function renderStepBody() {
+    return (
+      <>
+        {!value.policy && !['personal', 'contact'].includes(step) && (
+          <InlineNotice tone="warning" message={m.policyBlock} />
+        )}
+        {['personal', 'contact', 'membership'].includes(step) && (
+          <Fields
+            key={step + value.revision.id}
+            value={value}
+            step={step}
+            copy={copy}
+            language={language}
+            scope={scope}
+            introducer={introducer}
+            send={send}
+            busy={action.busy}
+            navigate={navigate}
+          />
+        )}
+        {step === 'membership' && !!value.data.membership?.nominees?.length && (
+          <DocumentUpload
+            key={value.documents.find((doc) => doc.requirement === 'nominee')?.evidenceId ?? 'nominee'}
+            value={value}
+            requirement={{ key: 'nominee', types: ['NOMINEE_PROOF'], required: true }}
+            copy={copy}
+            branch={branch}
+            send={send}
+            busy={action.busy}
+          />
+        )}
+        {step === 'documents' && (
+          <>
+            <InlineNotice tone="info" message={m.trainingOnly} />
+            {value.policy?.documents.map((slot) => (
+              <DocumentUpload
+                key={slot.key + ':' + (value.documents.find((doc) => doc.requirement === slot.key)?.evidenceId ?? '')}
+                value={value}
+                requirement={slot}
+                copy={copy}
+                branch={branch}
+                send={send}
+                busy={action.busy}
+              />
+            ))}
+            <div className="member-footer">
+              <button className="btn btn-secondary" type="button" onClick={() => navigate('contact')}>{m.back}</button>
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={action.busy || !value.completeness.documents}
+                onClick={async () => { if (await send('screen', undefined, undefined, true)) navigate('duplicates'); }}
+              >
+                {m.continue}
+              </button>
+            </div>
+          </>
+        )}
+        {step === 'duplicates' && (
+          <>
+            <p>{duplicateLabel(copy, value.screening.status)}</p>
+            <ul className="member-records">
+              {value.screening.candidates.map((candidate) => (
+                <li key={candidate.id}>{candidate.maskedName} · {candidate.customerCode}</li>
+              ))}
+            </ul>
+            <div className="member-footer">
+              <button className="btn btn-secondary" type="button" onClick={() => navigate('documents')}>{m.back}</button>
+              <button className="btn btn-secondary" type="button" disabled={action.busy} onClick={() => void send('screen')}>{m.screen}</button>
+              <button className="btn btn-primary" type="button" disabled={action.busy || !value.completeness.duplicates} onClick={() => navigate('membership')}>
+                {m.continue}
+              </button>
+            </div>
+          </>
+        )}
+        {step === 'submit' && (
+          <>
+            <Summary value={value} copy={copy} edit={navigate} />
+            {!value.submitReady && (
+              <InlineNotice
+                tone="warning"
+                message={!value.completeness.documents ? m.missing : value.kind === 'ADMISSION' && !value.membershipSummary.ageEligible ? m.ageError : m.invalid}
+              />
+            )}
+            {value.submitReady && <InlineNotice tone="info" message={m.waiting} />}
+            <div className="member-footer">
+              <button className="btn btn-secondary" type="button" onClick={() => navigate('membership')}>{m.back}</button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={action.busy || !value.submitReady}
+                onClick={() => void send('submit')}
+              >
+                {copy.wp28SubmitForReviewBtn}
+              </button>
+            </div>
+          </>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="workspace-stack">
+      <PageHeader
+        variant="banner"
+        size="sm"
+        title={value.data.personal?.name || value.reference}
+        subtitle={`${value.reference}${value.customerRef ? ` · ${value.customerRef}` : ''} · ${copy.versionLabel} ${value.revision.number}`}
+        scope={(
+          <div className="workspace-row-actions">
+            <StatusBadge status={access ?? 'readonly'} label={access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox} tone="neutral" />
+            <StatusBadge status={value.stage} label={stageLabel(copy, value.stage)} tone="info" />
+          </div>
+        )}
+        actions={(
+          <>
+            {value.editor && (
+              <ActionButton type="button" variant="primary-pill" size="md" icon="auto_awesome" onClick={() => setWizardOpen(true)}>
+                {m.openWizardBtn}
+              </ActionButton>
+            )}
+            <ActionLink href={membersHref(scope, { tab: review ? 'review' : 'cases' })} variant="outline-pill" size="md" icon="arrow_back">
+              {review ? m.reviewQueue : copy.customerNavMembers}
+            </ActionLink>
+          </>
+        )}
+      />
+
+      <OnboardingError message={action.error}>
+        <button type="button" className="btn btn-secondary" onClick={() => router.refresh()}>{m.refresh}</button>
+      </OnboardingError>
+
+      {confirmedStage && confirmedStage === value.stage && ['SHARE_SUBSCRIPTION_PENDING', 'ADMITTED'].includes(value.stage) && (
+        <InlineNotice
+          tone="success"
+          message={`${m.approvalConfirmedTitle}: ${value.stage === 'ADMITTED' ? m.memberActivatedMsg : m.applicationApprovedMsg}`}
+        />
+      )}
+
+      <div className="member-live" role="status">{isBusy ? m.busy : stageLabel(copy, value.stage)}</div>
+
+      {value.editor && (
+        <>
+          <StepTimeline
+            variant="horizontal-stepper"
+            size="md"
+            tone="primary"
+            ariaLabel={m.onboarding}
+            steps={timelineSteps}
+          />
+
+          <div className="nidhi-onboarding-layout">
+            <PanelCard
+              variant="elevated"
+              size="lg"
+              icon={stepIcon(step)}
+              iconTone="primary"
+              title={m[step]}
+              subtitle={stepTip(copy, step)}
+            >
+              <div aria-busy={action.busy} className="workspace-stack">
+                {renderStepBody()}
+              </div>
+              <div className="member-footer">
+                <ActionButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  icon="close"
+                  disabled={action.busy}
+                  onClick={async () => {
+                    if (window.confirm(m.cancel) && await send('cancel')) router.push(membersHref(scope, { tab: 'cases' }));
+                  }}
+                >
+                  {m.cancel}
+                </ActionButton>
+              </div>
+            </PanelCard>
+
+            <PanelCard variant="tinted" size="md" icon="description" iconTone="primary" title={m.onboarding} subtitle={m.status}>
+              <div className="nidhi-onboarding-sidebar-card">
+                <div className="nidhi-onboarding-sidebar-card__hero">
+                  <ProgressCircle value={progressPct} label={stepPositionLabel} sublabel={m[step]} size="md" tone="primary" />
+                </div>
+
+                <Definition fields={[
+                  [copy.statusLabel, stageLabel(copy, value.stage)],
+                  [copy.customerRequestedByLabel, value.owner],
+                  [copy.createdAtLabel, dates.format(new Date(value.updatedAt))],
+                ]} />
+
+                <ul className="nidhi-onboarding-highlights">
+                  <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightCompliant}</span></li>
+                  <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightKyc}</span></li>
+                  <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightAudit}</span></li>
+                </ul>
+
+                <div className="nidhi-onboarding-help-box">
+                  <div className="nidhi-onboarding-help-box__head">
+                    <span className="material-icons-outlined" aria-hidden="true">support_agent</span>
+                    <span>{m.needHelpTitle}</span>
+                  </div>
+                  <p>{m.needHelpBody}</p>
+                  <ActionButton type="button" variant="outline-pill" size="sm" icon="auto_awesome" onClick={() => setWizardOpen(true)}>
+                    {m.openWizardBtn}
+                  </ActionButton>
+                </div>
+              </div>
+            </PanelCard>
+          </div>
+
+          <ModalDialog
+            open={wizardOpen}
+            onClose={() => setWizardOpen(false)}
+            variant="wizard"
+            size="lg"
+            icon="auto_awesome"
+            title={m.wizardPopupTitle}
+            subtitle={m.wizardPopupSubtitle}
+            closeLabel={copy.uiClose}
+            footer={(
+              <>
+                <span className="nidhi-modal__subtitle">{`${copy.uiStepLabel} ${onboardingSteps.indexOf(step) + 1} ${copy.uiOf} ${onboardingSteps.length}`}</span>
+                <ActionButton type="button" variant="outline-pill" size="sm" onClick={() => setWizardOpen(false)}>
+                  {m.closeWizardBtn}
+                </ActionButton>
+              </>
+            )}
+          >
+            <StepTimeline
+              variant="horizontal-stepper"
+              size="md"
+              tone="primary"
+              ariaLabel={m.wizardPopupTitle}
+              steps={timelineSteps}
+            />
+            <div className="nidhi-onboarding-layout">
+              <PanelCard
+                variant="elevated"
+                size="lg"
+                icon={stepIcon(step)}
+                iconTone="primary"
+                title={m[step]}
+                subtitle={stepTip(copy, step)}
+              >
+                <div aria-busy={action.busy} className="workspace-stack">
+                  <InlineNotice tone="info" message={stepTip(copy, step)} />
+                  {renderStepBody()}
+                </div>
+              </PanelCard>
+
+              <PanelCard variant="tinted" size="md" icon="description" iconTone="primary" title={m.onboarding} subtitle={m.status}>
+                <div className="nidhi-onboarding-sidebar-card">
+                  <div className="nidhi-onboarding-sidebar-card__hero">
+                    <ProgressCircle value={progressPct} label={stepPositionLabel} sublabel={m[step]} size="md" tone="primary" />
+                  </div>
+
+                  <Definition fields={[
+                    [copy.statusLabel, stageLabel(copy, value.stage)],
+                    [copy.customerRequestedByLabel, value.owner],
+                    [copy.createdAtLabel, dates.format(new Date(value.updatedAt))],
+                  ]} />
+
+                  <ul className="nidhi-onboarding-highlights">
+                    <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightCompliant}</span></li>
+                    <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightKyc}</span></li>
+                    <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightAudit}</span></li>
+                  </ul>
+
+                  <div className="nidhi-onboarding-help-box">
+                    <div className="nidhi-onboarding-help-box__head">
+                      <span className="material-icons-outlined" aria-hidden="true">support_agent</span>
+                      <span>{m.needHelpTitle}</span>
+                    </div>
+                    <p>{m.needHelpBody}</p>
+                    <ActionButton type="button" variant="outline-pill" size="sm" onClick={() => setWizardOpen(false)}>
+                      {m.closeWizardBtn}
+                    </ActionButton>
+                  </div>
+                </div>
+              </PanelCard>
+            </div>
+          </ModalDialog>
+        </>
+      )}
     {!value.editor && <>
       <MemberLifecyclePanel lifecycle={value.lifecycle} copy={copy} memberReference={value.member?.reference} />
       <section className="card workspace-panel member-status">
@@ -883,10 +1175,6 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
         />
       )}
     </>}
-    {value.editor && <button type="button" className="btn btn-secondary member-cancel" disabled={action.busy}
-      onClick={async () => {
-        if (window.confirm(m.cancel) && await send('cancel')) router.push(membersHref(scope, { tab: 'cases' }));
-      }}>{m.cancel}</button>}
     {value.timeline.length > 0 && <section className="card workspace-panel member-status">
       <h2>{m.timeline}</h2>
       <ol className="member-records">
@@ -896,7 +1184,8 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
         </li>)}
       </ol>
     </section>}
-  </>;
+  </div>
+  );
 }
 
 function timelineLabel(copy: Labels, action: string) {

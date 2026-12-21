@@ -26,10 +26,6 @@ export default async function NidhiCustomerAccountingPage({
 
   return (
     <CustomerWorkspaceFrame ctx={ctx} title={label.customerNavAccounting} activePath={NIDHI_CUSTOMER_ACCOUNTING_PATH}>
-      <header className="workspace-dashboard-heading">
-        <h1>{label.customerNavAccounting}</h1>
-        <p>{workspace.companyName} &middot; {workspace.activeBranch.name}</p>
-      </header>
       <CustomerAccountingClient
         copy={label}
         language={language}

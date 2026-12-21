@@ -23,6 +23,12 @@ function stripQuery(href: string) {
   return idx === -1 ? href : href.slice(0, idx);
 }
 
+function getPhaseParam(href: string): string | null {
+  const idx = href.indexOf('?');
+  if (idx === -1) return null;
+  return new URLSearchParams(href.slice(idx + 1)).get('phase');
+}
+
 export default function WorkspaceShell({ brand, home, title, navigation, activeHref, controls, footerSlot, children, labels }: {
   brand: string;
   home: string;
@@ -36,6 +42,14 @@ export default function WorkspaceShell({ brand, home, title, navigation, activeH
 }) {
   const activePath = stripQuery(activeHref);
   const homePath = stripQuery(home);
+  const phaseSplitPaths = new Set<string>();
+  for (const group of navigation) {
+    for (const item of group.items) {
+      if (getPhaseParam(item.href) !== null) {
+        phaseSplitPaths.add(stripQuery(item.href));
+      }
+    }
+  }
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -89,9 +103,13 @@ export default function WorkspaceShell({ brand, home, title, navigation, activeH
               {group.items.map((item) => {
                 const itemPath = stripQuery(item.href);
                 const isActive =
-                  item.href === activeHref ||
-                  itemPath === activePath ||
-                  (itemPath !== homePath && activePath.startsWith(itemPath + '/'));
+                  itemPath === activePath && phaseSplitPaths.has(itemPath)
+                    ? (getPhaseParam(item.href) === '5'
+                      ? getPhaseParam(activeHref) === '5'
+                      : getPhaseParam(activeHref) !== '5')
+                    : item.href === activeHref ||
+                      itemPath === activePath ||
+                      (itemPath !== homePath && activePath.startsWith(itemPath + '/'));
                 return (
                   <Link key={item.href} href={item.href} className={isActive ? 'active' : undefined}
                     aria-current={isActive ? 'page' : undefined} aria-label={item.label} onClick={closeDrawer}>

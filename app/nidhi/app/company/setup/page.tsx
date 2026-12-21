@@ -59,7 +59,7 @@ export default async function NidhiCompanySetupPage({
       <CustomerWorkspaceFrame
         ctx={ctx}
         title={label.ph5WorkspaceTitle}
-        activePath={NIDHI_CUSTOMER_COMPANY_SETUP_PATH}
+        activePath={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?phase=5`}
       >
         <Phase5CompanySetupClient
           copy={label}

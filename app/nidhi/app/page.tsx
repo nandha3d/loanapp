@@ -153,6 +153,30 @@ export default async function NidhiCustomerDashboard({
 
   const queueItems: QueueListItem[] = dashboard ? [
     {
+      id: 'pending-kyc-members-row',
+      label: label.wp28CheckKycRequired,
+      value: numbers.format(dashboard.pendingKycMembers),
+      tone: 'warning',
+    },
+    {
+      id: 'pending-share-apps-row',
+      label: label.customerNavShares,
+      value: numbers.format(dashboard.pendingShareApplications),
+      tone: 'primary',
+    },
+    {
+      id: 'draft-deposits-row',
+      label: `${label.customerNavDeposits} (${label.policyPending})`,
+      value: `${numbers.format(dashboard.draftDepositsCount)} · ${inr.format(Number(dashboard.draftDepositsAmount))}`,
+      tone: 'info',
+    },
+    {
+      id: 'draft-loans-row',
+      label: label.memberOnboarding.initiatedLoanDraftsHeading,
+      value: numbers.format(dashboard.draftLoansCount),
+      tone: 'success',
+    },
+    {
       id: 'pending-approvals-row',
       label: label.pendingApprovalsCount,
       value: numbers.format(dashboard.queues.pendingApprovals),

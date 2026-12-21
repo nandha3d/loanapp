@@ -14,6 +14,7 @@ export function PageHeader({
   subtitle,
   scope,
   breadcrumbs,
+  leading,
   actions,
   illustration,
   headingId,
@@ -25,6 +26,7 @@ export function PageHeader({
   subtitle?: string;
   scope?: ReactNode;
   breadcrumbs?: BreadcrumbItem[];
+  leading?: ReactNode;
   actions?: ReactNode;
   illustration?: ReactNode;
   headingId?: string;
@@ -37,10 +39,12 @@ export function PageHeader({
     'nidhi-page-header',
     `nidhi-page-header--${variant}`,
     `nidhi-page-header--${size}`,
-  ].join(' ');
+    leading ? 'nidhi-page-header--with-leading' : '',
+  ].filter(Boolean).join(' ');
 
   return (
     <header className={classes}>
+      {leading && <div className="nidhi-page-header__leading">{leading}</div>}
       <div className="nidhi-page-header__main">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav className="nidhi-breadcrumbs" aria-label={title}>

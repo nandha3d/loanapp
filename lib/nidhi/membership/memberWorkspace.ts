@@ -126,10 +126,20 @@ export async function getMemberWorkspace(actor: NidhiPolicyActor, memberId: stri
     }),
     prisma.nidhiShareApplication.findMany({
       where: { ...scope, memberProfileId: memberId },
-      select: { id: true, shareCount: true, allotment: { select: { id: true, shareCount: true } } },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        shareClass: true,
+        shareCount: true,
+        nominalValue: true,
+        totalAmount: true,
+        createdAt: true,
+        allotment: { select: { id: true, shareCount: true } },
+      },
     }),
   ]);
-  const pendingShareApplications = shareApplications.filter((a) => !a.allotment).length;
+  const pendingShareApps = shareApplications.filter((a) => !a.allotment);
+  const pendingShareApplications = pendingShareApps.length;
 
   let hasApprovedFdProduct = false;
   let hasApprovedRdProduct = false;
@@ -254,6 +264,15 @@ export async function getMemberWorkspace(actor: NidhiPolicyActor, memberId: stri
       onboardingCaseId: pendingNominee?.onboardingCaseId ?? admissionCase?.id ?? null,
       deferralReason,
     },
+    pendingShareApplications: pendingShareApps.map((a) => ({
+      id: a.id,
+      shareClass: a.shareClass,
+      shareCount: a.shareCount,
+      nominalValue: a.nominalValue.toFixed(2),
+      totalAmount: a.totalAmount.toFixed(2),
+      createdAt: formatBusinessDate(a.createdAt),
+    })),
+    pendingShareTotal: pendingShareApps.reduce((acc, a) => acc + a.shareCount, 0),
     eligibility,
     lifecycle,
   };

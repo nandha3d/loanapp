@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import CustomerSharesGovernancePanel from './CustomerSharesGovernancePanel';
 import {
+  ActionButton,
+  DashboardIllustration,
   DataTable,
   Drawer,
   FilterBar,
@@ -198,6 +200,7 @@ export default function CustomerSharesClient({
   businessDate,
   reviewerRole,
   data,
+  scopeSubtitle,
   initialMember,
   initialShares,
   initialAppId,
@@ -207,6 +210,7 @@ export default function CustomerSharesClient({
   activeBranchId: string;
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
+  scopeSubtitle?: string;
   initialMember?: string;
   initialShares?: number;
   initialAppId?: string;
@@ -564,15 +568,20 @@ export default function CustomerSharesClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
-        title={copy.shares}
-        subtitle={data.shareTerms ? `${copy.customerShareNominalValue}: ${data.shareTerms.nominalValue}` : undefined}
+        size="sm"
+        title={copy.customerNavShares}
+        subtitle={
+          data.shareTerms
+            ? `${scopeSubtitle ? `${scopeSubtitle} · ` : ''}${copy.customerShareNominalValue}: ${data.shareTerms.nominalValue}`
+            : scopeSubtitle
+        }
+        leading={<DashboardIllustration variant="growth-coins" size="sm" />}
         actions={reviewerRole === 'maker' ? (
-          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => setRequestOpen(true)}>
+          <ActionButton type="button" variant="primary-pill" size="sm" icon="add_circle" disabled={!ready} onClick={() => setRequestOpen(true)}>
             {copy.customerRequestSharesTitle}
-          </button>
+          </ActionButton>
         ) : undefined}
       />
 

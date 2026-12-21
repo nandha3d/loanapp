@@ -26,11 +26,15 @@ export function InlineNotice({
   message,
   action,
   role,
+  onDismiss,
+  dismissLabel = 'Close',
 }: {
   tone?: 'info' | 'success' | 'warning' | 'danger';
   message: string;
   action?: ReactNode;
   role?: 'alert' | 'status';
+  onDismiss?: () => void;
+  dismissLabel?: string;
 }) {
   const iconMap = {
     info: 'info',
@@ -47,7 +51,21 @@ export function InlineNotice({
         <span className="material-icons-outlined" aria-hidden="true">{iconMap[tone]}</span>
         <span>{message}</span>
       </div>
-      {action && <div>{action}</div>}
+      {(action || onDismiss) && (
+        <div className="nidhi-notice__actions">
+          {action}
+          {onDismiss && (
+            <button
+              type="button"
+              className="nidhi-notice__close"
+              onClick={onDismiss}
+              aria-label={dismissLabel}
+            >
+              <span className="material-icons-outlined" aria-hidden="true">close</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

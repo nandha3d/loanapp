@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ConfirmDialog,
+  DashboardIllustration,
   DataTable,
   DetailLayout,
   Drawer,
@@ -286,11 +287,12 @@ export default function CustomerStaffClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
+        size="sm"
         title={copy.customerNavStaff}
         subtitle={copy.customerAuthorityScopeNote}
+        leading={<DashboardIllustration variant="kyc-checklist" size="sm" />}
         actions={<>
           <button type="button" className="btn btn-secondary" onClick={() => setGrantOpen(true)} disabled={!ready || eligibleAuthorityStaff.length === 0}>
             {copy.grantAuthorityBtn}

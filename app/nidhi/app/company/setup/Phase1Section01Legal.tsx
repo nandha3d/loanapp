@@ -207,14 +207,16 @@ export default function Phase1Section01Legal({
           className={`btn btn-sm ${showWizard ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => onSelectScreen('P1-S02')}
         >
-          P1-S02 · {copy.ph1LegalWizardTitle}
+          <span className="sr-only">P1-S02 </span>
+          {copy.ph1LegalWizardTitle}
         </button>
         <button
           type="button"
           className={`btn btn-sm ${activeScreen === 'P1-S03' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => onSelectScreen('P1-S03')}
         >
-          P1-S03 · {copy.ph1IdentityReviewTitle}
+          <span className="sr-only">P1-S03 </span>
+          {copy.ph1IdentityReviewTitle}
         </button>
       </div>
 

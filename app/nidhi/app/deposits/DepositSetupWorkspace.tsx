@@ -2,7 +2,15 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { StatusBadge } from '@/components/nidhi/ui';
+import {
+  ActionButton,
+  InlineNotice,
+  PanelCard,
+  ProgressCircle,
+  StatusBadge,
+  StepTimeline,
+  type StepTimelineItem,
+} from '@/components/nidhi/ui';
 import { NIDHI_CUSTOMER_LENDING_PATH } from '@/lib/nidhi/edition';
 import {
   formatDepositInr,
@@ -772,28 +780,36 @@ export default function DepositSetupWorkspace({
             </div>
           </div>
 
-          <div className="dep-wizard">
-            <div className="dep-card dep-wizard-steps" role="tablist" aria-label={d.schemeBuilderTitle}>
-              {builderSteps.map((label, idx) => (
-                <button
-                  key={label}
-                  type="button"
-                  role="tab"
-                  aria-selected={builderStep === idx}
-                  className={`dep-wizard-step${builderStep === idx ? ' is-active' : ''}`}
-                  onClick={() => setBuilderStep(idx)}
-                >
-                  <span className="dep-step-circle">{idx + 1}</span>
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
+          <StepTimeline
+            variant="horizontal-stepper"
+            size="md"
+            tone="primary"
+            ariaLabel={d.schemeBuilderTitle}
+            steps={builderSteps.map((label, idx): StepTimelineItem => ({
+              id: `scheme-step-${idx}`,
+              label,
+              icon: ['badge', 'tune', 'percent', 'calendar_month', 'rule', 'policy', 'fact_check'][idx],
+              status: builderStep === idx
+                ? 'active'
+                : idx === 6 && bandDiagnostics.length > 0
+                  ? 'attention'
+                  : idx < builderStep
+                    ? 'done'
+                    : 'pending',
+              onSelect: () => setBuilderStep(idx),
+            }))}
+          />
 
-            <div className="dep-card">
-              <div className="dep-cardhead">
-                <h3>{builderStep + 1}. {builderSteps[builderStep]}</h3>
-                <span className="workspace-cell-secondary">{builderStep + 1} / 7</span>
-              </div>
+          <div className="nidhi-onboarding-layout">
+            <PanelCard
+              variant="elevated"
+              size="lg"
+              icon={['badge', 'tune', 'percent', 'calendar_month', 'rule', 'policy', 'fact_check'][builderStep]}
+              iconTone="primary"
+              title={`${builderStep + 1}. ${builderSteps[builderStep]}`}
+              subtitle={`${builderStep + 1} / ${builderSteps.length}`}
+            >
+              <div className="workspace-stack">
 
               {builderStep === 0 && (
                 <div className="workspace-form-grid">
@@ -1017,36 +1033,76 @@ export default function DepositSetupWorkspace({
                 </div>
               )}
 
-              <div className="workspace-row-actions" style={{ justifyContent: 'space-between' }}>
-                <button type="button" className="btn btn-secondary" disabled={builderStep === 0} onClick={() => setBuilderStep((s) => Math.max(0, s - 1))}>
+              <div className="nidhi-wizard-footer">
+                <ActionButton
+                  type="button"
+                  variant="outline-pill"
+                  size="md"
+                  icon="arrow_back"
+                  disabled={builderStep === 0}
+                  onClick={() => setBuilderStep((s) => Math.max(0, s - 1))}
+                >
                   {d.backBtn}
-                </button>
+                </ActionButton>
                 <div className="workspace-row-actions">
                   {reviewerRole === 'maker' && builderStep < 6 && (
-                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void saveOrSubmitScheme(false)}>
+                    <ActionButton
+                      type="button"
+                      variant="outline-pill"
+                      size="md"
+                      icon="save"
+                      disabled={busy}
+                      onClick={() => void saveOrSubmitScheme(false)}
+                    >
                       {d.saveDraftBtn}
-                    </button>
+                    </ActionButton>
                   )}
                   {builderStep < 6 && (
-                    <button type="button" className="btn btn-primary" onClick={() => setBuilderStep((s) => Math.min(6, s + 1))}>
+                    <ActionButton
+                      type="button"
+                      variant="primary-pill"
+                      size="md"
+                      trailingIcon="arrow_forward"
+                      onClick={() => setBuilderStep((s) => Math.min(6, s + 1))}
+                    >
                       {d.nextBtn}
-                    </button>
+                    </ActionButton>
                   )}
                 </div>
               </div>
-            </div>
-
-            <div className="dep-card dep-wizard-summary">
-              <div className="dep-eyebrow">{d.schemeNameLabel}</div>
-              <h3>{schName}</h3>
-              <div className="dep-kv-rows">
-                <div className="dep-kv-row"><span>{copy.customerTraceKindLabel}</span><strong>{schKind}</strong></div>
-                <div className="dep-kv-row"><span>{d.schemeCodeLabel}</span><strong>{schCode}:{schVersionCode}</strong></div>
-                <div className="dep-kv-row"><span>{d.rateBandsHeading}</span><strong>{schBands.length}</strong></div>
-                <div className="dep-kv-row"><span>{d.payoutFrequencyLabel}</span><strong>{schKind === 'RD' ? 'MATURITY' : schPayoutFreq}</strong></div>
-                <div className="dep-kv-row"><span>{d.bandDiagnosticsTitle}</span><StatusBadge status={bandDiagnostics.length === 0 ? 'APPROVED' : 'BLOCKED'} label={bandDiagnostics.length === 0 ? d.readyBadge : String(bandDiagnostics.length)} /></div>
               </div>
-            </div>
+            </PanelCard>
+
+            <PanelCard
+              variant="tinted"
+              size="md"
+              icon="savings"
+              iconTone="primary"
+              title={schName}
+              subtitle={d.schemeNameLabel}
+            >
+              <div className="nidhi-onboarding-sidebar-card">
+                <div className="nidhi-onboarding-sidebar-card__hero">
+                  <ProgressCircle
+                    value={Math.round(((builderStep + 1) / builderSteps.length) * 100)}
+                    label={`${builderStep + 1} / ${builderSteps.length}`}
+                    sublabel={builderSteps[builderStep]}
+                    size="md"
+                    tone="primary"
+                  />
+                </div>
+                <div className="dep-kv-rows">
+                  <div className="dep-kv-row"><span>{copy.customerTraceKindLabel}</span><strong>{schKind}</strong></div>
+                  <div className="dep-kv-row"><span>{d.schemeCodeLabel}</span><strong>{schCode}:{schVersionCode}</strong></div>
+                  <div className="dep-kv-row"><span>{d.rateBandsHeading}</span><strong>{schBands.length}</strong></div>
+                  <div className="dep-kv-row"><span>{d.payoutFrequencyLabel}</span><strong>{schKind === 'RD' ? 'MATURITY' : schPayoutFreq}</strong></div>
+                  <div className="dep-kv-row"><span>{d.bandDiagnosticsTitle}</span><StatusBadge status={bandDiagnostics.length === 0 ? 'APPROVED' : 'BLOCKED'} label={bandDiagnostics.length === 0 ? d.readyBadge : String(bandDiagnostics.length)} /></div>
+                </div>
+                {bandDiagnostics.length > 0 && (
+                  <InlineNotice tone="danger" message={bandDiagnostics[0]} />
+                )}
+              </div>
+            </PanelCard>
           </div>
         </div>
       )}

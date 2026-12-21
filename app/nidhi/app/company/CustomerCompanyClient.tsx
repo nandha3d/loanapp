@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  DashboardIllustration,
   DataTable,
   Drawer,
   InlineNotice,
@@ -184,11 +185,12 @@ export default function CustomerCompanyClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
+        size="sm"
         title={copy.customerNavCompany}
         subtitle={profile.legalName}
+        leading={<DashboardIllustration variant="company-pillar" size="sm" />}
         actions={<>
           <Link
             href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}${scopeQuery ? `${scopeQuery.startsWith('?') ? scopeQuery : `?${scopeQuery}`}` : `?branch=${encodeURIComponent(activeBranchId)}`}`}

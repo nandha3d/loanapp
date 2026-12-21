@@ -4,6 +4,13 @@
   gap: var(--space-lg);
 }
 
+.app-layout--workspace .topbar-left .breadcrumb {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
 .app-layout--workspace .topbar-right {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -169,7 +176,14 @@
     padding: var(--space-sm) var(--space-md);
   }
 
-  .app-layout--workspace .topbar-right {
+  .app-layout--workspace .topbar-left .breadcrumb {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.app-layout--workspace .topbar-right {
     justify-content: flex-start;
   }
 
@@ -642,6 +656,10 @@
 
 .nidhi-page-header--banner {
   padding: var(--space-lg) var(--space-xl);
+}
+
+.nidhi-page-header--banner.nidhi-page-header--sm {
+  padding: 0.85rem 1.25rem;
 }
 
 .nidhi-page-header--hero {
@@ -1373,7 +1391,7 @@
   padding: var(--space-xs) var(--space-sm);
 }
 
-/* Tabs (Variants: default | pill-bar; Sizes: sm | md | lg) */
+/* Tabs (Variants: default | pill-bar; Sizes: sm | md | lg) — Full Theme-Colored Bar */
 .nidhi-tabs {
   display: flex;
   flex-wrap: nowrap;
@@ -1381,21 +1399,23 @@
   max-width: 100%;
   min-width: 0;
   gap: var(--space-xs);
-  padding: var(--space-xs);
-  background: var(--surface);
-  border: var(--surface-border);
-  border-radius: var(--radius);
-  margin-block-end: var(--space-lg);
+  padding: 0.4rem 0.5rem;
+  background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 58%, var(--primary-dark) 100%);
+  border: 1px solid var(--primary-dark);
+  border-radius: var(--radius-lg, 0.9rem);
+  box-shadow: 0 8px 22px var(--primary-glow);
+  margin-block-end: var(--space-md, 0.9rem);
   scrollbar-width: thin;
 }
 
 .nidhi-tabs--pill-bar {
   flex-wrap: wrap;
   gap: var(--space-sm);
-  padding: var(--space-xs);
-  border-radius: calc(var(--radius) + 2px);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--radius-lg, 0.9rem);
+  background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 58%, var(--primary-dark) 100%);
+  border: 1px solid var(--primary-dark);
+  box-shadow: 0 8px 22px var(--primary-glow);
 }
 
 .nidhi-tabs--sm .nidhi-tab { min-height: 36px; padding: var(--space-xs) var(--space-md); font-size: 0.8125rem; }
@@ -1406,11 +1426,11 @@
   align-items: center;
   gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
-  min-height: 40px;
+  min-height: 38px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--surface) 88%, transparent);
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
@@ -1420,30 +1440,170 @@
 }
 
 .nidhi-tab:hover {
-  background: var(--bg);
-  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 16%, transparent);
+  color: var(--surface);
   text-decoration: none;
 }
 
 .nidhi-tab[aria-selected="true"],
 .nidhi-tab[aria-current="page"],
-.nidhi-tab--current {
-  background: var(--primary-tint);
+.nidhi-tab--current,
+.nidhi-tabs--pill-bar .nidhi-tab[aria-selected="true"],
+.nidhi-tabs--pill-bar .nidhi-tab[aria-current="page"],
+.nidhi-tabs--pill-bar .nidhi-tab--current {
+  background: var(--surface);
   color: var(--primary-dark);
-  border-color: var(--primary-border);
+  border-color: var(--surface);
+  box-shadow: var(--shadow-sm);
+  font-weight: 700;
 }
 
 .nidhi-tabs--pill-bar .nidhi-tab {
   border-radius: var(--radius-sm);
 }
 
-.nidhi-tabs--pill-bar .nidhi-tab[aria-selected="true"],
-.nidhi-tabs--pill-bar .nidhi-tab[aria-current="page"],
-.nidhi-tabs--pill-bar .nidhi-tab--current {
-  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-  color: var(--surface);
-  border-color: var(--primary);
-  box-shadow: 0 4px 12px var(--primary-glow);
+.nidhi-tabs--with-actions {
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.nidhi-tabs__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.nidhi-tabs__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.nidhi-inline-action {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-xs);
+}
+
+.nidhi-tab-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 38px;
+  padding: var(--space-xs) var(--space-md);
+  border-radius: 999px;
+  border: 1px solid var(--surface);
+  background: var(--surface);
+  color: var(--primary-dark);
+  font-size: 0.875rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: background var(--transition), color var(--transition), transform var(--transition), box-shadow var(--transition);
+}
+
+.nidhi-tab-cta:hover:not(:disabled) {
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.nidhi-tab-cta .material-icons-outlined {
+  font-size: 18px;
+  color: var(--primary);
+}
+
+/* Shared Wizard / Disclosure Helpers (used across Deposits & Setup wizards) */
+.nidhi-disclosure-preview {
+  padding: var(--space-md);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.nidhi-disclosure-preview__text {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin: var(--space-sm) 0;
+  color: var(--text);
+}
+
+.nidhi-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  cursor: pointer;
+  color: var(--text);
+}
+
+.nidhi-checkbox-row input[type="checkbox"] {
+  margin-top: 0.2rem;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+
+.nidhi-wizard-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.nidhi-wizard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.nidhi-wizard-head__copy {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.nidhi-wizard-head__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+.nidhi-wizard-head__sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-wizard-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.nidhi-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
 }
 
 .nidhi-tab__count {
@@ -1454,23 +1614,20 @@
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--bg);
-  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--surface) 22%, transparent);
+  color: var(--surface);
   font-size: 0.75rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .nidhi-tab[aria-selected="true"] .nidhi-tab__count,
 .nidhi-tab[aria-current="page"] .nidhi-tab__count,
-.nidhi-tab--current .nidhi-tab__count {
-  background: var(--primary);
-  color: var(--surface);
-}
-
+.nidhi-tab--current .nidhi-tab__count,
 .nidhi-tabs--pill-bar .nidhi-tab[aria-selected="true"] .nidhi-tab__count,
 .nidhi-tabs--pill-bar .nidhi-tab[aria-current="page"] .nidhi-tab__count,
 .nidhi-tabs--pill-bar .nidhi-tab--current .nidhi-tab__count {
-  background: color-mix(in srgb, var(--surface) 24%, transparent);
+  background: var(--primary);
   color: var(--surface);
 }
 
@@ -1811,6 +1968,18 @@
 .nidhi-service-card--compact {
   box-shadow: none;
   padding: var(--space-md);
+  gap: var(--space-sm);
+}
+
+.nidhi-service-card--locked {
+  background: var(--bg);
+  opacity: 0.78;
+}
+
+.nidhi-service-card--locked:hover {
+  transform: none;
+  box-shadow: none;
+  border-color: var(--border);
 }
 
 .nidhi-service-card__header {
@@ -1818,6 +1987,46 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-sm);
+}
+
+.nidhi-service-card__header--row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.nidhi-service-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--border);
+  flex-shrink: 0;
+  cursor: not-allowed;
+  transition: background var(--transition);
+}
+
+.nidhi-service-toggle--on {
+  background: var(--success);
+  cursor: default;
+}
+
+.nidhi-service-toggle__thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(0);
+  transition: transform var(--transition);
+}
+
+.nidhi-service-toggle--on .nidhi-service-toggle__thumb {
+  transform: translateX(18px);
 }
 
 .nidhi-service-card__header .nidhi-status {
@@ -2184,6 +2393,36 @@
   overflow-wrap: anywhere;
 }
 
+.nidhi-notice__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+}
+
+.nidhi-notice__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.nidhi-notice__close:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.nidhi-notice__close .material-icons-outlined {
+  font-size: 18px;
+}
+
 .nidhi-notice--info {
   background: var(--info-bg);
   border-color: color-mix(in srgb, var(--info) 28%, transparent);
@@ -2472,6 +2711,22 @@
 @media (max-width: 768px) {
   .nidhi-topbar-meta {
     display: none;
+  }
+
+  .nidhi-tabs--with-actions {
+    align-items: stretch;
+  }
+
+  .nidhi-tabs__actions {
+    width: 100%;
+    margin-inline-start: 0;
+    justify-content: flex-end;
+  }
+
+  .nidhi-inline-action,
+  .nidhi-tabs__actions .nidhi-tab-cta {
+    width: 100%;
+    justify-content: center;
   }
 
   .nidhi-page-header--hero,
@@ -3216,5 +3471,1385 @@
 
   .ph1-case-header {
     padding: var(--space-sm);
+  }
+}
+
+
+/* ── Global StepTimeline (horizontal-stepper & compact-pills) ───────────────── */
+.nidhi-step-timeline {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 1rem);
+  padding: var(--space-lg, 1.25rem) var(--space-xl, 1.5rem);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── Global Step Timeline: Full Theme-Colored Card + Color-Coded Icons ─────── */
+.nidhi-step-timeline--horizontal-stepper,
+.nidhi-step-timeline--theme-band {
+  background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 55%, var(--primary-dark) 100%);
+  border: 1px solid var(--primary-dark);
+  border-radius: var(--radius-lg, 1rem);
+  padding: 0.9rem 1rem;
+  box-shadow: 0 12px 28px var(--primary-glow);
+}
+
+.nidhi-step-timeline--theme-band.nidhi-step-timeline--sm,
+.nidhi-step-timeline--horizontal-stepper.nidhi-step-timeline--sm {
+  padding: 0.72rem 0.85rem;
+}
+
+.nidhi-step-timeline--theme-band.nidhi-step-timeline--lg,
+.nidhi-step-timeline--horizontal-stepper.nidhi-step-timeline--lg {
+  padding: 1.1rem 1.35rem;
+}
+
+.nidhi-step-timeline__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-xs, 0.45rem);
+  align-items: start;
+}
+
+.nidhi-step-timeline--horizontal-stepper .nidhi-step-timeline__item,
+.nidhi-step-timeline--theme-band .nidhi-step-timeline__item {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.nidhi-step-timeline--horizontal-stepper .nidhi-step-timeline__item:not(:last-child)::after,
+.nidhi-step-timeline--theme-band .nidhi-step-timeline__item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 1.35rem;
+  left: calc(50% + 1.55rem);
+  right: calc(-50% + 1.55rem);
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 28%, transparent);
+  z-index: 0;
+}
+
+.nidhi-step-timeline--sm .nidhi-step-timeline__item:not(:last-child)::after {
+  top: 1.22rem;
+  left: calc(50% + 1.4rem);
+  right: calc(-50% + 1.4rem);
+}
+
+.nidhi-step-timeline__item--done:not(:last-child)::after {
+  background: var(--success);
+}
+
+.nidhi-step-timeline__item--attention:not(:last-child)::after {
+  background: var(--danger);
+}
+
+.nidhi-step-timeline__trigger {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  background: transparent;
+  border: 0;
+  padding: 0.2rem 0.35rem;
+  color: color-mix(in srgb, var(--surface) 78%, transparent);
+  font: inherit;
+  cursor: pointer;
+  text-align: center;
+  min-width: 0;
+  width: 100%;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.nidhi-step-timeline__trigger:hover:not(:disabled) {
+  color: var(--surface);
+  transform: translateY(-1px);
+}
+
+.nidhi-step-timeline__node {
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.88rem;
+  background: color-mix(in srgb, var(--surface) 14%, transparent);
+  color: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 2px solid color-mix(in srgb, var(--surface) 42%, transparent);
+  transition: all 0.2s ease;
+}
+
+.nidhi-step-timeline--sm .nidhi-step-timeline__node {
+  width: 2.15rem;
+  height: 2.15rem;
+  font-size: 0.8rem;
+}
+
+.nidhi-step-timeline__node .material-icons-outlined {
+  font-size: 1.15rem;
+}
+
+.nidhi-step-timeline--sm .nidhi-step-timeline__node .material-icons-outlined {
+  font-size: 1.05rem;
+}
+
+.nidhi-step-timeline__item--active .nidhi-step-timeline__node {
+  background: var(--surface);
+  color: var(--primary-dark);
+  border-color: var(--surface);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--surface) 26%, transparent), var(--shadow-sm);
+}
+
+.nidhi-step-timeline__item--active .nidhi-step-timeline__label {
+  color: var(--surface);
+  font-weight: 800;
+}
+
+.nidhi-step-timeline__item--done .nidhi-step-timeline__node {
+  background: var(--success);
+  color: var(--surface);
+  border-color: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 32%, transparent);
+}
+
+.nidhi-step-timeline__item--done .nidhi-step-timeline__label {
+  color: var(--surface);
+  font-weight: 700;
+}
+
+.nidhi-step-timeline__item--attention .nidhi-step-timeline__node {
+  background: var(--danger);
+  color: var(--surface);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.nidhi-step-timeline__item--attention .nidhi-step-timeline__label {
+  color: var(--surface);
+  font-weight: 700;
+}
+
+.nidhi-step-timeline__copy {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.nidhi-step-timeline__label {
+  font-size: 0.81rem;
+  line-height: 1.25;
+}
+
+.nidhi-step-timeline__desc {
+  font-size: 0.72rem;
+  color: color-mix(in srgb, var(--surface) 74%, transparent);
+}
+
+.nidhi-step-timeline--compact-pills .nidhi-step-timeline__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs, 0.4rem);
+}
+
+.nidhi-step-timeline--compact-pills .nidhi-step-timeline__trigger {
+  flex-direction: row;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.nidhi-step-timeline--compact-pills .nidhi-step-timeline__item--active .nidhi-step-timeline__trigger {
+  background: var(--primary-tint);
+  border-color: var(--primary-border);
+}
+
+/* ── Global Centered ModalDialog (standard & wizard) ─────────────────────────── */
+.nidhi-portal-backdrop--center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg, 1.25rem);
+}
+
+.nidhi-modal {
+  width: min(100%, 56rem);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 1rem);
+  box-shadow: var(--shadow-lg, 0 24px 64px rgba(15, 23, 42, 0.22));
+  overflow: hidden;
+}
+
+.nidhi-modal--sm {
+  width: min(100%, 34rem);
+}
+
+.nidhi-modal--md {
+  width: min(100%, 46rem);
+}
+
+.nidhi-modal--lg {
+  width: min(100%, 62rem);
+}
+
+.nidhi-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md, 1rem);
+  padding: var(--space-md, 0.75rem) var(--space-xl, 1.5rem);
+  background: linear-gradient(135deg, var(--primary-tint) 0%, var(--surface) 100%);
+  border-bottom: 1px solid var(--border);
+}
+
+.nidhi-modal__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md, 0.85rem);
+  min-width: 0;
+}
+
+.nidhi-modal__icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary);
+  color: var(--surface);
+  flex: 0 0 auto;
+}
+
+.nidhi-modal__header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.nidhi-modal__subtitle {
+  margin: 0.15rem 0 0;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-modal__header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm, 0.5rem);
+}
+
+.nidhi-modal__body {
+  padding: var(--space-xl, 1.5rem);
+  overflow-y: auto;
+  display: grid;
+  gap: var(--space-lg, 1.25rem);
+}
+
+.nidhi-modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm, 0.5rem);
+  padding: var(--space-md, 0.9rem) var(--space-xl, 1.5rem);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+/* ── Onboarding Timeline 2-Column Layout ──────────────────────────────────────── */
+.nidhi-onboarding-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 21rem);
+  gap: var(--space-xl, 1.5rem);
+  align-items: start;
+}
+
+.nidhi-onboarding-sidebar-card {
+  display: grid;
+  gap: var(--space-lg, 1.25rem);
+  text-align: center;
+}
+
+.nidhi-onboarding-sidebar-card__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm, 0.6rem);
+}
+
+.nidhi-onboarding-highlights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-sm, 0.6rem);
+  text-align: start;
+}
+
+.nidhi-onboarding-highlights li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm, 0.6rem);
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.nidhi-onboarding-highlights .material-icons-outlined {
+  color: var(--success);
+  font-size: 1.15rem;
+}
+
+.nidhi-onboarding-help-box {
+  display: grid;
+  gap: var(--space-sm, 0.6rem);
+  padding: var(--space-md, 1rem);
+  border-radius: var(--radius-md, 0.75rem);
+  background: var(--primary-tint);
+  border: 1px solid var(--primary-border);
+  text-align: start;
+}
+
+.nidhi-onboarding-help-box__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm, 0.5rem);
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.nidhi-onboarding-help-box p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 960px) {
+  .nidhi-onboarding-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nidhi-step-timeline--horizontal-stepper .nidhi-step-timeline__list,
+  .nidhi-step-timeline--theme-band .nidhi-step-timeline__list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: var(--space-md, 1rem);
+  }
+
+  .nidhi-step-timeline--horizontal-stepper .nidhi-step-timeline__item::after,
+  .nidhi-step-timeline--theme-band .nidhi-step-timeline__item::after {
+    display: none;
+  }
+}
+
+.nidhi-modal--wizard {
+  width: min(94vw, 76rem);
+  max-height: 92vh;
+}
+
+.nidhi-field-label__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nidhi-field-label__head .material-icons-outlined {
+  font-size: 1.05rem;
+  color: var(--primary);
+}
+
+.nidhi-section-heading-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.nidhi-section-heading-icon .material-icons-outlined {
+  font-size: 1.15rem;
+  color: var(--primary);
+}
+
+/* ── Compact PageHeader sm & ProgressCircle ────────────────────────────────── */
+.nidhi-page-header--sm {
+  padding: var(--space-md, 0.85rem) var(--space-lg, 1.25rem);
+}
+
+.nidhi-progress-circle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm, 0.6rem);
+}
+
+.nidhi-progress-circle__graphic {
+  position: relative;
+  width: 6.5rem;
+  height: 6.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nidhi-progress-circle--sm .nidhi-progress-circle__graphic {
+  width: 4.5rem;
+  height: 4.5rem;
+}
+
+.nidhi-progress-circle--lg .nidhi-progress-circle__graphic {
+  width: 8rem;
+  height: 8rem;
+}
+
+.nidhi-progress-circle__svg {
+  width: 100%;
+  height: 100%;
+}
+
+.nidhi-progress-circle__track {
+  stroke: var(--primary-tint);
+}
+
+.nidhi-progress-circle__fill {
+  stroke: var(--primary);
+  transition: stroke-dashoffset 0.35s ease;
+}
+
+.nidhi-progress-circle__value {
+  position: absolute;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.nidhi-progress-circle--sm .nidhi-progress-circle__value {
+  font-size: 1rem;
+}
+
+.nidhi-progress-circle__caption {
+  display: grid;
+  gap: 0.15rem;
+  text-align: center;
+}
+
+.nidhi-progress-circle__label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.nidhi-progress-circle__sublabel {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* ── Company Setup Guided Hero, Step Board, Summary Cap & Quick Tips ───────── */
+.nidhi-setup-shell {
+  display: grid;
+  gap: var(--space-md, 0.85rem);
+}
+
+.nidhi-setup-shell .nidhi-page-header--hero.nidhi-page-header--sm {
+  padding: 0.85rem 1.25rem;
+}
+
+.nidhi-setup-shell .nidhi-page-header--hero .nidhi-page-subtitle {
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.nidhi-setup-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.nidhi-setup-hero-badge {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md, 0.85rem);
+  padding: var(--space-md, 0.9rem) var(--space-lg, 1.15rem);
+  border-radius: var(--radius-lg, 1rem);
+  background: var(--surface);
+  border: 1px solid var(--primary-border);
+  box-shadow: var(--shadow-sm);
+  max-width: 22rem;
+}
+
+.nidhi-setup-hero-badge__icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--primary-tint);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.nidhi-setup-hero-badge__copy {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.nidhi-setup-hero-badge__copy strong {
+  font-size: 0.92rem;
+  color: var(--primary-dark);
+}
+
+.nidhi-setup-hero-badge__copy span {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.nidhi-page-header--with-leading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-lg, 1.25rem);
+}
+
+.nidhi-page-header__leading {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nidhi-setup-case-strip {
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--radius-md, 0.75rem);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.nidhi-setup-case-strip__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-md, 0.85rem);
+}
+
+.nidhi-setup-case-strip__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nidhi-setup-case-strip__name {
+  font-size: 0.9rem;
+  color: var(--text);
+  margin-inline-end: 0.2rem;
+}
+
+.nidhi-setup-asof-form {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.nidhi-setup-asof-form label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.nidhi-setup-asof-form__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nidhi-setup-asof-form__controls .form-control {
+  height: 2rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.82rem;
+  width: auto;
+}
+
+.nidhi-setup-asof-form__controls .btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  width: auto;
+  height: 2rem;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.nidhi-setup-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm, 0.5rem);
+}
+
+.nidhi-setup-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 21.5rem);
+  gap: var(--space-xl, 1.35rem);
+  align-items: start;
+}
+
+.nidhi-setup-board {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-md, 0.95rem);
+}
+
+.nidhi-setup-board__row {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  gap: var(--space-md, 0.9rem);
+  align-items: stretch;
+}
+
+.nidhi-setup-board__rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.nidhi-setup-board__row:not(:last-child) .nidhi-setup-board__rail::after {
+  content: '';
+  position: absolute;
+  top: calc(50% + 1.15rem);
+  bottom: calc(-50% - 0.15rem);
+  width: 2px;
+  background: var(--border);
+}
+
+.nidhi-setup-board__row--done:not(:last-child) .nidhi-setup-board__rail::after {
+  background: var(--primary);
+}
+
+.nidhi-setup-board__node {
+  position: relative;
+  z-index: 1;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--text-secondary);
+  border: 2px solid var(--border);
+}
+
+.nidhi-setup-board__row--done .nidhi-setup-board__node {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--surface);
+}
+
+.nidhi-setup-board__row--active .nidhi-setup-board__node {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--surface);
+  box-shadow: 0 0 0 4px var(--primary-tint);
+}
+
+.nidhi-setup-board__row--attention .nidhi-setup-board__node {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--surface);
+}
+
+.nidhi-setup-board__node .material-icons-outlined {
+  font-size: 1.05rem;
+}
+
+.nidhi-setup-board__card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg, 1.1rem);
+  padding: var(--space-lg, 1.15rem) var(--space-xl, 1.35rem);
+  border-radius: var(--radius-lg, 1rem);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.nidhi-setup-board--compact-cards .nidhi-setup-board__card {
+  padding: var(--space-md, 0.85rem) var(--space-lg, 1.1rem);
+}
+
+.nidhi-setup-board__row--active .nidhi-setup-board__card {
+  background: linear-gradient(135deg, var(--primary-tint) 0%, var(--surface) 72%);
+  border-color: var(--primary-border);
+  box-shadow: 0 10px 28px var(--primary-glow);
+}
+
+.nidhi-setup-board__row--done .nidhi-setup-board__card {
+  border-color: var(--border);
+}
+
+.nidhi-setup-board__row--attention .nidhi-setup-board__card {
+  background: linear-gradient(135deg, var(--danger-bg) 0%, var(--surface) 76%);
+  border-color: var(--danger);
+}
+
+.nidhi-setup-board__row--pending .nidhi-setup-board__card {
+  background: var(--bg);
+}
+
+.nidhi-setup-board__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md, 0.95rem);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.nidhi-setup-board__icon {
+  width: 2.85rem;
+  height: 2.85rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+
+.nidhi-setup-board__icon.nidhi-tone--success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.nidhi-setup-board__icon.nidhi-tone--danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.nidhi-setup-board__icon.nidhi-tone--warning {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.nidhi-setup-board__icon.nidhi-tone--info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.nidhi-setup-board__icon .material-icons-outlined {
+  font-size: 1.4rem;
+}
+
+.nidhi-setup-board__copy {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.nidhi-setup-board__copy h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nidhi-setup-board__desc {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.nidhi-setup-board__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs, 0.4rem);
+  margin-top: 0.2rem;
+}
+
+.nidhi-setup-board__aside {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm, 0.6rem);
+  flex: 0 0 auto;
+}
+
+.nidhi-setup-board__cta-wrap {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+}
+
+.nidhi-setup-board__hint {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.nidhi-setup-board__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: var(--radius-md, 0.75rem);
+  border: 1px solid var(--border);
+  font: inherit;
+  text-align: start;
+}
+
+.nidhi-setup-board__pill--done {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.nidhi-setup-board__row--provisional .nidhi-setup-board__node {
+  background: var(--info);
+  border-color: var(--info);
+  color: var(--surface);
+}
+
+.nidhi-setup-board__row--provisional .nidhi-setup-board__card {
+  background: linear-gradient(135deg, var(--info-bg) 0%, var(--surface) 74%);
+  border-color: var(--info);
+}
+
+.nidhi-setup-board__pill--provisional {
+  background: var(--info-bg);
+  color: var(--info);
+  border-color: var(--info);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.nidhi-setup-board__pill--pending {
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.nidhi-setup-board__pill--pending:hover {
+  border-color: var(--primary-border);
+  color: var(--primary-dark);
+  background: var(--primary-tint);
+}
+
+.nidhi-setup-board__pill-copy {
+  display: grid;
+  line-height: 1.25;
+}
+
+.nidhi-setup-board__pill-copy strong {
+  font-size: 0.85rem;
+}
+
+.nidhi-setup-board__pill-copy small {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+/* ── PanelCard summary-cap & tip-wave variants ─────────────────────────────── */
+.nidhi-panel--summary-cap {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--primary-border);
+}
+
+.nidhi-panel--summary-cap .nidhi-panel__header {
+  padding: var(--space-md, 0.95rem) var(--space-lg, 1.25rem);
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+  color: var(--surface);
+  border-bottom: 0;
+}
+
+.nidhi-panel--summary-cap .nidhi-panel__title,
+.nidhi-panel--summary-cap .nidhi-panel__subtitle {
+  color: var(--surface);
+}
+
+.nidhi-panel--summary-cap .nidhi-panel__subtitle {
+  opacity: 0.88;
+}
+
+.nidhi-panel--summary-cap .nidhi-panel__icon {
+  background: var(--surface);
+  color: var(--primary);
+}
+
+.nidhi-panel--summary-cap .nidhi-panel__body {
+  padding: var(--space-lg, 1.25rem);
+}
+
+.nidhi-panel--summary-cap .nidhi-panel__action .nidhi-status--primary {
+  background: var(--surface);
+  color: var(--primary-dark);
+}
+
+.nidhi-checklist-track__marker .material-icons-outlined {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.nidhi-panel--tip-wave {
+  background: linear-gradient(125deg, var(--primary-tint) 0%, var(--surface) 58%, var(--primary-light) 100%);
+  border: 1px solid var(--primary-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.nidhi-panel--tip-wave .nidhi-panel__icon {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.nidhi-setup-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+  text-align: start;
+}
+
+.nidhi-setup-checklist__btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-md, 0.65rem);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: start;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.nidhi-setup-checklist__btn:hover {
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+}
+
+.nidhi-setup-checklist__btn.is-active {
+  background: var(--primary-tint);
+  border-color: var(--primary-border);
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+
+.nidhi-setup-checklist__btn.is-done {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.nidhi-setup-checklist__btn.is-done .material-icons-outlined {
+  color: var(--success);
+}
+
+.nidhi-setup-checklist__btn.is-active .material-icons-outlined {
+  color: var(--primary);
+}
+
+.nidhi-setup-checklist__btn .material-icons-outlined {
+  font-size: 1.15rem;
+  flex: 0 0 auto;
+}
+
+.nidhi-setup-readiness-subpanel {
+  margin-top: var(--space-md, 1rem);
+}
+
+.nidhi-setup-readiness-actions {
+  margin-top: var(--space-sm, 0.75rem);
+}
+
+.nidhi-setup-wizard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm, 0.6rem);
+  width: 100%;
+}
+
+.nidhi-setup-wizard-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm, 0.5rem);
+}
+
+.nidhi-setup-hero-aside {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-sm, 0.65rem);
+  max-width: 24rem;
+}
+
+.nidhi-setup-hero-aside .ph1-action-row {
+  justify-content: flex-end;
+}
+
+.nidhi-setup-step-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm, 0.6rem);
+}
+
+.nidhi-setup-overview-tip {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+/* ── Redesigned Inside Phase 1 Section Chrome (Wizard Popup) ───────────────── */
+.nidhi-modal--wizard .ph1-subnav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.35rem;
+  border-radius: 0.9rem;
+  background: var(--primary-tint);
+  border: 1px solid var(--primary-border);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.nidhi-modal--wizard .ph1-subnav .btn {
+  border-radius: 999px;
+  border: 0;
+  font-weight: 600;
+  font-size: 0.82rem;
+  padding: 0.42rem 0.95rem;
+  box-shadow: none;
+}
+
+.nidhi-modal--wizard .ph1-subnav .btn-secondary {
+  background: transparent;
+  color: var(--primary-dark);
+}
+
+.nidhi-modal--wizard .ph1-subnav .btn-secondary:hover {
+  background: var(--surface);
+}
+
+.nidhi-modal--wizard .ph1-subnav .btn-primary {
+  background: var(--primary);
+  color: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.nidhi-modal--wizard .workspace-panel {
+  border-radius: var(--radius-lg, 1rem);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-lg, 1.15rem);
+  background: var(--surface);
+}
+
+.nidhi-modal--wizard .card-header,
+.nidhi-modal--wizard .workspace-card-head {
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.nidhi-modal--wizard .card-header h2,
+.nidhi-modal--wizard .card-header h3 {
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nidhi-modal--wizard .ph1-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.35rem;
+  border-radius: 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.nidhi-modal--wizard .ph1-step-pill {
+  border-radius: 0.55rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.82rem;
+  padding: 0.42rem 0.85rem;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.nidhi-modal--wizard .ph1-step-pill:hover {
+  background: var(--surface);
+  color: var(--primary-dark);
+}
+
+.nidhi-modal--wizard .ph1-step-pill.is-active {
+  background: var(--surface);
+  color: var(--primary-dark);
+  border-color: var(--primary-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.nidhi-modal--wizard .ph1-subpanel {
+  border-radius: 0.85rem;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: 1rem 1.1rem;
+}
+
+.nidhi-modal--wizard .form-control {
+  border-radius: 0.6rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 2.45rem;
+}
+
+.nidhi-modal--wizard .form-control:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-tint);
+  outline: none;
+}
+
+.nidhi-modal--wizard table thead th {
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+
+.nidhi-modal--wizard .nidhi-modal__body {
+  background: var(--bg);
+  padding: 1rem 1.25rem;
+  gap: 0.9rem;
+}
+
+.nidhi-modal--wizard .nidhi-onboarding-layout {
+  gap: 1rem;
+}
+
+/* ── Guided Phase 3/4/5 Layout, Table & Form Utilities (Zero Inline Styles) ── */
+.nidhi-p3-pre {
+  margin-top: var(--space-sm, 0.75rem);
+}
+
+.nidhi-p4-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--space-md, 0.9rem);
+}
+
+.nidhi-p4-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm, 0.6rem);
+  flex-wrap: wrap;
+}
+
+.nidhi-p4-card-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.nidhi-p4-checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nidhi-p4-filter {
+  max-width: 13.75rem;
+}
+
+.nidhi-p5-stack {
+  display: grid;
+  gap: var(--space-md, 1rem);
+  min-width: 0;
+}
+
+.nidhi-phase5-root .nidhi-setup-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.nidhi-phase5-root .nidhi-setup-layout > .nidhi-panel--summary-cap .nidhi-onboarding-sidebar-card {
+  grid-template-columns: auto minmax(0, 1fr) minmax(15rem, 20rem);
+  align-items: center;
+  text-align: start;
+}
+
+.nidhi-phase5-root .nidhi-setup-layout > .nidhi-panel--summary-cap .nidhi-setup-checklist {
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+}
+
+@media (max-width: 1024px) {
+  .nidhi-phase5-root .nidhi-setup-layout > .nidhi-panel--summary-cap .nidhi-onboarding-sidebar-card {
+    grid-template-columns: minmax(0, 1fr);
+    text-align: center;
+  }
+}
+
+.nidhi-p5-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.nidhi-p5-table-wrap .table {
+  font-size: 0.85rem;
+}
+
+.nidhi-p5-table-wrap .table td a {
+  overflow-wrap: anywhere;
+}
+
+.nidhi-p5-meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-p5-reason {
+  font-size: 0.76rem;
+  color: var(--danger);
+}
+
+.nidhi-p5-note {
+  margin: 0 0 var(--space-sm, 0.65rem);
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-p5-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-p5-form-grid {
+  display: grid;
+  gap: var(--space-sm, 0.75rem);
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+}
+
+.nidhi-p5-form-submit {
+  display: flex;
+  align-items: flex-end;
+}
+
+.nidhi-p5-spacer {
+  margin-top: var(--space-md, 0.9rem);
+}
+
+.nidhi-p5-spacer-bottom {
+  margin-bottom: var(--space-md, 1rem);
+}
+
+@media (max-width: 1024px) {
+  .nidhi-page-header--with-leading {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .nidhi-setup-case-strip__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nidhi-setup-asof-form {
+    min-width: 0;
+  }
+
+  .nidhi-setup-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nidhi-setup-hero-aside {
+    justify-items: start;
+  }
+}
+
+@media (max-width: 720px) {
+  .nidhi-setup-asof-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nidhi-setup-asof-form__controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nidhi-setup-asof-form__controls .form-control,
+  .nidhi-setup-asof-form__controls .btn {
+    width: 100%;
+  }
+
+  .nidhi-setup-hero-actions {
+    justify-content: flex-start;
+  }
+
+  .nidhi-setup-hero-aside {
+    max-width: 100%;
+  }
+
+  .nidhi-setup-hero-aside .ph1-action-row {
+    justify-content: flex-start;
+  }
+
+  .nidhi-setup-board__row {
+    grid-template-columns: 1fr;
+  }
+
+  .nidhi-setup-board__rail {
+    display: none;
+  }
+
+  .nidhi-setup-board__card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nidhi-setup-board__aside {
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
 }

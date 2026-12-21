@@ -313,13 +313,13 @@ export default function CustomerApprovalsClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
-        title={copy.customerApprovalRequestsTitle}
+        size="sm"
+        title={copy.customerNavApprovals}
         subtitle={copy.customerReviewOnly}
         scope={<StatusBadge status="REVIEW_ONLY" label={copy.uiReviewOnlyLabel} size="sm" />}
-        illustration={<DashboardIllustration variant="vault-shield" size="sm" />}
+        leading={<DashboardIllustration variant="vault-shield" size="sm" />}
       />
 
       {notice && <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />}

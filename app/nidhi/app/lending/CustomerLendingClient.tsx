@@ -350,12 +350,12 @@ export default function CustomerLendingClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        as="h2"
+        as="h1"
         variant="banner"
-        size="md"
+        size="sm"
         title={copy.securedLoansWorkbench}
         subtitle={copy.customerLoanQuoteNote}
-        illustration={<DashboardIllustration variant="growth-coins" size="sm" />}
+        leading={<DashboardIllustration variant="growth-coins" size="sm" />}
         actions={reviewerRole ? (
           <ActionButton variant="primary-pill" size="md" icon="calculate" disabled={!ready} onClick={() => setQuoteDrawerOpen(true)}>
             {copy.customerLoanQuoteTitle}
