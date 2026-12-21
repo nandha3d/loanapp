@@ -29,11 +29,14 @@ import { computeRule14ReferenceDate } from '../lib/nidhi/reports';
 import {
   readAuthorityGrantsInTx,
   setNidhiDemoViewerInTx,
-  type NidhiAuthorityGrant,
 } from '../lib/nidhi/authority';
 import { applyNidhiDepositAccount, approveNidhiDepositAccount, depositAccountAdmissionIntent, fixedDepositFundingDraft, fundNidhiFixedDeposit } from '../lib/nidhi/deposits/accounts';
 import { approveNidhiDepositLimits, approveNidhiDepositProduct, depositLimitsIntent, depositProductIntent, proposeNidhiDepositLimits, proposeNidhiDepositProduct, quoteNidhiDeposit } from '../lib/nidhi/deposits/products';
 import { postNidhiRecurringReceiptInTx, recurringDraft } from '../lib/nidhi/deposits/recurring';
+import { issueOrReprintFdCertificate } from '../lib/nidhi/deposits/fdLifecycle';
+import { saveDepositSchemeDraft, submitDepositSchemeVersion } from '../lib/nidhi/deposits/schemeBuilder';
+import { depositTerms } from '../lib/nidhi/deposits/terms';
+import { openSavingsAccount, placeOrReleaseSavingsHold, reviewSavingsSchemeVersion, saveSavingsSchemeDraft, submitSavingsSchemeVersion } from '../lib/nidhi/deposits/savingsAccount';
 import {
   getNidhiCustomerProfile,
   getNidhiHostedProfile,
@@ -47,6 +50,8 @@ import { issueOrReprintNidhiShareCertificate } from '../lib/nidhi/membership/sha
 import { allotNidhiShares, postNidhiShareSubscription, requestNidhiShares, shareAllotmentDraft, shareSubscriptionDraft } from '../lib/nidhi/membership/shares';
 import { recordSandboxPolicyDecision, type NidhiPolicyActor } from '../lib/nidhi/policyStore';
 import { openNidhiTellerSessionInTx } from '../lib/nidhi/teller';
+import { intakeGoldOrSilverAppraisal, acceptCollateralDualCustody } from '../lib/nidhi/collateralCustody';
+import { logRecoveryFollowUp, recordLoanClassificationRun } from '../lib/nidhi/recoveryLifecycle';
 
 function loadEnvIfPresent(useLocal: boolean) {
   const candidates = useLocal ? ['.env', '.env.local'] : ['.env'];
@@ -119,6 +124,7 @@ async function resetSandboxSchema(tenantId: string, confirmTenant: string | null
 async function main() {
   const useLocal = process.argv.includes('--local');
   const shouldReset = process.argv.includes('--reset');
+  const captureFixture = process.argv.includes('--onboarding-capture');
   const confirmTenant = getArgValue('--confirm-tenant=');
   const printInitialPasswords = process.argv.includes('--print-initial-passwords');
   loadEnvIfPresent(useLocal);
@@ -128,6 +134,10 @@ async function main() {
     throw new Error('NIDHI_HOSTED_OR_LOCAL_PROFILE_REQUIRED');
   }
   const schemaName = assertSandboxDatabaseUrl(process.env.DATABASE_URL);
+  if (captureFixture && (!useLocal || !/^nidhi_sandbox_capture_[a-f0-9]{16}$/.test(schemaName) ||
+      !['localhost', '127.0.0.1', '[::1]'].includes(new URL(process.env.DATABASE_URL!).hostname))) {
+    throw new Error('NIDHI_CAPTURE_FIXTURE_REQUIRES_DISPOSABLE_LOOPBACK_SCHEMA');
+  }
   const tenantId = profile.tenantId;
 
   if (shouldReset) {
@@ -346,6 +356,7 @@ async function main() {
     ensureGrant(demoMaker.id, 'maker', '*', 'Hosted demo maker appointment');
     ensureGrant(demoChecker.id, 'checker', '*', 'Hosted demo checker appointment');
     ensureGrant(demoTeller.id, 'teller', hoBranch.id, 'Hosted demo teller appointment');
+    if (captureFixture) ensureGrant(demoAdmin.id, 'maker', hoBranch.id, 'Isolated savings fixture appointment');
     await tx.appSetting.upsert({
       where: { tenantId_key: { tenantId, key: 'nidhi_authority_grants' } },
       update: { value: JSON.stringify(grants), group: 'nidhi_authority' },
@@ -382,9 +393,20 @@ async function main() {
         },
       });
     }
-    let policyVersion = await tx.nidhiPolicyVersion.findFirst({
-      where: { tenantId, appType: NIDHI_APP_TYPE, versionCode: 'DEMO-POL-V1' },
+    // A provisioned sandbox can already have an approved version. Posting decisions
+    // must bind to that version instead of introducing an overlapping approval.
+    const activeVersions = await tx.nidhiPolicyVersion.findMany({
+      where: {
+        tenantId,
+        appType: NIDHI_APP_TYPE,
+        appliesFrom: { lte: now },
+        appliesUntil: { gt: now },
+        approval: { is: { approvedAt: { lte: now } } },
+      },
+      take: 2,
     });
+    if (activeVersions.length > 1) throw new Error('NIDHI_DEMO_AMBIGUOUS_ACTIVE_POLICY');
+    let [policyVersion] = activeVersions;
     if (!policyVersion) {
       policyVersion = await tx.nidhiPolicyVersion.create({
         data: {
@@ -500,6 +522,7 @@ async function main() {
     return {
       hoBranch,
       southBranch,
+      demoAdmin,
       demoMaker,
       demoChecker,
       demoTeller,
@@ -699,6 +722,10 @@ async function main() {
         rules: scopedRules,
       },
     });
+    const evaluation = saved.evaluation as { status?: string; reason?: string };
+    if (evaluation.status !== 'ALLOW') {
+      throw new Error(`NIDHI_DEMO_POLICY_DECISION_HELD:${command}:${evaluation.reason ?? 'UNKNOWN'}`);
+    }
     const statEval = await evaluateStatutoryCompliance(makerActor, {
       command,
       subjectRef,
@@ -830,7 +857,9 @@ async function main() {
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     'base64',
   );
-  const ensureVerifiedOnboardingCase = async (cust: { id: string; customerCode: string; name: string; phone: string }, panRef: string) => {
+  const ensureOnboardingCase = async (
+    cust: { id: string; customerCode: string; name: string; phone: string }, panRef: string, pendingReview = false,
+  ) => {
     const existingCase = await prisma.nidhiOnboardingCase.findFirst({
       where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, customerId: cust.id },
       orderBy: { createdAt: 'desc' },
@@ -848,8 +877,8 @@ async function main() {
           branchId: bootstrap.hoBranch.id,
           caseRef: `APP-${cust.customerCode}`,
           kind: 'ADMISSION',
-          stage: 'ADMITTED',
-          activeCustomerId: null,
+          stage: pendingReview ? 'KYC_REVIEW_REQUIRED' : 'ADMITTED',
+          activeCustomerId: pendingReview ? cust.id : null,
           customerId: cust.id,
           makerId: makerActor.userId,
           personName: cust.name,
@@ -904,6 +933,7 @@ async function main() {
         where: { id: rev.id },
         data: { submittedAt, submittedBy: makerActor.userId },
       });
+      if (pendingReview) return onboardingCase;
       await tx.nidhiOnboardingEvent.create({
         data: {
           caseId: onboardingCase.id,
@@ -923,8 +953,8 @@ async function main() {
     });
   };
 
-  const case1 = await ensureVerifiedOnboardingCase(cust1, 'DEMOP0001A');
-  const case2 = await ensureVerifiedOnboardingCase(cust2, 'DEMOP0002B');
+  const case1 = await ensureOnboardingCase(cust1, 'DEMOP0001A');
+  const case2 = await ensureOnboardingCase(cust2, 'DEMOP0002B');
 
   // Seed one legacy verified-without-evidence customer so MEM-AC-44 remediation UX can be inspected immediately
   await prisma.customer.upsert({
@@ -948,9 +978,13 @@ async function main() {
   const ensureMemberWithShares = async (customerId: string, memberNumber: string, shareKey: string, certSerial: string, onboardingCaseId?: string) => {
     let profileRow = await prisma.nidhiMemberProfile.findUnique({ where: { customerId } });
     if (!profileRow) {
+      const occupied = await prisma.nidhiMemberProfile.findFirst({
+        where: { tenantId, appType: NIDHI_APP_TYPE, memberNumber },
+        select: { id: true },
+      });
       profileRow = await submitNidhiMembership(makerActor, {
         customerId,
-        memberNumber,
+        memberNumber: occupied ? `hosted-${memberNumber}` : memberNumber,
         applicantType: 'individual',
         dateOfBirth: '1990-05-15',
         evidenceHash: computeSyntheticFixtureDigest('DEMO_MEMBER_KYC', { memberNumber }),
@@ -1110,7 +1144,7 @@ async function main() {
     return approveNidhiDepositProduct(checkerActor, proposed.id, dec.id);
   };
 
-  await ensureProduct('demo-fd', 'FD');
+  const baseFdProduct = await ensureProduct('demo-fd', 'FD');
   await ensureProduct('demo-rd', 'RD');
 
   // Seed FD Account (100,000) & fund it
@@ -1174,6 +1208,88 @@ async function main() {
     await prisma.$transaction((tx) => postNidhiRecurringReceiptInTx(tx, checkerActor, matrix, receipt, dec.id), {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
     });
+  }
+
+  let capture;
+  if (captureFixture) {
+    const { seedOnboardingCapturePolicies } = await import('./nidhi-onboarding-fixture');
+    await seedOnboardingCapturePolicies(makerActor, checkerActor, today, bootstrap.policyVersion.id);
+    if (!await prisma.nidhiDepositProductVersion.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, product: { code: 'capture-fd-review-scheme' } },
+    })) {
+      const pendingScheme = await saveDepositSchemeDraft(makerActor, {
+        code: 'capture-fd-review-scheme', name: 'Synthetic FD Scheme Review', kind: 'FD', versionCode: 'capture-v1',
+        effectiveFrom: today, effectiveThrough: '2099-12-30', terms: depositTerms.parse(baseFdProduct.terms),
+      });
+      await submitDepositSchemeVersion(makerActor, pendingScheme.id);
+    }
+    const reviewCustomer = await prisma.customer.upsert({
+      where: { tenantId_customerCode: { tenantId, customerCode: 'DEMO-REVIEW' } },
+      update: {},
+      create: {
+        tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, customerCode: 'DEMO-REVIEW',
+        name: 'Synthetic KYC Review', phone: '9000000807', status: 'active',
+      },
+    });
+    const reviewCase = await ensureOnboardingCase(reviewCustomer, 'DEMOP0003C', true);
+    const stageDeposit = async (requestKey: string, amount: string, approve: boolean) => {
+      const existing = await prisma.nidhiDepositAccount.findUnique({
+        where: { tenantId_appType_branchId_requestKey: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, requestKey } },
+      });
+      const quote = await quoteNidhiDeposit(makerActor, 'demo-fd', { openedOn: today, tenureMonths: 12, amount });
+      const account = existing ?? await applyNidhiDepositAccount(makerActor, {
+        requestKey, memberId: member2.id, productCode: 'demo-fd', openedOn: today, amount, tenureMonths: 12,
+        quoteHash: quote.quoteHash, evidenceHash: computeSyntheticFixtureDigest('CAPTURE_DEPOSIT', { requestKey }),
+      });
+      if (!approve || account.status !== 'approval_pending') return account;
+      const decision = await ensureDecision('openDeposit', account.id, depositAccountAdmissionIntent(makerActor, account));
+      return approveNidhiDepositAccount(checkerActor, account.id, decision.id);
+    };
+    const review = await stageDeposit('capture-fd-review', '5000.00', false);
+    const funding = await stageDeposit('capture-fd-funding', '7500.00', true);
+    await issueOrReprintFdCertificate(makerActor, { accountId: fdAccount.id });
+    await issueOrReprintFdCertificate(makerActor, { accountId: rdAccount.id });
+    const savingsNumber = 'SAV-CAPTURE-001';
+    const existingSavings = await prisma.nidhiSavingsAccount.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, accountNumber: savingsNumber },
+    });
+    if (!existingSavings) {
+      const end = new Date(`${today}T00:00:00.000Z`);
+      end.setUTCFullYear(end.getUTCFullYear() + 1);
+      const savings = await saveSavingsSchemeDraft(makerActor, {
+        schemeCode: 'capture-savings', name: 'Synthetic Member Savings', effectiveFrom: today,
+        effectiveTo: end.toISOString().slice(0, 10), minOpeningBalance: '500.00',
+        evidenceHash: computeSyntheticFixtureDigest('CAPTURE_SAVINGS_SCHEME', { today }),
+      });
+      await submitSavingsSchemeVersion(makerActor, savings.id);
+      await reviewSavingsSchemeVersion(checkerActor, { schemeVersionId: savings.id, decision: 'APPROVE' });
+      // The savings posting adapter uses its appointed identities for paired posting.
+      // Both synthetic identities have the role carried by the server-side posting actor.
+      const savedMaker = process.env.NIDHI_POLICY_MAKER_ID;
+      const savedChecker = process.env.NIDHI_POLICY_CHECKER_ID;
+      process.env.NIDHI_POLICY_MAKER_ID = bootstrap.demoAdmin.id;
+      process.env.NIDHI_POLICY_CHECKER_ID = checkerActor.userId;
+      try {
+        await openSavingsAccount({ ...makerActor, userId: bootstrap.demoAdmin.id, role: bootstrap.demoAdmin.role }, {
+          memberProfileId: member1.id, accountNumber: savingsNumber, productCode: 'capture-savings',
+          schemeVersionId: savings.id, initialDeposit: '5000.00', businessDate: today,
+        });
+      } finally {
+        if (savedMaker === undefined) delete process.env.NIDHI_POLICY_MAKER_ID;
+        else process.env.NIDHI_POLICY_MAKER_ID = savedMaker;
+        if (savedChecker === undefined) delete process.env.NIDHI_POLICY_CHECKER_ID;
+        else process.env.NIDHI_POLICY_CHECKER_ID = savedChecker;
+      }
+      await placeOrReleaseSavingsHold(checkerActor, {
+        accountNumber: savingsNumber, action: 'PLACE', holdAmount: '500.00',
+        reason: 'Synthetic training hold', businessDate: today,
+      });
+    }
+    capture = {
+      memberId: member1.id, memberNumber: member1.memberNumber, reviewCaseId: reviewCase.id,
+      fdNumber: fdAccount.accountNumber, rdNumber: rdAccount.accountNumber, savingsNumber,
+      reviewDepositNumber: review.accountNumber, fundingDepositNumber: funding.accountNumber,
+    };
   }
 
   // Seed Secured Loan (50,000 FD-lien) & fund it
@@ -1349,6 +1465,62 @@ async function main() {
     );
   }
 
+  if (captureFixture) {
+    const [{ executeScenarioByCode }, phase5] = await Promise.all([
+      import('../lib/nidhi/execution/scenarioRunner'), import('../lib/nidhi/phase5Setup'),
+    ]);
+    const { draftReleaseManifest, recordUatEvidenceRecord, submitReleaseManifest, syncOperationalBlockersFromEvaluation } = phase5;
+    const packet = 'GOLD-CAPTURE-001';
+    if (!await prisma.appSetting.findUnique({ where: { tenantId_key: { tenantId, key: `nidhi_custody:${packet}` } } })) {
+      await intakeGoldOrSilverAppraisal(makerActor, {
+        packetBarcode: packet, customerId: cust2.id, metalType: 'GOLD', grossWeightGrams: '30.000', netWeightGrams: '30.000',
+        purityKarat: 22, marketRatePerGram: '5000.00', rateSource: 'SYNTHETIC_TRAINING',
+        vaultLocation: 'SYNTHETIC-VAULT-1', itemSummary: 'Synthetic gold packet for training',
+      });
+      await acceptCollateralDualCustody(checkerActor, packet);
+    }
+    const loan = await prisma.loan.findFirstOrThrow({
+      where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, loanCode: 'DEMO-LN-001' }, select: { id: true },
+    });
+    await logRecoveryFollowUp(makerActor, {
+      caseId: 'CAPTURE-RECOVERY-001', loanId: loan.id, contactedAt: today, templateCode: 'OVERDUE_NOTICE_15D',
+      outcome: 'DISPUTE_RAISED', notes: 'Synthetic training follow-up. Hold recovery while the dispute is reviewed.',
+    });
+    await recordLoanClassificationRun(checkerActor, { loanId: loan.id, asOfDate: today, daysPastDue: 0 }, { deriveCurrent: true });
+    const scenarioScope = { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, scenarioCode: 'SB_03_TIMEOUT_UNKNOWN_RECOVERY' };
+    if (!await prisma.nidhiScenarioRun.findFirst({ where: { ...scenarioScope, status: 'PASS' } })) {
+      const run = await executeScenarioByCode(makerActor, scenarioScope.scenarioCode, { businessDate: today, seed: 'onboarding-capture-recovered' });
+      if (run?.status !== 'PASS') throw new Error('NIDHI_CAPTURE_SANDBOX_SCENARIO_FAILED');
+    }
+    if (!await prisma.nidhiScenarioRun.findFirst({ where: { ...scenarioScope, status: 'PAUSED' } })) {
+      const run = await executeScenarioByCode(makerActor, scenarioScope.scenarioCode, {
+        businessDate: today, seed: 'onboarding-capture-held', pauseAfterStep: 1,
+      });
+      if (run?.status !== 'PAUSED') throw new Error('NIDHI_CAPTURE_UNKNOWN_PAYMENT_FIXTURE_FAILED');
+    }
+    await syncOperationalBlockersFromEvaluation(makerActor, today);
+    const existingManifest = await prisma.nidhiReleaseManifest.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, branchId: bootstrap.hoBranch.id, manifestCode: 'CAPTURE-LOCAL-UAT' },
+    });
+    const manifest = existingManifest ?? await draftReleaseManifest(makerActor, {
+      manifestCode: 'CAPTURE-LOCAL-UAT', businessDate: today, enabledProducts: ['FD', 'RD', 'SAVINGS', 'LENDING'],
+    });
+    if (manifest.status === 'DRAFT') await submitReleaseManifest(makerActor, manifest.id);
+
+    const existingEvidence = await prisma.nidhiUatEvidenceRecord.findFirst({
+      where: { tenantId, appType: NIDHI_APP_TYPE, runId: 'CAPTURE-TRAINING-UAT' },
+    });
+    if (!existingEvidence) {
+      await recordUatEvidenceRecord(makerActor, {
+        runId: 'CAPTURE-TRAINING-UAT', phase: 'PHASE5', criterionId: 'P5-14-AC15A', journeyCode: 'J02',
+        priority: 'P0', buildSha: manifest.buildSha, businessDate: today, fixtureVersion: 'onboarding-capture',
+        actorRoles: 'Maker and Checker', method: 'SCREENSHOT_ONLY', requestedStatus: 'BLOCKED',
+        expectedAssertion: 'Hosted build and migration validated via a scoped smoke test',
+        actualResult: 'Local synthetic training fixture. Hosted smoke remains pending.', artifactPath: 'p5-s04.png',
+      });
+    }
+  }
+
   const fixtureRepair = await repairNidhiSyntheticFixtures({
     prisma,
     apply: true,
@@ -1383,6 +1555,7 @@ async function main() {
     journalLineCount: Number(glTotals?.lineCount ?? 0),
     repairedSyntheticFixtures: fixtureRepair.repaired,
     productionExecutionDisabled: true,
+    ...(capture ? { capture } : {}),
     ...(printInitialPasswords && Object.keys(generatedCreds).length > 0 ? { initialPasswords: generatedCreds } : {}),
   }, null, 2));
 }
@@ -1390,6 +1563,11 @@ async function main() {
 main()
   .catch((err) => {
     console.error(err instanceof Error ? err.message : 'NIDHI_HOSTED_DEMO_SEED_FAILED');
+    if (err instanceof Error && process.argv.includes('--onboarding-capture')) {
+      for (const frame of err.stack?.split(/\r?\n/).slice(1).filter(line => /[/\\](lib|scripts)[/\\]/.test(line)).slice(0, 5) ?? []) {
+        console.error(frame.trim());
+      }
+    }
     process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());
