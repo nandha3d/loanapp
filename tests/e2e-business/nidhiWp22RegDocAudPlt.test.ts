@@ -1,3 +1,4 @@
+import { buildSyntheticPolicySourceRegister } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './helpers/apiClient';
@@ -13,7 +14,7 @@ import {
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
 import { generateNidhiCustomerReportCsv } from '../../lib/nidhi/customerReports';
 import { commandRules, type NidhiCommand } from '../../lib/nidhi/policy';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, computeCanonicalPolicyDigest, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '../../lib/nidhi/reports';
 import {
   approveDocumentTemplate,
@@ -300,9 +301,9 @@ test('WP22 REG, DOC, AUD & PLT migrated MySQL suite: regulatory filings, templat
     const version = await proposeSandboxPolicyVersion(makerActor, {
       versionCode: 'wp26-reg-exception-fixture', legalEntityRef: 'synthetic-company', legalRegime: 'synthetic-only',
       evidenceHash: 'a'.repeat(64), appliesFrom: observedAt, appliesUntil: validUntil,
-      sourceRegister: Object.keys(rules).map((ruleId) => ({ ruleId, url: 'https://example.invalid/synthetic', section: ruleId })),
+      sourceRegister: buildSyntheticPolicySourceRegister(),
     });
-    await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64));
+    await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64), { expectedCanonicalDigest: computeCanonicalPolicyDigest(version) });
     type Posting = Parameters<typeof postNidhiSandboxEventInTx>[3];
     async function authorize(draft: Omit<Posting, 'decisionId'>, command: NidhiCommand) {
       const decision = await recordSandboxPolicyDecision(makerActor, {

@@ -55,7 +55,7 @@ export default function OnboardingDirectory({
   const isStart = tab === 'start';
   const isUnified = !isStart && tab !== 'review' && tab !== 'renewals';
   const activeNavTab = isUnified ? 'directory' : tab;
-  const view: Record<string, string> = isStart ? { view: 'start' } : { tab: activeNavTab, ...(isUnified && filter ? { filter } : {}) };
+  const view: Record<string, string> = isStart ? { tab: 'start' } : { tab: activeNavTab, ...(isUnified && filter ? { filter } : {}) };
 
   const tabs: NavTabItem[] = [
     { id: 'directory', label: m.directory, icon: 'groups', href: membersHref(scope, { tab: 'directory', q: search }), active: activeNavTab === 'directory' },

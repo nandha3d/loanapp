@@ -110,12 +110,13 @@ export async function assertSandboxPolicyAuthority(tx: Tx, actor: NidhiPolicyAct
 export function listSandboxPolicyVersions(actor: NidhiPolicyActor) {
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
-    return tx.nidhiPolicyVersion.findMany({
+    const versions = await tx.nidhiPolicyVersion.findMany({
       where: { tenantId: actor.tenantId, appType: actor.appType },
-      select: { id: true, versionCode: true, appliesFrom: true, appliesUntil: true,
+      select: { id: true, versionCode: true, legalEntityRef: true, legalRegime: true, appliesFrom: true, appliesUntil: true,
         sourceRegister: true, approval: { select: { approvedAt: true } } },
       orderBy: [{ appliesFrom: 'desc' }, { id: 'desc' }],
     });
+    return versions.map((version) => ({ ...version, canonicalDigest: computeCanonicalPolicyDigest(version) }));
   });
 }
 
@@ -188,24 +189,26 @@ export function approveSandboxPolicyVersion(
       }
       throw new Error('NIDHI_POLICY_ALREADY_APPROVED');
     }
-    if (options?.expectedCanonicalDigest) {
-      const actualDigest = computeCanonicalPolicyDigest(version);
-      if (actualDigest !== options.expectedCanonicalDigest.trim().toLowerCase()) {
-        throw new Error('NIDHI_POLICY_DIGEST_MISMATCH');
-      }
+    // P0-02: Canonical digest verification and N01-N13 regulatory completeness checks are mandatory
+    // across all callers, including legacy APIs.
+    const expectedDigest = options?.expectedCanonicalDigest?.trim().toLowerCase();
+    if (!expectedDigest) {
+      throw new Error('NIDHI_POLICY_DIGEST_REQUIRED');
     }
-    if (options?.requireCompleteFamilies) {
-      const reg = Array.isArray(version.sourceRegister)
-        ? (version.sourceRegister as Array<{ ruleId?: string; url?: string }>)
-        : [];
-      const covered = new Set(reg.map((r) => String(r.ruleId ?? '')));
-      const missing = ALL_POLICY_FAMILIES.filter((f) => !covered.has(f));
-      if (missing.length > 0) {
-        throw new Error('NIDHI_POLICY_INCOMPLETE_FAMILIES');
-      }
-      if (reg.some((r) => typeof r.url !== 'string' || isInvalidRegulatoryUrl(r.url))) {
-        throw new Error('NIDHI_INVALID_REGULATORY_SOURCE_URL');
-      }
+    const actualDigest = computeCanonicalPolicyDigest(version);
+    if (actualDigest !== expectedDigest) {
+      throw new Error('NIDHI_POLICY_DIGEST_MISMATCH');
+    }
+    const reg = Array.isArray(version.sourceRegister)
+      ? (version.sourceRegister as Array<{ ruleId?: string; url?: string }>)
+      : [];
+    const covered = new Set(reg.map((r) => String(r.ruleId ?? '')));
+    const missing = ALL_POLICY_FAMILIES.filter((f) => !covered.has(f));
+    if (missing.length > 0) {
+      throw new Error('NIDHI_POLICY_INCOMPLETE_FAMILIES');
+    }
+    if (reg.some((r) => typeof r.url !== 'string' || isInvalidRegulatoryUrl(r.url))) {
+      throw new Error('NIDHI_INVALID_REGULATORY_SOURCE_URL');
     }
     const now = options?.asOf ?? new Date();
     if (version.appliesUntil <= now) throw new Error('NIDHI_POLICY_EXPIRED');

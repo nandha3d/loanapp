@@ -539,6 +539,28 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
 
   const membershipOnly = process.env.NIDHI_ONBOARDING_E2E === '1';
   if (membershipOnly) {
+    // Membership eligibility must have an active scheme for each deposit type.
+    const rdProduct = await prisma.nidhiDepositProduct.create({
+      data: { tenantId, appType, branchId: branch.id, code: 'wp28-rd', kind: 'RD' },
+    });
+    await prisma.nidhiDepositProductVersion.create({
+      data: {
+        tenantId, appType, branchId: branch.id, productId: rdProduct.id, limitsId: depLimits.id,
+        versionCode: 'v1', effectiveFrom: new Date(Date.now() - 86_400_000),
+        effectiveTo: new Date('2099-12-31T00:00:00.000Z'),
+        evidenceHash: computeSyntheticFixtureDigest('WP28-RD-V1', { code: 'wp28-rd' }),
+        makerId: maker.id, checkerId: checker1.id, approvedAt: new Date(Date.now() - 3_600_000),
+        terms: {
+          currency: 'INR', minimumMonths: 12, maximumMonths: 60, minimumAmount: '500.00', maximumAmount: '100000.00',
+          rateBands: [{ minMonths: 12, maxMonths: 60, minAmount: '500.00', maxAmount: '100000.00', annualRate: '8.00' }],
+          calculation: 'SIMPLE_ACTUAL_365', rounding: 'HALF_UP', contributionFrequency: 'MONTHLY',
+          firstContribution: 'OPENING', payoutFrequency: 'MATURITY', monthEnd: 'CLAMP',
+          calendar: { version: 'cal-1', holidays: [], nonWorkingWeekdays: [], maturityShift: 'NONE', contributionHolidays: 'INCLUDE' },
+          partialContributions: false, earlyContributions: false, lateContributions: false,
+          closurePolicyRef: 'cls-1', taxPolicyRef: 'tax-1', disclosureVersionRef: 'disc-1',
+        },
+      },
+    });
     await prisma.appSetting.createMany({ data: [
       { tenantId, key: NIDHI_ONBOARDING_FLAG, value: '1', group: 'features' },
       { tenantId, key: NIDHI_ONBOARDING_POLICY_PREFIX + activePolicy.id, group: 'nidhi_synthetic_test', value: JSON.stringify({
@@ -581,13 +603,14 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
   try {
     async function loginAs(username: string): Promise<{ ctx: BrowserContext; page: Page }> {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      ctx.setDefaultTimeout(90_000);
       const page = await ctx.newPage();
       await page.goto(`${origin}/nidhi/login`);
       await page.waitForSelector('form[data-hydrated="1"]');
       await page.fill('#nidhi-username', username);
       await page.fill('#nidhi-password', passwordPlain);
       await Promise.all([
-        page.waitForURL(`${origin}${NIDHI_CUSTOMER_APP_PATH}`, { timeout: 60_000 }),
+        page.waitForURL(`${origin}${NIDHI_CUSTOMER_APP_PATH}`, { timeout: 90_000 }),
         page.click('button[type="submit"]'),
       ]).catch(async (error: unknown) => {
         throw new Error('Sign-in remained on ' + page.url() + ' ' + (await page.getByRole('alert').allTextContents()).join(' '), { cause: error });

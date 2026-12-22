@@ -315,8 +315,9 @@ export default function OpenDepositWizard({
       { command: 'submitDepositApplication', draft },
       { successMessage: d.approvalRecordedBadge },
     );
-    if (res && typeof res.id === 'string') {
-      onCreatedAccount(res.id);
+    const accountId = (res?.account as { id?: unknown } | undefined)?.id;
+    if (typeof accountId === 'string') {
+      onCreatedAccount(accountId);
     }
   }
 

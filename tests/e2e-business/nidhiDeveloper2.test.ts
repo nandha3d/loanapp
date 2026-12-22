@@ -1,3 +1,4 @@
+import { buildSyntheticPolicySourceRegister } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import prisma from '../../lib/db';
@@ -6,6 +7,7 @@ import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
 import type { NidhiCommand } from '../../lib/nidhi/policy';
 import {
   approveSandboxPolicyVersion,
+  computeCanonicalPolicyDigest,
   proposeSandboxPolicyVersion,
   recordSandboxPolicyDecision,
 } from '../../lib/nidhi/policyStore';
@@ -140,12 +142,12 @@ test('Developer 2 Gates E, F, H against MySQL sandbox: scope, auth, ledger, dupl
     versionCode: 'D2-POL-V1',
     legalEntityRef: 'nidhicore-synthetic',
     legalRegime: 'NIDHI_RULES_2014',
-    sourceRegister: Array.from({ length: 13 }, (_, i) => ({ ruleId: `N${String(i + 1).padStart(2, '0')}`, url: 'https://example.invalid/synthetic', section: 'Synthetic rule evidence' })),
+    sourceRegister: buildSyntheticPolicySourceRegister(),
     evidenceHash: 'a'.repeat(64),
     appliesFrom: new Date(Date.now() - 86_400_000),
     appliesUntil: new Date(Date.now() + 30 * 86_400_000),
   });
-  await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64));
+  await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64), { expectedCanonicalDigest: computeCanonicalPolicyDigest(version) });
   await assert.rejects(
     prisma.nidhiPolicyVersion.update({ where: { id: version.id }, data: { evidenceHash: 'c'.repeat(64) } }),
     /IMMUTABLE_NIDHI_POLICY_VERSION/,

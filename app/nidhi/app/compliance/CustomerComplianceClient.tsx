@@ -95,6 +95,7 @@ type PolicyVersionRow = {
   legalEntityRef: string;
   legalRegime: string;
   evidenceHash: string;
+  canonicalDigest: string;
   signedEvidenceHash: string | null;
   appliesFrom: string;
   appliesUntil: string;
@@ -2167,6 +2168,7 @@ export default function CustomerComplianceClient({
                     onClick={() => void sendGovernanceCommand({
                       command: 'approvePolicyVersion',
                       versionId: selectedPolicy.id,
+                      expectedCanonicalDigest: selectedPolicy.canonicalDigest,
                       reviewedConfirmed: true,
                     })}
                   >

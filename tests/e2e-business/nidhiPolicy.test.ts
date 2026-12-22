@@ -1,9 +1,10 @@
+import { buildSyntheticPolicySourceRegister } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import prisma from '../../lib/db';
 import { getNidhiEdition } from '../../lib/nidhi/edition';
-import { approveSandboxPolicyVersion, listSandboxPolicyVersions, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, computeCanonicalPolicyDigest, listSandboxPolicyVersions, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 
 test('approval and reproducible decisions remain scoped and immutable in MySQL', async () => {
   const edition = getNidhiEdition();
@@ -33,7 +34,7 @@ test('approval and reproducible decisions remain scoped and immutable in MySQL',
     const proposal = {
       legalEntityRef: 'synthetic-company',
       legalRegime: 'synthetic-nidhi-regime',
-      sourceRegister: [{ ruleId: 'N13', url: 'https://example.invalid/synthetic-policy', section: 'Synthetic rule' }],
+      sourceRegister: buildSyntheticPolicySourceRegister(),
       evidenceHash: 'a'.repeat(64),
       appliesFrom: start,
       appliesUntil: end,
@@ -50,21 +51,40 @@ test('approval and reproducible decisions remain scoped and immutable in MySQL',
     const version = await proposeSandboxPolicyVersion(makerContext, proposal);
     const overlapping = await proposeSandboxPolicyVersion(makerContext, { ...proposal, versionCode: 'overlapping-v2' });
     const signedHash = 'b'.repeat(64);
-    await assert.rejects(approveSandboxPolicyVersion(makerContext, version.id, signedHash), /NIDHI_POLICY_AUTHORITY_DENIED/);
-    await assert.rejects(approveSandboxPolicyVersion({ ...checkerContext, role: otherAdmin.role, userId: otherAdmin.id }, version.id, signedHash),
+    const versionOptions = { expectedCanonicalDigest: computeCanonicalPolicyDigest(version) };
+    const overlappingOptions = { expectedCanonicalDigest: computeCanonicalPolicyDigest(overlapping) };
+    await assert.rejects(approveSandboxPolicyVersion(makerContext, version.id, signedHash, versionOptions), /NIDHI_POLICY_AUTHORITY_DENIED/);
+    await assert.rejects(approveSandboxPolicyVersion({ ...checkerContext, role: otherAdmin.role, userId: otherAdmin.id }, version.id, signedHash, versionOptions),
       /NIDHI_POLICY_AUTHORITY_DENIED/);
     process.env.NIDHI_POLICY_MAKER_ID = otherAdmin.id;
     process.env.NIDHI_POLICY_CHECKER_ID = maker.id;
-    await assert.rejects(approveSandboxPolicyVersion(makerContext, version.id, signedHash), /NIDHI_POLICY_SELF_APPROVAL/);
+    await assert.rejects(approveSandboxPolicyVersion(makerContext, version.id, signedHash, versionOptions), /NIDHI_POLICY_SELF_APPROVAL/);
     process.env.NIDHI_POLICY_MAKER_ID = maker.id;
     process.env.NIDHI_POLICY_CHECKER_ID = checker.id;
 
     const assessment = { decisionRef: 'decision-1', subjectRef: 'synthetic-obligation', command: 'repayLoan' as const, facts: null };
     const beforeApproval = await recordSandboxPolicyDecision(makerContext, assessment);
     assert.equal((beforeApproval.evaluation as Prisma.JsonObject).status, 'REVIEW_REQUIRED');
+    await assert.rejects(approveSandboxPolicyVersion(checkerContext, version.id, signedHash), /NIDHI_POLICY_DIGEST_REQUIRED/);
+    await assert.rejects(approveSandboxPolicyVersion(checkerContext, version.id, signedHash, {
+      expectedCanonicalDigest: '0'.repeat(64),
+    }), /NIDHI_POLICY_DIGEST_MISMATCH/);
+    const incomplete = await proposeSandboxPolicyVersion(makerContext, {
+      ...proposal, versionCode: 'incomplete-v3', sourceRegister: proposal.sourceRegister.slice(0, -1),
+    });
+    await assert.rejects(approveSandboxPolicyVersion(checkerContext, incomplete.id, signedHash, {
+      expectedCanonicalDigest: computeCanonicalPolicyDigest(incomplete),
+    }), /NIDHI_POLICY_INCOMPLETE_FAMILIES/);
+    const invalidSource = await proposeSandboxPolicyVersion(makerContext, {
+      ...proposal, versionCode: 'invalid-url-v4',
+      sourceRegister: proposal.sourceRegister.map((source) => ({ ...source, url: 'https://example.invalid/synthetic' })),
+    });
+    await assert.rejects(approveSandboxPolicyVersion(checkerContext, invalidSource.id, signedHash, {
+      expectedCanonicalDigest: computeCanonicalPolicyDigest(invalidSource),
+    }), /NIDHI_INVALID_REGULATORY_SOURCE_URL/);
     const approvals = await Promise.allSettled([
-      approveSandboxPolicyVersion(checkerContext, version.id, signedHash),
-      approveSandboxPolicyVersion({ ...checkerContext, branchId: north.id }, overlapping.id, signedHash),
+      approveSandboxPolicyVersion(checkerContext, version.id, signedHash, versionOptions),
+      approveSandboxPolicyVersion({ ...checkerContext, branchId: north.id }, overlapping.id, signedHash, overlappingOptions),
     ]);
     assert.equal(approvals.filter((outcome) => outcome.status === 'fulfilled').length, 1);
     const rejected = approvals.find((outcome) => outcome.status === 'rejected');
@@ -76,7 +96,7 @@ test('approval and reproducible decisions remain scoped and immutable in MySQL',
       approved.approvedAt.getTime());
     await assert.rejects(listSandboxPolicyVersions({ ...checkerContext, role: otherAdmin.role, userId: otherAdmin.id }),
       /NIDHI_POLICY_AUTHORITY_DENIED/);
-    assert.deepEqual(await approveSandboxPolicyVersion(checkerContext, approved.versionId, signedHash), approved);
+    assert.deepEqual(await approveSandboxPolicyVersion(checkerContext, approved.versionId, signedHash, approved.versionId === version.id ? versionOptions : overlappingOptions), approved);
     assert.equal((await recordSandboxPolicyDecision(makerContext, assessment)).id, beforeApproval.id);
 
     const facts = {
@@ -97,15 +117,15 @@ test('approval and reproducible decisions remain scoped and immutable in MySQL',
     await assert.rejects(recordSandboxPolicyDecision(makerContext, { ...input, facts: null }), /NIDHI_POLICY_DECISION_REFERENCE_CONFLICT/);
     await assert.rejects(recordSandboxPolicyDecision(makerContext, { ...input, facts: { ...facts, branchId: south.id } }),
       /NIDHI_POLICY_FACTS_SCOPE_MISMATCH/);
-    const unsignedRules = await recordSandboxPolicyDecision(makerContext, {
+    const missingRuleFacts = await recordSandboxPolicyDecision(makerContext, {
       ...input, decisionRef: 'decision-3', command: 'openDeposit',
       facts: {
         ...facts, command: 'openDeposit',
-        rules: { N01: 'PASS', N02: 'PASS', N03: 'PASS', N04: 'PASS', N05: 'PASS', N07: 'PASS', N13: 'PASS' },
+        rules: { N13: 'PASS' },
       },
     });
-    assert.equal((unsignedRules.evaluation as Prisma.JsonObject).status, 'REVIEW_REQUIRED');
-    assert.deepEqual((unsignedRules.evaluation as Prisma.JsonObject).rules, ['N01', 'N02', 'N03', 'N04', 'N05', 'N07']);
+    assert.equal((missingRuleFacts.evaluation as Prisma.JsonObject).status, 'REVIEW_REQUIRED');
+    assert.deepEqual((missingRuleFacts.evaluation as Prisma.JsonObject).rules, ['N01', 'N02', 'N03', 'N04', 'N05', 'N07']);
 
     await assert.rejects(prisma.$executeRaw`UPDATE nidhi_policy_versions SET version_code = 'mutated' WHERE tenant_id = ${tenantId} AND app_type = ${appType} AND id = ${version.id}`,
       /IMMUTABLE_NIDHI_POLICY_VERSION/);

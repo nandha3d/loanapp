@@ -1,3 +1,4 @@
+import { buildSyntheticPolicySourceRegister, seedSyntheticDepositCompliance } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './helpers/apiClient';
@@ -51,7 +52,7 @@ import {
   shareSubscriptionDraft,
 } from '../../lib/nidhi/membership/shares';
 import { type NidhiCommand } from '../../lib/nidhi/policy';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, computeCanonicalPolicyDigest, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 
 test('WP17 SHR, MEM exit & FD claim migrated MySQL suite: capital ceiling, cancel/refund, cert split, transmission/redemption, and deceased claim', async (t) => {
   const edition = getNidhiEdition();
@@ -100,11 +101,12 @@ test('WP17 SHR, MEM exit & FD claim migrated MySQL suite: capital ceiling, cance
     legalEntityRef: 'wp17-entity',
     legalRegime: 'synthetic-regime',
     evidenceHash: 'a'.repeat(64),
-    appliesFrom: observedAt,
-    appliesUntil: validUntil,
-    sourceRegister: Object.keys(rules).map((ruleId) => ({ ruleId, url: 'https://example.invalid/wp17', section: ruleId })),
+    appliesFrom: new Date(Date.now() - 400 * 86_400_000),
+    appliesUntil: new Date(Date.now() + 30 * 86_400_000),
+    sourceRegister: buildSyntheticPolicySourceRegister(),
   });
-  await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64));
+  await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64), { expectedCanonicalDigest: computeCanonicalPolicyDigest(policyVersion) });
+  await seedSyntheticDepositCompliance(makerActor, checkerActor, today);
 
   const authorizeIntent = (command: NidhiCommand, subjectRef: string, decisionRef: string) =>
     recordSandboxPolicyDecision(makerActor, {

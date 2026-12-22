@@ -1,3 +1,4 @@
+import { buildSyntheticPolicySourceRegister, seedSyntheticDepositCompliance } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './helpers/apiClient';
@@ -68,6 +69,7 @@ import {
 import { type NidhiCommand } from '../../lib/nidhi/policy';
 import {
   approveSandboxPolicyVersion,
+  computeCanonicalPolicyDigest,
   proposeSandboxPolicyVersion,
   recordSandboxPolicyDecision,
 } from '../../lib/nidhi/policyStore';
@@ -117,11 +119,12 @@ test('WP18 PRD, FD & RD migrated MySQL suite: loan/deposit schemes, retirement, 
     legalEntityRef: 'wp18-entity',
     legalRegime: 'synthetic-regime',
     evidenceHash: 'a'.repeat(64),
-    appliesFrom: observedAt,
-    appliesUntil: validUntil,
-    sourceRegister: Object.keys(rules).map((ruleId) => ({ ruleId, url: 'https://example.invalid/wp18', section: ruleId })),
+    appliesFrom: new Date(Date.now() - 400 * 86_400_000),
+    appliesUntil: new Date(Date.now() + 30 * 86_400_000),
+    sourceRegister: buildSyntheticPolicySourceRegister(),
   });
-  await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64));
+  await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64), { expectedCanonicalDigest: computeCanonicalPolicyDigest(policyVersion) });
+  await seedSyntheticDepositCompliance(makerActor, checkerActor, today);
 
   const authorizeIntent = (command: NidhiCommand, subjectRef: string, decisionRef: string) =>
     recordSandboxPolicyDecision(makerActor, {

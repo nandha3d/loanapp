@@ -97,6 +97,7 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('approvePolicyVersion'),
     versionId: nidhiReference,
+    expectedCanonicalDigest: nidhiEvidenceHash,
     signedHash: nidhiEvidenceHash.optional(),
     evidenceArtifactId: nidhiReference.optional(),
     reviewedConfirmed: z.boolean().optional(),
@@ -331,6 +332,9 @@ export async function GET(request: Request) {
   );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+  if (!result.workspace.capabilities.viewGovernance && !result.workspace.capabilities.adminCompany) {
+    return withNoStore(fail('NIDHI_GOVERNANCE_READ_FORBIDDEN', 403));
+  }
   const asOf = getNidhiCustomerReportDate(query.get('asOf'), result.workspace.businessDate);
   if (!asOf) return withNoStore(fail('NIDHI_GOVERNANCE_DATE_INVALID', 400));
   const reviewer = result.workspace.financialAuthority.reviewer;
@@ -454,6 +458,9 @@ export async function POST(request: Request) {
   const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+  if (!result.workspace.capabilities.viewGovernance && !result.workspace.capabilities.adminCompany) {
+    return withNoStore(fail('NIDHI_GOVERNANCE_READ_FORBIDDEN', 403));
+  }
 
   if (mediaType === 'multipart/form-data') {
     try {
@@ -569,7 +576,7 @@ export async function POST(request: Request) {
         }
       }
       const approval = await approveSandboxPolicyVersion(result.staff, input.versionId, signedHash, {
-        requireCompleteFamilies: true,
+        expectedCanonicalDigest: input.expectedCanonicalDigest,
       });
       return withNoStore(ok({ versionId: approval.versionId, approvedAt: approval.approvedAt }));
     }
@@ -825,7 +832,7 @@ export async function POST(request: Request) {
     return withNoStore(ok({ id: approved.id, approvedAt: approved.approvedAt }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_GOVERNANCE_COMMAND_FAILED';
-    if (['NIDHI_APPROVAL_ALREADY_DECIDED', 'NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED', 'NIDHI_POLICY_ALREADY_APPROVED', 'NIDHI_POLICY_ALREADY_REJECTED', 'NIDHI_POLICY_INTERVAL_OVERLAP'].includes(code)) return withNoStore(fail(code, 409));
+    if (['NIDHI_APPROVAL_ALREADY_DECIDED', 'NIDHI_STALE_APPROVAL_PAYLOAD_MODIFIED', 'NIDHI_POLICY_ALREADY_APPROVED', 'NIDHI_POLICY_ALREADY_REJECTED', 'NIDHI_POLICY_INTERVAL_OVERLAP', 'NIDHI_POLICY_DIGEST_MISMATCH'].includes(code)) return withNoStore(fail(code, 409));
     if (['NIDHI_APPROVAL_REQUEST_NOT_FOUND', 'NIDHI_POLICY_VERSION_NOT_FOUND'].includes(code)) return withNoStore(fail(code, 404));
     if (['NIDHI_SELF_APPROVAL_PROHIBITED', 'NIDHI_POLICY_SELF_APPROVAL', 'NIDHI_CHECKER_ROLE_REVOKED', 'NIDHI_POLICY_AUTHORITY_DENIED'].includes(code)) {
       return withNoStore(fail(code, 403));

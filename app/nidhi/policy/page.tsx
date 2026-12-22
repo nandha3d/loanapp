@@ -56,7 +56,7 @@ export default async function NidhiPolicyPage() {
               <div>
                 <p>{version.approval ? dict.nidhi.policyApproved : dict.nidhi.policyPending}</p>
                 {canApprove && !version.approval && version.appliesUntil > new Date() &&
-                  <ApprovePolicyForm versionId={version.id} copy={dict.nidhi} />}
+                  <ApprovePolicyForm versionId={version.id} canonicalDigest={version.canonicalDigest} copy={dict.nidhi} />}
               </div>
             </article>
           );

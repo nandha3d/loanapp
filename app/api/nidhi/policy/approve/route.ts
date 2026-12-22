@@ -8,6 +8,7 @@ import { getNidhiWebPolicyActor } from '@/lib/nidhi/webPolicyActor';
 const input = z.object({
   versionId: z.string().regex(/^[a-z0-9_-]{1,128}$/i),
   evidenceHash: z.string().regex(/^[a-f0-9]{64}$/i),
+  expectedCanonicalDigest: z.string().regex(/^[a-f0-9]{64}$/i),
 }).strict();
 
 export async function POST(request: Request) {
@@ -31,7 +32,9 @@ export async function POST(request: Request) {
   const parsed = input.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail('NIDHI_POLICY_INVALID_APPROVAL', 400);
   try {
-    const approval = await approveSandboxPolicyVersion(actor, parsed.data.versionId, parsed.data.evidenceHash);
+    const approval = await approveSandboxPolicyVersion(actor, parsed.data.versionId, parsed.data.evidenceHash, {
+      expectedCanonicalDigest: parsed.data.expectedCanonicalDigest,
+    });
     return ok({ versionId: approval.versionId });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -41,8 +44,13 @@ export async function POST(request: Request) {
         return fail(message, 403);
       case 'NIDHI_POLICY_VERSION_NOT_FOUND':
         return fail(message, 404);
+      case 'NIDHI_POLICY_DIGEST_REQUIRED':
+      case 'NIDHI_POLICY_INCOMPLETE_FAMILIES':
+      case 'NIDHI_INVALID_REGULATORY_SOURCE_URL':
+        return fail(message, 400);
       case 'NIDHI_POLICY_ALREADY_APPROVED':
       case 'NIDHI_POLICY_EXPIRED':
+      case 'NIDHI_POLICY_DIGEST_MISMATCH':
       case 'NIDHI_POLICY_INTERVAL_OVERLAP':
         return fail(message, 409);
       default:

@@ -1,3 +1,4 @@
+import { buildSyntheticPolicySourceRegister, seedSyntheticDepositCompliance } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
@@ -5,7 +6,7 @@ import prisma from '../../lib/db';
 import { startOfBusinessDayUtc } from '../../lib/businessTime';
 import { getNidhiEdition, NIDHI_APP_TYPE } from '../../lib/nidhi/edition';
 import { type NidhiCommand } from '../../lib/nidhi/policy';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, computeCanonicalPolicyDigest, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 import { nidhiPostingIntentRef, nidhiReversalIntentRef, postNidhiSandboxEventInTx, reverseNidhiSandboxEventInTx, runNidhiLedgerTransaction } from '../../lib/accounting/nidhiLedger';
 import { approveNidhiPeriodChange, deliverNidhiLedgerOutbox, reconcileNidhiBranchPair, reconcileNidhiLedgerDay, requestNidhiPeriodChange } from '../../lib/accounting/nidhiLedgerControls';
 import { nidhiPostingMatrixHash, type NidhiPostingMatrix } from '../../lib/accounting/nidhiPostingPlan';
@@ -148,10 +149,11 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
   ]));
   const version = await proposeSandboxPolicyVersion(makerActor, {
     versionCode: 'synthetic-v1', legalEntityRef: 'synthetic-company', legalRegime: 'synthetic-legal-regime',
-    evidenceHash: 'a'.repeat(64), appliesFrom: observedAt, appliesUntil: validUntil,
-    sourceRegister: Object.keys(rules).map((ruleId) => ({ ruleId, url: 'https://example.invalid/synthetic', section: ruleId })),
+    evidenceHash: 'a'.repeat(64), appliesFrom: new Date(Date.now() - 400 * 86_400_000), appliesUntil: new Date(Date.now() + 30 * 86_400_000),
+    sourceRegister: buildSyntheticPolicySourceRegister(),
   });
-  await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64));
+  await approveSandboxPolicyVersion(checkerActor, version.id, 'b'.repeat(64), { expectedCanonicalDigest: computeCanonicalPolicyDigest(version) });
+  await seedSyntheticDepositCompliance(makerActor, checkerActor, date);
 
   type Posting = Parameters<typeof postNidhiSandboxEventInTx>[3];
   type Draft = Pick<Posting, 'kind' | 'components'> | { originalId: string };

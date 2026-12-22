@@ -1,3 +1,4 @@
+import { buildSyntheticPolicySourceRegister } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -55,6 +56,7 @@ import {
 import { type NidhiCommand } from '../../lib/nidhi/policy';
 import {
   approveSandboxPolicyVersion,
+  computeCanonicalPolicyDigest,
   proposeSandboxPolicyVersion,
   recordSandboxPolicyDecision,
 } from '../../lib/nidhi/policyStore';
@@ -112,11 +114,11 @@ test('WP16 ORG, SEC & MEM migrated MySQL suite: company/branch lifecycle, approv
     legalEntityRef: 'wp16-entity',
     legalRegime: 'synthetic-regime',
     evidenceHash: 'a'.repeat(64),
-    appliesFrom: observedAt,
-    appliesUntil: validUntil,
-    sourceRegister: Object.keys(rules).map((ruleId) => ({ ruleId, url: 'https://example.invalid/wp16', section: ruleId })),
+    appliesFrom: new Date(today.getTime() - 86_400_000),
+    appliesUntil: new Date(today.getTime() + 30 * 86_400_000),
+    sourceRegister: buildSyntheticPolicySourceRegister(),
   });
-  await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64));
+  await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64), { expectedCanonicalDigest: computeCanonicalPolicyDigest(policyVersion) });
 
   const authorizeIntent = (command: NidhiCommand, subjectRef: string, decisionRef: string, actor = makerActor) =>
     recordSandboxPolicyDecision(actor, {

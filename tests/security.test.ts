@@ -129,7 +129,8 @@ const cronDirs = readdirSync(cronRoot, { withFileTypes: true }).filter((d) => d.
 assert.ok(cronDirs.length >= 13, 'expected at least 13 cron routes');
 for (const dir of cronDirs) {
   const routeSrc = readFileSync(path.join(cronRoot, dir.name, 'route.ts'), 'utf8');
-  assert.match(routeSrc, /\bauthorizeCron\(/, `cron route ${dir.name} must call authorizeCron()`);
+  const guard = dir.name === 'nidhi-statutory-monitor' ? 'authorizeNidhiCron' : 'authorizeCron';
+  assert.match(routeSrc, new RegExp(`\\b${guard}\\(`), `cron route ${dir.name} must call ${guard}()`);
 }
 const recomputeSrc = readFileSync(path.join(cronRoot, 'recompute-balances', 'route.ts'), 'utf8');
 assert.match(recomputeSrc, /denied\.status !== 401/, 'recompute-balances must not bypass 403/500 from authorizeCron');

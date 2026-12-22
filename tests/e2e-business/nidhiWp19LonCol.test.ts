@@ -1,3 +1,4 @@
+import { buildSyntheticPolicySourceRegister } from './helpers/policyFixtures';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './helpers/apiClient';
@@ -41,7 +42,7 @@ import {
   proposeNidhiLoanReschedule,
 } from '../../lib/nidhi/loanReschedules';
 import { commandRules, type NidhiCommand } from '../../lib/nidhi/policy';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, computeCanonicalPolicyDigest, proposeSandboxPolicyVersion, recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 
 test('WP19 LON & COL migrated MySQL suite: collateral custody lifecycle, foreclosure, closure cert, write-off, release & disposal', async (t) => {
   const edition = getNidhiEdition();
@@ -98,9 +99,9 @@ test('WP19 LON & COL migrated MySQL suite: collateral custody lifecycle, foreclo
       evidenceHash: 'a'.repeat(64),
       appliesFrom: new Date(Date.now() - 60_000),
       appliesUntil: new Date(Date.now() + 3_600_000),
-      sourceRegister: rules.map((ruleId) => ({ ruleId, url: 'https://example.invalid/wp26', section: ruleId })),
+      sourceRegister: buildSyntheticPolicySourceRegister(),
     });
-    await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64));
+    await approveSandboxPolicyVersion(checkerActor, policyVersion.id, 'b'.repeat(64), { expectedCanonicalDigest: computeCanonicalPolicyDigest(policyVersion) });
     const terms = await proposeNidhiLendingPolicyTerms(makerActor, {
       policyVersionId: policyVersion.id, collateralClass: 'GOLD', maxLtvPct: '75.00',
       maxTenureMonths: 12, maxRateSpreadPct: '5.00', memberExposureCap: '50000.00',

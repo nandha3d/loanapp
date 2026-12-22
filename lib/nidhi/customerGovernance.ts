@@ -7,6 +7,7 @@ import { computeCanonicalPayloadHash, findScopedNidhiReviewSubject, getNidhiOper
 import { envReviewerRole, resolveNidhiProfessionalDesignationsInTx, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
 import { listCustomerPolicyDecisions, listCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
+import { computeCanonicalPolicyDigest } from '@/lib/nidhi/policyStore';
 import { listRecoveryAndExportData } from '@/lib/nidhi/recoveryLifecycle';
 import { STARTER_STATUTORY_CLAUSES } from '@/lib/nidhi/regulatory/clauseCatalogue';
 import { classifyPolicyVersionLifecycle, formatIndiaBusinessDate } from '@/lib/nidhi/regulatory/effectiveContext';
@@ -574,6 +575,7 @@ export async function getNidhiCustomerComplianceData(
         legalEntityRef: p.legalEntityRef,
         legalRegime: p.legalRegime,
         evidenceHash: p.evidenceHash,
+        canonicalDigest: computeCanonicalPolicyDigest(p),
         signedEvidenceHash: p.approval?.signedEvidenceHash ?? null,
         appliesFrom: p.appliesFrom.toISOString().slice(0, 10),
         appliesUntil: p.appliesUntil.toISOString().slice(0, 10),

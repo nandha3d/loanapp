@@ -4,8 +4,9 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { NIDHI_POLICY_APPROVAL_PATH } from '@/lib/nidhi/edition';
 
-export default function ApprovePolicyForm({ versionId, copy }: {
+export default function ApprovePolicyForm({ versionId, canonicalDigest, copy }: {
   versionId: string;
+  canonicalDigest: string;
   copy: { approvePolicy: string; approvalHash: string; approvalError: string };
 }) {
   const router = useRouter();
@@ -18,7 +19,7 @@ export default function ApprovePolicyForm({ versionId, copy }: {
     const response = await fetch(NIDHI_POLICY_APPROVAL_PATH, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ versionId, evidenceHash }),
+      body: JSON.stringify({ versionId, evidenceHash, expectedCanonicalDigest: canonicalDigest }),
     }).catch(() => null);
     if (!response?.ok) {
       setState('error');
