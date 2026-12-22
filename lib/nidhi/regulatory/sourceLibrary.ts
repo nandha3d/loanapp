@@ -235,6 +235,7 @@ export async function reviewRegulatorySourceArtifact(
     artifactId: string;
     reviewState: 'SIMULATION_REVIEWED' | 'PROFESSIONALLY_REVIEWED' | 'RETURNED_FOR_CORRECTION' | 'REJECTED';
     reviewerRole?: 'COMPLIANCE_CHECKER' | 'LEGAL_COUNSEL' | 'COMPANY_SECRETARY' | 'CHARTERED_ACCOUNTANT';
+    reviewDomain?: 'FINANCIAL_VERIFICATION' | 'STATUTORY_VERIFICATION' | 'LEGAL_INTERPRETATION';
     reviewNotes: string;
     expectedChecksumSha256?: string | null;
   },
@@ -292,40 +293,47 @@ export async function reviewRegulatorySourceArtifact(
     ]);
     const effectiveDesignations = isProd ? prof.verifiedDesignations : prof.designations;
     const hasCa = effectiveDesignations.includes('chartered_accountant');
-    const hasCsOrLegal =
-      effectiveDesignations.includes('company_secretary') || effectiveDesignations.includes('legal_reviewer');
+    const hasCs = effectiveDesignations.includes('company_secretary');
+    const hasLegal = effectiveDesignations.includes('legal_reviewer');
     const hasDelegatedChecker =
       auth.reviewerRole === 'checker' &&
       auth.activeGrants.some((g) => g.role === 'checker' && Boolean(g.delegatedSourceApproval));
     const category = resolveSourceCategory(existing.sourceCode, existing.sourceClass);
 
-    // Enforce source-category routing & block self-declared roles or Super Admin automatic authority.
+    // Exact authority matrix routing:
+    // - FINANCIAL verification: CA ONLY
+    // - STATUTORY_VERIFICATION (default for LEGAL sources): CS ONLY
+    // - LEGAL_INTERPRETATION (when explicitly requested): Legal Counsel ONLY
+    // - Never allow Super Admin or generic Checker automatic professional authority.
     let verifiedReviewerRole: string;
     if (input.reviewState === 'PROFESSIONALLY_REVIEWED') {
-      if (category === 'FINANCIAL') {
+      if (input.reviewDomain === 'LEGAL_INTERPRETATION') {
+        if (!hasLegal) throw new Error('NIDHI_LEGAL_AUTHORITY_REQUIRED');
+        verifiedReviewerRole = 'LEGAL_COUNSEL';
+      } else if (category === 'FINANCIAL' || input.reviewDomain === 'FINANCIAL_VERIFICATION') {
         if (!hasCa) throw new Error('NIDHI_CA_AUTHORITY_REQUIRED');
         verifiedReviewerRole = 'CHARTERED_ACCOUNTANT';
       } else if (category === 'LEGAL') {
-        if (!hasCsOrLegal) throw new Error('NIDHI_CS_LEGAL_AUTHORITY_REQUIRED');
-        verifiedReviewerRole = effectiveDesignations.includes('company_secretary')
-          ? 'COMPANY_SECRETARY'
-          : 'LEGAL_COUNSEL';
+        if (!hasCs) throw new Error('NIDHI_CS_AUTHORITY_REQUIRED');
+        verifiedReviewerRole = 'COMPANY_SECRETARY';
       } else {
         throw new Error('NIDHI_NON_AUTHORITATIVE_SOURCE_CANNOT_CERTIFY');
       }
     } else {
       const allowedByCategory =
         (category === 'FINANCIAL' && (hasCa || hasDelegatedChecker)) ||
-        (category === 'LEGAL' && (hasCsOrLegal || hasDelegatedChecker)) ||
+        (category === 'LEGAL' && (hasCs || hasLegal || hasDelegatedChecker)) ||
         (category === 'ADVISORY_OR_SECONDARY' && hasDelegatedChecker);
       if (!allowedByCategory) {
         throw new Error('NIDHI_SOURCE_REVIEW_AUTHORITY_DENIED');
       }
       verifiedReviewerRole = hasCa && category === 'FINANCIAL'
         ? 'CHARTERED_ACCOUNTANT'
-        : hasCsOrLegal && category === 'LEGAL'
-          ? (effectiveDesignations.includes('company_secretary') ? 'COMPANY_SECRETARY' : 'LEGAL_COUNSEL')
-          : 'COMPLIANCE_CHECKER';
+        : hasCs && category === 'LEGAL'
+          ? 'COMPANY_SECRETARY'
+          : hasLegal && category === 'LEGAL'
+            ? 'LEGAL_COUNSEL'
+            : 'COMPLIANCE_CHECKER';
     }
 
     // Reject forged/conflicting caller-supplied reviewerRole claims.

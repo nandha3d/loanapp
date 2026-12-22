@@ -740,12 +740,15 @@ export type StatutorySourcePermissions = {
   canSubmitForReview: boolean;
   canApproveFinancialSources: boolean;
   canApproveLegalSources: boolean;
+  canApproveStatutorySources: boolean;
+  canApproveLegalInterpretation: boolean;
   canApproveDelegatedSources: boolean;
   canCertifyCompaniesAct: boolean;
   canCertifyNidhiRules: boolean;
   canCertifyAuditedFinancials: boolean;
   canCertifyNof: boolean;
   canCertifyStatutoryReserve: boolean;
+  canAuthorizePolicyActivation: boolean;
   canRecordSupportingReview: boolean;
   canManageStaffPermissions: boolean;
   canOverrideProfessionalCertification: false;
@@ -764,28 +767,39 @@ export function resolveStatutorySourcePermissions(input: {
 }): StatutorySourcePermissions {
   const effective = input.isProductionMode ? input.verifiedDesignations : input.designations;
   const isCa = effective.includes('chartered_accountant');
-  const isCsOrLegal = effective.includes('company_secretary') || effective.includes('legal_reviewer');
+  const isCs = effective.includes('company_secretary');
+  const isLegal = effective.includes('legal_reviewer');
   const isSuperadmin = input.staffRole === 'superadmin';
   const canMutate = !input.isReadOnlyViewer;
-  const isMakerOrCurator = canMutate && (input.reviewerRole === 'maker' || isCa || isCsOrLegal || effective.includes('compliance_officer') || effective.includes('finance_officer'));
+  // Exact authority matrix alignment:
+  // - Upload regulatory source / submit for review: Maker ONLY
+  // - Financial verification: CA ONLY
+  // - Statutory verification: CS ONLY
+  // - Legal interpretation: Legal ONLY
+  // - Authorize policy activation / manage user permissions: Owner/Superadmin ONLY (never confers statutory authority)
+  // - Override statutory restriction / modify historical decisions: NO for all roles
+  const isMakerOnly = canMutate && input.reviewerRole === 'maker';
   const hasDelegatedChecker = canMutate && input.reviewerRole === 'checker' && input.delegatedSourceApproval;
 
   return {
     canView: true,
     canReportBrokenUrl: canMutate,
     canProposeCorrection: canMutate,
-    canRetrieveAndArchive: isMakerOrCurator,
-    canUploadDocument: isMakerOrCurator,
-    canSubmitForReview: isMakerOrCurator,
+    canRetrieveAndArchive: isMakerOnly,
+    canUploadDocument: isMakerOnly,
+    canSubmitForReview: isMakerOnly,
     canApproveFinancialSources: canMutate && isCa,
-    canApproveLegalSources: canMutate && isCsOrLegal,
+    canApproveLegalSources: canMutate && isCs,
+    canApproveStatutorySources: canMutate && isCs,
+    canApproveLegalInterpretation: canMutate && isLegal,
     canApproveDelegatedSources: hasDelegatedChecker,
-    canCertifyCompaniesAct: canMutate && isCsOrLegal,
-    canCertifyNidhiRules: canMutate && isCsOrLegal,
+    canCertifyCompaniesAct: canMutate && isCs,
+    canCertifyNidhiRules: canMutate && isCs,
     canCertifyAuditedFinancials: canMutate && isCa,
     canCertifyNof: canMutate && isCa,
     canCertifyStatutoryReserve: canMutate && isCa,
-    canRecordSupportingReview: canMutate && (isCa || isCsOrLegal),
+    canAuthorizePolicyActivation: canMutate && isSuperadmin,
+    canRecordSupportingReview: canMutate && (isCa || isCs || isLegal),
     canManageStaffPermissions: canMutate && isSuperadmin,
     canOverrideProfessionalCertification: false,
     designations: [...input.designations],

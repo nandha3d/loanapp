@@ -118,8 +118,11 @@ type PolicyVersionRow = {
   checkerBranchId: string | null;
   rejection: { checker: string | null; reason: string; rejectedAt: string } | null;
   revocation?: { checker: string | null; reason: string; revokedAt: string } | null;
+  activation?: { actor: string | null; note: string; activatedAt: string } | null;
+  activated?: boolean;
   canApprove: boolean;
   canReject: boolean;
+  canActivate?: boolean;
   canRevoke?: boolean;
   sourceRegister: { ruleId: string; url: string; section: string; isSafeUrl?: boolean; defectCategory?: string | null; reviewStatus?: string }[];
   configuredParameters: {
@@ -153,7 +156,7 @@ type PolicyVersionRow = {
   };
   availableDocuments: { kind: 'SOURCE' | 'TEMPLATE' | 'ENCRYPTED_EVIDENCE'; label: string; ref: string; hash?: string }[];
   approvalHistory: {
-    event: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'REVOKED';
+    event: 'PROPOSED' | 'APPROVED' | 'ACTIVATED' | 'REJECTED' | 'REVOKED';
     actor: string | null;
     at: string;
     branchId: string | null;
@@ -388,6 +391,7 @@ export default function CustomerComplianceClient({
   const [checkerReviewConfirmed, setCheckerReviewConfirmed] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [revokeReason, setRevokeReason] = useState('');
+  const [activationNote, setActivationNote] = useState('');
   const [policyRegime, setPolicyRegime] = useState('NIDHI_RULES_2014');
   const [policyArtifacts, setPolicyArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
   const [statutoryArtifacts, setStatutoryArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
@@ -2196,6 +2200,43 @@ export default function CustomerComplianceClient({
                     </button>
                   </form>
                 )}
+              </section>
+            )}
+            {selectedPolicy.activation && (
+              <InlineNotice
+                tone="info"
+                message={`${copy.policyActivatedLabel}: ${selectedPolicy.activation.actor ?? copy.customerNone} (${selectedPolicy.activation.activatedAt}) — ${selectedPolicy.activation.note}`}
+              />
+            )}
+            {selectedPolicy.canActivate && (
+              <section className="card workspace-panel">
+                <form
+                  className="workspace-inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void sendGovernanceCommand({
+                      command: 'activatePolicyVersion',
+                      versionId: selectedPolicy.id,
+                      authorizationNote: activationNote,
+                    }).then((ok) => {
+                      if (ok) setActivationNote('');
+                    });
+                  }}
+                >
+                  <input
+                    className="form-control"
+                    aria-label={copy.policyActivateNoteLabel}
+                    placeholder={copy.policyActivateNoteLabel}
+                    value={activationNote}
+                    onChange={(e) => setActivationNote(e.target.value)}
+                    minLength={8}
+                    maxLength={500}
+                    required
+                  />
+                  <button type="submit" className="btn btn-primary" disabled={busy || !ready || activationNote.trim().length < 8}>
+                    {copy.policyActivateBtn}
+                  </button>
+                </form>
               </section>
             )}
             {selectedPolicy.canRevoke && (

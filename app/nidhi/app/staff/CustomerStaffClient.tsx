@@ -243,7 +243,20 @@ export default function CustomerStaffClient({
     {
       key: 'authority',
       label: copy.reviewerTag,
-      render: (m) => <StatusBadge status={m.reviewerTag ? 'PRIMARY' : 'NONE'} label={authorityName(m.reviewerTag)} />,
+      render: (m) => {
+        const activeProf = professionalDesignations.filter((g) => g.active && g.username === m.username);
+        if (!m.reviewerTag && activeProf.length === 0) {
+          return <StatusBadge status="NONE" label={authorityName(null)} />;
+        }
+        return (
+          <div className="nidhi-source-row-actions">
+            {m.reviewerTag && <StatusBadge status="PRIMARY" label={authorityName(m.reviewerTag)} />}
+            {activeProf.map((g) => (
+              <StatusBadge key={g.id} status="INFO" label={designationName(g.designation)} />
+            ))}
+          </div>
+        );
+      },
     },
     {
       key: 'status',

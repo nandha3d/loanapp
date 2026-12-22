@@ -55,13 +55,36 @@ test('P1-R01-E: authority matrix enforces strict separation between Super Admin,
   assert.equal(superadmin.canView, true);
   assert.equal(superadmin.canReportBrokenUrl, true);
   assert.equal(superadmin.canProposeCorrection, true);
+  // Super Admin manages permissions & authorizes activation ONLY — NO upload, NO professional certification
   assert.equal(superadmin.canManageStaffPermissions, true);
+  assert.equal(superadmin.canAuthorizePolicyActivation, true);
+  assert.equal(superadmin.canUploadDocument, false);
   assert.equal(superadmin.canApproveFinancialSources, false);
   assert.equal(superadmin.canApproveLegalSources, false);
+  assert.equal(superadmin.canApproveStatutorySources, false);
+  assert.equal(superadmin.canApproveLegalInterpretation, false);
   assert.equal(superadmin.canApproveDelegatedSources, false);
   assert.equal(superadmin.canCertifyCompaniesAct, false);
   assert.equal(superadmin.canCertifyNof, false);
   assert.equal(superadmin.canOverrideProfessionalCertification, false);
+
+  // Maker ONLY can upload/retrieve/submit regulatory sources
+  const maker = resolveStatutorySourcePermissions({
+    staffRole: 'admin',
+    isReadOnlyViewer: false,
+    reviewerRole: 'maker',
+    delegatedSourceApproval: false,
+    designations: [],
+    verifiedDesignations: [],
+    isProductionMode: false,
+  });
+  assert.equal(maker.canUploadDocument, true);
+  assert.equal(maker.canRetrieveAndArchive, true);
+  assert.equal(maker.canSubmitForReview, true);
+  assert.equal(maker.canAuthorizePolicyActivation, false);
+  assert.equal(maker.canApproveFinancialSources, false);
+  assert.equal(maker.canApproveStatutorySources, false);
+  assert.equal(maker.canApproveLegalInterpretation, false);
 
   // Operational Checker WITHOUT delegation cannot approve sources or certify
   const plainChecker = resolveStatutorySourcePermissions({
@@ -93,7 +116,7 @@ test('P1-R01-E: authority matrix enforces strict separation between Super Admin,
   assert.equal(delegatedChecker.canApproveLegalSources, false);
   assert.equal(delegatedChecker.canOverrideProfessionalCertification, false);
 
-  // CA certifies financial sources/NOF/reserve only
+  // CA certifies financial sources/NOF/reserve only — NO upload, NO statutory, NO legal interpretation
   const ca = resolveStatutorySourcePermissions({
     staffRole: 'admin',
     isReadOnlyViewer: false,
@@ -103,15 +126,18 @@ test('P1-R01-E: authority matrix enforces strict separation between Super Admin,
     verifiedDesignations: ['chartered_accountant'],
     isProductionMode: true,
   });
+  assert.equal(ca.canUploadDocument, false);
   assert.equal(ca.canApproveFinancialSources, true);
   assert.equal(ca.canCertifyAuditedFinancials, true);
   assert.equal(ca.canCertifyNof, true);
   assert.equal(ca.canCertifyStatutoryReserve, true);
-  assert.equal(ca.canApproveLegalSources, false);
+  assert.equal(ca.canApproveStatutorySources, false);
+  assert.equal(ca.canApproveLegalInterpretation, false);
+  assert.equal(ca.canAuthorizePolicyActivation, false);
   assert.equal(ca.canCertifyCompaniesAct, false);
   assert.equal(ca.canOverrideProfessionalCertification, false);
 
-  // CS/Legal certifies legal sources/Companies Act/Nidhi Rules only
+  // CS certifies statutory verification ONLY — NO upload, NO financial, NO legal interpretation
   const cs = resolveStatutorySourcePermissions({
     staffRole: 'admin',
     isReadOnlyViewer: false,
@@ -121,12 +147,33 @@ test('P1-R01-E: authority matrix enforces strict separation between Super Admin,
     verifiedDesignations: ['company_secretary'],
     isProductionMode: true,
   });
+  assert.equal(cs.canUploadDocument, false);
+  assert.equal(cs.canApproveStatutorySources, true);
   assert.equal(cs.canApproveLegalSources, true);
   assert.equal(cs.canCertifyCompaniesAct, true);
   assert.equal(cs.canCertifyNidhiRules, true);
+  assert.equal(cs.canApproveLegalInterpretation, false);
   assert.equal(cs.canApproveFinancialSources, false);
   assert.equal(cs.canCertifyNof, false);
   assert.equal(cs.canOverrideProfessionalCertification, false);
+
+  // Legal Counsel handles legal interpretation ONLY — NO upload, NO financial, NO statutory verification
+  const legal = resolveStatutorySourcePermissions({
+    staffRole: 'admin',
+    isReadOnlyViewer: false,
+    reviewerRole: null,
+    delegatedSourceApproval: false,
+    designations: ['legal_reviewer'],
+    verifiedDesignations: ['legal_reviewer'],
+    isProductionMode: true,
+  });
+  assert.equal(legal.canUploadDocument, false);
+  assert.equal(legal.canApproveLegalInterpretation, true);
+  assert.equal(legal.canApproveStatutorySources, false);
+  assert.equal(legal.canCertifyCompaniesAct, false);
+  assert.equal(legal.canApproveFinancialSources, false);
+  assert.equal(legal.canAuthorizePolicyActivation, false);
+  assert.equal(legal.canOverrideProfessionalCertification, false);
 
   // Production blocks SYNTHETIC designations (present in designations[], absent in verifiedDesignations[])
   const syntheticCaInProd = resolveStatutorySourcePermissions({

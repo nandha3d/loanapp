@@ -13,7 +13,7 @@ import { recordCustomerPolicyDecision, submitCustomerPolicyEvidence, verifyCusto
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, rejectSandboxPolicyVersion, revokeSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
+import { activateSandboxPolicyVersion, approveSandboxPolicyVersion, proposeSandboxPolicyVersion, rejectSandboxPolicyVersion, revokeSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
 import {
   approveLoanClassificationOverride,
   approveOtsSettlement,
@@ -110,6 +110,11 @@ const commandSchema = z.discriminatedUnion('command', [
     command: z.literal('revokePolicyVersion'),
     versionId: nidhiReference,
     reason: z.string().trim().min(8).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('activatePolicyVersion'),
+    versionId: nidhiReference,
+    authorizationNote: z.string().trim().min(8).max(500),
   }).strict(),
   z.object({
     command: z.literal('recordPolicyDecision'),
@@ -575,6 +580,12 @@ export async function POST(request: Request) {
     if (input.command === 'revokePolicyVersion') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
       return withNoStore(ok(await revokeSandboxPolicyVersion(result.staff, input.versionId, input.reason)));
+    }
+    if (input.command === 'activatePolicyVersion') {
+      if (result.staff.role !== 'superadmin' || result.workspace.isReadOnlyViewer) {
+        return withNoStore(fail('NIDHI_OWNER_ACTIVATION_REQUIRED', 403));
+      }
+      return withNoStore(ok(await activateSandboxPolicyVersion(result.staff, input.versionId, input.authorizationNote)));
     }
     if (input.command === 'recordPolicyDecision') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));

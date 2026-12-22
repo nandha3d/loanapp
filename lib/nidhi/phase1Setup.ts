@@ -2017,15 +2017,20 @@ export async function getPhase1SetupOverview(
  */
 export async function certifyApplicabilityRevision(
   actor: NidhiPolicyActor,
-  input: { profileId: string; notes: string },
+  input: { profileId: string; notes: string; reviewDomain?: 'STATUTORY_VERIFICATION' | 'LEGAL_INTERPRETATION' },
 ) {
   return prisma.$transaction(async (tx) => {
     await assertActorContext(tx, actor, 'read');
     const isProd = isProductionFinancialExecutionEnabled();
     const prof = await resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd });
     const effective = isProd ? prof.verifiedDesignations : prof.designations;
-    if (!effective.includes('company_secretary') && !effective.includes('legal_reviewer')) {
-      throw new Error('NIDHI_CS_LEGAL_AUTHORITY_REQUIRED');
+    const domain = input.reviewDomain ?? 'STATUTORY_VERIFICATION';
+    if (domain === 'LEGAL_INTERPRETATION') {
+      if (!effective.includes('legal_reviewer')) {
+        throw new Error('NIDHI_LEGAL_AUTHORITY_REQUIRED');
+      }
+    } else if (!effective.includes('company_secretary')) {
+      throw new Error('NIDHI_CS_AUTHORITY_REQUIRED');
     }
 
     const target = await tx.nidhiCompanyApplicabilityProfile.findFirst({
@@ -2039,7 +2044,7 @@ export async function certifyApplicabilityRevision(
       throw new Error('NIDHI_PROFESSIONAL_OVERRIDE_FORBIDDEN');
     }
 
-    const roleLabel = effective.includes('company_secretary') ? 'CS' : 'LEGAL';
+    const roleLabel = domain === 'LEGAL_INTERPRETATION' ? 'LEGAL' : 'CS';
     const refTag = `${roleLabel}:${actor.userId}`;
     const updated = await tx.nidhiCompanyApplicabilityProfile.update({
       where: { id: target.id },

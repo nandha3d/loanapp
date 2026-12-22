@@ -338,6 +338,22 @@ test('Phase 1 Company Foundation & Statutory Setup Migrated DB Suite (All Sectio
     pageCount: 1,
     verifiedPages: [{ page: 1, label: 'Rule 1', excerpt: 'Short title and commencement' }],
   });
+  // Grant delegatedSourceApproval on the sandbox checker for simulation source review (P1-R01).
+  const grantsRow = await prisma.appSetting.findUnique({
+    where: { tenantId_key: { tenantId: checkerActor.tenantId, key: 'nidhi_authority_grants' } },
+  });
+  if (grantsRow?.value) {
+    const parsedGrants = JSON.parse(grantsRow.value) as Array<Record<string, unknown>>;
+    for (const g of parsedGrants) {
+      if (g.userId === checkerActor.userId && g.role === 'checker') {
+        g.delegatedSourceApproval = true;
+      }
+    }
+    await prisma.appSetting.update({
+      where: { tenantId_key: { tenantId: checkerActor.tenantId, key: 'nidhi_authority_grants' } },
+      data: { value: JSON.stringify(parsedGrants) },
+    });
+  }
   await reviewRegulatorySourceArtifact(checkerActor, { artifactId: art.id, reviewState: 'SIMULATION_REVIEWED', reviewerRole: 'COMPLIANCE_CHECKER', reviewNotes: 'Verified' });
   const clauseRevIds: string[] = [];
   for (const spec of STARTER_STATUTORY_CLAUSES) {

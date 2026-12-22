@@ -137,6 +137,31 @@ test('WP29 Migrated MySQL: source archive, tamper check, bundle gating, immutabi
     /NIDHI_SELF_REVIEW_PROHIBITED/,
   );
 
+  await assert.rejects(
+    reviewRegulatorySourceArtifact(a.checkerActor, {
+      artifactId: sourceArt.id,
+      reviewState: 'SIMULATION_REVIEWED',
+      reviewerRole: 'COMPLIANCE_CHECKER',
+      reviewNotes: 'Plain checker without delegation must fail',
+    }),
+    /NIDHI_SOURCE_REVIEW_AUTHORITY_DENIED/,
+  );
+
+  // Grant delegatedSourceApproval on the checker for sandbox simulation review (P1-R01).
+  const grantsRow = await prisma.appSetting.findUnique({
+    where: { tenantId_key: { tenantId: TENANT_A, key: 'nidhi_authority_grants' } },
+  });
+  const grants = grantsRow?.value ? (JSON.parse(grantsRow.value) as Array<Record<string, unknown>>) : [];
+  for (const g of grants) {
+    if (g.userId === a.checkerActor.userId && g.role === 'checker') {
+      g.delegatedSourceApproval = true;
+    }
+  }
+  await prisma.appSetting.update({
+    where: { tenantId_key: { tenantId: TENANT_A, key: 'nidhi_authority_grants' } },
+    data: { value: JSON.stringify(grants) },
+  });
+
   const reviewedArt = await reviewRegulatorySourceArtifact(a.checkerActor, {
     artifactId: sourceArt.id,
     reviewState: 'SIMULATION_REVIEWED',
@@ -202,7 +227,7 @@ test('WP29 Migrated MySQL: source archive, tamper check, bundle gating, immutabi
       clauseRevisionIds: [revC01.id],
       publishMode: 'PUBLISHED_PROFESSIONAL',
     }),
-    /NIDHI_BUNDLE_REQUIRES_PROFESSIONAL_REVIEW/,
+    /NIDHI_CS_AUTHORITY_REQUIRED/,
   );
 
   const bundle = await publishRegulatoryBundle(a.checkerActor, {

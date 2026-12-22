@@ -80,6 +80,8 @@ type ActorPerms = {
   canSubmitForReview: boolean;
   canApproveFinancialSources: boolean;
   canApproveLegalSources: boolean;
+  canApproveStatutorySources?: boolean;
+  canApproveLegalInterpretation?: boolean;
   canApproveDelegatedSources: boolean;
   canRecordSupportingReview: boolean;
   canOverrideProfessionalCertification: false;
@@ -165,7 +167,7 @@ function formatShortStatusLabel(state: string): string {
 
 function requiredReviewerRole(category: RegulatorySourceCategory): string {
   if (category === 'FINANCIAL') return 'CHARTERED_ACCOUNTANT';
-  if (category === 'LEGAL') return 'COMPANY_SECRETARY_OR_LEGAL';
+  if (category === 'LEGAL') return 'COMPANY_SECRETARY';
   return 'DELEGATED_CHECKER';
 }
 
@@ -219,6 +221,7 @@ export default function RegulatoryLibraryPanel({
   const [proposedUrl, setProposedUrl] = useState('');
   const [reasonText, setReasonText] = useState('');
   const [reviewNotes, setReviewNotes] = useState('');
+  const [supportingNotes, setSupportingNotes] = useState('');
   const [uploadBase64, setUploadBase64] = useState('');
   const [uploadUrl, setUploadUrl] = useState('');
 
@@ -304,6 +307,7 @@ export default function RegulatoryLibraryPanel({
     setUploadBase64('');
     setReasonText('');
     setReviewNotes('');
+    setSupportingNotes('');
   }
 
   const latestByCode = new Map<string, RegulatorySourceArtifactItem>();
@@ -351,8 +355,11 @@ export default function RegulatoryLibraryPanel({
     (selectedCategory === 'ADVISORY_OR_SECONDARY' && perms.canApproveDelegatedSources);
   const canCertifySelected =
     (selectedCategory === 'FINANCIAL' && perms.canApproveFinancialSources) ||
-    (selectedCategory === 'LEGAL' && perms.canApproveLegalSources);
+    (selectedCategory === 'LEGAL' && (perms.canApproveStatutorySources ?? perms.canApproveLegalSources));
+  const canLegalInterpSelected = Boolean(perms.canApproveLegalInterpretation);
   const isProfLocked = selectedLatest?.reviewState === 'PROFESSIONALLY_REVIEWED';
+  const formatBytes = (value: number | null | undefined) =>
+    value != null && Number.isFinite(value) ? `${new Intl.NumberFormat().format(value)} bytes` : '-';
 
   const metrics: MetricItem[] = [
     { id: 'total', label: copy.wp29RequiredSourcesCount, value: completeness.totalCatalogued, icon: 'menu_book' },
@@ -649,6 +656,7 @@ export default function RegulatoryLibraryPanel({
                 <div className="nidhi-source-kv-card nidhi-source-kv-card--wide"><dt>{copy.customerSourceUrlLabel}</dt><dd><a href={selectedLatest?.originalUrl ?? selectedSpec.originalUrl} target="_blank" rel="noopener noreferrer">{selectedLatest?.originalUrl ?? selectedSpec.originalUrl}</a></dd></div>
                 <div className="nidhi-source-kv-card"><dt>{copy.wp29VerificationStateLabel}</dt><dd>{selectedLatest?.verificationState ?? selectedSpec.defaultVerificationState}</dd></div>
                 <div className="nidhi-source-kv-card"><dt>{copy.wp29ReviewStateLabel}</dt><dd>{selectedLatest?.reviewState ?? 'PENDING_REVIEW'}</dd></div>
+                <div className="nidhi-source-kv-card"><dt>{copy.srcFileSizeLabel}</dt><dd>{formatBytes(selectedLatest?.byteLength)}</dd></div>
                 <div className="nidhi-source-kv-card nidhi-source-kv-card--wide"><dt>{copy.fileChecksum}</dt><dd><code className="nidhi-source-checksum">{selectedLatest?.checksumSha256 ?? copy.wp29NotArchivedYet}</code></dd></div>
               </dl>
             )}
@@ -768,6 +776,7 @@ export default function RegulatoryLibraryPanel({
                       <tr>
                         <th>{copy.ph1RevisionCol}</th>
                         <th>{copy.wp29ChecksumCol}</th>
+                        <th>{copy.srcFileSizeLabel}</th>
                         <th>{copy.wp29VerificationStateLabel}</th>
                         <th>{copy.wp29ActionsCol}</th>
                       </tr>
@@ -777,6 +786,7 @@ export default function RegulatoryLibraryPanel({
                         <tr key={h.id}>
                           <td>Rev {h.revision}</td>
                           <td><code className="nidhi-source-checksum">{h.checksumSha256 ?? '-'}</code></td>
+                          <td>{formatBytes(h.byteLength)}</td>
                           <td><StatusBadge status="APPROVED" label={h.verificationState} /></td>
                           <td>
                             <a className="btn btn-secondary btn-sm" href={`${NIDHI_CUSTOMER_REGULATORY_API_PATH}?action=downloadSourceArchive&sourceId=${encodeURIComponent(h.id)}`} target="_blank" rel="noopener noreferrer">
@@ -819,7 +829,7 @@ export default function RegulatoryLibraryPanel({
                   <div className="nidhi-source-kv-card"><dt>{copy.reviewerTag}</dt><dd>{selectedLatest?.reviewerRole ?? '-'}</dd></div>
                 </dl>
 
-                {selectedLatest && !isProfLocked && canDecideSelected && (
+                {selectedLatest && !isProfLocked && (canDecideSelected || canLegalInterpSelected) && (
                   <div className="nidhi-source-review-box">
                     <label className="workspace-field">
                       <span>{copy.remarksLabel}</span>
@@ -836,6 +846,16 @@ export default function RegulatoryLibraryPanel({
                           {copy.srcBtnApproveProf}
                         </ActionButton>
                       )}
+                      {canLegalInterpSelected && (
+                        <ActionButton
+                          variant="primary-pill"
+                          size="sm"
+                          disabled={busy || reviewNotes.trim().length < 5}
+                          onClick={() => void postCommand({ command: 'reviewSource', artifactId: selectedLatest.id, reviewState: 'PROFESSIONALLY_REVIEWED', reviewDomain: 'LEGAL_INTERPRETATION', reviewNotes }, copy.wp29SourceReviewSaved)}
+                        >
+                          {copy.srcBtnApproveLegalInterp}
+                        </ActionButton>
+                      )}
                       {perms.canApproveDelegatedSources && (
                         <ActionButton
                           variant="secondary"
@@ -850,7 +870,7 @@ export default function RegulatoryLibraryPanel({
                         variant="secondary"
                         size="sm"
                         disabled={busy || reviewNotes.trim().length < 5}
-                        onClick={() => void postCommand({ command: 'reviewSource', artifactId: selectedLatest.id, reviewState: 'RETURNED_FOR_CORRECTION', reviewNotes }, copy.srcBtnReturn)}
+                        onClick={() => void postCommand({ command: 'reviewSource', artifactId: selectedLatest.id, reviewState: 'RETURNED_FOR_CORRECTION', ...(canLegalInterpSelected && !canDecideSelected ? { reviewDomain: 'LEGAL_INTERPRETATION' } : {}), reviewNotes }, copy.srcBtnReturn)}
                       >
                         {copy.srcBtnReturn}
                       </ActionButton>
@@ -859,9 +879,34 @@ export default function RegulatoryLibraryPanel({
                         tone="danger"
                         size="sm"
                         disabled={busy || reviewNotes.trim().length < 5}
-                        onClick={() => void postCommand({ command: 'reviewSource', artifactId: selectedLatest.id, reviewState: 'REJECTED', reviewNotes }, copy.wp29RejectBtn)}
+                        onClick={() => void postCommand({ command: 'reviewSource', artifactId: selectedLatest.id, reviewState: 'REJECTED', ...(canLegalInterpSelected && !canDecideSelected ? { reviewDomain: 'LEGAL_INTERPRETATION' } : {}), reviewNotes }, copy.wp29RejectBtn)}
                       >
                         {copy.wp29RejectBtn}
+                      </ActionButton>
+                    </div>
+                  </div>
+                )}
+
+                {selectedLatest && perms.canRecordSupportingReview && (
+                  <div className="nidhi-source-review-box">
+                    <h3>{copy.srcSupportingReviewTitle}</h3>
+                    <label className="workspace-field">
+                      <span>{copy.remarksLabel}</span>
+                      <input type="text" className="form-control" value={supportingNotes} onChange={(e) => setSupportingNotes(e.target.value)} placeholder={copy.srcReasonPlaceholder} />
+                    </label>
+                    <div className="nidhi-source-row-actions">
+                      <ActionButton
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy || supportingNotes.trim().length < 5}
+                        onClick={() => {
+                          void postCommand(
+                            { command: 'recordSupportingReview', entityType: 'SOURCE', entityId: selectedLatest.id, notes: supportingNotes },
+                            copy.srcSupportingReviewSubmit,
+                          ).then(() => setSupportingNotes(''));
+                        }}
+                      >
+                        {copy.srcSupportingReviewSubmit}
                       </ActionButton>
                     </div>
                   </div>

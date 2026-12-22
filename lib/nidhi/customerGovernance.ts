@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { computeCanonicalPayloadHash, findScopedNidhiReviewSubject, getNidhiOperationalQueueCounts, nidhiReviewRequestScope } from '@/lib/nidhi/approvals';
-import { envReviewerRole, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
+import { envReviewerRole, resolveNidhiProfessionalDesignationsInTx, resolveNidhiStaffAuthoritiesInTx } from '@/lib/nidhi/authority';
 import { listCustomerPolicyDecisions, listCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { listRecoveryAndExportData } from '@/lib/nidhi/recoveryLifecycle';
@@ -130,6 +130,11 @@ export async function getNidhiCustomerComplianceData(
 ) {
   const tenantScope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE };
   const reportAuthority = await getNidhiCustomerReportAuthority(actor);
+  const profAuth = await resolveNidhiProfessionalDesignationsInTx(prisma, actor);
+  const isProfessionalReviewer = profAuth.designations.some(
+    (d) => d === 'chartered_accountant' || d === 'company_secretary' || d === 'legal_reviewer',
+  );
+  const canReadAllStatutoryInputs = reportAuthority.company || isProfessionalReviewer;
   const canReviewStatutoryInputs = reportAuthority.company;
   const [policyVersions, statutoryInputs, policyDecisions, policyEvidence, shareTermsList, depositLimitsList, docTemplates, encryptedDocs] = await Promise.all([
     prisma.nidhiPolicyVersion.findMany({
@@ -154,8 +159,8 @@ export async function getNidhiCustomerComplianceData(
         },
       },
     }),
-    !reportAuthority.company && reviewerRole !== 'maker' ? [] : prisma.nidhiStatutoryInput.findMany({
-      where: { ...tenantScope, ...(!reportAuthority.company ? { makerId: actor.userId } : {}) },
+    !canReadAllStatutoryInputs && reviewerRole !== 'maker' ? [] : prisma.nidhiStatutoryInput.findMany({
+      where: { ...tenantScope, ...(!canReadAllStatutoryInputs ? { makerId: actor.userId } : {}) },
       orderBy: { asOfDate: 'desc' },
       take: 25,
     }),
@@ -193,7 +198,7 @@ export async function getNidhiCustomerComplianceData(
       tenantId: actor.tenantId,
       entityType: 'nidhi_policy_version',
       entityId: { in: versionIds },
-      action: { in: ['nidhi_policy_version_proposed', 'nidhi_policy_version_approved', 'nidhi_policy_version_rejected', 'nidhi_policy_version_revoked'] },
+      action: { in: ['nidhi_policy_version_proposed', 'nidhi_policy_version_approved', 'nidhi_policy_version_rejected', 'nidhi_policy_version_revoked', 'nidhi_policy_version_activated'] },
     },
     orderBy: { createdAt: 'asc' },
     select: { entityId: true, userId: true, action: true, newValue: true, createdAt: true },
@@ -376,6 +381,24 @@ export async function getNidhiCustomerComplianceData(
       const logsForVersion = policyAuditLogs.filter((l) => l.entityId === p.id);
       const rejectionLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_rejected');
       const revocationLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_revoked');
+      const activationLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_activated');
+      let activation: { actor: string | null; note: string; activatedAt: string } | null = null;
+      if (activationLog) {
+        try {
+          const parsed = JSON.parse(activationLog.newValue ?? '{}') as { note?: string; activatedAt?: string; activatedBy?: string };
+          activation = {
+            actor: policyUserMap.get(activationLog.userId ?? parsed.activatedBy ?? '') ?? activationLog.userId ?? null,
+            note: parsed.note ?? '',
+            activatedAt: (parsed.activatedAt ?? activationLog.createdAt.toISOString()).slice(0, 10),
+          };
+        } catch {
+          activation = {
+            actor: policyUserMap.get(activationLog.userId ?? '') ?? null,
+            note: '',
+            activatedAt: activationLog.createdAt.toISOString().slice(0, 10),
+          };
+        }
+      }
       let rejection: { checker: string | null; reason: string; rejectedAt: string } | null = null;
       if (rejectionLog) {
         try {
@@ -460,7 +483,7 @@ export async function getNidhiCustomerComplianceData(
       const shareTerms = shareTermsByVersion.get(p.id);
       const depositLimits = depositLimitsByVersion.get(p.id);
       const history: Array<{
-        event: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'REVOKED';
+        event: 'PROPOSED' | 'APPROVED' | 'ACTIVATED' | 'REJECTED' | 'REVOKED';
         actor: string | null;
         at: string;
         branchId: string | null;
@@ -495,6 +518,15 @@ export async function getNidhiCustomerComplianceData(
               ? null
               : 'Recorded from approval table (audit log predates WP27)',
           historicalNote: !approvedLog || !resolvedChecker,
+        });
+      }
+      if (activationLog && activation) {
+        history.push({
+          event: 'ACTIVATED',
+          actor: activation.actor,
+          at: activationLog.createdAt.toISOString(),
+          branchId: null,
+          note: activation.note,
         });
       }
       if (rejectionLog && rejection) {
@@ -565,9 +597,12 @@ export async function getNidhiCustomerComplianceData(
         checkerBranchId: p.approval?.checkerBranchId ?? null,
         rejection,
         revocation,
+        activation,
+        activated: Boolean(activation),
         canApprove: reviewerRole === 'checker' && status === 'PENDING' && p.makerId !== actor.userId,
         canReject: reviewerRole === 'checker' && status === 'PENDING' && p.makerId !== actor.userId,
-        canRevoke: reviewerRole === 'checker' && isApproved && !isRevoked,
+        canActivate: actor.role === 'superadmin' && isApproved && !isRevoked && !isExpired && !isRejected && !activation && p.makerId !== actor.userId,
+        canRevoke: reviewerRole === 'checker' && isApproved && !isRevoked && !isExpired,
         sourceRegister,
         configuredParameters: {
           lendingTerms: p.lendingTerms.map((lt) => ({

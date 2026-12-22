@@ -512,8 +512,8 @@ export async function publishRegulatoryBundle(
     if (input.publishMode === 'PUBLISHED_PROFESSIONAL') {
       const prof = await resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd });
       const effective = isProd ? prof.verifiedDesignations : prof.designations;
-      if (!effective.includes('company_secretary') && !effective.includes('legal_reviewer')) {
-        throw new Error('NIDHI_CS_LEGAL_AUTHORITY_REQUIRED');
+      if (!effective.includes('company_secretary')) {
+        throw new Error('NIDHI_CS_AUTHORITY_REQUIRED');
       }
     }
     const clauses = await tx.nidhiStatutoryClauseRevision.findMany({
