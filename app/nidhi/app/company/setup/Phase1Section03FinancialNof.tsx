@@ -4,7 +4,11 @@ import { useState, type FormEvent } from 'react';
 import { DataTable, EmptyState, InlineNotice, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
 import EvidenceUploader, { type UploadedWorkflowArtifact } from '@/components/nidhi/workflow/EvidenceUploader';
 import { NIDHI_CUSTOMER_PHASE1_API_PATH, NIDHI_CUSTOMER_WORKFLOWS_API_PATH } from '@/lib/nidhi/edition';
-import type { RawReserveInvestmentInput } from '@/lib/nidhi/phase1Calculators';
+import {
+  NOF_FORMULA_VERSION,
+  deriveDefaultFiscalPeriodEnd,
+  type RawReserveInvestmentInput,
+} from '@/lib/nidhi/phase1Calculators';
 import type { Phase1Copy, Phase1OverviewData, Phase1PostFn } from './phase1Types';
 
 export default function Phase1Section03FinancialNof({
@@ -24,15 +28,23 @@ export default function Phase1Section03FinancialNof({
   onSelectScreen: (screen: string) => void;
   postPhase1: Phase1PostFn;
 }) {
-  const { actor, statutoryInputs, reconciliation, businessDate, asOfDate } = data;
+  const { actor, legalRevisions, statutoryInputs, reconciliation, businessDate, asOfDate } = data;
+  const approvedLegal = legalRevisions.find((r) => r.status === 'APPROVED') ?? null;
   const approvedStat = statutoryInputs.find((s) => Boolean(s.approvedAt) && s.reviewStatus !== 'LEGACY_IMPORTED') ?? null;
   const pendingStat = statutoryInputs.find((s) => !s.approvedAt && s.reviewStatus === 'SUBMITTED') ?? null;
   const draftStat = statutoryInputs.find((s) => !s.approvedAt && s.reviewStatus === 'DRAFT' && s.makerId === actor.userId) ?? null;
-  const seedStat = draftStat ?? approvedStat ?? statutoryInputs[0] ?? null;
+  const seedStat = draftStat ?? pendingStat ?? approvedStat ?? statutoryInputs[0] ?? null;
+
+  const fyStartMonth = approvedLegal?.fiscalYearStartMonth ?? (Number(data.legacyProfile?.fiscalYearStartMonth) || null);
+  const defaultEffTo =
+    seedStat?.effectiveTo ??
+    (fyStartMonth && fyStartMonth >= 1 && fyStartMonth <= 12
+      ? deriveDefaultFiscalPeriodEnd(businessDate, fyStartMonth)
+      : '');
 
   const [editingStatId, setEditingStatId] = useState<string | null>(draftStat?.id ?? null);
   const [effFrom, setEffFrom] = useState(seedStat?.effectiveFrom ?? businessDate);
-  const [effTo, setEffTo] = useState(seedStat?.effectiveTo ?? '2027-03-31');
+  const [effTo, setEffTo] = useState(defaultEffTo);
   const [stmtFrom, setStmtFrom] = useState(seedStat?.statementPeriodFrom ?? '');
   const [stmtTo, setStmtTo] = useState(seedStat?.statementPeriodTo ?? '');
   const [auditedHistoryStatus, setAuditedHistoryStatus] = useState<'AUDITED_AVAILABLE' | 'UNAVAILABLE_NEW_COMPANY'>(
@@ -177,6 +189,13 @@ export default function Phase1Section03FinancialNof({
               <StatusBadge status={approvedStat ? 'APPROVED' : 'PENDING'} label={approvedStat ? `Rev ${approvedStat.revisionNumber}` : copy.ph1PendingBadge} />
             </div>
 
+            {pendingStat && actor.canMake && (
+              <InlineNotice
+                tone="warning"
+                message={`${copy.ph1PendingRevisionNotice} (Rev ${pendingStat.revisionNumber})`}
+              />
+            )}
+
             {!actor.canMake ? (
               <InlineNotice tone="info" message={copy.ph1ReadOnlySectionNotice} />
             ) : (
@@ -275,7 +294,6 @@ export default function Phase1Section03FinancialNof({
                   <select className="form-control" value={profStatus} onChange={(e) => setProfStatus(e.target.value as typeof profStatus)}>
                     <option value="UNVERIFIED_SYNTHETIC">UNVERIFIED_SYNTHETIC</option>
                     <option value="SIMULATION_REVIEWED">SIMULATION_REVIEWED</option>
-                    <option value="CA_PROFESSIONALLY_SIGNED">CA_PROFESSIONALLY_SIGNED</option>
                   </select>
                 </label>
 
@@ -312,7 +330,7 @@ export default function Phase1Section03FinancialNof({
           <aside className="card workspace-panel" aria-label={copy.ph1ServerNofCardTitle}>
             <div className="card-header">
               <h3>{copy.ph1ServerNofCardTitle}</h3>
-              <StatusBadge status="APPROVED" label={serverPreview?.formulaVersion ?? 'NOF-R11-V1'} />
+              <StatusBadge status="APPROVED" label={serverPreview?.formulaVersion ?? NOF_FORMULA_VERSION} />
             </div>
             <dl className="workspace-kv-list">
               <div>

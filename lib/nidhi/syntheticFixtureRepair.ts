@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { NIDHI_APP_TYPE } from './edition';
 import {
-  buildVerifiedSourceRegister,
+  buildPendingSourceRegister,
   classifyRegulatoryUrlDefect,
+  COMPATIBILITY_GROUP_METADATA,
   isInvalidRegulatoryUrl,
 } from './regulatorySourceCatalogue';
 
@@ -233,19 +234,38 @@ export async function repairNidhiSyntheticFixtures(options: {
     });
 
     if (brokenUrl) {
-      const regArr = Array.isArray(policy.sourceRegister) ? (policy.sourceRegister as Array<{ url?: string }>) : [];
-      const firstBad = regArr.find((e) => e.url && isInvalidRegulatoryUrl(e.url))?.url ?? 'invalid_source_url';
-      const defect = classifyRegulatoryUrlDefect(firstBad) ?? 'INVALID_URL_HOST';
-      await recordProvenanceAnnotation({
-        targetTable: 'nidhi_policy_versions',
-        targetRecordId: policy.id,
-        originalField: 'sourceRegister',
-        originalValueHash: policy.evidenceHash,
-        originalReference: firstBad,
-        defectCategory: defect,
-        correctedReference: buildVerifiedSourceRegister('Nidhi Rules 2014')[0]?.url ?? 'https://www.mca.gov.in',
-        correctedLabel: `Supersedes broken source URL in ${policy.versionCode}`,
-      });
+      const regArr = Array.isArray(policy.sourceRegister)
+        ? (policy.sourceRegister as Array<{ ruleId?: string; url?: string }>)
+        : [];
+      const badEntries = regArr.filter((e) => e?.url && isInvalidRegulatoryUrl(e.url));
+      for (const bad of badEntries) {
+        const ruleKey = typeof bad.ruleId === 'string' ? bad.ruleId.trim().toUpperCase() : '';
+        const meta = ruleKey ? COMPATIBILITY_GROUP_METADATA[ruleKey] : undefined;
+        const badUrl = String(bad.url);
+        const defect = classifyRegulatoryUrlDefect(badUrl) ?? 'INVALID_URL_HOST';
+        if (meta) {
+          await recordProvenanceAnnotation({
+            targetTable: 'nidhi_policy_versions',
+            targetRecordId: policy.id,
+            originalField: `sourceRegister.${ruleKey}`,
+            originalValueHash: policy.evidenceHash,
+            originalReference: badUrl,
+            defectCategory: defect,
+            correctedReference: meta.url,
+            correctedLabel: `Supersedes broken ${ruleKey} (${meta.sourceCode}) source URL in ${policy.versionCode}`,
+          });
+        } else {
+          await recordProvenanceAnnotation({
+            targetTable: 'nidhi_policy_versions',
+            targetRecordId: policy.id,
+            originalField: `sourceRegister.${ruleKey || 'UNKNOWN'}`,
+            originalValueHash: policy.evidenceHash,
+            originalReference: badUrl,
+            defectCategory: 'UNRESOLVED_SOURCE_MAPPING',
+            correctedLabel: `Unresolved source mapping in ${policy.versionCode} (manual professional review required)`,
+          });
+        }
+      }
     }
     if (placeholderHash || placeholderSignedHash) {
       await recordProvenanceAnnotation({
@@ -264,7 +284,7 @@ export async function repairNidhiSyntheticFixtures(options: {
         versionCode: policy.versionCode,
         brokenUrlSuperseded: brokenUrl,
         verifiedSourceRegister: brokenUrl
-          ? buildVerifiedSourceRegister(policy.versionCode.includes('EXPIRED') ? 'Nidhi Rules 2014 (Historical)' : 'Nidhi Rules 2014')
+          ? buildPendingSourceRegister(policy.versionCode.includes('EXPIRED') ? 'Nidhi Rules 2014 (Historical)' : 'Nidhi Rules 2014')
           : undefined,
         originalPreserved: true,
       };

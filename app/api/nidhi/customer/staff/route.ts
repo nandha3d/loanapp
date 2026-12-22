@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import { nidhiReference } from '@/lib/nidhi/approvalIntent';
-import { grantNidhiFinancialAuthority, revokeNidhiFinancialAuthority } from '@/lib/nidhi/authority';
+import {
+  grantNidhiFinancialAuthority,
+  grantProfessionalDesignation,
+  revokeNidhiFinancialAuthority,
+  revokeProfessionalDesignation,
+  updateDelegatedSourceApproval,
+} from '@/lib/nidhi/authority';
 import prisma from '@/lib/db';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
@@ -79,6 +85,36 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('approveStaffRoleAssignment'),
     approvalId: nidhiReference,
+  }).strict(),
+  z.object({
+    command: z.literal('grantProfessionalDesignation'),
+    targetUserId: nidhiReference,
+    designation: z.enum([
+      'finance_officer',
+      'chartered_accountant',
+      'company_secretary',
+      'legal_reviewer',
+      'compliance_officer',
+      'auditor',
+    ]),
+    branchId: z.string().trim().min(1).max(128),
+    registrationBody: z.enum(['ICAI', 'ICSI', 'BAR_COUNCIL', 'INTERNAL']).nullable().optional(),
+    membershipOrLicenseNo: z.string().trim().max(80).nullable().optional(),
+    credentialStatus: z.enum(['SYNTHETIC', 'PENDING', 'VERIFIED']),
+    credentialEvidenceId: nidhiReference.nullable().optional(),
+    expiresAt: z.string().trim().max(64).optional(),
+    reason: z.string().trim().min(2).max(200),
+  }).strict(),
+  z.object({
+    command: z.literal('revokeProfessionalDesignation'),
+    grantId: nidhiReference,
+    reason: z.string().trim().min(2).max(200),
+  }).strict(),
+  z.object({
+    command: z.literal('updateDelegatedSourceApproval'),
+    grantId: nidhiReference,
+    delegatedSourceApproval: z.boolean(),
+    reason: z.string().trim().min(2).max(200),
   }).strict(),
 ]);
 
@@ -184,6 +220,15 @@ export async function POST(request: Request) {
     }
     if (input.command === 'approveStaffRoleAssignment') {
       return withNoStore(ok(await approveNidhiStaffRoleAssignment(result.staff, input.approvalId)));
+    }
+    if (input.command === 'grantProfessionalDesignation') {
+      return withNoStore(ok(await grantProfessionalDesignation(result.staff, input)));
+    }
+    if (input.command === 'revokeProfessionalDesignation') {
+      return withNoStore(ok(await revokeProfessionalDesignation(result.staff, input)));
+    }
+    if (input.command === 'updateDelegatedSourceApproval') {
+      return withNoStore(ok(await updateDelegatedSourceApproval(result.staff, input)));
     }
     return withNoStore(ok(await revokeNidhiFinancialAuthority(result.staff, input)));
   } catch (err) {

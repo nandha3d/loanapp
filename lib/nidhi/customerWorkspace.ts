@@ -4,7 +4,11 @@ import { formatBusinessDate } from '@/lib/businessTime';
 import prisma from '@/lib/db';
 import { isNidhiCustomerWorkspaceEnabled } from '@/lib/features';
 import { normalizeModuleList } from '@/types/modules';
-import { isNidhiDemoViewerInTx, resolveNidhiStaffAuthoritiesInTx } from './authority';
+import {
+  isNidhiDemoViewerInTx,
+  resolveNidhiProfessionalDesignationsInTx,
+  resolveNidhiStaffAuthoritiesInTx,
+} from './authority';
 import { isNidhiDemoMutationPermitted, NIDHI_SAFE_READ_POST_ACTIONS } from './demoGuards';
 import { getNidhiCustomerProfile, NIDHI_APP_TYPE } from './edition';
 import { getNidhiWebStaffContext } from './webPolicyActor';
@@ -40,7 +44,7 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
   const staff = await getNidhiWebStaffContext(branchId);
   if (!staff || staff.tenantId !== profile.tenantId) return { status: 'denied' as const };
 
-  const [company, branch, authority, viewerAssigned] = await Promise.all([
+  const [company, branch, authority, professional, viewerAssigned] = await Promise.all([
     prisma.tenant.findFirst({
       where: { id: staff.tenantId, status: 'active', deletedAt: null },
       select: {
@@ -55,6 +59,7 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
       select: { id: true, name: true, code: true },
     }),
     resolveNidhiStaffAuthoritiesInTx(prisma, staff),
+    resolveNidhiProfessionalDesignationsInTx(prisma, staff),
     isNidhiDemoViewerInTx(prisma, staff.tenantId, staff.userId),
   ]);
   const subscription = company?.subscription;
@@ -78,8 +83,22 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
       businessDate: formatBusinessDate(new Date()),
       role: isReadOnlyViewer ? 'nidhi_demo_viewer' : staff.role,
       financialAuthority: isReadOnlyViewer
-        ? { reviewer: null, teller: false }
-        : { reviewer: authority.reviewerRole, teller: authority.isTeller },
+        ? {
+            reviewer: null,
+            teller: false,
+            delegatedSourceApproval: false,
+            designations: [],
+            verifiedDesignations: [],
+          }
+        : {
+            reviewer: authority.reviewerRole,
+            teller: authority.isTeller,
+            delegatedSourceApproval: authority.activeGrants.some(
+              (g) => g.role === 'checker' && Boolean(g.delegatedSourceApproval),
+            ),
+            designations: professional.designations,
+            verifiedDesignations: professional.verifiedDesignations,
+          },
       capabilities: {
         viewDashboard: true as const,
         viewMembers: true as const,

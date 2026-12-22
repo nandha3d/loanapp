@@ -18,9 +18,16 @@ export { EntityPicker, type EntityOption } from './EntityPicker';
 export { EvidencePicker } from './EvidencePicker';
 export { TransactionWizard, TransactionSummary, type WizardStep } from './TransactionWizard';
 export { DetailLayout, TimelineList, type DetailMetaItem, type TimelineEvent, type TimelineVariant } from './DetailLayout';
-export { StepTimeline, type StepTimelineItem, type StepTimelineVariant } from './StepTimeline';
+export { StepTimeline, type StepTimelineItem, type StepTimelineVariant, type StepTimelineStatus } from './StepTimeline';
 export { ProgressCircle, type ProgressCircleVariant } from './ProgressCircle';
 export { SetupStepBoard, type SetupStepBoardItem, type SetupStepBoardVariant, type SetupStepState } from './SetupStepBoard';
 export { ModalDialog, type ModalDialogVariant } from './ModalDialog';
 export { ReceiptTemplate } from './ReceiptTemplate';
+export {
+  GuidedTour,
+  type GuidedTourLabels,
+  type GuidedTourStageView,
+  type GuidedTourStepView,
+  type GuidedTourVariant,
+} from './GuidedTour';
 export { toneClass, type UiSize, type UiTone } from './uiTypes';

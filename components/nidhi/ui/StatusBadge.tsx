@@ -36,6 +36,16 @@ const STATUS_TONE_MAP: Record<string, { tone: StatusTone; icon: string }> = {
   NON_COMPLIANT: { tone: 'danger', icon: 'warning' },
   UNKNOWN_LEGACY: { tone: 'neutral', icon: 'help_outline' },
   NONE: { tone: 'neutral', icon: 'remove_circle_outline' },
+  RECEIVED: { tone: 'info', icon: 'mark_email_read' },
+  PRESENTED: { tone: 'warning', icon: 'send' },
+  PENDING_ACCEPTANCE: { tone: 'warning', icon: 'hourglass_top' },
+  ACCEPTED: { tone: 'success', icon: 'check_circle' },
+  RETURNED_ACKNOWLEDGED: { tone: 'info', icon: 'assignment_turned_in' },
+  BALANCED: { tone: 'success', icon: 'balance' },
+  OVERAGE: { tone: 'warning', icon: 'trending_up' },
+  SHORTAGE: { tone: 'danger', icon: 'trending_down' },
+  IN: { tone: 'success', icon: 'south_west' },
+  OUT: { tone: 'warning', icon: 'north_east' },
 };
 
 export function resolveStatusTone(status: string): { tone: StatusTone; icon: string } {

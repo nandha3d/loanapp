@@ -337,24 +337,10 @@ export function fundNidhiFixedDeposit(
       }
     });
     await tx.nidhiDepositAccount.update({ where: { id, tenantId, appType, branchId }, data: { status: 'active' } });
-    const [appProfileExists, statutoryExists, calendarExists, opSetting] = await Promise.all([
-      tx.nidhiCompanyApplicabilityProfile.findFirst({
-        where: { tenantId, appType, approvedAt: { not: null } },
-        select: { id: true, operatingStatus: true },
-      }),
-      tx.nidhiStatutoryInput.findFirst({
-        where: { tenantId, appType, approvedAt: { not: null } },
-        select: { id: true },
-      }),
-      tx.nidhiWorkingDayCalendar.findFirst({
-        where: { tenantId, appType, status: 'APPROVED' },
-        select: { id: true },
-      }),
-      tx.appSetting.findUnique({
-        where: { tenantId_key: { tenantId, key: 'nidhi_company_operating_status' } },
-        select: { value: true },
-      }),
-    ]);
+    const opSetting = await tx.appSetting.findUnique({
+      where: { tenantId_key: { tenantId, key: 'nidhi_company_operating_status' } },
+      select: { value: true },
+    });
     if (opSetting?.value) {
       let opStatus: string = opSetting.value;
       try {
@@ -365,40 +351,46 @@ export function fundNidhiFixedDeposit(
         throw new Error('NIDHI_COMPANY_SUSPENDED_NO_NEW_BUSINESS');
       }
     }
-    if (appProfileExists || statutoryExists || calendarExists) {
-      const execEval = await evaluateStatutoryComplianceInTx(tx, actor, {
-        command: 'acceptDeposit',
-        subjectRef: account.id,
-        stage: 'EXECUTE',
-        targetKind: 'fundFixedDeposit',
-        targetPayload: {
-          accountId: account.id,
-          memberProfileId: account.memberProfileId,
-          depositKind: account.kind,
-          tenureMonths: account.tenureMonths,
-          annualRatePct: account.annualRate.toFixed(2),
-          amount: '0.00', // Contracted amount already verified in assertNidhiDepositCapacity & counted in contracted liabilities
-          valueDate: account.openedOn.toISOString().slice(0, 10),
-        },
-        existingObligation: false,
-      });
-      if (execEval.overallDisposition === 'FAIL') {
-        const hasCapFail = execEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-D-05');
-        throw new Error(hasCapFail ? 'NIDHI_STATUTORY_DEPOSIT_CAP_EXCEEDED' : 'NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
+    // Fail-closed transactional gate (P1-R02 / R02-06 / P1-R02-AC10):
+    // Always re-evaluate statutory compliance inside the funding transaction — never skip when upstream rows are absent.
+    const execEval = await evaluateStatutoryComplianceInTx(tx, actor, {
+      command: 'acceptDeposit',
+      subjectRef: account.id,
+      stage: 'EXECUTE',
+      targetKind: 'fundFixedDeposit',
+      targetPayload: {
+        accountId: account.id,
+        memberProfileId: account.memberProfileId,
+        depositKind: account.kind,
+        tenureMonths: account.tenureMonths,
+        annualRatePct: account.annualRate.toFixed(2),
+        amount: '0.00', // Contracted amount already verified in assertNidhiDepositCapacity & counted in contracted liabilities
+        valueDate: account.openedOn.toISOString().slice(0, 10),
+      },
+      existingObligation: false,
+    });
+    if (execEval.overallDisposition !== 'ALLOW') {
+      const hasCapFail = execEval.clauseResults.some((c) => c.status === 'FAIL' && c.clauseCode === 'WP29-CLAUSE-D-05');
+      if (hasCapFail) {
+        throw new Error('NIDHI_STATUTORY_DEPOSIT_CAP_EXCEEDED');
       }
-      await persistEvaluationSnapshotInTx(tx, {
-        actor,
-        evaluation: execEval,
-        policyDecisionId: decisionId,
-        financialEventId: event.id,
-        payloadHash: account.quoteHash,
-        stage: 'EXECUTE',
-        subjectRef: account.id,
-        productVersionId: account.productVersionId,
-        makerId: account.makerId,
-        checkerId: account.checkerId ?? actor.userId,
-      });
+      if (execEval.overallDisposition === 'MISSING_EVIDENCE') {
+        throw new Error('NIDHI_COMPLIANCE_MISSING_EVIDENCE');
+      }
+      throw new Error('NIDHI_WORKFLOW_COMPLIANCE_BLOCKED');
     }
+    await persistEvaluationSnapshotInTx(tx, {
+      actor,
+      evaluation: execEval,
+      policyDecisionId: decisionId,
+      financialEventId: event.id,
+      payloadHash: account.quoteHash,
+      stage: 'EXECUTE',
+      subjectRef: account.id,
+      productVersionId: account.productVersionId,
+      makerId: account.makerId,
+      checkerId: account.checkerId ?? actor.userId,
+    });
     return contribution;
   });
 }

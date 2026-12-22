@@ -1045,7 +1045,7 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
             closeLabel={copy.uiClose}
             footer={(
               <>
-                <span className="nidhi-modal__subtitle">{`${copy.uiStepLabel} ${onboardingSteps.indexOf(step) + 1} ${copy.uiOf} ${onboardingSteps.length}`}</span>
+                <span className="nidhi-modal__subtitle">{`${copy.uiStepLabel} ${onboardingSteps.indexOf(step) + 1} ${copy.uiOf} ${onboardingSteps.length} · ${progressPct}%`}</span>
                 <ActionButton type="button" variant="outline-pill" size="sm" onClick={() => setWizardOpen(false)}>
                   {m.closeWizardBtn}
                 </ActionButton>
@@ -1059,7 +1059,7 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
               ariaLabel={m.wizardPopupTitle}
               steps={timelineSteps}
             />
-            <div className="nidhi-onboarding-layout">
+            <div className="nidhi-setup-wizard-full">
               <PanelCard
                 variant="elevated"
                 size="lg"
@@ -1071,37 +1071,6 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
                 <div aria-busy={action.busy} className="workspace-stack">
                   <InlineNotice tone="info" message={stepTip(copy, step)} />
                   {renderStepBody()}
-                </div>
-              </PanelCard>
-
-              <PanelCard variant="tinted" size="md" icon="description" iconTone="primary" title={m.onboarding} subtitle={m.status}>
-                <div className="nidhi-onboarding-sidebar-card">
-                  <div className="nidhi-onboarding-sidebar-card__hero">
-                    <ProgressCircle value={progressPct} label={stepPositionLabel} sublabel={m[step]} size="md" tone="primary" />
-                  </div>
-
-                  <Definition fields={[
-                    [copy.statusLabel, stageLabel(copy, value.stage)],
-                    [copy.customerRequestedByLabel, value.owner],
-                    [copy.createdAtLabel, dates.format(new Date(value.updatedAt))],
-                  ]} />
-
-                  <ul className="nidhi-onboarding-highlights">
-                    <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightCompliant}</span></li>
-                    <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightKyc}</span></li>
-                    <li><span className="material-icons-outlined" aria-hidden="true">check_circle</span><span>{m.sidebarHighlightAudit}</span></li>
-                  </ul>
-
-                  <div className="nidhi-onboarding-help-box">
-                    <div className="nidhi-onboarding-help-box__head">
-                      <span className="material-icons-outlined" aria-hidden="true">support_agent</span>
-                      <span>{m.needHelpTitle}</span>
-                    </div>
-                    <p>{m.needHelpBody}</p>
-                    <ActionButton type="button" variant="outline-pill" size="sm" onClick={() => setWizardOpen(false)}>
-                      {m.closeWizardBtn}
-                    </ActionButton>
-                  </div>
                 </div>
               </PanelCard>
             </div>

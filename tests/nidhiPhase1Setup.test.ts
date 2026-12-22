@@ -4,6 +4,8 @@ import {
   computeDepositCapacityPaise,
   computeNofBreakdownPaise,
   computePhase1ReadinessProjection,
+  deriveDefaultFiscalPeriodEnd,
+  deriveLastWeekdayOfMonth,
   deriveRule14ReferenceFromCalendars,
   deriveSecondPrecedingYearMonth,
   evaluateReserveInvestmentSchedule,
@@ -295,4 +297,18 @@ test('Phase 1 readiness projection never derives PASS from missing facts or non-
   assert.equal(emptyReadiness.passedSections, 0);
   assert.equal(emptyReadiness.productionFinancialExecution, false);
   assert.equal(emptyReadiness.productionAuthorizationStatus, 'NOT_AUTHORIZED');
+});
+
+test('Phase 1 date helpers derive exact last weekday and fiscal period end without hardcoded dates', () => {
+  assert.equal(deriveLastWeekdayOfMonth('2026-10'), '2026-10-30');
+  assert.equal(deriveLastWeekdayOfMonth('2026-05'), '2026-05-29');
+  assert.equal(deriveLastWeekdayOfMonth('2026-02'), '2026-02-27');
+  assert.equal(deriveLastWeekdayOfMonth('2024-02'), '2024-02-29');
+  assert.throws(() => deriveLastWeekdayOfMonth('2026-13'), /NIDHI_INVALID_YEAR_MONTH/);
+
+  assert.equal(deriveDefaultFiscalPeriodEnd('2026-12-21', 4), '2027-03-31');
+  assert.equal(deriveDefaultFiscalPeriodEnd('2026-02-15', 4), '2026-03-31');
+  assert.equal(deriveDefaultFiscalPeriodEnd('2026-06-15', 1), '2026-12-31');
+  assert.equal(deriveDefaultFiscalPeriodEnd('2026-04-01', 4), '2027-03-31');
+  assert.throws(() => deriveDefaultFiscalPeriodEnd('2026-12-21', 0), /NIDHI_INVALID_FISCAL_YEAR_MONTH/);
 });

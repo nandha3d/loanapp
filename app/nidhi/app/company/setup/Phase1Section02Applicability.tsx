@@ -84,10 +84,10 @@ export default function Phase1Section02Applicability({
   const [effectiveFrom, setEffectiveFrom] = useState(seedApp?.effectiveFrom ?? businessDate);
   const [effectiveTo, setEffectiveTo] = useState(seedApp?.effectiveTo ?? '');
   const [statutoryInputId, setStatutoryInputId] = useState(seedApp?.statutoryInputId ?? '');
-  const [profReviewStatus, setProfReviewStatus] = useState<'UNVERIFIED_SYNTHETIC' | 'SIMULATION_REVIEWED' | 'CS_LEGAL_SIGNED'>(
-    (seedApp?.professionalReviewStatus as 'UNVERIFIED_SYNTHETIC') ?? 'UNVERIFIED_SYNTHETIC',
+  const [profReviewStatus, setProfReviewStatus] = useState<'UNVERIFIED_SYNTHETIC' | 'SIMULATION_REVIEWED'>(
+    seedApp?.professionalReviewStatus === 'SIMULATION_REVIEWED' ? 'SIMULATION_REVIEWED' : 'UNVERIFIED_SYNTHETIC',
   );
-  const [profReviewerRef, setProfReviewerRef] = useState(seedApp?.professionalReviewerRef ?? '');
+  const [profReviewerRef] = useState(seedApp?.professionalReviewerRef ?? '');
   const [artifacts, setArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
 
   const [reviewNotes, setReviewNotes] = useState('');
@@ -171,8 +171,8 @@ export default function Phase1Section02Applicability({
     <div className="workspace-stack" data-testid="phase1-section-02">
       <div className="ph1-subnav">
         {[
-          { id: 'P1-S04', label: copy.wp29TabSources },
-          { id: 'P1-S05', label: copy.wp29TabApplicability },
+          { id: 'P1-S05', label: copy.wp29TabSources },
+          { id: 'P1-S04', label: copy.wp29TabApplicability },
           { id: 'P1-S06', label: copy.wp29TabCompare },
           { id: 'P1-S07', label: copy.ph1StatutoryReviewTitle },
         ].map((item) => (
@@ -188,36 +188,22 @@ export default function Phase1Section02Applicability({
         ))}
       </div>
 
-      {activeScreen === 'P1-S04' && (
-        <div data-testid="screen-p1-s04">
+      {(activeScreen === 'P1-S05' || !['P1-S04', 'P1-S06', 'P1-S07'].includes(activeScreen)) && (
+        <div data-testid="screen-p1-s05">
           <RegulatoryLibraryPanel
             copy={copy}
             activeBranchId={activeBranchId}
             reviewerRole={actor.reviewerRole}
             completeness={sourceCompleteness}
             inventory={REGULATORY_SOURCE_INVENTORY}
-            artifacts={sourceArtifacts.map((a) => ({
-              ...a,
-              language: 'en',
-              publicationDate: a.notificationDate,
-              finalUrl: a.originalUrl,
-              httpStatus: 200,
-              retrievedAt: null,
-              contentType: 'application/pdf',
-              byteLength: null,
-              pageCount: 1,
-              verifiedPagesJson: [],
-              reviewerRole: null,
-              reviewedAt: null,
-              reviewNotes: null,
-            }))}
+            artifacts={sourceArtifacts}
             onMutated={onRefresh}
           />
         </div>
       )}
 
-      {(activeScreen === 'P1-S05' || !['P1-S04', 'P1-S06', 'P1-S07'].includes(activeScreen)) && (
-        <section className="card workspace-panel" data-testid="screen-p1-s05">
+      {activeScreen === 'P1-S04' && (
+        <section className="card workspace-panel" data-testid="screen-p1-s04">
           <div className="card-header">
             <div>
               <h2>{copy.ph1ApplicabilityWizardTitle}</h2>
@@ -400,12 +386,11 @@ export default function Phase1Section02Applicability({
                     <select className="form-control" value={profReviewStatus} onChange={(e) => setProfReviewStatus(e.target.value as typeof profReviewStatus)}>
                       <option value="UNVERIFIED_SYNTHETIC">UNVERIFIED_SYNTHETIC</option>
                       <option value="SIMULATION_REVIEWED">SIMULATION_REVIEWED</option>
-                      <option value="CS_LEGAL_SIGNED">CS_LEGAL_SIGNED</option>
                     </select>
                   </label>
                   <label className="workspace-field workspace-field--full">
                     <span>{copy.ph1ProfessionalReviewerRefLabel}</span>
-                    <input className="form-control" value={profReviewerRef} onChange={(e) => setProfReviewerRef(e.target.value)} />
+                    <input className="form-control" value={profReviewerRef || copy.srcNoOverrideNotice} readOnly />
                   </label>
                 </div>
               )}
@@ -568,7 +553,7 @@ export default function Phase1Section02Applicability({
               </button>
             </div>
             {previewResult && (
-              <div className="workspace-stack" style={{ marginTop: 12 }}>
+              <div className="workspace-stack nidhi-source-card-gap">
                 <InlineNotice
                   tone={previewResult.overallDisposition === 'ALLOW' ? 'success' : 'warning'}
                   message={`${previewResult.command}: ${previewResult.overallDisposition}`}

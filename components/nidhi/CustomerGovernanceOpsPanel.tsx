@@ -1,6 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import {
+  ActionButton,
+  DataTable,
+  EmptyState,
+  ModalDialog,
+  PanelCard,
+  StatusBadge,
+  type DataColumn,
+} from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH } from '@/lib/nidhi/edition';
 
@@ -22,6 +31,18 @@ type AuditRow = {
   createdAt: string;
 };
 
+type CalendarRow = {
+  formCode: string;
+  periodRef: string;
+  dueDate: string;
+  status: string;
+  srnNumber: string | null;
+};
+
+const CATALOGUE_FORM_ID = 'gov-catalogue-form';
+const ACCESS_REVIEW_FORM_ID = 'gov-access-review-form';
+const REDACTION_FORM_ID = 'gov-redaction-form';
+
 export default function CustomerGovernanceOpsPanel({
   copy,
   reviewerRole,
@@ -41,8 +62,12 @@ export default function CustomerGovernanceOpsPanel({
   const [auditEntityType, setAuditEntityType] = useState('');
   const [auditCorrelation, setAuditCorrelation] = useState('');
   const [auditManifest, setAuditManifest] = useState('');
-  const [calendarRows, setCalendarRows] = useState<{ formCode: string; periodRef: string; dueDate: string; status: string; srnNumber: string | null }[]>([]);
+  const [calendarRows, setCalendarRows] = useState<CalendarRow[]>([]);
   const [busyLocal, setBusyLocal] = useState(false);
+
+  const [catalogueModalOpen, setCatalogueModalOpen] = useState(false);
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
+  const [redactionModalOpen, setRedactionModalOpen] = useState(false);
 
   async function callReadCommand(payload: Record<string, unknown>) {
     setBusyLocal(true);
@@ -60,26 +85,406 @@ export default function CustomerGovernanceOpsPanel({
     }
   }
 
+  const catalogueColumns: DataColumn<GovernanceOpsData['catalogues'][number]>[] = [
+    { key: 'versionCode', label: copy.versionLabel, sortValue: (c) => c.versionCode, render: (c) => <strong>{c.versionCode}</strong> },
+    { key: 'rulesCount', label: copy.nidhiRulesCountLabel, sortValue: (c) => c.rulesCount, render: (c) => c.rulesCount },
+    { key: 'sourceCitation', label: copy.nidhiSourceCitationLabel, render: (c) => c.sourceCitation },
+    { key: 'status', label: copy.statusLabel, sortValue: (c) => c.status, render: (c) => <StatusBadge status={c.status} size="sm" /> },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (cat) =>
+        reviewerRole === 'checker' && cat.status !== 'APPROVED' ? (
+          <ActionButton
+            variant="primary-pill"
+            size="sm"
+            disabled={!ready}
+            onClick={() => void sendGovernanceCommand({
+              command: 'approveRegulatoryCatalogue',
+              versionCode: cat.versionCode,
+              expectedHash: cat.evidenceHash,
+            })}
+          >
+            {copy.approveBtn}
+          </ActionButton>
+        ) : copy.customerNone,
+    },
+  ];
+
+  const calendarColumns: DataColumn<CalendarRow>[] = [
+    { key: 'formCode', label: copy.reportCode, sortValue: (c) => c.formCode, render: (c) => <strong>{c.formCode}</strong> },
+    { key: 'periodRef', label: copy.nidhiPeriodLabel, sortValue: (c) => c.periodRef, render: (c) => c.periodRef },
+    { key: 'dueDate', label: copy.dueDateLabel, sortValue: (c) => c.dueDate, render: (c) => c.dueDate },
+    {
+      key: 'status',
+      label: copy.statusLabel,
+      sortValue: (c) => c.status,
+      render: (c) => (
+        <div className="nidhi-badge-pair">
+          <StatusBadge status={c.status} size="sm" />
+          {c.srnNumber && <code>{c.srnNumber}</code>}
+        </div>
+      ),
+    },
+  ];
+
+  const auditColumns: DataColumn<AuditRow>[] = [
+    { key: 'action', label: copy.actionLabel, sortValue: (r) => r.action, render: (r) => <code>{r.action}</code> },
+    { key: 'entityType', label: copy.entityTypeLabel, sortValue: (r) => r.entityType, render: (r) => r.entityType },
+    { key: 'entityId', label: copy.referenceLabel, render: (r) => <code>{r.entityId ?? copy.customerNone}</code> },
+    { key: 'createdAt', label: copy.createdAtLabel, sortValue: (r) => r.createdAt, render: (r) => r.createdAt },
+  ];
+
+  const accessColumns: DataColumn<GovernanceOpsData['accessReviews'][number]>[] = [
+    { key: 'reviewRef', label: copy.opsRequestRef, sortValue: (ar) => ar.reviewRef, render: (ar) => <code>{ar.reviewRef}</code> },
+    { key: 'notes', label: copy.notesLabel, render: (ar) => ar.notes },
+    { key: 'status', label: copy.statusLabel, sortValue: (ar) => ar.status, render: (ar) => <StatusBadge status={ar.status} size="sm" /> },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (ar) =>
+        reviewerRole === 'checker' && ar.status !== 'COMPLETED' ? (
+          <ActionButton
+            variant="primary-pill"
+            size="sm"
+            disabled={!ready}
+            onClick={() => void sendGovernanceCommand({
+              command: 'completeAccessReview',
+              reviewRef: ar.reviewRef,
+              decisionNote: 'Verified active branch assignments',
+            })}
+          >
+            {copy.nidhiCompleteAccessReviewBtn}
+          </ActionButton>
+        ) : copy.customerNone,
+    },
+  ];
+
+  const requestColumns: DataColumn<GovernanceOpsData['memberRequests'][number]>[] = [
+    { key: 'requestId', label: copy.opsRequestRef, sortValue: (r) => r.requestId, render: (r) => <code>{r.requestId}</code> },
+    { key: 'kind', label: copy.entityTypeLabel, sortValue: (r) => r.kind, render: (r) => r.kind },
+    { key: 'details', label: copy.notesLabel, render: (r) => r.details },
+    { key: 'status', label: copy.statusLabel, sortValue: (r) => r.status, render: (r) => <StatusBadge status={r.status} size="sm" /> },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (req) =>
+        reviewerRole === 'maker' && req.status === 'PENDING_STAFF_VERIFICATION' ? (
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            disabled={!ready}
+            onClick={() => void sendGovernanceCommand({
+              command: 'reviewMemberServiceRequest',
+              requestId: req.requestId,
+              action: 'VERIFY',
+              note: 'Verified member identity and eligibility',
+            })}
+          >
+            {copy.nidhiVerifyRequestBtn}
+          </ActionButton>
+        ) : reviewerRole === 'checker' && req.status === 'VERIFIED_PENDING_APPROVAL' ? (
+          <ActionButton
+            variant="primary-pill"
+            size="sm"
+            disabled={!ready}
+            onClick={() => void sendGovernanceCommand({
+              command: 'reviewMemberServiceRequest',
+              requestId: req.requestId,
+              action: 'APPROVE',
+              note: 'Approved member service request',
+            })}
+          >
+            {copy.approveBtn}
+          </ActionButton>
+        ) : copy.customerNone,
+    },
+  ];
+
+  const grievanceColumns: DataColumn<GovernanceOpsData['memberGrievances'][number]>[] = [
+    { key: 'caseId', label: copy.opsRequestRef, sortValue: (g) => g.caseId, render: (g) => <code>{g.caseId}</code> },
+    { key: 'category', label: copy.entityTypeLabel, sortValue: (g) => g.category, render: (g) => g.category },
+    { key: 'description', label: copy.notesLabel, render: (g) => g.description },
+    { key: 'status', label: copy.statusLabel, sortValue: (g) => g.status, render: (g) => <StatusBadge status={g.status} size="sm" /> },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (grv) =>
+        reviewerRole === 'checker' && grv.status !== 'RESOLVED' && grv.status !== 'CLOSED' ? (
+          <ActionButton
+            variant="primary-pill"
+            size="sm"
+            disabled={!ready}
+            onClick={() => void sendGovernanceCommand({
+              command: 'resolveMemberGrievance',
+              caseId: grv.caseId,
+              status: 'RESOLVED',
+              note: 'Resolved after staff review',
+            })}
+          >
+            {copy.nidhiResolveGrievanceBtn}
+          </ActionButton>
+        ) : copy.customerNone,
+    },
+  ];
+
   return (
     <div className="workspace-stack">
-      <section className="card workspace-panel" aria-labelledby="gov-catalogue-title">
-        <div className="card-header">
-          <h2 id="gov-catalogue-title">{copy.nidhiRegCatalogueTitle}</h2>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={busyLocal || !ready}
-            onClick={async () => {
-              const data = await callReadCommand({ command: 'getStatutoryFilingCalendar' });
-              if (Array.isArray(data)) setCalendarRows(data);
-            }}
-          >
-            {copy.nidhiLoadFilingCalendarBtn}
-          </button>
+      <PanelCard
+        id="gov-catalogue-title"
+        title={copy.nidhiRegCatalogueTitle}
+        icon="menu_book"
+        variant="elevated"
+        headerAction={(
+          <div className="nidhi-compliance-inline-actions">
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              icon="event_note"
+              disabled={busyLocal || !ready}
+              onClick={async () => {
+                const data = await callReadCommand({ command: 'getStatutoryFilingCalendar' });
+                if (Array.isArray(data)) setCalendarRows(data);
+              }}
+            >
+              {copy.nidhiLoadFilingCalendarBtn}
+            </ActionButton>
+            {reviewerRole === 'maker' && (
+              <ActionButton
+                variant="primary-pill"
+                size="sm"
+                icon="add"
+                disabled={!ready}
+                onClick={() => setCatalogueModalOpen(true)}
+              >
+                {copy.nidhiProposeCatalogueBtn}
+              </ActionButton>
+            )}
+          </div>
+        )}
+      >
+        <div className="workspace-stack">
+          {governanceOps.catalogues.length === 0 ? (
+            <EmptyState icon="menu_book" title={copy.govOpsEmptyCatalogues} />
+          ) : (
+            <DataTable
+              copy={copy}
+              rows={governanceOps.catalogues}
+              columns={catalogueColumns}
+              rowKey={(c) => c.versionCode}
+              caption={copy.nidhiRegCatalogueTitle}
+              pageSize={10}
+              emptyTitle={copy.govOpsEmptyCatalogues}
+            />
+          )}
+
+          {calendarRows.length > 0 && (
+            <div className="workspace-stack nidhi-section-gap-top">
+              <h3 className="nidhi-subhead">{copy.govOpsFilingCalendarTitle}</h3>
+              <DataTable
+                copy={copy}
+                rows={calendarRows}
+                columns={calendarColumns}
+                rowKey={(c) => `${c.formCode}:${c.periodRef}`}
+                caption={copy.govOpsFilingCalendarTitle}
+                pageSize={12}
+                emptyTitle={copy.uiNoRecords}
+              />
+            </div>
+          )}
         </div>
-        {reviewerRole === 'maker' && (
+      </PanelCard>
+
+      <PanelCard
+        id="gov-audit-explorer-title"
+        title={copy.nidhiAuditExplorerTitle}
+        icon="manage_search"
+        variant="elevated"
+      >
+        <div className="workspace-stack">
+          <div className="nidhi-audit-toolbar">
+            <label className="workspace-field nidhi-audit-toolbar__input">
+              <span>{copy.entityTypeLabel}</span>
+              <input
+                className="form-control"
+                placeholder={copy.entityTypeLabel}
+                value={auditEntityType}
+                onChange={(e) => setAuditEntityType(e.target.value)}
+              />
+            </label>
+            <label className="workspace-field nidhi-audit-toolbar__input">
+              <span>{copy.nidhiCorrelationFilterLabel}</span>
+              <input
+                className="form-control"
+                placeholder={copy.nidhiCorrelationFilterLabel}
+                value={auditCorrelation}
+                onChange={(e) => setAuditCorrelation(e.target.value)}
+              />
+            </label>
+            <div className="nidhi-compliance-inline-actions">
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                icon="search"
+                disabled={busyLocal || !ready}
+                onClick={async () => {
+                  const data = await callReadCommand({
+                    command: 'queryAuditExplorer',
+                    ...(auditEntityType.trim() ? { entityType: auditEntityType.trim() } : {}),
+                    ...(auditCorrelation.trim() ? { correlationId: auditCorrelation.trim() } : {}),
+                    limit: 25,
+                  });
+                  if (data?.rows) setAuditRows(data.rows);
+                }}
+              >
+                {copy.nidhiSearchAuditBtn}
+              </ActionButton>
+              <ActionButton
+                variant="primary-pill"
+                size="sm"
+                icon="verified_user"
+                disabled={busyLocal || !ready}
+                onClick={async () => {
+                  const data = await callReadCommand({ command: 'exportAuditBundle', limit: 50 });
+                  if (data?.manifestHash) setAuditManifest(data.manifestHash);
+                }}
+              >
+                {copy.nidhiExportAuditBundleBtn}
+              </ActionButton>
+            </div>
+          </div>
+
+          {auditManifest && (
+            <div className="nidhi-manifest-chip">
+              <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">fingerprint</span>
+              <span>SHA-256: {auditManifest}</span>
+            </div>
+          )}
+
+          {auditRows.length === 0 ? (
+            <EmptyState icon="manage_search" title={copy.govOpsEmptyAuditRows} />
+          ) : (
+            <DataTable
+              copy={copy}
+              rows={auditRows}
+              columns={auditColumns}
+              rowKey={(r) => r.id}
+              caption={copy.nidhiAuditExplorerTitle}
+              pageSize={10}
+              emptyTitle={copy.govOpsEmptyAuditRows}
+            />
+          )}
+        </div>
+      </PanelCard>
+
+      <PanelCard
+        id="gov-access-privacy-title"
+        title={copy.nidhiAccessPrivacyTitle}
+        icon="admin_panel_settings"
+        variant="elevated"
+        headerAction={(
+          <div className="nidhi-compliance-inline-actions">
+            {reviewerRole === 'maker' && (
+              <ActionButton
+                variant="primary-pill"
+                size="sm"
+                icon="add_task"
+                disabled={!ready}
+                onClick={() => setAccessModalOpen(true)}
+              >
+                {copy.nidhiProposeAccessReviewBtn}
+              </ActionButton>
+            )}
+            {reviewerRole === 'checker' && (
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                icon="privacy_tip"
+                disabled={!ready}
+                onClick={() => setRedactionModalOpen(true)}
+              >
+                {copy.govOpsRedactionBtn}
+              </ActionButton>
+            )}
+          </div>
+        )}
+      >
+        {governanceOps.accessReviews.length === 0 ? (
+          <EmptyState icon="admin_panel_settings" title={copy.govOpsEmptyAccessReviews} />
+        ) : (
+          <DataTable
+            copy={copy}
+            rows={governanceOps.accessReviews}
+            columns={accessColumns}
+            rowKey={(ar) => ar.reviewRef}
+            caption={copy.nidhiAccessPrivacyTitle}
+            pageSize={10}
+            emptyTitle={copy.govOpsEmptyAccessReviews}
+          />
+        )}
+      </PanelCard>
+
+      <PanelCard
+        id="gov-portal-requests-title"
+        title={copy.nidhiPortalRequestsGrievancesTitle}
+        icon="support_agent"
+        variant="elevated"
+      >
+        <div className="workspace-stack">
+          {governanceOps.memberRequests.length === 0 ? (
+            <EmptyState icon="inbox" title={copy.govOpsEmptyMemberRequests} />
+          ) : (
+            <DataTable
+              copy={copy}
+              rows={governanceOps.memberRequests}
+              columns={requestColumns}
+              rowKey={(r) => r.requestId}
+              caption={copy.nidhiPortalRequestsGrievancesTitle}
+              pageSize={10}
+              emptyTitle={copy.govOpsEmptyMemberRequests}
+            />
+          )}
+
+          {governanceOps.memberGrievances.length === 0 ? (
+            <EmptyState icon="sentiment_satisfied" title={copy.govOpsEmptyMemberGrievances} />
+          ) : (
+            <div className="nidhi-section-gap-top">
+              <DataTable
+                copy={copy}
+                rows={governanceOps.memberGrievances}
+                columns={grievanceColumns}
+                rowKey={(g) => g.caseId}
+                caption={copy.nidhiPortalRequestsGrievancesTitle}
+                pageSize={10}
+                emptyTitle={copy.govOpsEmptyMemberGrievances}
+              />
+            </div>
+          )}
+        </div>
+      </PanelCard>
+
+      {reviewerRole === 'maker' && (
+        <ModalDialog
+          open={catalogueModalOpen}
+          onClose={() => setCatalogueModalOpen(false)}
+          title={copy.nidhiProposeCatalogueBtn}
+          icon="menu_book"
+          size="sm"
+          closeLabel={copy.customerCloseBtn}
+          footer={(
+            <div className="nidhi-compact-modal-actions">
+              <ActionButton variant="secondary" size="sm" onClick={() => setCatalogueModalOpen(false)}>
+                {copy.customerCloseBtn}
+              </ActionButton>
+              <ActionButton type="submit" form={CATALOGUE_FORM_ID} variant="primary-pill" size="sm" icon="send" disabled={!ready}>
+                {copy.nidhiProposeCatalogueBtn}
+              </ActionButton>
+            </div>
+          )}
+        >
           <form
-            className="workspace-form-grid"
+            id={CATALOGUE_FORM_ID}
+            className="nidhi-modal-stack-sm"
             onSubmit={(e) => {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
@@ -89,173 +494,47 @@ export default function CustomerGovernanceOpsPanel({
                 rulesCount: Number(fd.get('rulesCount') ?? 13),
                 sourceCitation: String(fd.get('sourceCitation') ?? '').trim(),
               });
+              setCatalogueModalOpen(false);
             }}
           >
             <label className="workspace-field">
               <span>{copy.versionLabel}</span>
-              <input name="versionCode" className="form-control" defaultValue="reg-cat-2026" required />
+              <input name="versionCode" className="form-control" placeholder={copy.complianceFormPlaceholderCatCode} required />
             </label>
             <label className="workspace-field">
               <span>{copy.nidhiRulesCountLabel}</span>
-              <input name="rulesCount" type="number" min={1} defaultValue={13} className="form-control" required />
+              <input name="rulesCount" type="number" min={1} className="form-control" required />
             </label>
             <label className="workspace-field">
               <span>{copy.nidhiSourceCitationLabel}</span>
-              <input name="sourceCitation" className="form-control" defaultValue="Nidhi Rules 2014 (amended 2022)" required />
+              <input name="sourceCitation" className="form-control" placeholder={copy.complianceFormPlaceholderCitation} required />
             </label>
-            <div className="workspace-form-actions">
-              <button type="submit" className="btn btn-primary" disabled={!ready}>
-                {copy.nidhiProposeCatalogueBtn}
-              </button>
-            </div>
           </form>
-        )}
-        {governanceOps.catalogues.length > 0 && (
-          <div className="table-container" style={{ marginTop: 12 }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{copy.versionLabel}</th>
-                  <th>{copy.nidhiRulesCountLabel}</th>
-                  <th>{copy.nidhiSourceCitationLabel}</th>
-                  <th>{copy.statusLabel}</th>
-                  <th>{copy.customerActionsLabel}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {governanceOps.catalogues.map((cat) => (
-                  <tr key={cat.versionCode}>
-                    <td>{cat.versionCode}</td>
-                    <td>{cat.rulesCount}</td>
-                    <td>{cat.sourceCitation}</td>
-                    <td><span className={`badge ${cat.status === 'APPROVED' ? 'badge-approved' : 'badge-pending'}`}>{cat.status}</span></td>
-                    <td>
-                      {reviewerRole === 'checker' && cat.status !== 'APPROVED' ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={!ready}
-                          onClick={() => void sendGovernanceCommand({
-                            command: 'approveRegulatoryCatalogue',
-                            versionCode: cat.versionCode,
-                            expectedHash: cat.evidenceHash,
-                          })}
-                        >
-                          {copy.approveBtn}
-                        </button>
-                      ) : copy.customerNone}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {calendarRows.length > 0 && (
-          <div className="table-container" style={{ marginTop: 12 }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{copy.reportCode}</th>
-                  <th>{copy.nidhiPeriodLabel}</th>
-                  <th>{copy.dueDateLabel}</th>
-                  <th>{copy.statusLabel}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {calendarRows.map((c) => (
-                  <tr key={`${c.formCode}:${c.periodRef}`}>
-                    <td>{c.formCode}</td>
-                    <td>{c.periodRef}</td>
-                    <td>{c.dueDate}</td>
-                    <td>{c.status}{c.srnNumber ? ` (${c.srnNumber})` : ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+        </ModalDialog>
+      )}
 
-      <section className="card workspace-panel" aria-labelledby="gov-audit-explorer-title">
-        <div className="card-header">
-          <h2 id="gov-audit-explorer-title">{copy.nidhiAuditExplorerTitle}</h2>
-          <div className="workspace-inline-form">
-            <input
-              className="form-control"
-              placeholder={copy.entityTypeLabel}
-              value={auditEntityType}
-              onChange={(e) => setAuditEntityType(e.target.value)}
-            />
-            <input
-              className="form-control"
-              placeholder={copy.nidhiCorrelationFilterLabel}
-              value={auditCorrelation}
-              onChange={(e) => setAuditCorrelation(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busyLocal || !ready}
-              onClick={async () => {
-                const data = await callReadCommand({
-                  command: 'queryAuditExplorer',
-                  ...(auditEntityType.trim() ? { entityType: auditEntityType.trim() } : {}),
-                  ...(auditCorrelation.trim() ? { correlationId: auditCorrelation.trim() } : {}),
-                  limit: 25,
-                });
-                if (data?.rows) setAuditRows(data.rows);
-              }}
-            >
-              {copy.nidhiSearchAuditBtn}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busyLocal || !ready}
-              onClick={async () => {
-                const data = await callReadCommand({ command: 'exportAuditBundle', limit: 50 });
-                if (data?.manifestHash) setAuditManifest(data.manifestHash);
-              }}
-            >
-              {copy.nidhiExportAuditBundleBtn}
-            </button>
-          </div>
-        </div>
-        {auditManifest && <p className="workspace-muted">SHA-256: {auditManifest}</p>}
-        {auditRows.length > 0 && (
-          <div className="table-container">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{copy.actionLabel}</th>
-                  <th>{copy.entityTypeLabel}</th>
-                  <th>{copy.referenceLabel}</th>
-                  <th>{copy.createdAtLabel}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditRows.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.action}</td>
-                    <td>{r.entityType}</td>
-                    <td>{r.entityId ?? '-'}</td>
-                    <td>{r.createdAt}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="card workspace-panel" aria-labelledby="gov-access-privacy-title">
-        <div className="card-header">
-          <h2 id="gov-access-privacy-title">{copy.nidhiAccessPrivacyTitle}</h2>
-        </div>
-        {reviewerRole === 'maker' && (
+      {reviewerRole === 'maker' && (
+        <ModalDialog
+          open={accessModalOpen}
+          onClose={() => setAccessModalOpen(false)}
+          title={copy.nidhiProposeAccessReviewBtn}
+          icon="admin_panel_settings"
+          size="sm"
+          closeLabel={copy.customerCloseBtn}
+          footer={(
+            <div className="nidhi-compact-modal-actions">
+              <ActionButton variant="secondary" size="sm" onClick={() => setAccessModalOpen(false)}>
+                {copy.customerCloseBtn}
+              </ActionButton>
+              <ActionButton type="submit" form={ACCESS_REVIEW_FORM_ID} variant="primary-pill" size="sm" icon="send" disabled={!ready}>
+                {copy.nidhiProposeAccessReviewBtn}
+              </ActionButton>
+            </div>
+          )}
+        >
           <form
-            className="workspace-form-grid"
+            id={ACCESS_REVIEW_FORM_ID}
+            className="nidhi-modal-stack-sm"
             onSubmit={(e) => {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
@@ -264,66 +543,43 @@ export default function CustomerGovernanceOpsPanel({
                 reviewRef: String(fd.get('reviewRef') ?? '').trim(),
                 notes: String(fd.get('notes') ?? '').trim(),
               });
+              setAccessModalOpen(false);
             }}
           >
             <label className="workspace-field">
               <span>{copy.opsRequestRef}</span>
-              <input name="reviewRef" className="form-control" defaultValue="ar-2026-q4" required />
+              <input name="reviewRef" className="form-control" placeholder={copy.complianceFormPlaceholderReviewRef} required />
             </label>
             <label className="workspace-field">
               <span>{copy.notesLabel}</span>
-              <input name="notes" className="form-control" defaultValue="Quarterly branch access review" required />
+              <input name="notes" className="form-control" placeholder={copy.complianceFormPlaceholderNotes} required />
             </label>
-            <div className="workspace-form-actions">
-              <button type="submit" className="btn btn-primary" disabled={!ready}>
-                {copy.nidhiProposeAccessReviewBtn}
-              </button>
-            </div>
           </form>
-        )}
-        {governanceOps.accessReviews.length > 0 && (
-          <div className="table-container" style={{ marginTop: 12 }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{copy.opsRequestRef}</th>
-                  <th>{copy.notesLabel}</th>
-                  <th>{copy.statusLabel}</th>
-                  <th>{copy.customerActionsLabel}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {governanceOps.accessReviews.map((ar) => (
-                  <tr key={ar.reviewRef}>
-                    <td>{ar.reviewRef}</td>
-                    <td>{ar.notes}</td>
-                    <td>{ar.status}</td>
-                    <td>
-                      {reviewerRole === 'checker' && ar.status !== 'COMPLETED' ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={!ready}
-                          onClick={() => void sendGovernanceCommand({
-                            command: 'completeAccessReview',
-                            reviewRef: ar.reviewRef,
-                            decisionNote: 'Verified active branch assignments',
-                          })}
-                        >
-                          {copy.nidhiCompleteAccessReviewBtn}
-                        </button>
-                      ) : copy.customerNone}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {reviewerRole === 'checker' && (
+        </ModalDialog>
+      )}
+
+      {reviewerRole === 'checker' && (
+        <ModalDialog
+          open={redactionModalOpen}
+          onClose={() => setRedactionModalOpen(false)}
+          title={copy.govOpsRedactionBtn}
+          icon="privacy_tip"
+          size="sm"
+          closeLabel={copy.customerCloseBtn}
+          footer={(
+            <div className="nidhi-compact-modal-actions">
+              <ActionButton variant="secondary" size="sm" onClick={() => setRedactionModalOpen(false)}>
+                {copy.customerCloseBtn}
+              </ActionButton>
+              <ActionButton type="submit" form={REDACTION_FORM_ID} variant="primary-pill" size="sm" icon="privacy_tip" disabled={!ready}>
+                {copy.nidhiExecutePrivacyRedactionBtn}
+              </ActionButton>
+            </div>
+          )}
+        >
           <form
-            className="workspace-form-grid"
-            style={{ marginTop: 12 }}
+            id={REDACTION_FORM_ID}
+            className="nidhi-modal-stack-sm"
             onSubmit={(e) => {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
@@ -331,124 +587,16 @@ export default function CustomerGovernanceOpsPanel({
                 command: 'executePrivacyRedaction',
                 customerId: String(fd.get('customerId') ?? '').trim(),
               });
+              setRedactionModalOpen(false);
             }}
           >
             <label className="workspace-field">
               <span>{copy.nidhiPrivacyRedactionCustomerLabel}</span>
               <input name="customerId" className="form-control" required />
             </label>
-            <div className="workspace-form-actions">
-              <button type="submit" className="btn btn-secondary" disabled={!ready}>
-                {copy.nidhiExecutePrivacyRedactionBtn}
-              </button>
-            </div>
           </form>
-        )}
-      </section>
-
-      <section className="card workspace-panel" aria-labelledby="gov-portal-requests-title">
-        <div className="card-header">
-          <h2 id="gov-portal-requests-title">{copy.nidhiPortalRequestsGrievancesTitle}</h2>
-        </div>
-        {governanceOps.memberRequests.length > 0 && (
-          <div className="table-container">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{copy.opsRequestRef}</th>
-                  <th>{copy.entityTypeLabel}</th>
-                  <th>{copy.notesLabel}</th>
-                  <th>{copy.statusLabel}</th>
-                  <th>{copy.customerActionsLabel}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {governanceOps.memberRequests.map((req) => (
-                  <tr key={req.requestId}>
-                    <td>{req.requestId}</td>
-                    <td>{req.kind}</td>
-                    <td>{req.details}</td>
-                    <td>{req.status}</td>
-                    <td>
-                      {reviewerRole === 'maker' && req.status === 'PENDING_STAFF_VERIFICATION' ? (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          disabled={!ready}
-                          onClick={() => void sendGovernanceCommand({
-                            command: 'reviewMemberServiceRequest',
-                            requestId: req.requestId,
-                            action: 'VERIFY',
-                            note: 'Verified member identity and eligibility',
-                          })}
-                        >
-                          {copy.nidhiVerifyRequestBtn}
-                        </button>
-                      ) : reviewerRole === 'checker' && req.status === 'VERIFIED_PENDING_APPROVAL' ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={!ready}
-                          onClick={() => void sendGovernanceCommand({
-                            command: 'reviewMemberServiceRequest',
-                            requestId: req.requestId,
-                            action: 'APPROVE',
-                            note: 'Approved member service request',
-                          })}
-                        >
-                          {copy.approveBtn}
-                        </button>
-                      ) : copy.customerNone}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {governanceOps.memberGrievances.length > 0 && (
-          <div className="table-container" style={{ marginTop: 12 }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{copy.opsRequestRef}</th>
-                  <th>{copy.entityTypeLabel}</th>
-                  <th>{copy.notesLabel}</th>
-                  <th>{copy.statusLabel}</th>
-                  <th>{copy.customerActionsLabel}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {governanceOps.memberGrievances.map((grv) => (
-                  <tr key={grv.caseId}>
-                    <td>{grv.caseId}</td>
-                    <td>{grv.category}</td>
-                    <td>{grv.description}</td>
-                    <td>{grv.status}</td>
-                    <td>
-                      {reviewerRole === 'checker' && grv.status !== 'RESOLVED' && grv.status !== 'CLOSED' ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={!ready}
-                          onClick={() => void sendGovernanceCommand({
-                            command: 'resolveMemberGrievance',
-                            caseId: grv.caseId,
-                            status: 'RESOLVED',
-                            note: 'Resolved after staff review',
-                          })}
-                        >
-                          {copy.nidhiResolveGrievanceBtn}
-                        </button>
-                      ) : copy.customerNone}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+        </ModalDialog>
+      )}
     </div>
   );
 }

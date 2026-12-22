@@ -4,7 +4,13 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SidebarFrame, TopbarFrame } from './WorkspaceFrames';
 
-export type WorkspaceNavigationItem = { href: string; label: string; icon: string; badge?: number };
+export type WorkspaceNavigationItem = {
+  href: string;
+  label: string;
+  icon: string;
+  badge?: number;
+  children?: WorkspaceNavigationItem[];
+};
 type Navigation = { label: string; items: WorkspaceNavigationItem[] }[];
 
 const sidebarChange = 'workspace-sidebar-change';
@@ -48,7 +54,26 @@ export default function WorkspaceShell({ brand, home, title, navigation, activeH
       if (getPhaseParam(item.href) !== null) {
         phaseSplitPaths.add(stripQuery(item.href));
       }
+      if (item.children) {
+        for (const child of item.children) {
+          if (getPhaseParam(child.href) !== null) {
+            phaseSplitPaths.add(stripQuery(child.href));
+          }
+        }
+      }
     }
+  }
+
+  function isItemActive(href: string): boolean {
+    const itemPath = stripQuery(href);
+    if (itemPath === activePath && phaseSplitPaths.has(itemPath)) {
+      return (getPhaseParam(href) ?? '1') === (getPhaseParam(activeHref) ?? '1');
+    }
+    return (
+      href === activeHref ||
+      itemPath === activePath ||
+      (itemPath !== homePath && activePath.startsWith(itemPath + '/'))
+    );
   }
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
@@ -101,15 +126,40 @@ export default function WorkspaceShell({ brand, home, title, navigation, activeH
             <details key={group.label} open>
               <summary className="nav-section">{group.label}</summary>
               {group.items.map((item) => {
-                const itemPath = stripQuery(item.href);
-                const isActive =
-                  itemPath === activePath && phaseSplitPaths.has(itemPath)
-                    ? (getPhaseParam(item.href) === '5'
-                      ? getPhaseParam(activeHref) === '5'
-                      : getPhaseParam(activeHref) !== '5')
-                    : item.href === activeHref ||
-                      itemPath === activePath ||
-                      (itemPath !== homePath && activePath.startsWith(itemPath + '/'));
+                if (item.children && item.children.length > 0) {
+                  const anyChildActive = item.children.some((child) => isItemActive(child.href));
+                  return (
+                    <details key={item.href} className="workspace-nav-group" open>
+                      <summary className={anyChildActive ? 'workspace-nav-parent is-active-group' : 'workspace-nav-parent'}>
+                        <span className="material-icons-outlined" aria-hidden="true">{item.icon}</span>
+                        <span className="workspace-nav-label">{item.label}</span>
+                        <span className="material-icons-outlined workspace-nav-chevron" aria-hidden="true">expand_more</span>
+                      </summary>
+                      <div className="workspace-nav-children">
+                        {item.children.map((child) => {
+                          const childActive = isItemActive(child.href);
+                          return (
+                            <Link
+                              key={child.href}
+                              href={child.href}
+                              className={childActive ? 'active' : undefined}
+                              aria-current={childActive ? 'page' : undefined}
+                              aria-label={child.label}
+                              onClick={closeDrawer}
+                            >
+                              <span className="material-icons-outlined" aria-hidden="true">{child.icon}</span>
+                              <span className="workspace-nav-label">{child.label}</span>
+                              {typeof child.badge === 'number' && child.badge > 0 && (
+                                <span className="nav-badge workspace-nav-label">{child.badge}</span>
+                              )}
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </details>
+                  );
+                }
+                const isActive = isItemActive(item.href);
                 return (
                   <Link key={item.href} href={item.href} className={isActive ? 'active' : undefined}
                     aria-current={isActive ? 'page' : undefined} aria-label={item.label} onClick={closeDrawer}>

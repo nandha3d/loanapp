@@ -28,6 +28,7 @@ import {
   type WP29EvaluationFacts,
 } from './clauseEvaluators';
 import { getSourceCompletenessReport } from './sourceLibrary';
+import { resolveEffectivePolicyContextInTx, type PolicyEffectiveLifecycleStatus, type PolicyOperationalEligibility } from './effectiveContext';
 
 type DbLike = PrismaClient | Prisma.TransactionClient;
 
@@ -60,11 +61,16 @@ export type StatutoryComplianceEvaluation = {
   overallDisposition: OverallComplianceDisposition;
   policyVersionId: string | null;
   policyVersionCode: string | null;
+  policyDigest?: string | null;
   legalEntityRef: string | null;
   legalRegime: string | null;
   policyAppliesUntil: string | null;
+  effectiveStatus?: PolicyEffectiveLifecycleStatus;
+  operationalEligibility?: PolicyOperationalEligibility;
+  eligibilityReasons?: string[];
   bundleId: string | null;
   bundleCode: string | null;
+  bundleDigest?: string | null;
   bundleStatus: string;
   applicabilityProfileId: string | null;
   applicabilityCohort: NidhiCompanyCohort | null;
@@ -165,9 +171,7 @@ export async function evaluateStatutoryComplianceInTx(
   const evidenceIdsInput = input.evidenceArtifactIds ?? [];
 
   const [
-    applicabilityProfile,
-    activeBundle,
-    activePolicy,
+    effectiveContext,
     statutoryInputsMatching,
     approvedCalendars,
     shareTerms,
@@ -183,40 +187,7 @@ export async function evaluateStatutoryComplianceInTx(
     recentLedgerDays,
     uploadedEvidence,
   ] = await Promise.all([
-    db.nidhiCompanyApplicabilityProfile.findFirst({
-      where: {
-        ...scope,
-        approvedAt: { not: null },
-        effectiveFrom: { lte: valDateObj },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gt: valDateObj } }],
-      },
-      orderBy: [{ revision: 'desc' }],
-    }),
-    db.nidhiRegulatoryBundle.findFirst({
-      where: {
-        ...scope,
-        reviewStatus: { in: ['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED'] },
-        effectiveFrom: { lte: valDateObj },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gt: valDateObj } }],
-      },
-      orderBy: [{ effectiveFrom: 'desc' }, { publishedAt: 'desc' }],
-    }),
-    db.nidhiPolicyVersion.findFirst({
-      where: {
-        ...scope,
-        approval: { isNot: null },
-        appliesFrom: { lte: now },
-        appliesUntil: { gt: now },
-      },
-      orderBy: [{ appliesFrom: 'desc' }, { createdAt: 'desc' }],
-      select: {
-        id: true,
-        versionCode: true,
-        legalEntityRef: true,
-        legalRegime: true,
-        appliesUntil: true,
-      },
-    }),
+    resolveEffectivePolicyContextInTx(db, scope, { valueDate, knowledgeAt: now }),
     db.nidhiStatutoryInput.findMany({
       where: {
         ...scope,
@@ -307,6 +278,14 @@ export async function evaluateStatutoryComplianceInTx(
       })
       : Promise.resolve([]),
   ]);
+
+  const activePolicy = effectiveContext.policy;
+  const activeBundle = effectiveContext.bundle;
+  const applicabilityProfile = effectiveContext.applicabilityProfile
+    ? await db.nidhiCompanyApplicabilityProfile.findFirst({
+        where: { id: effectiveContext.applicabilityProfile.id, ...scope },
+      })
+    : null;
 
   const propertyLoanIds = propertyLoans.map((p) => p.loanId);
   const propertyLoanAgg = propertyLoanIds.length > 0
@@ -907,25 +886,29 @@ export async function evaluateStatutoryComplianceInTx(
     const artifacts = artifactIds.length > 0
       ? await db.nidhiRegulatorySourceArtifact.findMany({
         where: { ...scope, id: { in: artifactIds } },
-        select: { id: true, sourceCode: true },
+        select: { id: true, sourceCode: true, verificationState: true, reviewState: true },
       })
       : [];
-    const codeByArtifactId = new Map(artifacts.map((a) => [a.id, a.sourceCode]));
-    activeClauses = revisions.map((r) => ({
-      clauseCode: r.clauseCode,
-      legacyGroup: r.legacyGroup,
-      controlClass: r.controlClass as RegulatoryControlClass,
-      citation: r.citation,
-      title: r.title,
-      sourceCode: (r.sourceArtifactId ? codeByArtifactId.get(r.sourceArtifactId) : null) ?? 'SRC-NCA-2013',
-      sourcePage: r.sourcePage ?? '1',
-      handlerKey: r.handlerKey,
-      parameters: (r.parametersJson ?? {}) as Record<string, unknown>,
-      applicableCohorts: Array.isArray(r.applicableCohortsJson) ? r.applicableCohortsJson.map(String) : [...ALL_COMPANY_COHORTS],
-      commands: Array.isArray(r.commandsJson) ? r.commandsJson.map(String) : [],
-      effectiveFrom: asIsoDate(r.effectiveFrom) ?? '2014-04-01',
-      effectiveTo: asIsoDate(r.effectiveTo),
-    }));
+    const artifactById = new Map(artifacts.map((a) => [a.id, a]));
+    const requireVerifiedSource = activeBundle.reviewStatus === 'PUBLISHED_PROFESSIONAL';
+    activeClauses = revisions.map((r) => {
+      const art = r.sourceArtifactId ? artifactById.get(r.sourceArtifactId) : null;
+      return {
+        clauseCode: r.clauseCode,
+        legacyGroup: r.legacyGroup,
+        controlClass: r.controlClass as RegulatoryControlClass,
+        citation: r.citation,
+        title: r.title,
+        sourceCode: art?.sourceCode ?? (requireVerifiedSource ? '' : 'UNVERIFIED_SOURCE'),
+        sourcePage: r.sourcePage ?? '',
+        handlerKey: r.handlerKey,
+        parameters: (r.parametersJson ?? {}) as Record<string, unknown>,
+        applicableCohorts: Array.isArray(r.applicableCohortsJson) ? r.applicableCohortsJson.map(String) : [...ALL_COMPANY_COHORTS],
+        commands: Array.isArray(r.commandsJson) ? r.commandsJson.map(String) : [],
+        effectiveFrom: asIsoDate(r.effectiveFrom) ?? '2014-04-01',
+        effectiveTo: asIsoDate(r.effectiveTo),
+      };
+    });
   } else {
     activeClauses = STARTER_STATUTORY_CLAUSES.map((c) => ({
       clauseCode: c.clauseCode,
@@ -984,6 +967,35 @@ export async function evaluateStatutoryComplianceInTx(
       };
     }
 
+    if (activeBundle?.reviewStatus === 'PUBLISHED_PROFESSIONAL' && (!clause.sourceCode || !clause.sourcePage)) {
+      return {
+        clauseCode: clause.clauseCode,
+        legacyGroup: clause.legacyGroup,
+        controlClass: clause.controlClass,
+        citation: clause.citation,
+        title: clause.title,
+        applicable: true,
+        applicabilityReason: 'Published professional clause is missing verified source artifact or page locator',
+        status: 'MISSING_EVIDENCE' as WP29ClauseStatus,
+        severity: 'HARD',
+        sourceCode: clause.sourceCode || 'UNVERIFIED',
+        sourcePage: clause.sourcePage || 'N/A',
+        expected: 'Verified source artifact and page locator',
+        observed: 'Missing source reference',
+        unit: 'source',
+        formulaTrace: `bundle=${activeBundle.bundleCode}`,
+        evidenceIds: [],
+        remediationPath: '/nidhi/app/compliance',
+        factTimestamps: {
+          businessDate,
+          valueDate,
+          auditedStatementDate: facts.company.auditedStatementDate,
+        },
+        reviewRequired: true,
+        messageKey: 'wp28CheckMissingEvidence',
+      };
+    }
+
     return evaluateSingleClause(
       clause.handlerKey,
       {
@@ -999,6 +1011,57 @@ export async function evaluateStatutoryComplianceInTx(
       facts,
     );
   });
+
+  // Fail closed when zero clauses match the command or when overlapping policies create ambiguity (P1-R02 R02-05).
+  if (commandClauses.length === 0) {
+    clauseResults.push({
+      clauseCode: 'NO_REGISTERED_CLAUSES_FOR_COMMAND',
+      legacyGroup: 'N01',
+      controlClass: 'STATUTORY_RULE',
+      citation: 'P1-R02 complete coverage guard',
+      title: 'Missing registered statutory clause coverage for command',
+      applicable: true,
+      applicabilityReason: `No statutory clause is registered for command ${input.command}`,
+      status: 'NEEDS_REVIEW',
+      severity: 'HARD',
+      sourceCode: 'UNVERIFIED',
+      sourcePage: 'N/A',
+      expected: '>= 1 registered clause covering command',
+      observed: '0 clauses matched',
+      unit: 'clause',
+      formulaTrace: `command=${input.command}; activeClauses=${activeClauses.length}`,
+      evidenceIds: [],
+      remediationPath: '/nidhi/app/compliance',
+      factTimestamps: { businessDate, valueDate, auditedStatementDate: facts.company.auditedStatementDate },
+      reviewRequired: true,
+      messageKey: 'wp28CheckNeedsReview',
+    });
+  }
+
+  if (effectiveContext.ambiguousPolicyConflict) {
+    clauseResults.push({
+      clauseCode: 'AMBIGUOUS_OVERLAPPING_POLICIES',
+      legacyGroup: 'N01',
+      controlClass: 'STATUTORY_RULE',
+      citation: 'P1-R02 single effective policy guard',
+      title: 'Multiple active policies overlap the selected value date',
+      applicable: true,
+      applicabilityReason: `Multiple approved policy versions match valueDate=${valueDate}`,
+      status: 'NEEDS_REVIEW',
+      severity: 'HARD',
+      sourceCode: 'UNVERIFIED',
+      sourcePage: 'N/A',
+      expected: 'Exactly 1 active policy for value date',
+      observed: 'Ambiguous overlapping policies detected',
+      unit: 'policy',
+      formulaTrace: `valueDate=${valueDate}`,
+      evidenceIds: [],
+      remediationPath: '/nidhi/app/compliance',
+      factTimestamps: { businessDate, valueDate, auditedStatementDate: facts.company.auditedStatementDate },
+      reviewRequired: true,
+      messageKey: 'wp28CheckNeedsReview',
+    });
+  }
 
   // Fail-closed disposition synthesis from clause results (never infer PASS from ALLOW)
   let overallDisposition: OverallComplianceDisposition = 'ALLOW';
@@ -1021,11 +1084,16 @@ export async function evaluateStatutoryComplianceInTx(
     overallDisposition,
     policyVersionId: activePolicy?.id ?? null,
     policyVersionCode: activePolicy?.versionCode ?? null,
+    policyDigest: effectiveContext.policyDigest,
     legalEntityRef: activePolicy?.legalEntityRef ?? null,
     legalRegime: activePolicy?.legalRegime ?? null,
-    policyAppliesUntil: activePolicy?.appliesUntil?.toISOString() ?? null,
+    policyAppliesUntil: activePolicy?.appliesUntil ?? null,
+    effectiveStatus: effectiveContext.effectiveStatus,
+    operationalEligibility: effectiveContext.operationalEligibility,
+    eligibilityReasons: effectiveContext.reasonCodes,
     bundleId: activeBundle?.id ?? null,
     bundleCode: activeBundle?.bundleCode ?? null,
+    bundleDigest: effectiveContext.bundleDigest,
     bundleStatus: activeBundle?.reviewStatus ?? 'UNPUBLISHED_FALLBACK',
     applicabilityProfileId: applicabilityProfile?.id ?? null,
     applicabilityCohort: cohort,

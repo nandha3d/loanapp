@@ -9,8 +9,11 @@ import { calculateDepositPreview } from '../lib/nidhi/deposits/calculation';
 import {
   buildDepositCalculationTrace,
   buildLoanCalculationTrace,
+  buildPreviewDepositTerms,
   evaluateWithholdingTrace,
 } from '../lib/nidhi/deposits/calculationTrace';
+import { isNidhiTallySource, renderTallyVoucherXml } from '../lib/accounting/tallyExport';
+import { NIDHI_JOURNAL_SOURCE } from '../lib/accounting/postingKeys';
 import { validateDepositTerms, type NidhiDepositTerms } from '../lib/nidhi/deposits/terms';
 import { buildNidhiReducingBalanceSchedule } from '../lib/nidhi/lending';
 import { Prisma } from '@prisma/client';
@@ -215,4 +218,67 @@ test('US-GL-006 & US-GL-007: Statements, inter-office eliminations, FY carry-for
   assert.equal(cf.totalDebit, '5000.00');
   assert.equal(cf.totalCredit, '5000.00');
   assert.equal(cf.lines.length, 3);
+});
+
+test('Tally export includes Nidhi manual vouchers and FY carry-forward with exact decimal sign convention', () => {
+  assert.equal(isNidhiTallySource(NIDHI_JOURNAL_SOURCE), true);
+  assert.equal(isNidhiTallySource('nidhi_manual_voucher'), true);
+  assert.equal(isNidhiTallySource('nidhi_fy_carry_forward'), true);
+  assert.equal(isNidhiTallySource('loan_origination'), false);
+  assert.equal(isNidhiTallySource(null), false);
+
+  const xml = renderTallyVoucherXml(
+    [
+      {
+        id: 'je-manual-1',
+        entryDate: new Date('2026-06-15T18:30:00.000Z'),
+        entryNo: 'MV-001',
+        voucherType: 'Journal',
+        sourceType: 'nidhi_manual_voucher',
+        narration: 'Audit adjustment',
+        lines: [
+          { debit: new Prisma.Decimal('1250.50'), credit: new Prisma.Decimal('0.00'), account: { name: 'Bank' } },
+          { debit: new Prisma.Decimal('0.00'), credit: new Prisma.Decimal('1250.50'), account: { name: 'Interest Income' } },
+        ],
+      },
+      {
+        id: 'je-cf-1',
+        entryDate: new Date('2026-03-31T00:00:00.000Z'),
+        entryNo: 'FY-CF-2025-26',
+        voucherType: 'Journal',
+        sourceType: 'nidhi_fy_carry_forward',
+        narration: 'Year end close',
+        lines: [
+          { debit: new Prisma.Decimal('5000.00'), credit: new Prisma.Decimal('0.00'), account: { name: 'Interest Income' } },
+          { debit: new Prisma.Decimal('0.00'), credit: new Prisma.Decimal('5000.00'), account: { name: 'Retained Earnings' } },
+        ],
+      },
+    ],
+    'Test Nidhi Co',
+  );
+
+  assert.match(xml, /<SVCURRENTCOMPANY>Test Nidhi Co<\/SVCURRENTCOMPANY>/);
+  assert.match(xml, /<VOUCHERNUMBER>MV-001<\/VOUCHERNUMBER>/);
+  assert.match(xml, /<DATE>20260615<\/DATE>/);
+  assert.match(xml, /<AMOUNT>-1250\.50<\/AMOUNT>/);
+  assert.match(xml, /<AMOUNT>1250\.50<\/AMOUNT>/);
+  assert.match(xml, /<VOUCHERNUMBER>FY-CF-2025-26<\/VOUCHERNUMBER>/);
+  assert.match(xml, /<AMOUNT>-5000\.00<\/AMOUNT>/);
+  assert.match(xml, /<AMOUNT>5000\.00<\/AMOUNT>/);
+});
+
+test('buildPreviewDepositTerms returns valid depositTerms for all calculation modes', () => {
+  for (const calculation of ['COMPOUND_QUARTERLY_ACTUAL_365', 'SIMPLE_ACTUAL_365', 'SIMPLE_EQUAL_MONTHS'] as const) {
+    const terms = buildPreviewDepositTerms({ annualRate: '8.500000', calculation });
+    assert.equal(terms.calculation, calculation);
+    assert.equal(terms.rateBands[0]?.annualRate, '8.500000');
+    assert.doesNotThrow(() =>
+      validateDepositTerms('FD', terms, {
+        minimumFdMonths: 1,
+        minimumRdMonths: 1,
+        maximumMonths: 120,
+        maximumRate: new Prisma.Decimal('15.000000'),
+      }),
+    );
+  }
 });

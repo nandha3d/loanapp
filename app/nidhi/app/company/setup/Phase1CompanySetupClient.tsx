@@ -21,7 +21,6 @@ import {
   type StepTimelineItem,
 } from '@/components/nidhi/ui';
 import {
-  NIDHI_CUSTOMER_COMPANY_PATH,
   NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
   NIDHI_CUSTOMER_PHASE1_API_PATH,
 } from '@/lib/nidhi/edition';
@@ -116,11 +115,18 @@ export default function Phase1CompanySetupClient({
   const router = useRouter();
   const [data, setData] = useState<Phase1OverviewData>(initialData);
   const startSection = normalizeSection(initialSection);
+  const startScreen = initialScreen?.trim() || defaultScreenForSection(startSection);
+  const urlKey = `${startSection}|${startScreen}`;
+  const [lastUrlKey, setLastUrlKey] = useState<string>(urlKey);
   const [activeTab, setActiveTab] = useState<SetupSectionTab>(startSection);
-  const [activeScreen, setActiveScreen] = useState<string>(
-    initialScreen?.trim() || defaultScreenForSection(startSection),
-  );
+  const [activeScreen, setActiveScreen] = useState<string>(startScreen);
   const [wizardOpen, setWizardOpen] = useState<boolean>(startSection !== 'overview');
+  if (urlKey !== lastUrlKey) {
+    setLastUrlKey(urlKey);
+    setActiveTab(startSection);
+    setActiveScreen(startScreen);
+    setWizardOpen(startSection !== 'overview');
+  }
   const [asOfInput, setAsOfInput] = useState<string>(initialData.asOfDate);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -170,12 +176,25 @@ export default function Phase1CompanySetupClient({
   }
 
   function switchSection(sec: SetupSectionTab, screenId?: string, openPopup = true) {
+    const nextScreen = screenId ?? defaultScreenForSection(sec);
     setActiveTab(sec);
-    setActiveScreen(screenId ?? defaultScreenForSection(sec));
+    setActiveScreen(nextScreen);
     if (sec === 'overview') {
       setWizardOpen(false);
     } else if (openPopup) {
       setWizardOpen(true);
+    }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('phase', '1');
+      if (sec === 'overview') {
+        url.searchParams.delete('section');
+        url.searchParams.delete('screen');
+      } else {
+        url.searchParams.set('section', sec);
+        url.searchParams.set('screen', nextScreen);
+      }
+      window.history.replaceState(null, '', url.pathname + url.search);
     }
   }
 
@@ -183,6 +202,13 @@ export default function Phase1CompanySetupClient({
     setWizardOpen(false);
     setActiveTab('overview');
     setActiveScreen('P1-S01');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('phase', '1');
+      url.searchParams.delete('section');
+      url.searchParams.delete('screen');
+      window.history.replaceState(null, '', url.pathname + url.search);
+    }
   }
 
   function openWizardAt(sec?: SetupSectionTab, screenId?: string) {
@@ -250,7 +276,6 @@ export default function Phase1CompanySetupClient({
     }
   };
 
-  const companyHref = `${NIDHI_CUSTOMER_COMPANY_PATH}${scopeQuery ? `?${scopeQuery}` : ''}`;
   const phase2Href = `${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}${
     scopeQuery ? `?${scopeQuery}&phase=2` : `?branch=${encodeURIComponent(activeBranchId)}&phase=2`
   }`;
@@ -591,6 +616,7 @@ export default function Phase1CompanySetupClient({
           busy={busy}
           activeScreen={activeScreen}
           onSelectScreen={setActiveScreen}
+          onOpenFinancialSection={() => switchSection('financials', 'P1-S08', true)}
           postPhase1={postPhase1}
         />
       );
@@ -606,7 +632,7 @@ export default function Phase1CompanySetupClient({
             </div>
             <div className="customer-badge-row">
               <StatusBadge status={readiness.overallReadiness} tone={statusTone(readiness.overallReadiness)} label={readiness.overallReadiness} />
-              <StatusBadge status="NOT_AUTHORIZED" tone="danger" label={copy.ph1ProdNotAuthorizedBadge} />
+              <StatusBadge status="SANDBOX" tone="info" label="SANDBOX" />
             </div>
           </div>
 
@@ -622,9 +648,6 @@ export default function Phase1CompanySetupClient({
             <div className="workspace-action-bar nidhi-setup-readiness-actions">
               <ActionLink href={phase2Href} variant="primary-pill" size="sm" icon="arrow_forward">
                 {copy.ph1GoToPhase2Btn}
-              </ActionLink>
-              <ActionLink href={companyHref} variant="outline-pill" size="sm" icon="arrow_back">
-                {copy.ph1BackToCompanyBtn}
               </ActionLink>
             </div>
           </div>
@@ -664,9 +687,6 @@ export default function Phase1CompanySetupClient({
             >
               {copy.ph2PhaseSwitch2}
             </ActionLink>
-            <ActionLink href={companyHref} variant="outline-pill" size="sm" icon="arrow_back">
-              {copy.ph1BackToCompanyBtn}
-            </ActionLink>
           </div>
         )}
       />
@@ -684,7 +704,7 @@ export default function Phase1CompanySetupClient({
               </span>
             )}
             <StatusBadge status="SANDBOX" tone="warning" label="SANDBOX" size="sm" />
-            <StatusBadge status="NOT_AUTHORIZED" tone="danger" label={copy.ph1ProdNotAuthorizedBadge} size="sm" />
+            <StatusBadge status="SANDBOX" tone="info" label={copy.ph1ProdNotAuthorizedBadge} size="sm" />
             <StatusBadge status={readiness.overallReadiness} tone={statusTone(readiness.overallReadiness)} label={readiness.overallReadiness} size="sm" />
             <span className="badge badge-neutral">
               {readiness.passedSections} / {readiness.totalSections}
@@ -773,9 +793,15 @@ export default function Phase1CompanySetupClient({
         closeLabel={copy.ph1CloseWizardBtn}
         footer={(
           <div className="nidhi-setup-wizard-footer">
-            <span className="nidhi-modal__subtitle">
-              {`${copy.uiStepLabel} ${Math.max(1, currentWizardIndex + 1)} ${copy.uiOf} ${totalWizardSteps} · ${completedWizardSteps} ${copy.ph1SummaryStepsDoneSuffix}`}
-            </span>
+            <div className="nidhi-wizard-progress-inline">
+              <StatusBadge
+                status={readiness.passedSections >= readiness.totalSections ? 'APPROVED' : 'INFO'}
+                label={`${readiness.passedSections}/${readiness.totalSections} · ${progressPct}%`}
+              />
+              <span className="nidhi-modal__subtitle">
+                {`${copy.uiStepLabel} ${Math.max(1, currentWizardIndex + 1)} ${copy.uiOf} ${totalWizardSteps} · ${completedWizardSteps} ${copy.ph1SummaryStepsDoneSuffix}`}
+              </span>
+            </div>
             <div className="nidhi-setup-wizard-nav">
               <ActionButton
                 type="button"
@@ -822,22 +848,19 @@ export default function Phase1CompanySetupClient({
           steps={timelineSteps}
         />
 
-        <div className="nidhi-onboarding-layout">
-          <PanelCard
-            variant="elevated"
-            size="lg"
-            icon={stepIcon(currentWizardTab)}
-            iconTone="primary"
-            title={stepShortLabel(currentWizardTab)}
-            subtitle={stepTip(activeTab === 'overview' ? firstActionableTab : activeTab)}
-          >
-            <div className="workspace-stack">
-              {renderActiveSectionBody(activeTab === 'overview' ? firstActionableTab : activeTab)}
-            </div>
-          </PanelCard>
-
-          {renderSummarySidebar(true)}
-        </div>
+        <PanelCard
+          variant="elevated"
+          size="md"
+          className="nidhi-wizard-full-panel"
+          icon={stepIcon(currentWizardTab)}
+          iconTone="primary"
+          title={stepShortLabel(currentWizardTab)}
+          subtitle={stepTip(activeTab === 'overview' ? firstActionableTab : activeTab)}
+        >
+          <div className="workspace-stack">
+            {renderActiveSectionBody(activeTab === 'overview' ? firstActionableTab : activeTab)}
+          </div>
+        </PanelCard>
       </ModalDialog>
     </div>
   );

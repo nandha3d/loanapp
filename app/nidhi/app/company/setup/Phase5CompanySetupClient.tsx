@@ -63,7 +63,22 @@ export default function Phase5CompanySetupClient({
   const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
 
   const [data, setData] = useState<Phase5Overview>(initialData);
-  const [tab, setTab] = useState<Phase5Tab>(resolveTab(initialTab));
+  const urlTab = resolveTab(initialTab);
+  const [lastUrlTab, setLastUrlTab] = useState<Phase5Tab>(urlTab);
+  const [tab, setTab] = useState<Phase5Tab>(urlTab);
+  if (urlTab !== lastUrlTab) {
+    setLastUrlTab(urlTab);
+    setTab(urlTab);
+  }
+  function switchTab(next: Phase5Tab) {
+    setTab(next);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('phase', '5');
+      url.searchParams.set('tab', next);
+      window.history.replaceState(null, '', url.pathname + url.search);
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger' | 'warning'; message: string } | null>(null);
 
@@ -181,9 +196,9 @@ export default function Phase5CompanySetupClient({
     {
       id: 'prod',
       icon: 'shield',
-      label: 'Production Exec',
-      value: data.productionFinancialExecution ? 'ENABLED' : 'NO-GO',
-      tone: data.productionFinancialExecution ? 'success' : 'warning',
+      label: 'Environment',
+      value: data.productionFinancialExecution ? 'LIVE' : 'SANDBOX',
+      tone: data.productionFinancialExecution ? 'success' : 'info',
     },
   ];
 
@@ -196,7 +211,7 @@ export default function Phase5CompanySetupClient({
       status: tab === 'readiness' ? 'active' : allGatesDone ? 'done' : 'pending',
       done: allGatesDone,
       active: tab === 'readiness',
-      onSelect: () => setTab('readiness'),
+      onSelect: () => switchTab('readiness'),
     },
     {
       id: 'evidence',
@@ -206,7 +221,7 @@ export default function Phase5CompanySetupClient({
       status: tab === 'evidence' ? 'active' : 'done',
       done: true,
       active: tab === 'evidence',
-      onSelect: () => setTab('evidence'),
+      onSelect: () => switchTab('evidence'),
     },
     {
       id: 'blockers',
@@ -216,7 +231,7 @@ export default function Phase5CompanySetupClient({
       status: tab === 'blockers' ? 'active' : openBlockersCount > 0 ? 'attention' : 'done',
       done: openBlockersCount === 0,
       active: tab === 'blockers',
-      onSelect: () => setTab('blockers'),
+      onSelect: () => switchTab('blockers'),
     },
     {
       id: 'release',
@@ -226,7 +241,7 @@ export default function Phase5CompanySetupClient({
       status: tab === 'release' ? 'active' : hasReleaseApproved ? 'done' : 'pending',
       done: hasReleaseApproved,
       active: tab === 'release',
-      onSelect: () => setTab('release'),
+      onSelect: () => switchTab('release'),
     },
     {
       id: 'uat',
@@ -236,7 +251,7 @@ export default function Phase5CompanySetupClient({
       status: tab === 'uat' ? 'active' : data.uatRecords.length > 0 ? 'done' : 'pending',
       done: data.uatRecords.length > 0,
       active: tab === 'uat',
-      onSelect: () => setTab('uat'),
+      onSelect: () => switchTab('uat'),
     },
     {
       id: 'support',
@@ -246,7 +261,7 @@ export default function Phase5CompanySetupClient({
       status: tab === 'support' ? 'active' : hasSupportAlerts ? 'attention' : 'done',
       done: !hasSupportAlerts,
       active: tab === 'support',
-      onSelect: () => setTab('support'),
+      onSelect: () => switchTab('support'),
     },
   ];
 
@@ -281,7 +296,6 @@ export default function Phase5CompanySetupClient({
         )}
       />
 
-      <InlineNotice tone="warning" message={copy.ph5ProdNoGoBanner} />
       {notice && <InlineNotice tone={notice.tone} message={notice.message} />}
 
       <MetricStrip items={metricItems} variant="wave-compact" size="sm" ariaLabel={copy.ph5WorkspaceTitle} />
@@ -527,7 +541,7 @@ export default function Phase5CompanySetupClient({
                           <td>{m.manifestCode} (rev {m.revision})</td>
                           <td><StatusBadge status={m.status} label={m.status} tone={m.status === 'APPROVED_SCOPED' ? 'success' : m.status === 'REVOKED' || m.status === 'HOLD' ? 'danger' : 'warning'} size="sm" /></td>
                           <td>{m.hostedParityStatus}</td>
-                          <td>{m.productionAuthorized ? 'ENABLED' : 'FALSE (NO-GO)'}</td>
+                          <td>{m.productionAuthorized ? 'LIVE' : 'SANDBOX'}</td>
                           <td><code>{m.digest.slice(0, 12)}...</code></td>
                           <td>
                             <div className="nidhi-p5-actions">

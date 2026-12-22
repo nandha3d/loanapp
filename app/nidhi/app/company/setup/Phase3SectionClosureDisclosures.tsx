@@ -2,9 +2,22 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { DataTable, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
+import { ActionButton, DataTable, ModalDialog, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
 import { NIDHI_CUSTOMER_DEPOSITS_PATH } from '@/lib/nidhi/edition';
 import type { Phase3Copy, Phase3OverviewData, Phase3PostFn } from './phase3Types';
+
+type DialogMode = 'new' | 'edit' | 'revise';
+type ClosureRow = Phase3OverviewData['closure']['policies'][number];
+type TemplateRow = Phase3OverviewData['disclosures']['templates'][number];
+
+function appendScope(base: string, scopeQuery: string, extra?: Record<string, string>): string {
+  const params = new URLSearchParams(scopeQuery ? scopeQuery.replace(/^\?/, '') : '');
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) params.set(k, v);
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
 
 export default function Phase3SectionClosureDisclosures({
   copy,
@@ -26,6 +39,9 @@ export default function Phase3SectionClosureDisclosures({
   const isChecker = actor.reviewerRole === 'checker' && !actor.isReadOnlyViewer;
 
   // Closure Editor (P3-S11..S14)
+  const [closureDialogOpen, setClosureDialogOpen] = useState(false);
+  const [closureDialogMode, setClosureDialogMode] = useState<DialogMode>('new');
+  const [editClosureId, setEditClosureId] = useState('');
   const [clsCode, setClsCode] = useState('cls-fd-rule13-6');
   const [clsKind, setClsKind] = useState<'FD' | 'RD'>('FD');
   const [clsFrom, setClsFrom] = useState(businessDateIso);
@@ -46,6 +62,9 @@ export default function Phase3SectionClosureDisclosures({
   const [simClsOut, setSimClsOut] = useState<Record<string, unknown> | null>(null);
 
   // Disclosures & Documents (P3-S15..S18)
+  const [tplDialogOpen, setTplDialogOpen] = useState(false);
+  const [tplDialogMode, setTplDialogMode] = useState<DialogMode>('new');
+  const [editTplId, setEditTplId] = useState('');
   const [tplCode, setTplCode] = useState('disc-fd-std');
   const [tplCategory, setTplCategory] = useState<'APPLICATION' | 'TERMS' | 'DISCLOSURES' | 'RECEIPT' | 'CERTIFICATE' | 'PASSBOOK' | 'ACKNOWLEDGEMENT' | 'MATURITY_INSTRUCTION'>('DISCLOSURES');
   const [tplKind, setTplKind] = useState<'FD' | 'RD' | 'ALL'>('FD');
@@ -65,7 +84,70 @@ export default function Phase3SectionClosureDisclosures({
   const [certAccountId, setCertAccountId] = useState(closure.accounts[0]?.id ?? '');
   const [certReason, setCertReason] = useState('');
 
-  const clsCols: DataColumn<(typeof closure.policies)[number]>[] = [
+  function openClosureDialog(nextMode: DialogMode, row?: ClosureRow) {
+    setClosureDialogMode(nextMode);
+    if (row) {
+      setEditClosureId(nextMode === 'edit' ? row.id : '');
+      setClsCode(row.policyCode);
+      setClsKind(row.depositKind as 'FD' | 'RD');
+      setClsFrom(row.effectiveFrom);
+      setClsTo(row.effectiveTo);
+      setClsLockIn(row.minLockInMonths);
+      setClsNoInt(row.noInterestBeforeMonths);
+      setClsPenalty(Number(row.penaltyRateReductionPct).toFixed(2));
+      setClsNotes(row.workbookReferenceNotes ?? '');
+    } else {
+      setEditClosureId('');
+      setClsCode('cls-fd-rule13-6');
+      setClsKind('FD');
+      setClsFrom(businessDateIso);
+      setClsTo('2030-12-31');
+      setClsLockIn(3);
+      setClsNoInt(6);
+      setClsPenalty('2.00');
+      setClsRateSchedule('6-12:8.00, 13-36:9.00');
+      setClsNotes('Workbook 2.55/5.10/7.65/8.25 values held as historical reference only; signed Rule 13(6) elapsed schedule applied.');
+    }
+    setClosureDialogOpen(true);
+  }
+
+  function openTplDialog(nextMode: DialogMode, row?: TemplateRow) {
+    setTplDialogMode(nextMode);
+    if (row) {
+      setEditTplId(nextMode === 'edit' ? row.id : '');
+      setTplCode(row.templateCode);
+      setTplCategory(row.category as typeof tplCategory);
+      setTplKind(row.depositKind as typeof tplKind);
+      setTplLang(row.language as typeof tplLang);
+      setTplTitle(row.title);
+      setTplBody(row.bodyMarkdown);
+      setTplTranslator(row.translationReviewedBy ?? '');
+      const clauses = Array.isArray(row.regulatoryClauseRefs)
+        ? (row.regulatoryClauseRefs as string[]).join(', ')
+        : 'WP29-CLAUSE-D-10, WP29-CLAUSE-D-12';
+      const notices = Array.isArray(row.requiredNotices)
+        ? (row.requiredNotices as string[]).join('; ')
+        : 'Nidhi Rules 2014 Rule 12 statutory depositor notice';
+      setTplClauses(clauses);
+      setTplNotices(notices);
+    } else {
+      setEditTplId('');
+      setTplCode('disc-fd-std');
+      setTplCategory('DISCLOSURES');
+      setTplKind('FD');
+      setTplLang('en');
+      setTplTitle('Standard Deposit Terms & Statutory Disclosures');
+      setTplClauses('WP29-CLAUSE-D-10, WP29-CLAUSE-D-12');
+      setTplNotices('Nidhi Rules 2014 Rule 12 statutory depositor notice; Rule 13(6) premature lock-in 3m & 0% < 6m');
+      setTplBody(
+        '{{sandboxNotice}}\nCompany: {{companyLegalName}} · Member: {{memberName}} ({{memberNumber}})\nScheme: {{productCode}}:{{versionCode}} · Principal: INR {{principalAmount}} at {{annualRatePct}}% p.a. for {{tenureMonths}} months ({{openedOn}} to {{maturityDate}}).\nMaturity Payout Estimate: INR {{maturityPayout}} ({{calculationMethod}}). Lock-in: {{minLockInMonths}}m, No-interest < {{noInterestBeforeMonths}}m, Penalty reduction: {{penaltyRateReductionPct}}%.',
+      );
+      setTplTranslator('');
+    }
+    setTplDialogOpen(true);
+  }
+
+  const clsCols: DataColumn<ClosureRow>[] = [
     { key: 'code', label: copy.ph3PolicyCodeLabel, render: (c) => <strong>{c.policyCode} v{c.revisionNumber}</strong> },
     { key: 'kind', label: copy.dep.selectSchemeLabel, render: (c) => c.depositKind },
     { key: 'rules', label: copy.ph3ClosureRulesLabel, render: (c) => `Lock ${c.minLockInMonths}m · 0% <${c.noInterestBeforeMonths}m · -${Number(c.penaltyRateReductionPct).toFixed(2)}%` },
@@ -76,6 +158,16 @@ export default function Phase3SectionClosureDisclosures({
       label: copy.customerActionsCol,
       render: (c) => (
         <div className="ph1-action-row">
+          {isMaker && !c.approvedAt && ['DRAFT', 'RETURNED'].includes(c.status) && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => openClosureDialog('edit', c)}>
+              {copy.uiEditAction}
+            </button>
+          )}
+          {isMaker && (c.approvedAt || c.status === 'ACTIVE') && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => openClosureDialog('revise', c)}>
+              {copy.uiReviseAction}
+            </button>
+          )}
           {isChecker && !c.approvedAt && c.status === 'SUBMITTED' && c.makerId !== actor.userId && (
             <>
               <button
@@ -121,7 +213,7 @@ export default function Phase3SectionClosureDisclosures({
     },
   ];
 
-  const tplCols: DataColumn<(typeof disclosures.templates)[number]>[] = [
+  const tplCols: DataColumn<TemplateRow>[] = [
     { key: 'code', label: copy.ph3TemplateCodeLabel, render: (t) => <strong>{t.templateCode} v{t.revisionNumber}</strong> },
     { key: 'cat', label: copy.ph3TemplateCategoryLabel, render: (t) => `${t.category} (${t.depositKind})` },
     { key: 'lang', label: copy.customerLanguage, render: (t) => t.language.toUpperCase() },
@@ -132,6 +224,16 @@ export default function Phase3SectionClosureDisclosures({
       label: copy.customerActionsCol,
       render: (t) => (
         <div className="ph1-action-row">
+          {isMaker && !t.approvedAt && ['DRAFT', 'RETURNED'].includes(t.status) && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => openTplDialog('edit', t)}>
+              {copy.uiEditAction}
+            </button>
+          )}
+          {isMaker && (t.approvedAt || t.status === 'ACTIVE') && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => openTplDialog('revise', t)}>
+              {copy.uiReviseAction}
+            </button>
+          )}
           {isChecker && !t.approvedAt && t.status === 'SUBMITTED' && t.makerId !== actor.userId && (
             <>
               <button
@@ -190,74 +292,83 @@ export default function Phase3SectionClosureDisclosures({
   }
 
   function handleSaveClosure(submitForReview: boolean) {
-    void postPhase3({
-      action: submitForReview ? 'submitClosurePolicy' : 'saveClosurePolicyDraft',
-      payload: {
-        policyCode: clsCode.trim(),
-        depositKind: clsKind,
-        effectiveFrom: clsFrom,
-        effectiveTo: clsTo,
-        sourceClauseRef: 'WP29-CLAUSE-D-10',
-        monthConvention: 'EXACT_CALENDAR_MONTH',
-        minLockInMonths: Number(clsLockIn),
-        noInterestBeforeMonths: Number(clsNoInt),
-        penaltyRateReductionPct: clsPenalty.trim(),
-        elapsedRateSchedule: parseScheduleInput(clsRateSchedule),
-        priorInterestRecoveryMode: 'HOLD_FOR_REVIEW',
-        workbookReferenceNotes: clsNotes.trim(),
+    void postPhase3(
+      {
+        action: submitForReview ? 'submitClosurePolicy' : 'saveClosurePolicyDraft',
+        payload: {
+          ...(editClosureId ? { id: editClosureId } : {}),
+          policyCode: clsCode.trim(),
+          depositKind: clsKind,
+          effectiveFrom: clsFrom,
+          effectiveTo: clsTo,
+          sourceClauseRef: 'WP29-CLAUSE-D-10',
+          monthConvention: 'EXACT_CALENDAR_MONTH',
+          minLockInMonths: Number(clsLockIn),
+          noInterestBeforeMonths: Number(clsNoInt),
+          penaltyRateReductionPct: clsPenalty.trim(),
+          elapsedRateSchedule: parseScheduleInput(clsRateSchedule),
+          priorInterestRecoveryMode: 'HOLD_FOR_REVIEW',
+          workbookReferenceNotes: clsNotes.trim(),
+        },
       },
-    });
+      () => setClosureDialogOpen(false),
+    );
   }
 
   function handleSaveTemplate(submitForReview: boolean) {
-    void postPhase3({
-      action: submitForReview ? 'submitDisclosureTemplate' : 'saveDisclosureTemplateDraft',
-      payload: {
-        templateCode: tplCode.trim(),
-        category: tplCategory,
-        depositKind: tplKind,
-        language: tplLang,
-        effectiveFrom: businessDateIso,
-        effectiveTo: '2030-12-31',
-        title: tplTitle.trim(),
-        regulatoryClauseRefs: tplClauses.split(',').map((s) => s.trim()).filter(Boolean),
-        requiredNotices: tplNotices.split(';').map((s) => s.trim()).filter(Boolean),
-        bodyMarkdown: tplBody,
-        ...(tplTranslator.trim() ? { translationReviewedBy: tplTranslator.trim() } : {}),
+    void postPhase3(
+      {
+        action: submitForReview ? 'submitDisclosureTemplate' : 'saveDisclosureTemplateDraft',
+        payload: {
+          ...(editTplId ? { id: editTplId } : {}),
+          templateCode: tplCode.trim(),
+          category: tplCategory,
+          depositKind: tplKind,
+          language: tplLang,
+          effectiveFrom: businessDateIso,
+          effectiveTo: '2030-12-31',
+          title: tplTitle.trim(),
+          regulatoryClauseRefs: tplClauses.split(',').map((s) => s.trim()).filter(Boolean),
+          requiredNotices: tplNotices.split(';').map((s) => s.trim()).filter(Boolean),
+          bodyMarkdown: tplBody,
+          ...(tplTranslator.trim() ? { translationReviewedBy: tplTranslator.trim() } : {}),
+        },
       },
-    });
+      () => setTplDialogOpen(false),
+    );
   }
 
   if (mode === 'closure') {
+    const closureTitle =
+      closureDialogMode === 'edit'
+        ? `${copy.uiEditAction} · ${copy.ph3TabClosure}`
+        : closureDialogMode === 'revise'
+          ? `${copy.uiReviseAction} · ${copy.ph3TabClosure}`
+          : copy.ph3NewClosurePolicyBtn;
+
     return (
       <div className="nidhi-page-stack">
         <section className="card workspace-panel" data-testid="screen-p3-s11">
-          <h3><span className="sr-only">P3-S11 </span>{copy.ph3ClosureCatalogueTitle}</h3>
+          <div className="ph1-card-head">
+            <h3><span className="sr-only">P3-S11 </span>{copy.ph3ClosureCatalogueTitle}</h3>
+            {isMaker && (
+              <ActionButton
+                type="button"
+                variant="primary-pill"
+                size="sm"
+                icon="add"
+                disabled={busy}
+                testId="open-closure-dialog-btn"
+                onClick={() => openClosureDialog('new')}
+              >
+                {copy.ph3NewClosurePolicyBtn}
+              </ActionButton>
+            )}
+          </div>
           <div className="nidhi-table-scroll">
-            <DataTable copy={copy} columns={clsCols} rows={closure.policies} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription="Create a closure policy rule below." />
+            <DataTable copy={copy} columns={clsCols} rows={closure.policies} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription={copy.ph3ClosureEditorTitle} />
           </div>
         </section>
-
-        {isMaker && (
-          <section className="card workspace-panel" data-testid="screen-p3-s12">
-            <h3><span className="sr-only">P3-S12 </span>{copy.ph3ClosureEditorTitle}</h3>
-            <div className="workspace-form-grid">
-              <label className="workspace-field"><span>{copy.ph3PolicyCodeLabel}</span><input className="form-control" value={clsCode} onChange={(e) => setClsCode(e.target.value)} /></label>
-              <label className="workspace-field"><span>{copy.dep.selectSchemeLabel}</span><select className="form-control" value={clsKind} onChange={(e) => setClsKind(e.target.value as 'FD' | 'RD')}><option value="FD">FD</option><option value="RD">RD</option></select></label>
-              <label className="workspace-field"><span>{copy.customerPeriodFromLabel}</span><input type="date" className="form-control" value={clsFrom} onChange={(e) => setClsFrom(e.target.value)} /></label>
-              <label className="workspace-field"><span>{copy.customerPeriodToLabel}</span><input type="date" className="form-control" value={clsTo} onChange={(e) => setClsTo(e.target.value)} /></label>
-              <label className="workspace-field"><span>Min Lock-in (Months &ge; 3)</span><input type="number" className="form-control" value={clsLockIn} onChange={(e) => setClsLockIn(Number(e.target.value))} /></label>
-              <label className="workspace-field"><span>0% Interest Window (Months &ge; 6)</span><input type="number" className="form-control" value={clsNoInt} onChange={(e) => setClsNoInt(Number(e.target.value))} /></label>
-              <label className="workspace-field"><span>Penalty Reduction (% p.a. &ge; 2)</span><input className="form-control" value={clsPenalty} onChange={(e) => setClsPenalty(e.target.value)} /></label>
-              <label className="workspace-field"><span>Elapsed Rate Schedule (m-m:rate)</span><input className="form-control" value={clsRateSchedule} onChange={(e) => setClsRateSchedule(e.target.value)} /></label>
-              <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Workbook Comparison Note</span><input className="form-control" value={clsNotes} onChange={(e) => setClsNotes(e.target.value)} /></label>
-              <div className="workspace-form-actions" style={{ gridColumn: '1 / -1' }}>
-                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => handleSaveClosure(false)}>{copy.ph1SaveDraftBtn}</button>
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => handleSaveClosure(true)} data-testid="submit-closure-policy-btn">{copy.customerEvidenceSubmit}</button>
-              </div>
-            </div>
-          </section>
-        )}
 
         <section className="card workspace-panel" data-testid="screen-p3-s13">
           <h3><span className="sr-only">P3-S13 </span>{copy.ph3ClosureSimTitle}</h3>
@@ -292,74 +403,100 @@ export default function Phase3SectionClosureDisclosures({
             <div className="workspace-form-actions"><button type="submit" className="btn btn-primary" disabled={busy || !simClsId}>{copy.ph3RunSimBtn}</button></div>
           </form>
           {isChecker && (
-            <label className="workspace-field" style={{ marginTop: '0.75rem' }}>
+            <label className="workspace-field nidhi-section-gap-top">
               <span>{copy.ph3ReviewNotesLabel}</span>
               <input className="form-control" value={clsReviewNote} onChange={(e) => setClsReviewNote(e.target.value)} />
             </label>
           )}
-          {simClsOut && <pre className="ph1-code-pre" style={{ marginTop: '0.75rem' }}>{JSON.stringify(simClsOut, null, 2)}</pre>}
+          {simClsOut && <pre className="ph1-code-pre nidhi-section-gap-top">{JSON.stringify(simClsOut, null, 2)}</pre>}
         </section>
 
         <section className="card workspace-panel" data-testid="screen-p3-s14">
           <div className="ph1-card-head">
             <h3><span className="sr-only">P3-S14 </span>{copy.ph3ClosureHandoffTitle}</h3>
-            <Link href={`${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scopeQuery}&tab=maturities`} className="btn btn-secondary btn-sm">
+            <Link href={appendScope(NIDHI_CUSTOMER_DEPOSITS_PATH, scopeQuery, { tab: 'maturities' })} className="btn btn-secondary btn-sm">
               Open Deposit Maturity &amp; Closure &rarr;
             </Link>
           </div>
           <p className="muted">Active Liens: {closure.activeLiens.length} · Accounts: {closure.accounts.length} · Settlements: {closure.settlements.length}</p>
         </section>
+
+        <ModalDialog
+          open={closureDialogOpen}
+          onClose={() => setClosureDialogOpen(false)}
+          variant="standard"
+          size="lg"
+          icon="event_busy"
+          title={closureTitle}
+          subtitle={copy.ph3ClosureEditorTitle}
+          closeLabel={copy.uiCancelBtn}
+          footer={(
+            <div className="nidhi-setup-wizard-nav">
+              <ActionButton type="button" variant="ghost" size="sm" onClick={() => setClosureDialogOpen(false)}>
+                {copy.uiCancelBtn}
+              </ActionButton>
+              <ActionButton type="button" variant="outline-pill" size="sm" disabled={busy} onClick={() => handleSaveClosure(false)}>
+                {copy.ph1SaveDraftBtn}
+              </ActionButton>
+              <ActionButton type="button" variant="primary-pill" size="sm" icon="send" disabled={busy} testId="submit-closure-policy-btn" onClick={() => handleSaveClosure(true)}>
+                {copy.customerEvidenceSubmit}
+              </ActionButton>
+            </div>
+          )}
+        >
+          <div className="nidhi-compact-form-grid nidhi-compact-form-grid--2" data-testid="screen-p3-s12">
+            <label className="workspace-field"><span>{copy.ph3PolicyCodeLabel}</span><input className="form-control" value={clsCode} onChange={(e) => setClsCode(e.target.value)} /></label>
+            <label className="workspace-field"><span>{copy.dep.selectSchemeLabel}</span><select className="form-control" value={clsKind} onChange={(e) => setClsKind(e.target.value as 'FD' | 'RD')}><option value="FD">FD</option><option value="RD">RD</option></select></label>
+            <label className="workspace-field"><span>{copy.customerPeriodFromLabel}</span><input type="date" className="form-control" value={clsFrom} onChange={(e) => setClsFrom(e.target.value)} /></label>
+            <label className="workspace-field"><span>{copy.customerPeriodToLabel}</span><input type="date" className="form-control" value={clsTo} onChange={(e) => setClsTo(e.target.value)} /></label>
+            <label className="workspace-field"><span>Min Lock-in (Months &ge; 3)</span><input type="number" className="form-control" value={clsLockIn} onChange={(e) => setClsLockIn(Number(e.target.value))} /></label>
+            <label className="workspace-field"><span>0% Interest Window (Months &ge; 6)</span><input type="number" className="form-control" value={clsNoInt} onChange={(e) => setClsNoInt(Number(e.target.value))} /></label>
+            <label className="workspace-field"><span>Penalty Reduction (% p.a. &ge; 2)</span><input className="form-control" value={clsPenalty} onChange={(e) => setClsPenalty(e.target.value)} /></label>
+            <label className="workspace-field"><span>Elapsed Rate Schedule (m-m:rate)</span><input className="form-control" value={clsRateSchedule} onChange={(e) => setClsRateSchedule(e.target.value)} /></label>
+            <label className="workspace-field nidhi-field-span-all"><span>Workbook Comparison Note</span><input className="form-control" value={clsNotes} onChange={(e) => setClsNotes(e.target.value)} /></label>
+          </div>
+        </ModalDialog>
       </div>
     );
   }
 
   // mode === 'disclosures'
+  const tplTitleText =
+    tplDialogMode === 'edit'
+      ? `${copy.uiEditAction} · ${copy.ph3TabDisclosures}`
+      : tplDialogMode === 'revise'
+        ? `${copy.uiReviseAction} · ${copy.ph3TabDisclosures}`
+        : copy.ph3NewDisclosureTplBtn;
+
   return (
     <div className="nidhi-page-stack">
       <section className="card workspace-panel" data-testid="screen-p3-s15">
-        <h3><span className="sr-only">P3-S15 </span>{copy.ph3DocLibraryTitle}</h3>
-        <div className="nidhi-table-scroll">
-          <DataTable copy={copy} columns={tplCols} rows={disclosures.templates} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription="Create a disclosure template below." />
-        </div>
-      </section>
-
-      {isMaker && (
-        <section className="card workspace-panel" data-testid="screen-p3-s16">
-          <h3><span className="sr-only">P3-S16 </span>{copy.ph3DocEditorTitle}</h3>
-          <div className="workspace-form-grid">
-            <label className="workspace-field"><span>{copy.ph3TemplateCodeLabel}</span><input className="form-control" value={tplCode} onChange={(e) => setTplCode(e.target.value)} /></label>
-            <label className="workspace-field"><span>{copy.ph3TemplateCategoryLabel}</span>
-              <select className="form-control" value={tplCategory} onChange={(e) => setTplCategory(e.target.value as typeof tplCategory)}>
-                <option value="APPLICATION">APPLICATION</option>
-                <option value="TERMS">TERMS</option>
-                <option value="DISCLOSURES">DISCLOSURES</option>
-                <option value="RECEIPT">RECEIPT</option>
-                <option value="CERTIFICATE">CERTIFICATE</option>
-                <option value="PASSBOOK">PASSBOOK</option>
-                <option value="ACKNOWLEDGEMENT">ACKNOWLEDGEMENT</option>
-                <option value="MATURITY_INSTRUCTION">MATURITY_INSTRUCTION</option>
-              </select>
-            </label>
-            <label className="workspace-field"><span>{copy.dep.selectSchemeLabel}</span><select className="form-control" value={tplKind} onChange={(e) => setTplKind(e.target.value as 'FD' | 'RD' | 'ALL')}><option value="FD">FD</option><option value="RD">RD</option><option value="ALL">ALL</option></select></label>
-            <label className="workspace-field"><span>{copy.customerLanguage}</span><select className="form-control" value={tplLang} onChange={(e) => setTplLang(e.target.value as typeof tplLang)}><option value="en">EN</option><option value="ta">TA</option><option value="hi">HI</option><option value="te">TE</option><option value="kn">KN</option><option value="ml">ML</option></select></label>
-            <label className="workspace-field"><span>Title</span><input className="form-control" value={tplTitle} onChange={(e) => setTplTitle(e.target.value)} /></label>
-            <label className="workspace-field"><span>Translator / Reviewer (Non-EN)</span><input className="form-control" value={tplTranslator} onChange={(e) => setTplTranslator(e.target.value)} placeholder="CS-LOC-REV-01" /></label>
-            <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Clause References (comma-separated)</span><input className="form-control" value={tplClauses} onChange={(e) => setTplClauses(e.target.value)} /></label>
-            <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Required Statutory Notices (;-separated)</span><input className="form-control" value={tplNotices} onChange={(e) => setTplNotices(e.target.value)} /></label>
-            <label className="workspace-field" style={{ gridColumn: '1 / -1' }}><span>Sanitized Body &amp; Merge Tokens</span><textarea className="form-control" rows={4} value={tplBody} onChange={(e) => setTplBody(e.target.value)} /></label>
-            <div className="workspace-form-actions" style={{ gridColumn: '1 / -1' }}>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => handleSaveTemplate(false)}>{copy.ph1SaveDraftBtn}</button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => handleSaveTemplate(true)} data-testid="submit-disclosure-tpl-btn">{copy.customerEvidenceSubmit}</button>
-            </div>
-          </div>
-          {isChecker && (
-            <label className="workspace-field" style={{ marginTop: '0.75rem' }}>
-              <span>{copy.ph3ReviewNotesLabel}</span>
-              <input className="form-control" value={tplReviewNote} onChange={(e) => setTplReviewNote(e.target.value)} />
-            </label>
+        <div className="ph1-card-head">
+          <h3><span className="sr-only">P3-S15 </span>{copy.ph3DocLibraryTitle}</h3>
+          {isMaker && (
+            <ActionButton
+              type="button"
+              variant="primary-pill"
+              size="sm"
+              icon="add"
+              disabled={busy}
+              testId="open-tpl-dialog-btn"
+              onClick={() => openTplDialog('new')}
+            >
+              {copy.ph3NewDisclosureTplBtn}
+            </ActionButton>
           )}
-        </section>
-      )}
+        </div>
+        <div className="nidhi-table-scroll">
+          <DataTable copy={copy} columns={tplCols} rows={disclosures.templates} rowKey={(r) => r.id} emptyTitle={copy.noPolicyVersions} emptyDescription={copy.ph3DocEditorTitle} />
+        </div>
+        {isChecker && (
+          <label className="workspace-field nidhi-section-gap-top">
+            <span>{copy.ph3ReviewNotesLabel}</span>
+            <input className="form-control" value={tplReviewNote} onChange={(e) => setTplReviewNote(e.target.value)} />
+          </label>
+        )}
+      </section>
 
       <section className="card workspace-panel" data-testid="screen-p3-s17">
         <h3><span className="sr-only">P3-S17 </span>{copy.ph3AcceptanceEvidenceTitle}</h3>
@@ -392,7 +529,7 @@ export default function Phase3SectionClosureDisclosures({
             </button>
           </div>
         </div>
-        {accPreview?.renderedText && <pre className="ph1-code-pre" style={{ marginTop: '0.75rem' }}>{accPreview.renderedText}</pre>}
+        {accPreview?.renderedText && <pre className="ph1-code-pre nidhi-section-gap-top">{accPreview.renderedText}</pre>}
       </section>
 
       <section className="card workspace-panel" data-testid="screen-p3-s18">
@@ -409,6 +546,53 @@ export default function Phase3SectionClosureDisclosures({
         )}
         <p className="muted">Issued Certificates / Passbooks: {disclosures.certificates.length} · Accepted Disclosures: {disclosures.acceptances.length}</p>
       </section>
+
+      <ModalDialog
+        open={tplDialogOpen}
+        onClose={() => setTplDialogOpen(false)}
+        variant="standard"
+        size="lg"
+        icon="description"
+        title={tplTitleText}
+        subtitle={copy.ph3DocEditorTitle}
+        closeLabel={copy.uiCancelBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-nav">
+            <ActionButton type="button" variant="ghost" size="sm" onClick={() => setTplDialogOpen(false)}>
+              {copy.uiCancelBtn}
+            </ActionButton>
+            <ActionButton type="button" variant="outline-pill" size="sm" disabled={busy} onClick={() => handleSaveTemplate(false)}>
+              {copy.ph1SaveDraftBtn}
+            </ActionButton>
+            <ActionButton type="button" variant="primary-pill" size="sm" icon="send" disabled={busy} testId="submit-disclosure-tpl-btn" onClick={() => handleSaveTemplate(true)}>
+              {copy.customerEvidenceSubmit}
+            </ActionButton>
+          </div>
+        )}
+      >
+        <div className="nidhi-compact-form-grid nidhi-compact-form-grid--3" data-testid="screen-p3-s16">
+          <label className="workspace-field"><span>{copy.ph3TemplateCodeLabel}</span><input className="form-control" value={tplCode} onChange={(e) => setTplCode(e.target.value)} /></label>
+          <label className="workspace-field"><span>{copy.ph3TemplateCategoryLabel}</span>
+            <select className="form-control" value={tplCategory} onChange={(e) => setTplCategory(e.target.value as typeof tplCategory)}>
+              <option value="APPLICATION">APPLICATION</option>
+              <option value="TERMS">TERMS</option>
+              <option value="DISCLOSURES">DISCLOSURES</option>
+              <option value="RECEIPT">RECEIPT</option>
+              <option value="CERTIFICATE">CERTIFICATE</option>
+              <option value="PASSBOOK">PASSBOOK</option>
+              <option value="ACKNOWLEDGEMENT">ACKNOWLEDGEMENT</option>
+              <option value="MATURITY_INSTRUCTION">MATURITY_INSTRUCTION</option>
+            </select>
+          </label>
+          <label className="workspace-field"><span>{copy.dep.selectSchemeLabel}</span><select className="form-control" value={tplKind} onChange={(e) => setTplKind(e.target.value as 'FD' | 'RD' | 'ALL')}><option value="FD">FD</option><option value="RD">RD</option><option value="ALL">ALL</option></select></label>
+          <label className="workspace-field"><span>{copy.customerLanguage}</span><select className="form-control" value={tplLang} onChange={(e) => setTplLang(e.target.value as typeof tplLang)}><option value="en">EN</option><option value="ta">TA</option><option value="hi">HI</option><option value="te">TE</option><option value="kn">KN</option><option value="ml">ML</option></select></label>
+          <label className="workspace-field"><span>Title</span><input className="form-control" value={tplTitle} onChange={(e) => setTplTitle(e.target.value)} /></label>
+          <label className="workspace-field"><span>Translator / Reviewer (Non-EN)</span><input className="form-control" value={tplTranslator} onChange={(e) => setTplTranslator(e.target.value)} placeholder="CS-LOC-REV-01" /></label>
+          <label className="workspace-field nidhi-field-span-all"><span>Clause References (comma-separated)</span><input className="form-control" value={tplClauses} onChange={(e) => setTplClauses(e.target.value)} /></label>
+          <label className="workspace-field nidhi-field-span-all"><span>Required Statutory Notices (;-separated)</span><input className="form-control" value={tplNotices} onChange={(e) => setTplNotices(e.target.value)} /></label>
+          <label className="workspace-field nidhi-field-span-all"><span>Sanitized Body &amp; Merge Tokens</span><textarea className="form-control" rows={4} value={tplBody} onChange={(e) => setTplBody(e.target.value)} /></label>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

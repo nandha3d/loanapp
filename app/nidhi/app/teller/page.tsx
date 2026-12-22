@@ -10,9 +10,10 @@ import CustomerTellerClient from './CustomerTellerClient';
 export default async function NidhiCustomerTellerPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences>;
+  searchParams: Promise<CustomerPreferences & { tab?: string }>;
 }) {
-  const ctx = await loadCustomerWorkspaceContext(await searchParams);
+  const params = await searchParams;
+  const ctx = await loadCustomerWorkspaceContext(params);
   if (ctx.status === 'denied') {
     return <CustomerDeniedView language={ctx.language} dict={ctx.dict} />;
   }
@@ -29,7 +30,9 @@ export default async function NidhiCustomerTellerPage({
         activeBranchId={workspace.activeBranch.id}
         businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
+        currentUserId={result.staff.userId}
         data={data}
+        initialTab={params.tab}
       />
     </CustomerWorkspaceFrame>
   );

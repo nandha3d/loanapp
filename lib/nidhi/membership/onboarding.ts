@@ -1217,36 +1217,115 @@ export async function getOnboardingCase(actor: Actor, access: OnboardingAccess, 
 export type OnboardingCaseView = Awaited<ReturnType<typeof getOnboardingCase>>;
 
 export async function listOnboarding(actor: Actor, access: OnboardingAccess,
-  input: { tab?: string; search?: string; cursor?: string; stage?: string }) {
+  input: { tab?: string; filter?: string; search?: string; cursor?: string; stage?: string }) {
   const scoped = scope(actor);
   const search = input.search?.trim().slice(0, 100);
   const review = input.tab === 'review';
+  const renewals = input.tab === 'renewals';
   const customers = input.tab === 'start';
-  const roster = input.tab === 'directory' || input.tab === 'nominees' || input.tab === 'exit';
+  const unified = !review && !renewals && !customers;
+  const effectiveFilter =
+    input.filter === 'all' || input.filter === 'members' || input.filter === 'applications' || input.filter === 'kyc_pending'
+      ? input.filter
+      : input.tab === 'cases'
+        ? 'applications'
+        : 'all';
+  const fetchMembers = unified && effectiveFilter !== 'applications';
+  const fetchCases = review || renewals || (unified && effectiveFilter !== 'members');
   const visible: Prisma.NidhiOnboardingCaseWhereInput = access === 'checker' ?
     { stage: { not: 'DRAFT' }, makerId: { not: actor.userId } } : access === 'maker' ?
       { OR: [{ makerId: actor.userId }, { stage: 'ADMITTED' }] } : { stage: 'ADMITTED' };
   const caseWhere = { ...scoped, ...visible };
   const matchesCase = search ? { OR: [{ caseRef: { contains: search } }, { personName: { contains: search } },
     { customer: { customerCode: { contains: search } } }] } : {};
-  const rows = !customers && !roster ? await prisma.nidhiOnboardingCase.findMany({
-    where: { ...scoped, AND: [visible, matchesCase, ...(review ? [access === 'checker' ?
-      { stage: { in: [...reviewStages, 'KYC_COMPLETE'] } } : { id: '' }] : []),
-    ...(input.tab === 'renewals' ? [{ kind: { not: 'ADMISSION' } }] : []), ...(input.stage ? [{ stage: input.stage }] : [])],
-    ...(input.cursor ? { id: { gt: input.cursor } } : {}) },
-    orderBy: { id: 'asc' }, take: pageSize + 1,
-    select: { id: true, caseRef: true, personName: true, stage: true, makerId: true, updatedAt: true,
-      customer: { select: { customerCode: true } } },
+  const unifiedCaseConstraint: Prisma.NidhiOnboardingCaseWhereInput[] = unified
+    ? effectiveFilter === 'all'
+      ? [{ OR: [{ memberId: null }, { stage: { not: 'ADMITTED' } }] }]
+      : effectiveFilter === 'kyc_pending'
+        ? [{ memberId: null, stage: { in: ['KYC_REVIEW_REQUIRED', 'DUPLICATE_REVIEW_REQUIRED'] } }]
+        : []
+    : [];
+  const rows = fetchCases ? await prisma.nidhiOnboardingCase.findMany({
+    where: {
+      ...scoped,
+      AND: [
+        visible,
+        matchesCase,
+        ...unifiedCaseConstraint,
+        ...(review ? [access === 'checker' ? { stage: { in: [...reviewStages, 'KYC_COMPLETE'] } } : { id: '' }] : []),
+        ...(renewals ? [{ kind: { not: 'ADMISSION' } }] : []),
+        ...(input.stage ? [{ stage: input.stage }] : []),
+      ],
+      ...(input.cursor ? { id: { gt: input.cursor } } : {}),
+    },
+    orderBy: { id: 'asc' },
+    take: pageSize + 1,
+    select: {
+      id: true,
+      caseRef: true,
+      personName: true,
+      stage: true,
+      kind: true,
+      makerId: true,
+      updatedAt: true,
+      customer: { select: { customerCode: true } },
+    },
   }) : [];
-  const members = roster ? await prisma.nidhiMemberProfile.findMany({
-    where: { ...scoped, customer: { ...scoped, deletedAt: null }, ...(input.cursor ? { id: { gt: input.cursor } } : {}),
-      ...(input.stage ? { membershipStatus: input.stage } : {}),
+  const membersRaw = fetchMembers ? await prisma.nidhiMemberProfile.findMany({
+    where: {
+      ...scoped,
+      ...(effectiveFilter === 'kyc_pending' ? { membershipStatus: { notIn: ['exited', 'rejected'] } } : {}),
+      customer: {
+        ...scoped,
+        deletedAt: null,
+        ...(effectiveFilter === 'kyc_pending'
+          ? {
+              OR: [
+                { kycStatus: { not: 'verified' } },
+                { kycMethod: { not: 'manual_onboarding_review' } },
+                { kycMethod: null },
+              ],
+            }
+          : {}),
+      },
+      ...(input.cursor ? { id: { gt: input.cursor } } : {}),
+      ...(input.stage && effectiveFilter !== 'kyc_pending' ? { membershipStatus: input.stage } : {}),
       ...(search ? { OR: [{ memberNumber: { contains: search } }, { customer: { name: { contains: search } } },
-        { customer: { customerCode: { contains: search } } }] } : {}) },
-    orderBy: { id: 'asc' }, take: pageSize + 1,
-    select: { id: true, memberNumber: true, membershipStatus: true,
-      customer: { select: { name: true, customerCode: true, kycStatus: true, kycMethod: true } } },
+        { customer: { customerCode: { contains: search } } }] } : {}),
+    },
+    orderBy: { id: 'asc' },
+    take: pageSize + 1,
+    select: {
+      id: true,
+      memberNumber: true,
+      membershipStatus: true,
+      customerId: true,
+      customer: { select: { name: true, customerCode: true, kycStatus: true, kycMethod: true } },
+    },
   }) : [];
+  const memberSlice = membersRaw.slice(0, pageSize);
+  const memberCustomerIds = memberSlice.map((m) => m.customerId);
+  const memberCases = memberCustomerIds.length > 0
+    ? await prisma.nidhiOnboardingCase.findMany({
+        where: { ...scoped, customerId: { in: memberCustomerIds } },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, caseRef: true, stage: true, kind: true, customerId: true },
+      })
+    : [];
+  const latestCaseByCustomer = new Map<string, { id: string; caseRef: string; stage: string; kind: string }>();
+  for (const c of memberCases) {
+    if (c.customerId && !latestCaseByCustomer.has(c.customerId)) {
+      latestCaseByCustomer.set(c.customerId, { id: c.id, caseRef: c.caseRef, stage: c.stage, kind: c.kind });
+    }
+  }
+  const members = memberSlice.map((member) => ({
+    id: member.id,
+    memberNumber: member.memberNumber,
+    membershipStatus: member.membershipStatus,
+    customer: member.customer,
+    latestCase: latestCaseByCustomer.get(member.customerId) ?? null,
+    kycNeedsReview: member.customer.kycStatus !== 'verified' || member.customer.kycMethod !== 'manual_onboarding_review',
+  }));
   const candidates = customers && access === 'maker' ? await prisma.customer.findMany({
     where: { ...scoped, deletedAt: null, status: 'active',
       ...(input.cursor ? { id: { gt: input.cursor } } : {}),
@@ -1264,13 +1343,26 @@ export async function listOnboarding(actor: Actor, access: OnboardingAccess,
     access === 'checker' ? prisma.nidhiOnboardingCase.count({ where: { ...scoped, stage: 'KYC_REVIEW_REQUIRED', makerId: { not: actor.userId } } }) : 0,
     access === 'maker' ? prisma.nidhiOnboardingCase.count({ where: { ...scoped, makerId: actor.userId, stage: { in: ['DRAFT', 'RETURNED', 'SHARE_SUBSCRIPTION_PENDING'] } } }) : 0,
   ]);
-  const results = customers ? candidates : roster ? members : rows;
-  return { metrics: { active, applications, kyc, action },
+  const hasMore = customers
+    ? candidates.length > pageSize
+    : membersRaw.length > pageSize || rows.length > pageSize;
+  const nextCursor = !hasMore
+    ? null
+    : customers
+      ? candidates[pageSize - 1].id
+      : membersRaw.length > pageSize
+        ? membersRaw[pageSize - 1].id
+        : rows[pageSize - 1].id;
+  return {
+    metrics: { active, applications, kyc, action },
+    effectiveFilter,
     rows: rows.slice(0, pageSize).map((row) => ({
       ...row,
       owner: owners.find((person) => person.id === row.makerId)?.name ?? null,
       responsibleRole: resolveStageResponsibleRole(row.stage),
     })),
-    members: members.slice(0, pageSize), candidates: candidates.slice(0, pageSize),
-    next: results.length > pageSize ? results[pageSize - 1].id : null };
+    members,
+    candidates: candidates.slice(0, pageSize),
+    next: nextCursor,
+  };
 }

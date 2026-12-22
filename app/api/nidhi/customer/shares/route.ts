@@ -274,11 +274,12 @@ async function resolveApplicationShareWorkflow(
 }
 
 export async function GET(request: Request) {
-  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
+  const searchParams = new URL(request.url).searchParams;
+  const branchId = request.headers.get('x-branch-id') ?? searchParams.get('branch') ?? searchParams.get('branchId') ?? undefined;
+  const result = await getNidhiCustomerWorkspace(branchId);
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
-  const searchParams = new URL(request.url).searchParams;
   const certificateId = searchParams.get('certificateId');
   if (certificateId) {
     const id = nidhiReference.safeParse(certificateId);

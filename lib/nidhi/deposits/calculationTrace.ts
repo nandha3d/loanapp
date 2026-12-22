@@ -51,7 +51,7 @@ export function buildDepositCalculationTrace(
   const steps: DepositTraceStep[] = [];
   let cumulative = new DepositDecimal(0);
   let prevDate = preview.openedOn;
-  let principalBase = new DepositDecimal(nidhiMoney.parse(input.amount));
+  const principalBase = new DepositDecimal(nidhiMoney.parse(input.amount));
 
   for (let i = 0; i < preview.payouts.length; i++) {
     const payout = preview.payouts[i];
@@ -284,5 +284,33 @@ export function evaluateWithholdingTrace(input: {
     ...core,
     maskedSubjectRef: maskTraceIdentifier(input.subjectRef),
     traceHash: createHash('sha256').update(JSON.stringify(core)).digest('hex'),
+  };
+}
+
+export function buildPreviewDepositTerms(input: {
+  annualRate: string;
+  calculation: 'COMPOUND_QUARTERLY_ACTUAL_365' | 'SIMPLE_ACTUAL_365' | 'SIMPLE_EQUAL_MONTHS';
+}): NidhiDepositTerms {
+  return {
+    currency: 'INR',
+    minimumMonths: 1,
+    maximumMonths: 120,
+    allowedTenures: undefined,
+    minimumAmount: '1000.00',
+    maximumAmount: '10000000.00',
+    rateBands: [{ minMonths: 1, maxMonths: 120, minAmount: '1000.00', maxAmount: '10000000.00', annualRate: input.annualRate }],
+    calculation: input.calculation,
+    rounding: 'HALF_UP',
+    contributionFrequency: 'LUMP_SUM',
+    firstContribution: 'OPENING',
+    payoutFrequency: 'MATURITY',
+    monthEnd: 'PRESERVE_END',
+    calendar: { version: 'preview-cal', holidays: [], nonWorkingWeekdays: [], maturityShift: 'NONE', contributionHolidays: 'INCLUDE' },
+    partialContributions: false,
+    earlyContributions: false,
+    lateContributions: false,
+    closurePolicyRef: 'preview-cls',
+    taxPolicyRef: 'preview-tax',
+    disclosureVersionRef: 'preview-disc',
   };
 }

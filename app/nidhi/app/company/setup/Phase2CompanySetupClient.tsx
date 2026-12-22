@@ -21,7 +21,6 @@ import {
   type StepTimelineItem,
 } from '@/components/nidhi/ui';
 import {
-  NIDHI_CUSTOMER_COMPANY_PATH,
   NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
   NIDHI_CUSTOMER_PHASE2_API_PATH,
 } from '@/lib/nidhi/edition';
@@ -90,9 +89,18 @@ export default function Phase2CompanySetupClient({
   const router = useRouter();
   const [data, setData] = useState<Phase2OverviewData>(initialData);
   const startTab = normalizeTab(initialTab);
+  const startScreen = initialScreen?.trim() || defaultScreenForTab(startTab);
+  const urlKey = `${startTab}|${startScreen}`;
+  const [lastUrlKey, setLastUrlKey] = useState<string>(urlKey);
   const [activeTab, setActiveTab] = useState<Phase2Tab>(startTab);
-  const [activeScreen, setActiveScreen] = useState<string>(initialScreen?.trim() || defaultScreenForTab(startTab));
+  const [activeScreen, setActiveScreen] = useState<string>(startScreen);
   const [wizardOpen, setWizardOpen] = useState<boolean>(startTab !== 'overview');
+  if (urlKey !== lastUrlKey) {
+    setLastUrlKey(urlKey);
+    setActiveTab(startTab);
+    setActiveScreen(startScreen);
+    setWizardOpen(startTab !== 'overview');
+  }
   const [asOfInput, setAsOfInput] = useState<string>(initialData.businessDateIso);
   const [taskFilter, setTaskFilter] = useState<'ALL' | 'AWAITING_REVIEW' | 'RETURNED' | 'APPROVED_FUTURE' | 'EFFECTIVE' | 'HISTORY'>('ALL');
   const [busy, setBusy] = useState(false);
@@ -471,9 +479,6 @@ export default function Phase2CompanySetupClient({
             <ActionLink href={buildHref(NIDHI_CUSTOMER_COMPANY_SETUP_PATH, { phase: '3' })} variant="outline-pill" size="sm" testId="switch-to-phase3">
               {copy.ph3PhaseSwitch3}
             </ActionLink>
-            <ActionLink href={buildHref(NIDHI_CUSTOMER_COMPANY_PATH)} variant="outline-pill" size="sm" icon="arrow_back">
-              {copy.customerNavCompany}
-            </ActionLink>
           </div>
         )}
       />
@@ -481,9 +486,9 @@ export default function Phase2CompanySetupClient({
       <section className="nidhi-setup-case-strip" data-testid="phase2-case-header">
         <div className="nidhi-setup-case-strip__row">
           <div className="nidhi-setup-case-strip__badges">
-            <strong className="nidhi-setup-case-strip__name">{phase1Ref.legalEntityName || 'NidhiCore Company'}</strong>
+            <strong className="nidhi-setup-case-strip__name">{phase1Ref.legalEntityName || copy.ph1NavCompanySetup}</strong>
             <StatusBadge status="SANDBOX" label="SANDBOX" tone="warning" size="sm" />
-            <StatusBadge status="NOT_AUTHORIZED" label={copy.ph1ProdNotAuthorizedBadge} tone="danger" size="sm" />
+            <StatusBadge status="SANDBOX" label="SANDBOX" tone="info" size="sm" />
             <StatusBadge status={readiness.overallReadiness} tone={statusTone(readiness.overallReadiness)} size="sm" />
             <span className="badge badge-neutral">{`${copy.ph2Phase1DepLabel}: ${readiness.phase1DependencyStatus}`}</span>
             {actor.isReadOnlyViewer && <StatusBadge status="READ_ONLY" tone="warning" label={copy.ph2ReadOnlyNotice} size="sm" />}
@@ -549,7 +554,7 @@ export default function Phase2CompanySetupClient({
         footer={(
           <div className="nidhi-setup-wizard-footer">
             <span className="nidhi-modal__subtitle">
-              {`${copy.uiStepLabel} ${Math.max(1, currentWizardIndex + 1)} ${copy.uiOf} ${WIZARD_STEPS.length} · ${doneCount} / 3 ${copy.ph1SummaryStepsDoneSuffix}`}
+              {`${copy.uiStepLabel} ${Math.max(1, currentWizardIndex + 1)} ${copy.uiOf} ${WIZARD_STEPS.length} · ${doneCount} / 3 · ${progressPct}% · ${activeScreen}`}
             </span>
             <div className="nidhi-setup-wizard-nav">
               <ActionButton
@@ -591,7 +596,7 @@ export default function Phase2CompanySetupClient({
           ariaLabel={copy.ph2WizardPopupTitle}
           steps={timelineSteps}
         />
-        <div className="nidhi-onboarding-layout">
+        <div className="nidhi-setup-wizard-full">
           <PanelCard
             variant="elevated"
             size="lg"
@@ -603,7 +608,6 @@ export default function Phase2CompanySetupClient({
               {renderActiveSectionBody(currentWizardTab)}
             </div>
           </PanelCard>
-          {renderSummarySidebar(true)}
         </div>
       </ModalDialog>
     </div>

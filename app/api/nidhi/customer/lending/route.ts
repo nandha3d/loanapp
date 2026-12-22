@@ -62,7 +62,7 @@ import {
 
 const collateralClassSchema = z.enum(['GOLD', 'PROPERTY', 'FD_LIEN']);
 
-const commandSchema = z.discriminatedUnion('command', [
+const discriminatedCommandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('quoteLoan'),
     customerId: nidhiReference,
@@ -239,7 +239,6 @@ const commandSchema = z.discriminatedUnion('command', [
     collateralClass: collateralClassSchema,
     collateralId: nidhiReference,
   }).strict(),
-  proposeLoanSchemeFlatSchema,
   z.object({
     command: z.literal('proposeLoanScheme'),
     scheme: loanSchemeOptionalEvidenceSchema,
@@ -271,6 +270,8 @@ const commandSchema = z.discriminatedUnion('command', [
     reason: z.string().trim().max(255).optional(),
   }).strict(),
 ]);
+
+const commandSchema = z.union([discriminatedCommandSchema, proposeLoanSchemeFlatSchema]);
 
 const READ_COMMANDS = new Set(['quoteLoan', 'quoteForeclosure', 'getClosureCertificate']);
 const MAKER_COMMANDS = new Set([
@@ -401,6 +402,9 @@ export async function POST(request: Request) {
   const role = result.workspace.financialAuthority.reviewer;
   if (READ_COMMANDS.has(input.command)) {
     if (!role) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+  } else if (input.command === 'reviewCanonicalLoanScheme') {
+    const expectedRole = input.decision === 'SUBMIT' ? 'maker' : 'checker';
+    if (role !== expectedRole) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
   } else if (role !== (MAKER_COMMANDS.has(input.command) ? 'maker' : 'checker')) {
     return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
   }

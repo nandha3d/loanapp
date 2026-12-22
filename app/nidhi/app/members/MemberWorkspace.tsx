@@ -27,6 +27,7 @@ import {
   NIDHI_CUSTOMER_SHARES_PATH,
 } from '@/lib/nidhi/edition';
 import MemberLifecyclePanel from './MemberLifecyclePanel';
+import MemberProfileQuickActions from './MemberProfileQuickActions';
 import { membersHref, stageLabel, type Labels } from './onboardingUi';
 import { StartOnboardingButton } from './OnboardingActions';
 
@@ -88,6 +89,7 @@ export default function MemberWorkspace({
   branch,
   access,
   tab,
+  businessDate,
 }: {
   copy: Labels;
   data: Data;
@@ -96,9 +98,10 @@ export default function MemberWorkspace({
   branch: string;
   access: OnboardingAccess;
   tab?: string;
+  businessDate: string;
 }) {
   const m = copy.memberOnboarding;
-  const selected = tab ?? 'overview';
+  const normalizedTab = tab === 'kyc' ? 'documents' : tab;
   const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' });
   const tabDefs: [string, string, string][] = [
     ['overview', m.overview, 'dashboard'],
@@ -112,6 +115,8 @@ export default function MemberWorkspace({
     ['statements', m.statements, 'description'],
     ['activity', m.timeline, 'history'],
   ];
+  const validTabs = new Set(tabDefs.map(([key]) => key));
+  const selected = normalizedTab && validTabs.has(normalizedTab) ? normalizedTab : 'overview';
   const href = (nextTab: string) => membersHref(scope, { view: 'profile', memberId: data.id, memberTab: nextTab });
   const service = (path: string, extra?: Record<string, string>) => {
     const params = new URLSearchParams(scope);
@@ -464,23 +469,59 @@ export default function MemberWorkspace({
       )}
 
       {selected === 'documents' && (
-        <PanelCard id="member-documents-heading" variant="elevated" size="md" icon="badge" iconTone="primary" title={m.documents}>
-          <p className="workspace-muted">{data.currentKyc ? m.manual : m.legacy}</p>
-          {canManage && (
-            <StartOnboardingButton
-              scope={scope}
-              branch={branch}
-              copy={copy}
-              memberId={data.id}
-              kind="KYC_RENEWAL"
-              className="nidhi-action nidhi-action--primary-pill nidhi-action--md"
-            >
-              {m.renew}
-            </StartOnboardingButton>
-          )}
-          {access && caseItems.length > 0 && (
-            <RecordList variant="compact-rows" size="md" listClassName="member-records" items={caseItems} />
-          )}
+        <PanelCard
+          id="member-documents-heading"
+          variant="elevated"
+          size="md"
+          icon="badge"
+          iconTone="primary"
+          title={m.documents}
+          headerAction={
+            <StatusBadge
+              status={data.currentKyc ? 'APPROVED' : 'PENDING'}
+              label={data.currentKyc ? m.kycComplete : copy.wp28CheckKycRequired}
+              tone={data.currentKyc ? 'success' : 'warning'}
+              size="sm"
+            />
+          }
+        >
+          <div className="workspace-stack">
+            <dl className="nidhi-modal-kv-grid">
+              <div>
+                <dt>{copy.membership}</dt>
+                <dd>{stageLabel(copy, data.membershipStatus)}</dd>
+              </div>
+              <div>
+                <dt>{copy.dep.kycLabel}</dt>
+                <dd>{data.currentKyc ? m.kycComplete : copy.wp28CheckKycRequired}</dd>
+              </div>
+              <div>
+                <dt>{m.onboarding}</dt>
+                <dd>{data.cases.length}</dd>
+              </div>
+            </dl>
+            <p className="workspace-muted">{data.currentKyc ? m.manual : m.legacy}</p>
+            {canManage && (
+              <div>
+                <StartOnboardingButton
+                  scope={scope}
+                  branch={branch}
+                  copy={copy}
+                  memberId={data.id}
+                  kind="KYC_RENEWAL"
+                  icon="verified_user"
+                  className="nidhi-action nidhi-action--primary-pill nidhi-action--md"
+                >
+                  {m.renew}
+                </StartOnboardingButton>
+              </div>
+            )}
+            {access && caseItems.length > 0 ? (
+              <RecordList variant="compact-rows" size="md" listClassName="member-records" items={caseItems} />
+            ) : (
+              <EmptyState icon="badge" title={m.empty} />
+            )}
+          </div>
         </PanelCard>
       )}
 
@@ -493,9 +534,16 @@ export default function MemberWorkspace({
           iconTone="primary"
           title={copy.customerNomineesTitle}
           headerAction={access ? (
-            <ActionLink href={nomineesWorkspaceHref} variant="outline-pill" size="sm" icon="open_in_new">
-              {copy.customerNomineesTitle}
-            </ActionLink>
+            <MemberProfileQuickActions
+              mode="nominees"
+              member={{ id: data.id, name: data.name, memberNumber: data.memberNumber }}
+              copy={copy}
+              language={language}
+              branch={branch}
+              scope={scope}
+              access={access}
+              businessDate={businessDate}
+            />
           ) : undefined}
         >
           {data.nominees.length > 0 ? (
@@ -665,14 +713,16 @@ export default function MemberWorkspace({
           iconTone="primary"
           title={m.timeline}
           headerAction={access ? (
-            <ActionLink
-              href={membersHref(scope, { view: 'exit', memberId: data.id })}
-              variant="outline-pill"
-              size="sm"
-              icon="logout"
-            >
-              {copy.customerMemberExitTitle}
-            </ActionLink>
+            <MemberProfileQuickActions
+              mode="exit"
+              member={{ id: data.id, name: data.name, memberNumber: data.memberNumber }}
+              copy={copy}
+              language={language}
+              branch={branch}
+              scope={scope}
+              access={access}
+              businessDate={businessDate}
+            />
           ) : undefined}
         >
           {access && caseItems.length > 0 ? (

@@ -122,7 +122,7 @@ export default function ScenarioStudioClient({
         label: copy.sbxProdReadinessTitle,
         value: data.readinessReport.status,
         icon: 'verified_user',
-        helper: `productionFinancialExecution = ${String(data.productionFinancialExecution)}`,
+        helper: data.productionFinancialExecution ? 'Live mode' : 'Sandbox simulation',
       },
       {
         id: 'sbx-gateway',
@@ -185,12 +185,12 @@ export default function ScenarioStudioClient({
         actions={(
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <StatusBadge status="SANDBOX" label="SANDBOX" tone="warning" />
-            <StatusBadge status="NO-GO" label="productionFinancialExecution = false (NO-GO)" tone="danger" />
+            <StatusBadge status="SANDBOX" label="Sandbox Simulation" tone="info" />
           </div>
         )}
       />
 
-      <InlineNotice tone="warning" message={copy.sbxWatermarkBanner} />
+      <InlineNotice tone="info" message={copy.sbxWatermarkBanner} />
 
       {notice && <InlineNotice tone={notice.tone} message={notice.text} />}
 

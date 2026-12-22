@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   DashboardIllustration,
-  Drawer,
+  ModalDialog,
   FilterBar,
   InlineNotice,
   MetricStrip,
@@ -18,7 +18,13 @@ import ComplianceCheckPanel from '@/components/nidhi/workflow/ComplianceCheckPan
 import TransactionComplianceDrawer from '@/components/nidhi/regulatory/TransactionComplianceDrawer';
 import WorkflowTimeline, { type WorkflowTimelineItem } from '@/components/nidhi/workflow/WorkflowTimeline';
 import type { en } from '@/i18n/en';
-import { NIDHI_CUSTOMER_GOVERNANCE_API_PATH, NIDHI_CUSTOMER_WORKFLOWS_API_PATH } from '@/lib/nidhi/edition';
+import {
+  NIDHI_CUSTOMER_ACCOUNTING_PATH,
+  NIDHI_CUSTOMER_DEPOSITS_PATH,
+  NIDHI_CUSTOMER_GOVERNANCE_API_PATH,
+  NIDHI_CUSTOMER_TELLER_PATH,
+  NIDHI_CUSTOMER_WORKFLOWS_API_PATH,
+} from '@/lib/nidhi/edition';
 import type { WorkflowComplianceCheck } from '@/lib/nidhi/workflowCompliance';
 
 const subscribeToHydration = () => () => {};
@@ -173,6 +179,7 @@ export default function CustomerApprovalsClient({
   copy,
   language,
   activeBranchId,
+  scopeQuery,
   reviewerRole,
   data,
   unifiedInbox,
@@ -182,6 +189,7 @@ export default function CustomerApprovalsClient({
   copy: typeof en.nidhi;
   language: string;
   activeBranchId: string;
+  scopeQuery: string;
   reviewerRole: 'maker' | 'checker' | null;
   data: ApprovalsData;
   unifiedInbox: UnifiedInboxData;
@@ -303,11 +311,46 @@ export default function CustomerApprovalsClient({
   );
 
   const metrics: MetricItem[] = [
-    { id: 'pending', label: copy.pendingApprovalsCount, value: numbers.format(unifiedInbox?.counts.awaitingReview ?? data.queues.pendingApprovals), icon: 'fact_check', tone: 'info' },
-    { id: 'held-days', label: copy.heldLedgerDaysCount, value: numbers.format(data.queues.heldLedgerDays), icon: 'event_busy', tone: 'warning' },
-    { id: 'settlements', label: copy.reviewSettlementsCount, value: numbers.format(data.queues.reviewSettlements), icon: 'rule', tone: 'primary' },
-    { id: 'payouts', label: copy.unknownPayoutAttemptsCount, value: numbers.format(data.queues.unknownPayoutAttempts), icon: 'warning_amber', tone: 'danger' },
-    { id: 'teller', label: copy.tellerExceptionsCount, value: numbers.format(data.queues.tellerExceptions), icon: 'point_of_sale', tone: 'success' },
+    {
+      id: 'pending',
+      label: copy.pendingApprovalsCount,
+      value: numbers.format(unifiedInbox?.counts.awaitingReview ?? data.queues.pendingApprovals),
+      icon: 'fact_check',
+      tone: 'info',
+      onClick: () => navigate('AWAITING_REVIEW', 1),
+    },
+    {
+      id: 'held-days',
+      label: copy.heldLedgerDaysCount,
+      value: numbers.format(data.queues.heldLedgerDays),
+      icon: 'event_busy',
+      tone: 'warning',
+      href: `${NIDHI_CUSTOMER_ACCOUNTING_PATH}${scopeQuery}&tab=ledger`,
+    },
+    {
+      id: 'settlements',
+      label: copy.reviewSettlementsCount,
+      value: numbers.format(data.queues.reviewSettlements),
+      icon: 'rule',
+      tone: 'primary',
+      href: `${NIDHI_CUSTOMER_DEPOSITS_PATH}${scopeQuery}&tab=maturity`,
+    },
+    {
+      id: 'payouts',
+      label: copy.unknownPayoutAttemptsCount,
+      value: numbers.format(data.queues.unknownPayoutAttempts),
+      icon: 'warning_amber',
+      tone: 'danger',
+      href: `${NIDHI_CUSTOMER_ACCOUNTING_PATH}${scopeQuery}&tab=payouts`,
+    },
+    {
+      id: 'teller',
+      label: copy.tellerExceptionsCount,
+      value: numbers.format(data.queues.tellerExceptions),
+      icon: 'point_of_sale',
+      tone: 'success',
+      href: `${NIDHI_CUSTOMER_TELLER_PATH}${scopeQuery}&tab=session`,
+    },
   ];
 
   return (
@@ -395,7 +438,7 @@ export default function CustomerApprovalsClient({
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: 'grid', gap: '0.25rem', justifyItems: 'start' }}>
+                      <div className="nidhi-stage-cell">
                         <StatusBadge
                           status={req.stage}
                           label={localizedStage(copy, req.stage)}
@@ -410,7 +453,7 @@ export default function CustomerApprovalsClient({
                     <td>{checkerDisplay}</td>
                     <td>{req.reviewNotes ?? req.returnReason ?? copy.customerNone}</td>
                     <td>
-                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <div className="nidhi-wrap-actions">
                         {req.onboardingCaseId ? (
                           <Link href={req.remediationPath + "?" + wsParams.toString()} className="btn btn-secondary btn-sm">{copy.wp28OpenWorkspaceBtn}</Link>
                         ) : req.source === 'WORKFLOW' && (
@@ -468,16 +511,18 @@ export default function CustomerApprovalsClient({
         )}
       </section>
 
-      <Drawer
+      <ModalDialog
         open={Boolean(selectedDetail)}
         onClose={() => setSelectedDetail(null)}
         title={selectedDetail ? `${localizedOpLabel(copy, selectedDetail.operationTitleKey, selectedDetail.operationKind)} · ${selectedDetail.businessRef}` : ''}
         subtitle={selectedDetail?.subjectLabel}
+        icon="fact_check"
+        size="lg"
         closeLabel={copy.uiClose}
       >
         {selectedDetail && (
           <div className="workspace-stack">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div className="nidhi-modal-split-actions">
               <StatusBadge status={selectedDetail.stage} label={`${localizedStage(copy, selectedDetail.stage)} · v${selectedDetail.revision}`} />
               {selectedDetail.remediationPath && (
                 <Link
@@ -527,10 +572,10 @@ export default function CustomerApprovalsClient({
             />
 
             {selectedDetail.artifacts && selectedDetail.artifacts.length > 0 && (
-              <div className="workspace-panel" style={{ display: 'grid', gap: '0.5rem' }}>
+              <div className="workspace-panel nidhi-grid-gap-sm">
                 <strong>{copy.wp28EvidenceAttachedLabel}</strong>
                 {selectedDetail.artifacts.map((art) => (
-                  <div key={art.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <div key={art.id} className="nidhi-modal-split-actions">
                     <span>{art.category} · {(art.sizeBytes / 1024).toFixed(1)} KB</span>
                     <a
                       href={`${NIDHI_CUSTOMER_WORKFLOWS_API_PATH}?artifactId=${encodeURIComponent(art.id)}&branch=${encodeURIComponent(activeBranchId)}`}
@@ -552,7 +597,7 @@ export default function CustomerApprovalsClient({
             />
 
             {reviewerRole === 'checker' && ['SUBMITTED', 'IN_REVIEW'].includes(selectedDetail.stage) && (
-              <div className="workspace-panel" style={{ display: 'grid', gap: '0.65rem' }}>
+              <div className="workspace-panel nidhi-grid-gap-md">
                 <p className="workspace-cell-secondary">{copy.wp28ReturnReasonRequired}</p>
                 <label className="workspace-field">
                   <span>{copy.remarksLabel}</span>
@@ -595,7 +640,7 @@ export default function CustomerApprovalsClient({
             )}
           </div>
         )}
-      </Drawer>
+      </ModalDialog>
       {clauseDrawerReqId && (
         <TransactionComplianceDrawer
           copy={copy}

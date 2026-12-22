@@ -2,9 +2,18 @@
 
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
-import { DataTable, InlineNotice, StatusBadge } from '@/components/nidhi/ui';
+import { ActionButton, DataTable, InlineNotice, ModalDialog, StatusBadge } from '@/components/nidhi/ui';
 import { NIDHI_CUSTOMER_ACCOUNTING_PATH, NIDHI_CUSTOMER_TELLER_PATH } from '@/lib/nidhi/edition';
 import type { Phase2Copy, Phase2OverviewData, Phase2PostFn } from './phase2Types';
+
+function withScope(base: string, scopeQuery: string, extra?: Record<string, string>): string {
+  const params = new URLSearchParams(scopeQuery ? scopeQuery.replace(/^\?/, '') : '');
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) params.set(k, v);
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
 
 export default function Phase2Section06BankAccounting({
   copy,
@@ -32,6 +41,14 @@ export default function Phase2Section06BankAccounting({
     ? activeScreen
     : 'P2-S08';
 
+  // Dialog open states
+  const [bankDialogOpen, setBankDialogOpen] = useState(false);
+  const [coaDialogOpen, setCoaDialogOpen] = useState(false);
+  const [openSnapDialogOpen, setOpenSnapDialogOpen] = useState(false);
+  const [periodDialogOpen, setPeriodDialogOpen] = useState(false);
+  const [stmtDialogOpen, setStmtDialogOpen] = useState(false);
+  const [tellerDialogOpen, setTellerDialogOpen] = useState(false);
+
   // P2-S08 Bank registration
   const [bankName, setBankName] = useState('State Bank of India');
   const [bankBranch, setBankBranch] = useState('Guindy Industrial');
@@ -50,7 +67,7 @@ export default function Phase2Section06BankAccounting({
   const [cutoverKey, setCutoverKey] = useState(`CUTOVER-${businessDateIso}`);
   const [cutoverDate, setCutoverDate] = useState(businessDateIso);
   const [cutoverMode, setCutoverMode] = useState<'ZERO_BALANCE' | 'OPENING_BALANCES'>('ZERO_BALANCE');
-  const [openNotes, setOpenNotes] = useState('Verified balanced opening snapshot');
+  const [openNotes] = useState('Verified balanced opening snapshot');
 
   // P2-S10 Period
   const [periodKey, setPeriodKey] = useState(businessDateIso.slice(0, 7));
@@ -70,31 +87,37 @@ export default function Phase2Section06BankAccounting({
     const encoder = new TextEncoder();
     const digestBuf = await crypto.subtle.digest('SHA-256', encoder.encode(`${bankName}:${ifsc}:${acctNo}:${businessDateIso}`));
     const hex = Array.from(new Uint8Array(digestBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-    await postPhase2({
-      action: 'proposeHouseBank',
-      ownerType: 'HOUSE_BANK',
-      bankName,
-      branchName: bankBranch,
-      ifscCode: ifsc,
-      accountNumber: acctNo,
-      accountHolderName: holder,
-      ownershipEvidenceHash: hex,
-      ledgerAccountId: bankLedgerId || undefined,
-      effectiveFrom: businessDateIso,
-    });
+    await postPhase2(
+      {
+        action: 'proposeHouseBank',
+        ownerType: 'HOUSE_BANK',
+        bankName,
+        branchName: bankBranch,
+        ifscCode: ifsc,
+        accountNumber: acctNo,
+        accountHolderName: holder,
+        ownershipEvidenceHash: hex,
+        ledgerAccountId: bankLedgerId || undefined,
+        effectiveFrom: businessDateIso,
+      },
+      () => setBankDialogOpen(false),
+    );
   }
 
   async function handleOpeningSnapshot(e: FormEvent) {
     e.preventDefault();
-    await postPhase2({
-      action: 'saveOpeningSnapshot',
-      cutoverKey,
-      cutoverDate,
-      mode: cutoverMode,
-      lines: [],
-      subledger: { memberShareCapital: '0.00', fdLiability: '0.00', rdLiability: '0.00', loanReceivable: '0.00', cashAndBank: '0.00' },
-      submit: true,
-    });
+    await postPhase2(
+      {
+        action: 'saveOpeningSnapshot',
+        cutoverKey,
+        cutoverDate,
+        mode: cutoverMode,
+        lines: [],
+        subledger: { memberShareCapital: '0.00', fdLiability: '0.00', rdLiability: '0.00', loanReceivable: '0.00', cashAndBank: '0.00' },
+        submit: true,
+      },
+      () => setOpenSnapDialogOpen(false),
+    );
   }
 
   return (
@@ -131,23 +154,15 @@ export default function Phase2Section06BankAccounting({
         <section className="card workspace-panel" data-testid="screen-p2-s08">
           <div className="card-header">
             <h3>{copy.ph2ScreenS08}</h3>
-            <Link href={`${NIDHI_CUSTOMER_ACCOUNTING_PATH}?${scopeQuery}&tab=bank`} className="btn btn-secondary btn-sm">{copy.ph2OpenCanonicalWorkspace}</Link>
+            <div className="ph1-action-row">
+              {canMake && (
+                <ActionButton type="button" variant="primary-pill" size="sm" icon="add" disabled={busy} onClick={() => setBankDialogOpen(true)}>
+                  {copy.ph2ProposeBankBtn}
+                </ActionButton>
+              )}
+              <Link href={withScope(NIDHI_CUSTOMER_ACCOUNTING_PATH, scopeQuery, { tab: 'bank' })} className="btn btn-secondary btn-sm">{copy.ph2OpenCanonicalWorkspace}</Link>
+            </div>
           </div>
-          {canMake && (
-            <form className="ph1-form-grid" onSubmit={handleProposeBank}>
-              <label>{copy.ph2BankNameLabel}<input className="form-control" value={bankName} onChange={(e) => setBankName(e.target.value)} required /></label>
-              <label>{copy.ph2BankBranchLabel}<input className="form-control" value={bankBranch} onChange={(e) => setBankBranch(e.target.value)} required /></label>
-              <label>{copy.ph2BankIfscLabel}<input className="form-control" value={ifsc} onChange={(e) => setIfsc(e.target.value)} required /></label>
-              <label>{copy.ph2BankAccountNoLabel}<input className="form-control" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} required /></label>
-              <label>{copy.ph2BankHolderLabel}<input className="form-control" value={holder} onChange={(e) => setHolder(e.target.value)} required /></label>
-              <label>{copy.ph2BankLedgerAcctLabel}
-                <select className="form-control" value={bankLedgerId} onChange={(e) => setBankLedgerId(e.target.value)}>
-                  {sec06.coaAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name} ({a.classType})</option>)}
-                </select>
-              </label>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{copy.ph2ProposeBankBtn}</button>
-            </form>
-          )}
           <DataTable
             copy={copy}
             columns={[
@@ -155,67 +170,102 @@ export default function Phase2Section06BankAccounting({
               { key: 'mask', label: 'Masked Account', render: (b) => <code>{b.maskedAccountNumber}</code> },
               { key: 'ifsc', label: copy.ph2BankIfscLabel, render: (b) => b.ifscCode },
               { key: 'st', label: 'Status', render: (b) => <StatusBadge status={b.status} /> },
-              { key: 'act', label: 'Review', render: (b) => canCheck && b.status === 'PENDING_APPROVAL' ? <button type="button" className="btn btn-primary btn-sm" onClick={() => postPhase2({ action: 'approveHouseBank', accountId: b.id })}>{copy.approveButton}</button> : '—' },
+              {
+                key: 'act',
+                label: copy.customerActionsCol,
+                render: (b) => (
+                  <div className="ph1-action-row">
+                    {canMake && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setBankName(b.bankName);
+                          setBankBranch(b.branchName);
+                          setIfsc(b.ifscCode);
+                          setHolder(b.accountHolderName);
+                          setBankDialogOpen(true);
+                        }}
+                      >
+                        {copy.uiReviseAction}
+                      </button>
+                    )}
+                    {canCheck && b.status === 'PENDING_APPROVAL' && (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => postPhase2({ action: 'approveHouseBank', accountId: b.id })}>{copy.approveButton}</button>
+                    )}
+                    {!canMake && !(canCheck && b.status === 'PENDING_APPROVAL') && '—'}
+                  </div>
+                ),
+              },
             ]}
             rows={sec06.proposedBanks}
             rowKey={(r) => r.id}
             emptyTitle="No proposed banks"
-            emptyDescription="Propose a verified House Bank account above."
+            emptyDescription="Propose a verified House Bank account using the button above."
           />
         </section>
       )}
 
       {currentScreen === 'P2-S09' && (
         <section className="card workspace-panel" data-testid="screen-p2-s09">
-          <div className="card-header"><h3>{copy.ph2ScreenS09}</h3></div>
+          <div className="card-header">
+            <h3>{copy.ph2ScreenS09}</h3>
+            {canMake && (
+              <div className="ph1-action-row">
+                <ActionButton type="button" variant="primary-pill" size="sm" icon="add" disabled={busy} onClick={() => setCoaDialogOpen(true)}>
+                  {copy.ph2MapCoaRoleBtn}
+                </ActionButton>
+                <ActionButton type="button" variant="outline-pill" size="sm" icon="add" disabled={busy} onClick={() => setOpenSnapDialogOpen(true)}>
+                  {copy.ph2SubmitOpeningBtn}
+                </ActionButton>
+              </div>
+            )}
+          </div>
           <div className="ph1-subpanel">
             <strong>Validated COA Role Coverage:</strong> {sec06.coaCheck.validMappedCount} / {sec06.coaCheck.totalRequired} {sec06.coaCheck.complete ? '(Complete)' : `(Missing: ${sec06.coaCheck.missingRoles.join(', ')})`}
           </div>
-          {canMake && (
-            <form className="ph1-form-grid" onSubmit={(e) => { e.preventDefault(); postPhase2({ action: 'proposeCoaMapping', roleKey: mapRoleKey, accountId: mapAcctId, effectiveFrom: businessDateIso, reason: mapReason }); }}>
-              <label>{copy.ph2CoaRoleLabel}
-                <select className="form-control" value={mapRoleKey} onChange={(e) => setMapRoleKey(e.target.value)}>
-                  {sec06.coaRoleCatalogue.map((r) => <option key={r.roleKey} value={r.roleKey}>{r.roleKey} ({r.expectedClassType})</option>)}
-                </select>
-              </label>
-              <label>{copy.ph2CoaAccountSelectLabel}
-                <select className="form-control" value={mapAcctId} onChange={(e) => setMapAcctId(e.target.value)}>
-                  {sec06.coaAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name} ({a.classType})</option>)}
-                </select>
-              </label>
-              <label>Reason<input className="form-control" value={mapReason} onChange={(e) => setMapReason(e.target.value)} required /></label>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{copy.ph2MapCoaRoleBtn}</button>
-            </form>
-          )}
           <DataTable
             copy={copy}
             columns={[
               { key: 'role', label: 'Role', render: (m) => m.roleKey },
               { key: 'acct', label: 'Mapped Account', render: (m) => `${m.accountCode} · ${m.accountName} (${m.accountClassType})` },
               { key: 'st', label: 'Status', render: (m) => <StatusBadge status={m.approvalStatus} /> },
-              { key: 'act', label: 'Action', render: (m) => canCheck && m.approvalStatus === 'SUBMITTED' ? <button type="button" className="btn btn-primary btn-sm" onClick={() => postPhase2({ action: 'reviewCoaMapping', mappingId: m.id, actionDecision: 'APPROVE', notes: openNotes })}>{copy.approveButton}</button> : '—' },
+              {
+                key: 'act',
+                label: copy.customerActionsCol,
+                render: (m) => (
+                  <div className="ph1-action-row">
+                    {canMake && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setMapRoleKey(m.roleKey);
+                          setMapAcctId(m.accountId);
+                          setCoaDialogOpen(true);
+                        }}
+                      >
+                        {copy.uiEditAction}
+                      </button>
+                    )}
+                    {canCheck && m.approvalStatus === 'SUBMITTED' && (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => postPhase2({ action: 'reviewCoaMapping', mappingId: m.id, actionDecision: 'APPROVE', notes: openNotes })}>{copy.approveButton}</button>
+                    )}
+                    {!canMake && !(canCheck && m.approvalStatus === 'SUBMITTED') && '—'}
+                  </div>
+                ),
+              },
             ]}
             rows={sec06.coaMappings}
             rowKey={(m) => m.id}
             emptyTitle="No role mappings"
-            emptyDescription="Map required canonical posting roles above."
+            emptyDescription="Map required canonical posting roles using the button above."
           />
 
-          <div className="ph1-subpanel" style={{ marginTop: 16 }}>
+          <div className="ph1-subpanel nidhi-section-gap-top">
             <h4>Opening Balance Cutover Snapshot</h4>
-            {canMake && (
-              <form className="ph1-form-grid" onSubmit={handleOpeningSnapshot}>
-                <label>{copy.ph2CutoverKeyLabel}<input className="form-control" value={cutoverKey} onChange={(e) => setCutoverKey(e.target.value)} required /></label>
-                <label>{copy.ph2CutoverDateLabel}<input type="date" className="form-control" value={cutoverDate} onChange={(e) => setCutoverDate(e.target.value)} required /></label>
-                <label>{copy.ph2CutoverModeLabel}
-                  <select className="form-control" value={cutoverMode} onChange={(e) => setCutoverMode(e.target.value as 'ZERO_BALANCE' | 'OPENING_BALANCES')}>
-                    <option value="ZERO_BALANCE">Verified Zero-Balance Startup</option>
-                    <option value="OPENING_BALANCES">Cutover Opening Balances</option>
-                  </select>
-                </label>
-                <button type="submit" className="btn btn-primary" disabled={busy}>{copy.ph2SubmitOpeningBtn}</button>
-              </form>
-            )}
             <DataTable
               copy={copy}
               columns={[
@@ -223,12 +273,38 @@ export default function Phase2Section06BankAccounting({
                 { key: 'mode', label: 'Mode', render: (s) => s.mode },
                 { key: 'tot', label: 'Dr / Cr', render: (s) => `₹${s.totalDebit} / ₹${s.totalCredit}` },
                 { key: 'st', label: 'Status', render: (s) => <StatusBadge status={s.approvalStatus} /> },
-                { key: 'act', label: 'Review', render: (s) => canCheck && s.approvalStatus === 'SUBMITTED' ? <button type="button" className="btn btn-primary btn-sm" onClick={() => postPhase2({ action: 'reviewOpeningSnapshot', snapshotId: s.id, actionDecision: 'APPROVE', notes: openNotes })}>{copy.ph2ApproveOpeningBtn}</button> : '—' },
+                {
+                  key: 'act',
+                  label: copy.customerActionsCol,
+                  render: (s) => (
+                    <div className="ph1-action-row">
+                      {canMake && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={busy}
+                          onClick={() => {
+                            setCutoverKey(s.cutoverKey);
+                            setCutoverDate(s.cutoverDate ?? businessDateIso);
+                            setCutoverMode(s.mode as 'ZERO_BALANCE' | 'OPENING_BALANCES');
+                            setOpenSnapDialogOpen(true);
+                          }}
+                        >
+                          {copy.uiReviseAction}
+                        </button>
+                      )}
+                      {canCheck && s.approvalStatus === 'SUBMITTED' && (
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => postPhase2({ action: 'reviewOpeningSnapshot', snapshotId: s.id, actionDecision: 'APPROVE', notes: openNotes })}>{copy.ph2ApproveOpeningBtn}</button>
+                      )}
+                      {!canMake && !(canCheck && s.approvalStatus === 'SUBMITTED') && '—'}
+                    </div>
+                  ),
+                },
               ]}
               rows={sec06.openingSnapshots}
               rowKey={(s) => s.id}
               emptyTitle="No opening snapshots"
-              emptyDescription="Submit verified zero-balance or balanced cutover above."
+              emptyDescription="Submit verified zero-balance or balanced cutover using the button above."
             />
           </div>
         </section>
@@ -236,14 +312,14 @@ export default function Phase2Section06BankAccounting({
 
       {currentScreen === 'P2-S10' && (
         <section className="card workspace-panel" data-testid="screen-p2-s10">
-          <div className="card-header"><h3>{copy.ph2ScreenS10}</h3></div>
-          {canMake && (
-            <form className="ph1-form-grid" onSubmit={(e) => { e.preventDefault(); const y = periodKey.slice(0, 4); const m = Number(periodKey.slice(5, 7)); const lastDay = new Date(Date.UTC(Number(y), m, 0)).toISOString().slice(0, 10); postPhase2({ action: 'createPeriod', periodKey, periodFrom: `${periodKey}-01`, periodTo: lastDay, fiscalYear: `FY${y}-${String((Number(y) + 1) % 100).padStart(2, '0')}` }); }}>
-              <label>{copy.ph2PeriodKeyLabel}<input className="form-control" value={periodKey} onChange={(e) => setPeriodKey(e.target.value)} required /></label>
-              <label>Reason<input className="form-control" value={periodReason} onChange={(e) => setPeriodReason(e.target.value)} /></label>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{copy.ph2CreatePeriodBtn}</button>
-            </form>
-          )}
+          <div className="card-header">
+            <h3>{copy.ph2ScreenS10}</h3>
+            {canMake && (
+              <ActionButton type="button" variant="primary-pill" size="sm" icon="add" disabled={busy} onClick={() => setPeriodDialogOpen(true)}>
+                {copy.ph2CreatePeriodBtn}
+              </ActionButton>
+            )}
+          </div>
           <DataTable
             copy={copy}
             columns={[
@@ -255,7 +331,7 @@ export default function Phase2Section06BankAccounting({
             rows={sec06.periods}
             rowKey={(p) => p.id}
             emptyTitle="No periods"
-            emptyDescription="Create open sandbox period above."
+            emptyDescription="Create open sandbox period using the button above."
           />
         </section>
       )}
@@ -264,20 +340,15 @@ export default function Phase2Section06BankAccounting({
         <section className="card workspace-panel" data-testid="screen-p2-s11">
           <div className="card-header">
             <h3>{copy.ph2ScreenS11}</h3>
-            <Link href={`${NIDHI_CUSTOMER_ACCOUNTING_PATH}?${scopeQuery}&tab=statements`} className="btn btn-secondary btn-sm">{copy.ph2OpenCanonicalWorkspace}</Link>
+            <div className="ph1-action-row">
+              {canMake && sec06.canonicalBanks.length > 0 && (
+                <ActionButton type="button" variant="primary-pill" size="sm" icon="add" disabled={busy} onClick={() => setStmtDialogOpen(true)}>
+                  Stage Statement
+                </ActionButton>
+              )}
+              <Link href={withScope(NIDHI_CUSTOMER_ACCOUNTING_PATH, scopeQuery, { tab: 'statements' })} className="btn btn-secondary btn-sm">{copy.ph2OpenCanonicalWorkspace}</Link>
+            </div>
           </div>
-          {canMake && sec06.canonicalBanks.length > 0 && (
-            <form className="ph1-form-grid" onSubmit={(e) => { e.preventDefault(); postPhase2({ action: 'stageStatement', bankAccountId: stmtBankId || sec06.canonicalBanks[0]!.id, from: businessDateIso, to: businessDateIso, openingBalance: stmtOpen, closingBalance: stmtClose, csv: stmtCsv }); }}>
-              <label>House Bank Account
-                <select className="form-control" value={stmtBankId || sec06.canonicalBanks[0]!.id} onChange={(e) => setStmtBankId(e.target.value)}>
-                  {sec06.canonicalBanks.map((b) => <option key={b.id} value={b.id}>{b.bankName} ({b.accountNoMasked})</option>)}
-                </select>
-              </label>
-              <label>Opening / Closing<div className="ph1-action-row"><input className="form-control" value={stmtOpen} onChange={(e) => setStmtOpen(e.target.value)} /><input className="form-control" value={stmtClose} onChange={(e) => setStmtClose(e.target.value)} /></div></label>
-              <label className="ph1-span-2">Sandbox CSV (date,reference,debit,credit)<textarea className="form-control" rows={3} value={stmtCsv} onChange={(e) => setStmtCsv(e.target.value)} /></label>
-              <button type="submit" className="btn btn-primary" disabled={busy}>Stage Sandbox Statement (No Posting)</button>
-            </form>
-          )}
           <DataTable
             copy={copy}
             columns={[
@@ -289,7 +360,7 @@ export default function Phase2Section06BankAccounting({
             rows={sec06.statements.flatMap((acc) => acc.statements.map((st) => ({ ...st, bankName: acc.name })))}
             rowKey={(r) => r.id}
             emptyTitle="No staged statements"
-            emptyDescription="Stage a balanced sandbox CSV above."
+            emptyDescription="Stage a balanced sandbox CSV using the button above."
           />
         </section>
       )}
@@ -298,14 +369,15 @@ export default function Phase2Section06BankAccounting({
         <section className="card workspace-panel" data-testid="screen-p2-s12">
           <div className="card-header">
             <h3>{copy.ph2ScreenS12}</h3>
-            <Link href={`${NIDHI_CUSTOMER_TELLER_PATH}?${scopeQuery}`} className="btn btn-secondary btn-sm">{copy.ph2OpenCanonicalWorkspace}</Link>
+            <div className="ph1-action-row">
+              {canTeller && (
+                <ActionButton type="button" variant="primary-pill" size="sm" icon="add" disabled={busy} onClick={() => setTellerDialogOpen(true)}>
+                  Open Teller Session
+                </ActionButton>
+              )}
+              <Link href={withScope(NIDHI_CUSTOMER_TELLER_PATH, scopeQuery)} className="btn btn-secondary btn-sm">{copy.ph2OpenCanonicalWorkspace}</Link>
+            </div>
           </div>
-          {canTeller && (
-            <form className="ph1-form-grid" onSubmit={(e) => { e.preventDefault(); postPhase2({ action: 'openTellerSession', businessDate: businessDateIso, openingBalance: tellerOpenCash }); }}>
-              <label>Opening Drawer Cash (INR)<input className="form-control" value={tellerOpenCash} onChange={(e) => setTellerOpenCash(e.target.value)} required /></label>
-              <button type="submit" className="btn btn-primary" disabled={busy}>Open Teller Session ({businessDateIso})</button>
-            </form>
-          )}
           <DataTable
             copy={copy}
             columns={[
@@ -330,6 +402,217 @@ export default function Phase2Section06BankAccounting({
           </div>
         </section>
       )}
+
+      {/* House Bank Modal */}
+      <ModalDialog
+        open={bankDialogOpen}
+        onClose={() => setBankDialogOpen(false)}
+        variant="standard"
+        size="md"
+        icon="account_balance"
+        title={copy.ph2ProposeBankBtn}
+        closeLabel={copy.uiCancelBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-nav">
+            <ActionButton type="button" variant="ghost" size="sm" onClick={() => setBankDialogOpen(false)}>{copy.uiCancelBtn}</ActionButton>
+            <ActionButton type="submit" form="p2-bank-form" variant="primary-pill" size="sm" icon="send" disabled={busy}>{copy.ph2ProposeBankBtn}</ActionButton>
+          </div>
+        )}
+      >
+        <form id="p2-bank-form" className="nidhi-compact-form-grid nidhi-compact-form-grid--2" onSubmit={handleProposeBank}>
+          <label className="workspace-field"><span>{copy.ph2BankNameLabel}</span><input className="form-control" value={bankName} onChange={(e) => setBankName(e.target.value)} required /></label>
+          <label className="workspace-field"><span>{copy.ph2BankBranchLabel}</span><input className="form-control" value={bankBranch} onChange={(e) => setBankBranch(e.target.value)} required /></label>
+          <label className="workspace-field"><span>{copy.ph2BankIfscLabel}</span><input className="form-control" value={ifsc} onChange={(e) => setIfsc(e.target.value)} required /></label>
+          <label className="workspace-field"><span>{copy.ph2BankAccountNoLabel}</span><input className="form-control" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} required /></label>
+          <label className="workspace-field"><span>{copy.ph2BankHolderLabel}</span><input className="form-control" value={holder} onChange={(e) => setHolder(e.target.value)} required /></label>
+          <label className="workspace-field"><span>{copy.ph2BankLedgerAcctLabel}</span>
+            <select className="form-control" value={bankLedgerId} onChange={(e) => setBankLedgerId(e.target.value)}>
+              {sec06.coaAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name} ({a.classType})</option>)}
+            </select>
+          </label>
+        </form>
+      </ModalDialog>
+
+      {/* COA Role Mapping Modal */}
+      <ModalDialog
+        open={coaDialogOpen}
+        onClose={() => setCoaDialogOpen(false)}
+        variant="standard"
+        size="md"
+        icon="account_tree"
+        title={copy.ph2MapCoaRoleBtn}
+        closeLabel={copy.uiCancelBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-nav">
+            <ActionButton type="button" variant="ghost" size="sm" onClick={() => setCoaDialogOpen(false)}>{copy.uiCancelBtn}</ActionButton>
+            <ActionButton type="submit" form="p2-coa-form" variant="primary-pill" size="sm" icon="save" disabled={busy}>{copy.ph2MapCoaRoleBtn}</ActionButton>
+          </div>
+        )}
+      >
+        <form
+          id="p2-coa-form"
+          className="nidhi-compact-form-grid nidhi-compact-form-grid--2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void postPhase2(
+              { action: 'proposeCoaMapping', roleKey: mapRoleKey, accountId: mapAcctId, effectiveFrom: businessDateIso, reason: mapReason },
+              () => setCoaDialogOpen(false),
+            );
+          }}
+        >
+          <label className="workspace-field"><span>{copy.ph2CoaRoleLabel}</span>
+            <select className="form-control" value={mapRoleKey} onChange={(e) => setMapRoleKey(e.target.value)}>
+              {sec06.coaRoleCatalogue.map((r) => <option key={r.roleKey} value={r.roleKey}>{r.roleKey} ({r.expectedClassType})</option>)}
+            </select>
+          </label>
+          <label className="workspace-field"><span>{copy.ph2CoaAccountSelectLabel}</span>
+            <select className="form-control" value={mapAcctId} onChange={(e) => setMapAcctId(e.target.value)}>
+              {sec06.coaAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name} ({a.classType})</option>)}
+            </select>
+          </label>
+          <label className="workspace-field nidhi-field-span-all"><span>Reason</span><input className="form-control" value={mapReason} onChange={(e) => setMapReason(e.target.value)} required /></label>
+        </form>
+      </ModalDialog>
+
+      {/* Opening Snapshot Modal */}
+      <ModalDialog
+        open={openSnapDialogOpen}
+        onClose={() => setOpenSnapDialogOpen(false)}
+        variant="standard"
+        size="md"
+        icon="playlist_add_check"
+        title={copy.ph2SubmitOpeningBtn}
+        closeLabel={copy.uiCancelBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-nav">
+            <ActionButton type="button" variant="ghost" size="sm" onClick={() => setOpenSnapDialogOpen(false)}>{copy.uiCancelBtn}</ActionButton>
+            <ActionButton type="submit" form="p2-open-snap-form" variant="primary-pill" size="sm" icon="send" disabled={busy}>{copy.ph2SubmitOpeningBtn}</ActionButton>
+          </div>
+        )}
+      >
+        <form id="p2-open-snap-form" className="nidhi-compact-form-grid nidhi-compact-form-grid--2" onSubmit={handleOpeningSnapshot}>
+          <label className="workspace-field"><span>{copy.ph2CutoverKeyLabel}</span><input className="form-control" value={cutoverKey} onChange={(e) => setCutoverKey(e.target.value)} required /></label>
+          <label className="workspace-field"><span>{copy.ph2CutoverDateLabel}</span><input type="date" className="form-control" value={cutoverDate} onChange={(e) => setCutoverDate(e.target.value)} required /></label>
+          <label className="workspace-field nidhi-field-span-all"><span>{copy.ph2CutoverModeLabel}</span>
+            <select className="form-control" value={cutoverMode} onChange={(e) => setCutoverMode(e.target.value as 'ZERO_BALANCE' | 'OPENING_BALANCES')}>
+              <option value="ZERO_BALANCE">Verified Zero-Balance Startup</option>
+              <option value="OPENING_BALANCES">Cutover Opening Balances</option>
+            </select>
+          </label>
+        </form>
+      </ModalDialog>
+
+      {/* Create Period Modal */}
+      <ModalDialog
+        open={periodDialogOpen}
+        onClose={() => setPeriodDialogOpen(false)}
+        variant="standard"
+        size="md"
+        icon="calendar_month"
+        title={copy.ph2CreatePeriodBtn}
+        closeLabel={copy.uiCancelBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-nav">
+            <ActionButton type="button" variant="ghost" size="sm" onClick={() => setPeriodDialogOpen(false)}>{copy.uiCancelBtn}</ActionButton>
+            <ActionButton type="submit" form="p2-period-form" variant="primary-pill" size="sm" icon="add" disabled={busy}>{copy.ph2CreatePeriodBtn}</ActionButton>
+          </div>
+        )}
+      >
+        <form
+          id="p2-period-form"
+          className="nidhi-compact-form-grid nidhi-compact-form-grid--2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const y = periodKey.slice(0, 4);
+            const m = Number(periodKey.slice(5, 7));
+            const lastDay = new Date(Date.UTC(Number(y), m, 0)).toISOString().slice(0, 10);
+            void postPhase2(
+              { action: 'createPeriod', periodKey, periodFrom: `${periodKey}-01`, periodTo: lastDay, fiscalYear: `FY${y}-${String((Number(y) + 1) % 100).padStart(2, '0')}` },
+              () => setPeriodDialogOpen(false),
+            );
+          }}
+        >
+          <label className="workspace-field"><span>{copy.ph2PeriodKeyLabel}</span><input className="form-control" value={periodKey} onChange={(e) => setPeriodKey(e.target.value)} required /></label>
+          <label className="workspace-field"><span>Reason</span><input className="form-control" value={periodReason} onChange={(e) => setPeriodReason(e.target.value)} /></label>
+        </form>
+      </ModalDialog>
+
+      {/* Stage Statement Modal */}
+      <ModalDialog
+        open={stmtDialogOpen}
+        onClose={() => setStmtDialogOpen(false)}
+        variant="standard"
+        size="md"
+        icon="upload_file"
+        title="Stage Sandbox Statement (No Posting)"
+        closeLabel={copy.uiCancelBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-nav">
+            <ActionButton type="button" variant="ghost" size="sm" onClick={() => setStmtDialogOpen(false)}>{copy.uiCancelBtn}</ActionButton>
+            <ActionButton type="submit" form="p2-stmt-form" variant="primary-pill" size="sm" icon="upload" disabled={busy}>Stage Statement</ActionButton>
+          </div>
+        )}
+      >
+        <form
+          id="p2-stmt-form"
+          className="nidhi-compact-form-grid nidhi-compact-form-grid--2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void postPhase2(
+              {
+                action: 'stageStatement',
+                bankAccountId: stmtBankId || sec06.canonicalBanks[0]!.id,
+                from: businessDateIso,
+                to: businessDateIso,
+                openingBalance: stmtOpen,
+                closingBalance: stmtClose,
+                csv: stmtCsv,
+              },
+              () => setStmtDialogOpen(false),
+            );
+          }}
+        >
+          <label className="workspace-field nidhi-field-span-all"><span>House Bank Account</span>
+            <select className="form-control" value={stmtBankId || sec06.canonicalBanks[0]?.id || ''} onChange={(e) => setStmtBankId(e.target.value)}>
+              {sec06.canonicalBanks.map((b) => <option key={b.id} value={b.id}>{b.bankName} ({b.accountNoMasked})</option>)}
+            </select>
+          </label>
+          <label className="workspace-field"><span>Opening Balance</span><input className="form-control" value={stmtOpen} onChange={(e) => setStmtOpen(e.target.value)} /></label>
+          <label className="workspace-field"><span>Closing Balance</span><input className="form-control" value={stmtClose} onChange={(e) => setStmtClose(e.target.value)} /></label>
+          <label className="workspace-field nidhi-field-span-all"><span>Sandbox CSV (date,reference,debit,credit)</span><textarea className="form-control" rows={3} value={stmtCsv} onChange={(e) => setStmtCsv(e.target.value)} /></label>
+        </form>
+      </ModalDialog>
+
+      {/* Open Teller Session Modal */}
+      <ModalDialog
+        open={tellerDialogOpen}
+        onClose={() => setTellerDialogOpen(false)}
+        variant="standard"
+        size="sm"
+        icon="point_of_sale"
+        title={`Open Teller Session (${businessDateIso})`}
+        closeLabel={copy.uiCancelBtn}
+        footer={(
+          <div className="nidhi-setup-wizard-nav">
+            <ActionButton type="button" variant="ghost" size="sm" onClick={() => setTellerDialogOpen(false)}>{copy.uiCancelBtn}</ActionButton>
+            <ActionButton type="submit" form="p2-teller-form" variant="primary-pill" size="sm" icon="play_arrow" disabled={busy}>Open Teller Session</ActionButton>
+          </div>
+        )}
+      >
+        <form
+          id="p2-teller-form"
+          className="nidhi-compact-form-grid"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void postPhase2(
+              { action: 'openTellerSession', businessDate: businessDateIso, openingBalance: tellerOpenCash },
+              () => setTellerDialogOpen(false),
+            );
+          }}
+        >
+          <label className="workspace-field"><span>Opening Drawer Cash (INR)</span><input className="form-control" value={tellerOpenCash} onChange={(e) => setTellerOpenCash(e.target.value)} required /></label>
+        </form>
+      </ModalDialog>
     </div>
   );
 }

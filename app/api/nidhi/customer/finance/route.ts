@@ -19,8 +19,10 @@ import { runNidhiDepositAccrualBatch } from '@/lib/nidhi/deposits/accrualBatch';
 import {
   buildDepositCalculationTrace,
   buildLoanCalculationTrace,
+  buildPreviewDepositTerms,
   evaluateWithholdingTrace,
 } from '@/lib/nidhi/deposits/calculationTrace';
+import { generateTallyLedgersXml, TallyExportLimitError } from '@/lib/accounting/tallyExport';
 import { depositTerms } from '@/lib/nidhi/deposits/terms';
 import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
@@ -29,6 +31,7 @@ import {
   exportNidhiBankPayoutFile,
   exportNidhiTallyManifest,
   tallyManifestInputSchema,
+  updateNidhiTallyCompanyName,
 } from '@/lib/nidhi/banking/bankReconciliation';
 import { quoteNidhiBankSplit, returnNidhiBankSplit, settleNidhiBankSplit } from '@/lib/nidhi/banking/bankSplitSettlement';
 import {
@@ -86,6 +89,10 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('exportTallyManifest'),
     manifest: tallyManifestInputSchema,
+  }).strict(),
+  z.object({
+    command: z.literal('updateTallySettings'),
+    tallyCompanyName: z.string().trim().max(160),
   }).strict(),
   z.object({
     command: z.literal('proposeWithholdingPolicy'),
@@ -214,7 +221,9 @@ const commandSchema = z.discriminatedUnion('command', [
     z.object({
       command: z.literal('previewCalculationTrace'),
       traceKind: z.literal('DEPOSIT'),
-      terms: depositTerms,
+      terms: depositTerms.optional(),
+      annualRate: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/).optional(),
+      calculation: z.enum(['COMPOUND_QUARTERLY_ACTUAL_365', 'SIMPLE_ACTUAL_365', 'SIMPLE_EQUAL_MONTHS']).optional(),
       openedOn: z.iso.date(),
       tenureMonths: z.number().int().min(1).max(120),
       amount: z.string().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/),
@@ -274,8 +283,10 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const artifact = query.get('artifact');
   const format = query.get('format');
+  const reportCode = query.get('report')?.trim() || null;
+  const branchParam = query.get('branchId') ?? query.get('branch');
   const result = await getNidhiCustomerWorkspace(
-    request.headers.get('x-branch-id') ?? (artifact || format === 'csv' || query.has('accountId') ? query.get('branchId') : null) ?? undefined,
+    request.headers.get('x-branch-id') ?? (artifact || format === 'csv' || reportCode || query.has('accountId') ? branchParam : null) ?? undefined,
   );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
@@ -283,6 +294,16 @@ export async function GET(request: Request) {
   if (artifact !== null) {
     if (result.workspace.financialAuthority.reviewer !== 'checker') {
       return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    }
+    if (artifact === 'tally-ledgers') {
+      const xml = await generateTallyLedgersXml(result.staff.tenantId);
+      return withNoStore(new Response(xml, {
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="nidhi-tally-ledgers-sandbox.xml"',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
     }
     const id = nidhiReference.safeParse(query.get('id'));
     if (!id.success || (artifact !== 'bank' && artifact !== 'tally')) {
@@ -320,7 +341,7 @@ export async function GET(request: Request) {
       throw error;
     }
   }
-  if (format === 'csv') {
+  if (format === 'csv' || reportCode !== null) {
     if (!(await getNidhiCustomerReportAuthority(result.staff)).branch) {
       return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
     }
@@ -343,14 +364,26 @@ export async function GET(request: Request) {
         },
       }));
     }
-    const { csv, filename } = await generateNidhiCustomerReportCsv(result.staff, 'GL_TRIAL_BALANCE_AND_REC', asOf);
-    return withNoStore(new Response(csv, {
-      headers: {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'X-Content-Type-Options': 'nosniff',
-      },
-    }));
+    try {
+      const { csv, filename } = await generateNidhiCustomerReportCsv(
+        result.staff,
+        reportCode ?? 'GL_TRIAL_BALANCE_AND_REC',
+        asOf,
+      );
+      return withNoStore(new Response(csv, {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'NIDHI_REPORT_FAILED';
+      if (code === 'NIDHI_REPORT_NOT_FOUND') return withNoStore(fail(code, 404));
+      if (code === 'NIDHI_REPORT_HISTORICAL_UNAVAILABLE') return withNoStore(fail(code, 400));
+      if (code.startsWith('NIDHI_POLICY_')) return withNoStore(fail(code, 403));
+      return withNoStore(fail('NIDHI_REPORT_EXPORT_FAILED', 400));
+    }
   }
 
   return withNoStore(ok(await getNidhiCustomerFinanceData(result.staff, asOf)));
@@ -423,6 +456,10 @@ export async function POST(request: Request) {
         totalDebit: manifest.totalDebit.toFixed(2),
         totalCredit: manifest.totalCredit.toFixed(2),
       }));
+    }
+    if (input.command === 'updateTallySettings') {
+      const updated = await updateNidhiTallyCompanyName(actor, input.tallyCompanyName);
+      return withNoStore(ok({ tallyCompanyName: updated.tallyCompanyName }));
     }
     if (input.command === 'proposeWithholdingPolicy') {
       const evidenceHash = await resolveServerEvidenceHash(actor, {
@@ -619,7 +656,13 @@ export async function POST(request: Request) {
     }
     if (input.command === 'previewCalculationTrace') {
       if (input.traceKind === 'DEPOSIT') {
-        return withNoStore(ok(buildDepositCalculationTrace(input.terms, {
+        const resolvedTerms = input.terms ?? (
+          input.annualRate && input.calculation
+            ? buildPreviewDepositTerms({ annualRate: input.annualRate, calculation: input.calculation })
+            : null
+        );
+        if (!resolvedTerms) return withNoStore(fail('NIDHI_FINANCE_COMMAND_INVALID', 400));
+        return withNoStore(ok(buildDepositCalculationTrace(resolvedTerms, {
           openedOn: input.openedOn,
           tenureMonths: input.tenureMonths,
           amount: input.amount,
@@ -651,6 +694,7 @@ export async function POST(request: Request) {
     }
     if (input.command === 'manualMatchBankLine') {
       const { command: _cmd, ...rest } = input;
+      void _cmd;
       return withNoStore(ok(await manualMatchBankStatementLine(actor, rest)));
     }
     if (input.command === 'proposeReconClose') {
@@ -682,6 +726,9 @@ export async function POST(request: Request) {
     });
     return withNoStore(ok(returned));
   } catch (err) {
+    if (err instanceof TallyExportLimitError) {
+      return withNoStore(fail(err.message, 413));
+    }
     const code = err instanceof Error ? err.message : 'NIDHI_FINANCE_COMMAND_FAILED';
     return withNoStore(fail(code, code.startsWith('NIDHI_') ? 400 : 500));
   }

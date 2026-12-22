@@ -17,6 +17,8 @@ export type RegulatorySourceEntry = {
   reviewStatus: 'OFFICIAL_PORTAL' | 'OFFICIAL_ARCHIVE_PENDING' | 'SYNTHETIC_TRAINING_FIXTURE' | 'MISSING_EXACT_ARTIFACT';
 };
 
+export type RegulatorySourceCategory = 'FINANCIAL' | 'LEGAL' | 'ADVISORY_OR_SECONDARY';
+
 export type OfficialRegulatorySourceSpec = {
   sourceCode: string;
   title: string;
@@ -26,18 +28,29 @@ export type OfficialRegulatorySourceSpec = {
   notificationDate: string | null;
   commencementDate: string | null;
   originalUrl: string;
+  candidateUrl?: string;
   sourceClass: RegulatorySourceClass;
+  sourceCategory: RegulatorySourceCategory;
   isAuthoritativeSource: boolean;
   isPortalOnly: boolean;
-  defaultVerificationState: 'PENDING_ARCHIVE' | 'PENDING_PAGE_VERIFICATION' | 'MISSING_EXACT_ARTIFACT' | 'SECONDARY_ONLY' | 'ADVISORY_ONLY';
+  defaultVerificationState:
+    | 'PENDING_ARCHIVE'
+    | 'PENDING_PAGE_VERIFICATION'
+    | 'MISSING_EXACT_ARTIFACT'
+    | 'SECONDARY_ONLY'
+    | 'ADVISORY_ONLY'
+    | 'BROKEN_LINK';
   pagesNote: string;
   verificationNote: string;
+  liveAuditStatus?: string;
 };
 
 export const NIDHI_OFFICIAL_ACTS_URL =
   'https://www.indiacode.nic.in/handle/123456789/2114';
 export const COMPANIES_ACT_2013_URL =
   'https://www.indiacode.nic.in/handle/123456789/2114';
+export const CANDIDATE_COMPANIES_ACT_2013_URL =
+  'https://indiacode.gov.in/act/f5bbbf6b-4247-400f-80fa-38c605132a8f/sections';
 export const NIDHI_RULES_2014_URL =
   'https://thc.nic.in/Central%20Governmental%20Rules/Nidhi%20Rules%2C2014.pdf';
 export const NIDHI_AMENDMENT_2022_URL =
@@ -49,12 +62,26 @@ export const RBI_NBFC_DIRECTIONS_URL =
 
 export const ALLOWED_REGULATORY_HOSTS = new Set([
   'www.indiacode.nic.in',
+  'indiacode.gov.in',
+  'www.indiacode.gov.in',
   'thc.nic.in',
   'www.mca.gov.in',
   'egazette.gov.in',
   'www.rbi.org.in',
   'www.pib.gov.in',
 ]);
+
+export function resolveSourceCategory(
+  sourceCode: string,
+  sourceClass: RegulatorySourceClass | string,
+): RegulatorySourceCategory {
+  const code = sourceCode.trim().toUpperCase();
+  if (code === 'SRC-RBI' || sourceClass === 'EXTERNAL_DIRECTIVE') return 'FINANCIAL';
+  if (['ADVISORY', 'SECONDARY_LOCATOR', 'DISCOVERY_PORTAL'].includes(sourceClass)) {
+    return 'ADVISORY_OR_SECONDARY';
+  }
+  return 'LEGAL';
+}
 
 export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[] = [
   {
@@ -66,12 +93,15 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     notificationDate: '2013-08-29',
     commencementDate: '2014-04-01',
     originalUrl: COMPANIES_ACT_2013_URL,
+    candidateUrl: CANDIDATE_COMPANIES_ACT_2013_URL,
     sourceClass: 'PRIMARY_ACT',
+    sourceCategory: 'LEGAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_ARCHIVE',
     pagesNote: 's.406 statutory power & restrictions',
     verificationNote: 'Official India Code landing record; archive exact historical & current section text.',
+    liveAuditStatus: 'REDIRECTED_HOMEPAGE: https://indiacode.gov.in/ (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2014',
@@ -83,11 +113,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: '2014-04-01',
     originalUrl: NIDHI_RULES_2014_URL,
     sourceClass: 'PRINCIPAL_RULES',
+    sourceCategory: 'LEGAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_PAGE_VERIFICATION',
     pagesNote: 'Rules 1–25 principal text',
     verificationNote: 'Government-hosted collection; isolate principal notification and verify exact page citations.',
+    liveAuditStatus: 'OK_PDF_200: 5.29 MB application/pdf (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2019',
@@ -99,11 +131,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: '2019-08-15',
     originalUrl: 'https://www.mca.gov.in/Ministry/pdf/NidhiRules_01072019.pdf',
     sourceClass: 'AMENDMENT',
+    sourceCategory: 'LEGAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_ARCHIVE',
     pagesNote: 'Amends Rules 2, 3, 3A, 4, 5, 12, 23A & forms',
     verificationNote: 'Official indexed PDF; retrieve and verify exact bytes and page citations.',
+    liveAuditStatus: 'HTTP_403_WAF_BLOCK: manual official upload required (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2020A',
@@ -115,11 +149,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: '2020-02-10',
     originalUrl: 'https://www.mca.gov.in/Ministry/pdf/Rules2_04022020.pdf',
     sourceClass: 'AMENDMENT',
+    sourceCategory: 'LEGAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_ARCHIVE',
     pagesNote: 'NDH-1 / NDH-2 / NDH-3 forms revision',
     verificationNote: 'Official indexed form amendment; reconcile with subsequent Gazette amendment notes.',
+    liveAuditStatus: 'HTTP_403_WAF_BLOCK: manual official upload required (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2020B',
@@ -131,11 +167,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: null,
     originalUrl: 'https://egazette.gov.in/',
     sourceClass: 'DISCOVERY_PORTAL',
+    sourceCategory: 'ADVISORY_OR_SECONDARY',
     isAuthoritativeSource: false,
     isPortalOnly: true,
     defaultVerificationState: 'MISSING_EXACT_ARTIFACT',
     pagesNote: 'Pending exact Gazette PDF',
     verificationNote: 'Discovery portal link only; exact notification PDF missing — cannot auto-activate.',
+    liveAuditStatus: 'TLS_UNABLE_TO_VERIFY_LEAF_SIGNATURE + PORTAL_HOMEPAGE_ONLY (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2022',
@@ -147,11 +185,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: '2022-04-19',
     originalUrl: NIDHI_AMENDMENT_2022_URL,
     sourceClass: 'AMENDMENT',
+    sourceCategory: 'LEGAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_PAGE_VERIFICATION',
     pagesNote: 'English text starts p.7; inserts Rule 3B, amends Rules 3, 4, 5, 6, 8, 9, 10, 14, 15, 20, 23A/B',
     verificationNote: 'Official PDF text retrieved; English pages start page 7 (1-based); full archive upload pending.',
+    liveAuditStatus: 'HTTP_403_WAF_BLOCK: manual official upload required (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2023',
@@ -163,11 +203,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: '2023-01-23',
     originalUrl: 'https://egazette.gov.in/WriteReadData/2023/242165.pdf',
     sourceClass: 'AMENDMENT',
+    sourceCategory: 'LEGAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_PAGE_VERIFICATION',
     pagesNote: 'NDH-1..4 & NDH-5 revision',
     verificationNote: 'Official eGazette path indexed via ICSI supplement; direct byte archival required.',
+    liveAuditStatus: 'TLS_UNABLE_TO_VERIFY_LEAF_SIGNATURE: manual official upload required (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2024',
@@ -179,11 +221,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: '2024-07-17',
     originalUrl: NIDHI_AMENDMENT_2024_URL,
     sourceClass: 'AMENDMENT',
+    sourceCategory: 'LEGAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_PAGE_VERIFICATION',
     pagesNote: 'English p.2 — Rule 4(5) naming & declaration constraint',
     verificationNote: 'Official PDF English page 2 visually checked; amends Rule 4(5). Archive upload pending.',
+    liveAuditStatus: 'TLS_UNABLE_TO_VERIFY_LEAF_SIGNATURE: manual official upload required (2026-12-21)',
   },
   {
     sourceCode: 'SRC-RBI',
@@ -195,11 +239,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: '2025-11-28',
     originalUrl: RBI_NBFC_DIRECTIONS_URL,
     sourceClass: 'EXTERNAL_DIRECTIVE',
+    sourceCategory: 'FINANCIAL',
     isAuthoritativeSource: true,
     isPortalOnly: false,
     defaultVerificationState: 'PENDING_ARCHIVE',
     pagesNote: 'Referenced ceiling under Nidhi Rule 13(5)',
     verificationNote: 'Operative reference for NBFC public deposit interest ceiling; verify latest amendment before activation.',
+    liveAuditStatus: 'OK_HTML_200 (2026-12-21)',
   },
   {
     sourceCode: 'SRC-RBI-FAQ',
@@ -211,11 +257,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: null,
     originalUrl: 'https://www.rbi.org.in/scripts/FAQView.aspx?Id=92',
     sourceClass: 'SECONDARY_LOCATOR',
+    sourceCategory: 'ADVISORY_OR_SECONDARY',
     isAuthoritativeSource: false,
     isPortalOnly: false,
     defaultVerificationState: 'SECONDARY_ONLY',
     pagesNote: 'Mentions 12.5% NBFC ceiling lead; not operative law',
     verificationNote: 'Secondary research lead only; never activate a literal cap solely from FAQ.',
+    liveAuditStatus: 'OK_HTML_200 (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2026-ADV',
@@ -227,11 +275,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: null,
     originalUrl: 'https://www.pib.gov.in/PressReleasePage.aspx?PRID=2314436&lang=1&reg=48',
     sourceClass: 'ADVISORY',
+    sourceCategory: 'ADVISORY_OR_SECONDARY',
     isAuthoritativeSource: false,
     isPortalOnly: false,
     defaultVerificationState: 'ADVISORY_ONLY',
     pagesNote: 'Public disclosure & NDH-4 awareness advisory',
     verificationNote: 'Advisory communication only; not a statutory amendment.',
+    liveAuditStatus: 'OK_HTML_200: 33.7 KB (2026-12-21)',
   },
   {
     sourceCode: 'SRC-READ',
@@ -243,11 +293,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: null,
     originalUrl: 'https://www.legitquest.com/act/nidhi-rules-2014/9bbb',
     sourceClass: 'SECONDARY_LOCATOR',
+    sourceCategory: 'ADVISORY_OR_SECONDARY',
     isAuthoritativeSource: false,
     isPortalOnly: false,
     defaultVerificationState: 'SECONDARY_ONLY',
     pagesNote: 'Non-authoritative reading convenience only',
     verificationNote: 'Secondary aid; do not publish as sole legal authority.',
+    liveAuditStatus: 'OK_HTML_200 (2026-12-21)',
   },
   {
     sourceCode: 'SRC-2023-LEAD',
@@ -259,11 +311,13 @@ export const REGULATORY_SOURCE_INVENTORY: readonly OfficialRegulatorySourceSpec[
     commencementDate: null,
     originalUrl: 'https://www.icsi.edu/media/webmodules/Academics/SBILL_Supplement_Dec_2025.pdf',
     sourceClass: 'SECONDARY_LOCATOR',
+    sourceCategory: 'ADVISORY_OR_SECONDARY',
     isAuthoritativeSource: false,
     isPortalOnly: false,
-    defaultVerificationState: 'SECONDARY_ONLY',
+    defaultVerificationState: 'BROKEN_LINK',
     pagesNote: 'Secondary locator for eGazette IDs',
-    verificationNote: 'Locator only, not controlling authority.',
+    verificationNote: 'HTTP 404 detected on 2026-12-21. Replace via statutory source correction workflow.',
+    liveAuditStatus: 'BROKEN_LINK_404 (2026-12-21)',
   },
 ] as const;
 
@@ -360,7 +414,8 @@ export type RegulatoryUrlDefect =
 
 const RESERVED_DOMAIN_RE = /(?:^|\.)(?:example|invalid|test|localhost|localdomain)(?:$|\.)/i;
 const BROKEN_MCA_PATH_RE = /mca\.gov\.in\/nidhi-rules/i;
-const PORTAL_ONLY_URL_RE = /^https?:\/\/(?:www\.)?egazette\.gov\.in\/?$/i;
+const PORTAL_ONLY_URL_RE = /^https?:\/\/(?:www\.)?(?:egazette\.gov\.in|indiacode\.gov\.in)\/?$/i;
+const PRIVATE_DISPLAY_HOST_RE = /^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[?::1\]?|0\.0\.0\.0)/i;
 
 export function classifyRegulatoryUrlDefect(rawUrl: string | null | undefined): RegulatoryUrlDefect | null {
   if (!rawUrl || !rawUrl.trim()) return 'INVALID_SYNTAX';
@@ -383,7 +438,18 @@ export function isInvalidRegulatoryUrl(rawUrl: string | null | undefined): boole
   return defect !== null && defect !== 'PORTAL_HOMEPAGE_ONLY';
 }
 
-export function buildVerifiedSourceRegister(regimeLabel = 'Nidhi Rules 2014 (as amended)'): RegulatorySourceEntry[] {
+export function isSafeDisplayRegulatoryUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl || !rawUrl.trim()) return false;
+  if (classifyRegulatoryUrlDefect(rawUrl) !== null) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' && !PRIVATE_DISPLAY_HOST_RE.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function buildPendingSourceRegister(regimeLabel = 'Nidhi Rules 2014 (as amended)'): RegulatorySourceEntry[] {
   return Object.entries(COMPATIBILITY_GROUP_METADATA).map(([ruleId, meta]) => ({
     sourceId: meta.sourceCode,
     ruleId,
@@ -393,4 +459,9 @@ export function buildVerifiedSourceRegister(regimeLabel = 'Nidhi Rules 2014 (as 
     section: `${regimeLabel} — ${meta.statuteRef}`,
     reviewStatus: 'OFFICIAL_ARCHIVE_PENDING',
   }));
+}
+
+/** Backwards-compatible alias delegating to buildPendingSourceRegister (STABLE-1). */
+export function buildVerifiedSourceRegister(regimeLabel = 'Nidhi Rules 2014 (as amended)'): RegulatorySourceEntry[] {
+  return buildPendingSourceRegister(regimeLabel);
 }

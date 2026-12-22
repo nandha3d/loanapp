@@ -1,47 +1,22 @@
+import Link from 'next/link';
 import {
   ActionButton,
   ActionLink,
   DashboardIllustration,
-  EmptyState,
   MetricStrip,
   PageHeader,
   PanelCard,
-  RecordList,
   TabLinkStrip,
   type MetricItem,
   type NavTabItem,
-  type RecordListBadge,
-  type RecordListItem,
-  type UiTone,
 } from '@/components/nidhi/ui';
 import type { listOnboarding, OnboardingAccess } from '@/lib/nidhi/membership/onboarding';
 import { NIDHI_CUSTOMER_MEMBERS_PATH } from '@/lib/nidhi/edition';
+import MemberDirectoryClient from './MemberDirectoryClient';
 import { StartOnboardingButton } from './OnboardingActions';
 import { membersHref, stageLabel, type Labels } from './onboardingUi';
 
 type List = Awaited<ReturnType<typeof listOnboarding>>;
-
-function stageTone(stage: string): UiTone {
-  switch (stage) {
-    case 'ADMITTED':
-    case 'approved':
-    case 'KYC_COMPLETE':
-      return 'success';
-    case 'REJECTED':
-    case 'DUPLICATE_REVIEW_REQUIRED':
-    case 'exited':
-      return 'danger';
-    case 'RETURNED':
-    case 'KYC_REVIEW_REQUIRED':
-    case 'MEMBERSHIP_REVIEW_REQUIRED':
-    case 'verification_pending':
-      return 'warning';
-    case 'DRAFT':
-      return 'neutral';
-    default:
-      return 'info';
-  }
-}
 
 export default function OnboardingDirectory({
   copy,
@@ -51,8 +26,10 @@ export default function OnboardingDirectory({
   companyName,
   language,
   access,
+  businessDate,
   data,
   tab,
+  filter,
   search,
   stage,
   introducerFor,
@@ -64,8 +41,10 @@ export default function OnboardingDirectory({
   companyName?: string;
   language: string;
   access: OnboardingAccess;
+  businessDate: string;
   data: List;
   tab: string;
+  filter: string;
   search: string;
   stage: string;
   introducerFor?: string;
@@ -73,23 +52,23 @@ export default function OnboardingDirectory({
   const m = copy.memberOnboarding;
   const scopeParams = [...new URLSearchParams(scope)];
   const nums = new Intl.NumberFormat(language);
-  const dates = new Intl.DateTimeFormat(language, { dateStyle: 'medium' });
   const isStart = tab === 'start';
-  const isRoster = ['directory', 'nominees', 'exit'].includes(tab);
-  const view: Record<string, string> = isStart ? { view: 'start' } : { tab };
+  const isUnified = !isStart && tab !== 'review' && tab !== 'renewals';
+  const activeNavTab = isUnified ? 'directory' : tab;
+  const view: Record<string, string> = isStart ? { view: 'start' } : { tab: activeNavTab, ...(isUnified && filter ? { filter } : {}) };
 
   const tabs: NavTabItem[] = [
-    { id: 'directory', label: m.directory, icon: 'groups', href: membersHref(scope, { tab: 'directory', q: search }), active: tab === 'directory' },
-    { id: 'cases', label: m.onboarding, icon: 'description', href: membersHref(scope, { tab: 'cases', q: search }), active: tab === 'cases' },
-    ...(access === 'checker' ? [{ id: 'review', label: m.reviewQueue, icon: 'fact_check', href: membersHref(scope, { tab: 'review', q: search }), active: tab === 'review' }] : []),
-    { id: 'renewals', label: m.renewals, icon: 'sync', href: membersHref(scope, { tab: 'renewals', q: search }), active: tab === 'renewals' },
-    { id: 'nominees', label: copy.customerNomineesTitle, icon: 'family_restroom', href: membersHref(scope, { tab: 'nominees', q: search }), active: tab === 'nominees' },
-    { id: 'exit', label: copy.customerMemberExitTitle, icon: 'logout', href: membersHref(scope, { tab: 'exit', q: search }), active: tab === 'exit' },
+    { id: 'directory', label: m.directory, icon: 'groups', href: membersHref(scope, { tab: 'directory', q: search }), active: activeNavTab === 'directory' },
+    ...(access === 'checker' ? [{ id: 'review', label: m.reviewQueue, icon: 'fact_check', href: membersHref(scope, { tab: 'review', q: search }), active: activeNavTab === 'review' }] : []),
+    { id: 'renewals', label: m.renewals, icon: 'sync', href: membersHref(scope, { tab: 'renewals', q: search }), active: activeNavTab === 'renewals' },
   ];
 
-  const stages = isRoster
+  const stages = filter === 'members'
     ? ['approved', 'verification_pending', 'exited']
     : [
+        'approved',
+        'verification_pending',
+        'exited',
         'DRAFT',
         'DUPLICATE_REVIEW_REQUIRED',
         'KYC_REVIEW_REQUIRED',
@@ -112,6 +91,7 @@ export default function OnboardingDirectory({
       icon: 'groups',
       watermarkIcon: 'groups',
       tone: 'primary',
+      href: membersHref(scope, { tab: 'directory', filter: 'members' }),
     },
     {
       id: 'onboarding-applications',
@@ -120,6 +100,7 @@ export default function OnboardingDirectory({
       icon: 'description',
       watermarkIcon: 'description',
       tone: 'success',
+      href: membersHref(scope, { tab: 'directory', filter: 'applications' }),
     },
     {
       id: 'awaiting-kyc-review',
@@ -128,6 +109,9 @@ export default function OnboardingDirectory({
       icon: 'verified_user',
       watermarkIcon: 'schedule',
       tone: 'warning',
+      href: access === 'checker'
+        ? membersHref(scope, { tab: 'review' })
+        : membersHref(scope, { tab: 'directory', filter: 'kyc_pending' }),
     },
     {
       id: 'action-needed',
@@ -136,141 +120,15 @@ export default function OnboardingDirectory({
       icon: 'check_circle',
       watermarkIcon: 'feedback',
       tone: 'info',
+      href: membersHref(scope, { tab: 'directory', filter: 'applications' }),
     },
   ];
 
-  const recordItems: RecordListItem[] = [
-    ...data.candidates.map((person): RecordListItem => ({
-      id: `cand-${person.id}`,
-      title: person.name,
-      subtitle: person.customerCode,
-      avatarIcon: 'person',
-      avatarTone: 'info',
-      actions: person.nidhiMembership ? (
-        <ActionLink
-          href={membersHref(scope, { view: 'profile', memberId: person.nidhiMembership.id })}
-          variant="outline-pill"
-          size="sm"
-          icon="visibility"
-        >
-          {person.nidhiMembership.memberNumber}
-        </ActionLink>
-      ) : (
-        <StartOnboardingButton
-          scope={scope}
-          branch={branch}
-          copy={copy}
-          customerId={person.id}
-          className="nidhi-action nidhi-action--outline-pill nidhi-action--sm"
-        >
-          {m.resume}
-        </StartOnboardingButton>
-      ),
-    })),
-    ...data.members.map((member): RecordListItem => ({
-      id: `mem-${member.id}`,
-      title: member.customer.name,
-      subtitle: `${member.memberNumber} · ${member.customer.customerCode}`,
-      avatarIcon: 'person',
-      avatarTone: stageTone(member.membershipStatus),
-      badges: [
-        {
-          status: member.membershipStatus,
-          label: stageLabel(copy, member.membershipStatus),
-          tone: stageTone(member.membershipStatus),
-        },
-      ],
-      actions: introducerFor ? (
-        <ActionLink
-          href={membersHref(scope, { view: 'case', caseId: introducerFor, step: 'membership', introducer: member.id })}
-          variant="outline-pill"
-          size="sm"
-          icon="person_add"
-        >
-          {m.introducer}
-        </ActionLink>
-      ) : (
-        <>
-          <ActionLink
-            href={membersHref(scope, { view: ['nominees', 'exit'].includes(tab) ? tab : 'profile', memberId: member.id })}
-            variant="outline-pill"
-            size="sm"
-            icon="visibility"
-          >
-            {copy.customerViewDetailBtn}
-          </ActionLink>
-          {tab === 'directory' && (
-            <ActionLink
-              href={membersHref(scope, { view: 'profile', memberId: member.id, memberTab: 'kyc' })}
-              variant="outline-pill"
-              size="sm"
-              icon="badge"
-            >
-              {copy.dep.kycLabel}
-            </ActionLink>
-          )}
-        </>
-      ),
-    })),
-    ...data.rows.map((row): RecordListItem => {
-      const roleLabel = row.responsibleRole === 'MAKER'
-        ? m.roleMaker
-        : row.responsibleRole === 'CHECKER'
-          ? m.roleChecker
-          : m.roleCompleted;
-      const roleTone: UiTone = row.responsibleRole === 'COMPLETED' ? 'success' : 'primary';
-      const badges: RecordListBadge[] = [
-        {
-          status: row.stage,
-          label: stageLabel(copy, row.stage),
-          tone: stageTone(row.stage),
-        },
-        {
-          status: row.responsibleRole,
-          label: roleLabel,
-          tone: roleTone,
-        },
-      ];
-      const actionLabel = row.stage === 'RETURNED' && access === 'maker'
-        ? m.reopen
-        : row.stage === 'DRAFT'
-          ? m.resume
-          : m.open;
-      const isCheckerStage = [
-        'DUPLICATE_REVIEW_REQUIRED',
-        'KYC_REVIEW_REQUIRED',
-        'MEMBERSHIP_REVIEW_REQUIRED',
-        'SHARE_SUBSCRIPTION_PENDING',
-        'SHARE_PAYMENT_PENDING',
-        'SHARE_ALLOTMENT_PENDING',
-        'ACTIVATION_PENDING',
-      ].includes(row.stage);
-
-      return {
-        id: `row-${row.id}`,
-        title: row.personName || row.caseRef,
-        subtitle: `${row.caseRef}${row.customer?.customerCode ? ` · ${row.customer.customerCode}` : ''}`,
-        meta: `${row.owner ? `${row.owner} · ` : ''}${dates.format(row.updatedAt)}`,
-        avatarIcon: 'assignment_ind',
-        avatarTone: stageTone(row.stage),
-        badges,
-        actions: (
-          <ActionLink
-            href={membersHref(scope, {
-              view: access === 'checker' && (tab === 'review' || isCheckerStage) ? 'review' : 'case',
-              caseId: row.id,
-              tab,
-              q: search,
-            })}
-            variant="outline-pill"
-            size="sm"
-            icon="open_in_new"
-          >
-            {actionLabel}
-          </ActionLink>
-        ),
-      };
-    }),
+  const filterOptions: { key: string; label: string }[] = [
+    { key: 'all', label: copy.memberFilterAll },
+    { key: 'members', label: copy.memberFilterMembers },
+    { key: 'applications', label: copy.memberFilterApplications },
+    { key: 'kyc_pending', label: copy.memberFilterKycPending },
   ];
 
   const headerSubtitle = isStart
@@ -279,11 +137,23 @@ export default function OnboardingDirectory({
 
   const panelTitle = isStart
     ? m.find
-    : tab === 'review'
+    : activeNavTab === 'review'
       ? m.reviewQueue
       : introducerFor
         ? m.introducer
         : tabs.find((item) => item.active)?.label ?? m.directory;
+
+  const serializableRows = data.rows.map((row) => ({
+    id: row.id,
+    caseRef: row.caseRef,
+    personName: row.personName,
+    stage: row.stage,
+    kind: row.kind,
+    customerCode: row.customer?.customerCode ?? null,
+    owner: row.owner,
+    updatedAtIso: row.updatedAt.toISOString(),
+    responsibleRole: row.responsibleRole,
+  }));
 
   return (
     <div className="workspace-stack">
@@ -328,7 +198,7 @@ export default function OnboardingDirectory({
               >
                 {m.add}
               </StartOnboardingButton>
-            ) : access === 'checker' && tab !== 'review' ? (
+            ) : access === 'checker' && activeNavTab !== 'review' ? (
               <ActionLink
                 href={membersHref(scope, { tab: 'review' })}
                 variant="outline-pill"
@@ -363,6 +233,26 @@ export default function OnboardingDirectory({
           </div>
         ) : undefined}
       >
+        {isUnified && !introducerFor && (
+          <div className="nidhi-member-filter-bar">
+            <div className="nidhi-p4-filter-pills" role="group" aria-label={copy.customerNavMembers}>
+              {filterOptions.map((opt) => {
+                const isActive = (filter || 'all') === opt.key;
+                return (
+                  <Link
+                    key={opt.key}
+                    href={membersHref(scope, { tab: 'directory', filter: opt.key, q: search })}
+                    className={`nidhi-p4-filter-pill${isActive ? ' is-active' : ''}`}
+                    aria-current={isActive ? 'true' : undefined}
+                  >
+                    {opt.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <form action={NIDHI_CUSTOMER_MEMBERS_PATH} className="nidhi-search-toolbar">
           {[...scopeParams, ...Object.entries(view)].map(([key, value]) => (
             <input key={key} type="hidden" name={key} value={value} />
@@ -382,7 +272,7 @@ export default function OnboardingDirectory({
             </label>
           </div>
 
-          {!isStart && !introducerFor && (
+          {!isStart && !introducerFor && filter !== 'kyc_pending' && (
             <div className="nidhi-search-toolbar__select">
               <label className="nidhi-search-toolbar__label">
                 <span>{copy.statusLabel}</span>
@@ -401,21 +291,24 @@ export default function OnboardingDirectory({
           </ActionButton>
         </form>
 
-        {recordItems.length === 0 ? (
-          <EmptyState icon="groups" title={m.empty} />
-        ) : (
-          <RecordList
-            variant="directory-cards"
-            size="md"
-            listClassName="member-records"
-            items={recordItems}
-          />
-        )}
+        <MemberDirectoryClient
+          copy={copy}
+          scope={scope}
+          branch={branch}
+          language={language}
+          access={access}
+          businessDate={businessDate}
+          tab={activeNavTab}
+          introducerFor={introducerFor}
+          candidates={data.candidates}
+          members={data.members}
+          rows={serializableRows}
+        />
       </PanelCard>
 
       {isStart && (
         <div>
-          <ActionLink href={membersHref(scope, { tab: 'cases' })} variant="outline-pill" size="sm" icon="arrow_back">
+          <ActionLink href={membersHref(scope, { tab: 'directory', filter: 'applications' })} variant="outline-pill" size="sm" icon="arrow_back">
             {m.onboarding}
           </ActionLink>
         </div>

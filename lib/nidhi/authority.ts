@@ -11,11 +11,29 @@ import {
 
 export type NidhiFinancialAuthorityRole = 'maker' | 'checker' | 'teller';
 
+export type NidhiProfessionalDesignation =
+  | 'finance_officer'
+  | 'chartered_accountant'
+  | 'company_secretary'
+  | 'legal_reviewer'
+  | 'compliance_officer'
+  | 'auditor';
+
+export type NidhiCredentialStatus =
+  | 'SYNTHETIC'
+  | 'PENDING'
+  | 'VERIFIED'
+  | 'REVOKED'
+  | 'EXPIRED';
+
+export type NidhiRegistrationBody = 'ICAI' | 'ICSI' | 'BAR_COUNCIL' | 'INTERNAL';
+
 export type NidhiAuthorityGrant = {
   id: string;
   userId: string;
   role: NidhiFinancialAuthorityRole;
   branchId: string; // specific branchId or '*'
+  delegatedSourceApproval?: boolean;
   grantedById: string;
   grantedAt: string;
   expiresAt: string | null;
@@ -25,7 +43,27 @@ export type NidhiAuthorityGrant = {
   isDelegation: boolean;
 };
 
+export type NidhiProfessionalGrant = {
+  id: string;
+  userId: string;
+  designation: NidhiProfessionalDesignation;
+  branchId: string; // specific branchId or '*'
+  registrationBody: NidhiRegistrationBody | null;
+  membershipOrLicenseNo: string | null;
+  credentialStatus: NidhiCredentialStatus;
+  credentialEvidenceId: string | null;
+  grantedById: string;
+  grantedAt: string;
+  verifiedById: string | null;
+  verifiedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedById: string | null;
+  reason: string;
+};
+
 const AUTHORITY_GRANTS_KEY = 'nidhi_authority_grants';
+const PROFESSIONAL_DESIGNATIONS_KEY = 'nidhi_professional_designations';
 const DEMO_VIEWER_USERS_KEY = 'nidhi_demo_viewer_users';
 export const NIDHI_DEMO_ACCESS_EXPIRY_PREFIX = 'nidhi_demo_access_expiry:';
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -150,6 +188,70 @@ function parseAuthorityGrants(raw: string | null | undefined): NidhiAuthorityGra
   } catch {
     return [];
   }
+}
+
+function parseProfessionalGrants(raw: string | null | undefined): NidhiProfessionalGrant[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as NidhiProfessionalGrant[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isProfessionalGrantActive(
+  grant: NidhiProfessionalGrant,
+  branchId: string | null | undefined,
+  options: { requireVerifiedCredential?: boolean; now?: Date } = {},
+): boolean {
+  const now = options.now ?? new Date();
+  if (grant.revokedAt) return false;
+  if (grant.credentialStatus === 'REVOKED' || grant.credentialStatus === 'EXPIRED') return false;
+  if (grant.expiresAt && new Date(grant.expiresAt) <= now) return false;
+  if (grant.branchId !== '*' && (!branchId || grant.branchId !== branchId)) return false;
+  if (options.requireVerifiedCredential) {
+    return grant.credentialStatus === 'VERIFIED';
+  }
+  return grant.credentialStatus === 'VERIFIED' || grant.credentialStatus === 'SYNTHETIC';
+}
+
+export async function readProfessionalGrantsInTx(
+  db: DbClient,
+  tenantId: string,
+): Promise<NidhiProfessionalGrant[]> {
+  const setting = await db.appSetting.findUnique({
+    where: { tenantId_key: { tenantId, key: PROFESSIONAL_DESIGNATIONS_KEY } },
+    select: { value: true },
+  });
+  return parseProfessionalGrants(setting?.value);
+}
+
+export async function resolveNidhiProfessionalDesignationsInTx(
+  db: DbClient,
+  input: { tenantId: string; branchId: string | null | undefined; userId: string | undefined },
+  options: { requireVerifiedCredential?: boolean; now?: Date } = {},
+): Promise<{
+  activeProfessionalGrants: NidhiProfessionalGrant[];
+  designations: NidhiProfessionalDesignation[];
+  verifiedDesignations: NidhiProfessionalDesignation[];
+}> {
+  if (!input.userId) {
+    return { activeProfessionalGrants: [], designations: [], verifiedDesignations: [] };
+  }
+  const now = options.now ?? new Date();
+  const grants = await readProfessionalGrantsInTx(db, input.tenantId);
+  const active = grants.filter(
+    (g) => g.userId === input.userId && isProfessionalGrantActive(g, input.branchId, { requireVerifiedCredential: false, now }),
+  );
+  const filtered = options.requireVerifiedCredential
+    ? active.filter((g) => g.credentialStatus === 'VERIFIED')
+    : active;
+  const designations = Array.from(new Set(filtered.map((g) => g.designation)));
+  const verifiedDesignations = Array.from(
+    new Set(active.filter((g) => g.credentialStatus === 'VERIFIED').map((g) => g.designation)),
+  );
+  return { activeProfessionalGrants: filtered, designations, verifiedDesignations };
 }
 
 export function isAuthorityGrantActive(
@@ -405,4 +507,288 @@ export async function revokeNidhiFinancialAuthority(
 
     return updated;
   });
+}
+
+export async function updateDelegatedSourceApproval(
+  actor: { tenantId: string; appType: string; role: string; userId: string },
+  input: { grantId: string; delegatedSourceApproval: boolean; reason: string },
+) {
+  const edition = getNidhiEdition();
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
+  }
+  const cleanReason = input.reason.trim();
+  if (!cleanReason) throw new Error('NIDHI_AUTHORITY_REASON_REQUIRED');
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${edition.tenantId} FOR UPDATE`;
+    const existing = await readAuthorityGrantsInTx(tx, edition.tenantId);
+    const idx = existing.findIndex((g) => g.id === input.grantId);
+    if (idx < 0) throw new Error('NIDHI_AUTHORITY_GRANT_NOT_FOUND');
+    const current = existing[idx];
+    if (current.revokedAt) throw new Error('NIDHI_AUTHORITY_GRANT_REVOKED');
+    if (current.role !== 'checker') throw new Error('NIDHI_DELEGATED_SOURCE_CHECKER_ONLY');
+    if (current.userId === actor.userId) throw new Error('NIDHI_SELF_GRANT_FORBIDDEN');
+
+    const updated: NidhiAuthorityGrant = {
+      ...current,
+      delegatedSourceApproval: input.delegatedSourceApproval,
+    };
+    const nextGrants = existing.map((g, i) => (i === idx ? updated : g));
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: edition.tenantId, key: AUTHORITY_GRANTS_KEY } },
+      update: { value: JSON.stringify(nextGrants), group: 'nidhi_authority' },
+      create: {
+        tenantId: edition.tenantId,
+        key: AUTHORITY_GRANTS_KEY,
+        value: JSON.stringify(nextGrants),
+        group: 'nidhi_authority',
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_delegated_source_approval_updated',
+        entityType: 'user',
+        entityId: current.userId,
+        oldValue: JSON.stringify({ grantId: current.id, delegatedSourceApproval: Boolean(current.delegatedSourceApproval) }),
+        newValue: JSON.stringify({ grantId: updated.id, delegatedSourceApproval: input.delegatedSourceApproval, reason: cleanReason }),
+      },
+    });
+    return updated;
+  });
+}
+
+export async function grantProfessionalDesignation(
+  actor: { tenantId: string; appType: string; role: string; userId: string },
+  input: {
+    targetUserId: string;
+    designation: NidhiProfessionalDesignation;
+    branchId: string;
+    registrationBody?: NidhiRegistrationBody | null;
+    membershipOrLicenseNo?: string | null;
+    credentialStatus: 'SYNTHETIC' | 'PENDING' | 'VERIFIED';
+    credentialEvidenceId?: string | null;
+    expiresAt?: string;
+    reason: string;
+    isProductionMode?: boolean;
+  },
+) {
+  const edition = getNidhiEdition();
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
+  }
+  if (input.targetUserId === actor.userId) {
+    throw new Error('NIDHI_SELF_GRANT_FORBIDDEN');
+  }
+  const cleanReason = input.reason.trim();
+  if (!cleanReason) throw new Error('NIDHI_AUTHORITY_REASON_REQUIRED');
+
+  const isProd = input.isProductionMode ?? process.env.NIDHI_PRODUCTION_FINANCIAL_EXECUTION === 'true';
+  if (isProd && input.credentialStatus === 'SYNTHETIC') {
+    throw new Error('NIDHI_SYNTHETIC_CREDENTIAL_BLOCKED_IN_PROD');
+  }
+  if (isProd && input.credentialStatus === 'VERIFIED' && !input.credentialEvidenceId?.trim()) {
+    throw new Error('NIDHI_CREDENTIAL_EVIDENCE_REQUIRED');
+  }
+
+  let expiresIso: string | null = null;
+  if (input.expiresAt?.trim()) {
+    const parsed = new Date(input.expiresAt.trim());
+    if (Number.isNaN(parsed.getTime()) || parsed <= new Date()) {
+      throw new Error('NIDHI_AUTHORITY_EXPIRY_INVALID');
+    }
+    expiresIso = parsed.toISOString();
+  }
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${edition.tenantId} FOR UPDATE`;
+    const target = await tx.user.findFirst({
+      where: {
+        id: input.targetUserId,
+        tenantId: edition.tenantId,
+        appType: NIDHI_APP_TYPE,
+        role: { in: ['superadmin', 'admin', 'agent'] },
+        status: 'active',
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!target) throw new Error('NIDHI_STAFF_NOT_FOUND');
+
+    if (input.branchId !== '*') {
+      const branch = await tx.branch.findFirst({
+        where: { id: input.branchId, tenantId: edition.tenantId, status: 'active', deletedAt: null },
+        select: { id: true },
+      });
+      if (!branch) throw new Error('NIDHI_BRANCH_NOT_FOUND');
+    }
+
+    if (input.credentialEvidenceId?.trim()) {
+      const ev = await tx.nidhiEncryptedEvidence.findFirst({
+        where: { id: input.credentialEvidenceId.trim(), tenantId: edition.tenantId, appType: NIDHI_APP_TYPE },
+        select: { id: true },
+      });
+      if (!ev) throw new Error('NIDHI_CREDENTIAL_EVIDENCE_NOT_FOUND');
+    }
+
+    const now = new Date();
+    const existing = await readProfessionalGrantsInTx(tx, edition.tenantId);
+    const grant: NidhiProfessionalGrant = {
+      id: `prof-${randomUUID()}`,
+      userId: target.id,
+      designation: input.designation,
+      branchId: input.branchId,
+      registrationBody: input.registrationBody ?? null,
+      membershipOrLicenseNo: input.membershipOrLicenseNo?.trim() || null,
+      credentialStatus: input.credentialStatus,
+      credentialEvidenceId: input.credentialEvidenceId?.trim() || null,
+      grantedById: actor.userId,
+      grantedAt: now.toISOString(),
+      verifiedById: input.credentialStatus === 'VERIFIED' ? actor.userId : null,
+      verifiedAt: input.credentialStatus === 'VERIFIED' ? now.toISOString() : null,
+      expiresAt: expiresIso,
+      revokedAt: null,
+      revokedById: null,
+      reason: cleanReason,
+    };
+    const nextGrants = [...existing, grant];
+
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: edition.tenantId, key: PROFESSIONAL_DESIGNATIONS_KEY } },
+      update: { value: JSON.stringify(nextGrants), group: 'nidhi_authority' },
+      create: {
+        tenantId: edition.tenantId,
+        key: PROFESSIONAL_DESIGNATIONS_KEY,
+        value: JSON.stringify(nextGrants),
+        group: 'nidhi_authority',
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_professional_designation_granted',
+        entityType: 'user',
+        entityId: target.id,
+        newValue: JSON.stringify(grant),
+      },
+    });
+    return grant;
+  });
+}
+
+export async function revokeProfessionalDesignation(
+  actor: { tenantId: string; appType: string; role: string; userId: string },
+  input: { grantId: string; reason: string },
+) {
+  const edition = getNidhiEdition();
+  if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
+    throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
+  }
+  const cleanReason = input.reason.trim() || 'revoked_by_superadmin';
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${edition.tenantId} FOR UPDATE`;
+    const existing = await readProfessionalGrantsInTx(tx, edition.tenantId);
+    const idx = existing.findIndex((g) => g.id === input.grantId);
+    if (idx < 0) throw new Error('NIDHI_AUTHORITY_GRANT_NOT_FOUND');
+    const current = existing[idx];
+    if (current.revokedAt) return current;
+
+    const now = new Date();
+    const updated: NidhiProfessionalGrant = {
+      ...current,
+      credentialStatus: 'REVOKED',
+      revokedAt: now.toISOString(),
+      revokedById: actor.userId,
+      reason: `${current.reason} | revoked: ${cleanReason}`.slice(0, 255),
+    };
+    const nextGrants = existing.map((g, i) => (i === idx ? updated : g));
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: edition.tenantId, key: PROFESSIONAL_DESIGNATIONS_KEY } },
+      update: { value: JSON.stringify(nextGrants), group: 'nidhi_authority' },
+      create: {
+        tenantId: edition.tenantId,
+        key: PROFESSIONAL_DESIGNATIONS_KEY,
+        value: JSON.stringify(nextGrants),
+        group: 'nidhi_authority',
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: edition.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_professional_designation_revoked',
+        entityType: 'user',
+        entityId: current.userId,
+        oldValue: JSON.stringify(current),
+        newValue: JSON.stringify(updated),
+      },
+    });
+    return updated;
+  });
+}
+
+export type StatutorySourcePermissions = {
+  canView: boolean;
+  canReportBrokenUrl: boolean;
+  canProposeCorrection: boolean;
+  canRetrieveAndArchive: boolean;
+  canUploadDocument: boolean;
+  canSubmitForReview: boolean;
+  canApproveFinancialSources: boolean;
+  canApproveLegalSources: boolean;
+  canApproveDelegatedSources: boolean;
+  canCertifyCompaniesAct: boolean;
+  canCertifyNidhiRules: boolean;
+  canCertifyAuditedFinancials: boolean;
+  canCertifyNof: boolean;
+  canCertifyStatutoryReserve: boolean;
+  canRecordSupportingReview: boolean;
+  canManageStaffPermissions: boolean;
+  canOverrideProfessionalCertification: false;
+  designations: NidhiProfessionalDesignation[];
+  verifiedDesignations: NidhiProfessionalDesignation[];
+};
+
+export function resolveStatutorySourcePermissions(input: {
+  staffRole: string;
+  isReadOnlyViewer: boolean;
+  reviewerRole: 'maker' | 'checker' | null;
+  delegatedSourceApproval: boolean;
+  designations: readonly NidhiProfessionalDesignation[];
+  verifiedDesignations: readonly NidhiProfessionalDesignation[];
+  isProductionMode: boolean;
+}): StatutorySourcePermissions {
+  const effective = input.isProductionMode ? input.verifiedDesignations : input.designations;
+  const isCa = effective.includes('chartered_accountant');
+  const isCsOrLegal = effective.includes('company_secretary') || effective.includes('legal_reviewer');
+  const isSuperadmin = input.staffRole === 'superadmin';
+  const canMutate = !input.isReadOnlyViewer;
+  const isMakerOrCurator = canMutate && (input.reviewerRole === 'maker' || isCa || isCsOrLegal || effective.includes('compliance_officer') || effective.includes('finance_officer'));
+  const hasDelegatedChecker = canMutate && input.reviewerRole === 'checker' && input.delegatedSourceApproval;
+
+  return {
+    canView: true,
+    canReportBrokenUrl: canMutate,
+    canProposeCorrection: canMutate,
+    canRetrieveAndArchive: isMakerOrCurator,
+    canUploadDocument: isMakerOrCurator,
+    canSubmitForReview: isMakerOrCurator,
+    canApproveFinancialSources: canMutate && isCa,
+    canApproveLegalSources: canMutate && isCsOrLegal,
+    canApproveDelegatedSources: hasDelegatedChecker,
+    canCertifyCompaniesAct: canMutate && isCsOrLegal,
+    canCertifyNidhiRules: canMutate && isCsOrLegal,
+    canCertifyAuditedFinancials: canMutate && isCa,
+    canCertifyNof: canMutate && isCa,
+    canCertifyStatutoryReserve: canMutate && isCa,
+    canRecordSupportingReview: canMutate && (isCa || isCsOrLegal),
+    canManageStaffPermissions: canMutate && isSuperadmin,
+    canOverrideProfessionalCertification: false,
+    designations: [...input.designations],
+    verifiedDesignations: [...input.verifiedDesignations],
+  };
 }

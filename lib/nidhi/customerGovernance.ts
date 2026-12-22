@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { computeCanonicalPayloadHash, findScopedNidhiReviewSubject, getNidhiOperationalQueueCounts, nidhiReviewRequestScope } from '@/lib/nidhi/approvals';
@@ -8,8 +9,13 @@ import { listCustomerPolicyDecisions, listCustomerPolicyEvidence } from '@/lib/n
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { listRecoveryAndExportData } from '@/lib/nidhi/recoveryLifecycle';
 import { STARTER_STATUTORY_CLAUSES } from '@/lib/nidhi/regulatory/clauseCatalogue';
+import { classifyPolicyVersionLifecycle, formatIndiaBusinessDate } from '@/lib/nidhi/regulatory/effectiveContext';
 import { getSourceCompletenessReport } from '@/lib/nidhi/regulatory/sourceLibrary';
-import { classifyRegulatoryUrlDefect, REGULATORY_SOURCE_INVENTORY } from '@/lib/nidhi/regulatorySourceCatalogue';
+import {
+  classifyRegulatoryUrlDefect,
+  isSafeDisplayRegulatoryUrl,
+  REGULATORY_SOURCE_INVENTORY,
+} from '@/lib/nidhi/regulatorySourceCatalogue';
 import { buildAuthoritativeEntityComplianceSnapshot, NIDHI_REPORT_CATALOGUE } from '@/lib/nidhi/reports';
 
 export type GovernanceScopeActor = {
@@ -187,7 +193,7 @@ export async function getNidhiCustomerComplianceData(
       tenantId: actor.tenantId,
       entityType: 'nidhi_policy_version',
       entityId: { in: versionIds },
-      action: { in: ['nidhi_policy_version_proposed', 'nidhi_policy_version_approved', 'nidhi_policy_version_rejected'] },
+      action: { in: ['nidhi_policy_version_proposed', 'nidhi_policy_version_approved', 'nidhi_policy_version_rejected', 'nidhi_policy_version_revoked'] },
     },
     orderBy: { createdAt: 'asc' },
     select: { entityId: true, userId: true, action: true, newValue: true, createdAt: true },
@@ -307,6 +313,8 @@ export async function getNidhiCustomerComplianceData(
         bundleId: true,
         applicabilityProfileId: true,
         factsDigest: true,
+        businessDate: true,
+        valueDate: true,
         evaluatedAt: true,
         isHistoricalLegacy: true,
       },
@@ -364,9 +372,10 @@ export async function getNidhiCustomerComplianceData(
       staffGrievances: parseGroup<{ ticketRef: string; subject: string; severity: string; status: string }>('nidhi_grievance_tickets'),
     },
     policyVersions: policyVersions.map((p) => {
-      const now = new Date();
+      const asOfDateIso = formatIndiaBusinessDate(new Date());
       const logsForVersion = policyAuditLogs.filter((l) => l.entityId === p.id);
       const rejectionLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_rejected');
+      const revocationLog = logsForVersion.find((l) => l.action === 'nidhi_policy_version_revoked');
       let rejection: { checker: string | null; reason: string; rejectedAt: string } | null = null;
       if (rejectionLog) {
         try {
@@ -384,24 +393,66 @@ export async function getNidhiCustomerComplianceData(
           };
         }
       }
-      const isExpired = p.appliesUntil <= now;
+      let revocation: { checker: string | null; reason: string; revokedAt: string } | null = null;
+      if (revocationLog) {
+        try {
+          const parsed = JSON.parse(revocationLog.newValue ?? '{}') as { reason?: string; revokedAt?: string; checkerId?: string };
+          revocation = {
+            checker: policyUserMap.get(revocationLog.userId ?? parsed.checkerId ?? '') ?? revocationLog.userId ?? null,
+            reason: parsed.reason ?? '',
+            revokedAt: (parsed.revokedAt ?? revocationLog.createdAt.toISOString()).slice(0, 10),
+          };
+        } catch {
+          revocation = {
+            checker: policyUserMap.get(revocationLog.userId ?? '') ?? null,
+            reason: '',
+            revokedAt: revocationLog.createdAt.toISOString().slice(0, 10),
+          };
+        }
+      }
+      const appliesFromIso = p.appliesFrom.toISOString().slice(0, 10);
+      const appliesUntilIso = p.appliesUntil.toISOString().slice(0, 10);
       const isApproved = Boolean(p.approval);
       const isRejected = Boolean(rejection);
-      const status: 'PENDING' | 'APPROVED' | 'EXPIRED' | 'REJECTED' = isRejected
-        ? 'REJECTED'
-        : isExpired
-          ? 'EXPIRED'
-          : isApproved
-            ? 'APPROVED'
-            : 'PENDING';
+      const isRevoked = Boolean(revocation);
+      const lifecycle = classifyPolicyVersionLifecycle({
+        versionCode: p.versionCode,
+        legalEntityRef: p.legalEntityRef,
+        appliesFromIso,
+        appliesUntilIso,
+        asOfDateIso,
+        isApproved,
+        isRejected,
+        isRevoked,
+        sourceRegister: p.sourceRegister,
+        hasPublishedProfessionalBundle: regulatoryBundles.some(
+          (b) => b.reviewStatus === 'PUBLISHED_PROFESSIONAL',
+        ),
+        hasPendingSourceReassessment: false,
+      });
+      const isExpired = lifecycle.effectiveStatus === 'EXPIRED';
+      const status: 'PENDING' | 'APPROVED' | 'EXPIRED' | 'REJECTED' | 'REVOKED' | 'SCHEDULED' = isRevoked
+        ? 'REVOKED'
+        : isRejected
+          ? 'REJECTED'
+          : isExpired
+            ? 'EXPIRED'
+            : lifecycle.effectiveStatus === 'SCHEDULED'
+              ? 'SCHEDULED'
+              : isApproved
+                ? 'APPROVED'
+                : 'PENDING';
       const sourceRegister = Array.isArray(p.sourceRegister)
-        ? (p.sourceRegister as Array<{ ruleId?: string; url?: string; section?: string }>)
+        ? (p.sourceRegister as Array<{ sourceId?: string; ruleId?: string; url?: string; section?: string; reviewStatus?: string }>)
             .filter((s) => s.ruleId && s.url && s.section)
             .map((s) => ({
+              sourceId: s.sourceId ? String(s.sourceId) : undefined,
               ruleId: String(s.ruleId),
               url: String(s.url),
               section: String(s.section),
+              reviewStatus: s.reviewStatus ? String(s.reviewStatus) : undefined,
               defectCategory: classifyRegulatoryUrlDefect(String(s.url)),
+              isSafeUrl: isSafeDisplayRegulatoryUrl(String(s.url)),
             }))
         : [];
       const versionAnnotations = annotationsByPolicyId.get(p.id) ?? [];
@@ -409,7 +460,7 @@ export async function getNidhiCustomerComplianceData(
       const shareTerms = shareTermsByVersion.get(p.id);
       const depositLimits = depositLimitsByVersion.get(p.id);
       const history: Array<{
-        event: 'PROPOSED' | 'APPROVED' | 'REJECTED';
+        event: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'REVOKED';
         actor: string | null;
         at: string;
         branchId: string | null;
@@ -455,6 +506,15 @@ export async function getNidhiCustomerComplianceData(
           note: rejection.reason,
         });
       }
+      if (revocationLog && revocation) {
+        history.push({
+          event: 'REVOKED',
+          actor: revocation.checker,
+          at: revocationLog.createdAt.toISOString(),
+          branchId: null,
+          note: revocation.reason,
+        });
+      }
       const availableDocuments: Array<{ kind: 'SOURCE' | 'TEMPLATE' | 'ENCRYPTED_EVIDENCE'; label: string; ref: string; hash?: string }> = [
         ...sourceRegister.slice(0, 3).map((s) => ({
           kind: 'SOURCE' as const,
@@ -487,9 +547,15 @@ export async function getNidhiCustomerComplianceData(
         appliesUntil: p.appliesUntil.toISOString().slice(0, 10),
         createdAt: p.createdAt.toISOString().slice(0, 10),
         status,
+        reviewStatus: lifecycle.reviewStatus,
+        effectiveStatus: lifecycle.effectiveStatus,
+        operationalEligibility: lifecycle.operationalEligibility,
+        eligibilityReasons: lifecycle.reasonCodes,
+        isSyntheticTraining: lifecycle.isSyntheticTraining,
         approved: isApproved,
         expired: isExpired,
         rejected: isRejected,
+        revoked: isRevoked,
         approvedAt: p.approval?.approvedAt ? p.approval.approvedAt.toISOString().slice(0, 10) : null,
         makerId: p.makerId,
         maker: policyUserMap.get(p.makerId) ?? null,
@@ -498,8 +564,10 @@ export async function getNidhiCustomerComplianceData(
         checker: p.approval?.checkerId ? (policyUserMap.get(p.approval.checkerId) ?? null) : null,
         checkerBranchId: p.approval?.checkerBranchId ?? null,
         rejection,
+        revocation,
         canApprove: reviewerRole === 'checker' && status === 'PENDING' && p.makerId !== actor.userId,
         canReject: reviewerRole === 'checker' && status === 'PENDING' && p.makerId !== actor.userId,
+        canRevoke: reviewerRole === 'checker' && isApproved && !isRevoked,
         sourceRegister,
         configuredParameters: {
           lendingTerms: p.lendingTerms.map((lt) => ({
@@ -545,7 +613,14 @@ export async function getNidhiCustomerComplianceData(
         legacyRepairAnnotation: legacyRepairs,
       };
     }),
-    policyDecisions,
+    policyDecisions: policyDecisions.map((dec) => {
+      const snap = evaluationSnapshots.find((s) => s.policyDecisionId === dec.id);
+      return {
+        ...dec,
+        valueDate: snap?.valueDate?.toISOString().slice(0, 10) ?? dec.financialEvent?.businessDate ?? null,
+        businessDate: snap?.businessDate?.toISOString().slice(0, 10) ?? dec.financialEvent?.businessDate ?? null,
+      };
+    }),
     policyEvidence,
     statutoryInputs: statutoryInputs.map((s) => {
       const makerName = policyUserMap.get(s.makerId) ?? null;
@@ -599,25 +674,36 @@ export async function getNidhiCustomerComplianceData(
         reviewedAt: c.reviewedAt?.toISOString() ?? null,
       })),
       starterCatalogue: STARTER_STATUTORY_CLAUSES,
-      applicabilityProfiles: applicabilityProfiles.map((ap) => ({
-        ...ap,
-        incorporationDate: ap.incorporationDate.toISOString().slice(0, 10),
-        gazetteDate: ap.gazetteDate?.toISOString().slice(0, 10) ?? null,
-        ndh4FiledAt: ap.ndh4FiledAt?.toISOString().slice(0, 10) ?? null,
-        auditedStatementDate: ap.auditedStatementDate?.toISOString().slice(0, 10) ?? null,
-        effectiveFrom: ap.effectiveFrom.toISOString().slice(0, 10),
-        effectiveTo: ap.effectiveTo?.toISOString().slice(0, 10) ?? null,
-        auditedDepositTotal: ap.auditedDepositTotal?.toFixed(2) ?? null,
-        auditedPaidUpCapital: ap.auditedPaidUpCapital?.toFixed(2) ?? null,
-        auditedFreeReserves: ap.auditedFreeReserves?.toFixed(2) ?? null,
-        accumulatedLosses: ap.accumulatedLosses?.toFixed(2) ?? null,
-        intangibleAssets: ap.intangibleAssets?.toFixed(2) ?? null,
-        priorYearDividendPct: ap.priorYearDividendPct?.toFixed(2) ?? null,
-        externalDepositRateCapPct: ap.externalDepositRateCapPct?.toFixed(2) ?? null,
-        highestOfferedDepositRatePct: ap.highestOfferedDepositRatePct?.toFixed(2) ?? null,
-        savingsBenchmarkRatePct: ap.savingsBenchmarkRatePct?.toFixed(2) ?? null,
-        approvedAt: ap.approvedAt?.toISOString() ?? null,
-      })),
+      applicabilityProfiles: applicabilityProfiles.map((ap) => {
+        const hasNofInputs = ap.auditedPaidUpCapital != null && ap.auditedFreeReserves != null;
+        const nof = hasNofInputs
+          ? new Prisma.Decimal(ap.auditedPaidUpCapital!)
+              .add(ap.auditedFreeReserves!)
+              .sub(ap.accumulatedLosses ?? 0)
+              .sub(ap.intangibleAssets ?? 0)
+          : null;
+        return {
+          ...ap,
+          incorporationDate: ap.incorporationDate.toISOString().slice(0, 10),
+          gazetteDate: ap.gazetteDate?.toISOString().slice(0, 10) ?? null,
+          ndh4FiledAt: ap.ndh4FiledAt?.toISOString().slice(0, 10) ?? null,
+          auditedStatementDate: ap.auditedStatementDate?.toISOString().slice(0, 10) ?? null,
+          effectiveFrom: ap.effectiveFrom.toISOString().slice(0, 10),
+          effectiveTo: ap.effectiveTo?.toISOString().slice(0, 10) ?? null,
+          auditedDepositTotal: ap.auditedDepositTotal?.toFixed(2) ?? null,
+          auditedPaidUpCapital: ap.auditedPaidUpCapital?.toFixed(2) ?? null,
+          auditedFreeReserves: ap.auditedFreeReserves?.toFixed(2) ?? null,
+          accumulatedLosses: ap.accumulatedLosses?.toFixed(2) ?? null,
+          intangibleAssets: ap.intangibleAssets?.toFixed(2) ?? null,
+          auditedNof: nof ? nof.toFixed(2) : null,
+          depositCeiling: nof ? (nof.gt(0) ? nof.mul(20).toFixed(2) : '0.00') : null,
+          priorYearDividendPct: ap.priorYearDividendPct?.toFixed(2) ?? null,
+          externalDepositRateCapPct: ap.externalDepositRateCapPct?.toFixed(2) ?? null,
+          highestOfferedDepositRatePct: ap.highestOfferedDepositRatePct?.toFixed(2) ?? null,
+          savingsBenchmarkRatePct: ap.savingsBenchmarkRatePct?.toFixed(2) ?? null,
+          approvedAt: ap.approvedAt?.toISOString() ?? null,
+        };
+      }),
       provenanceAnnotations: provenanceAnnotations.map((a) => ({
         ...a,
         annotatedAt: a.createdAt.toISOString(),

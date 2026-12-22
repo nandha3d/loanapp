@@ -13,7 +13,7 @@ import { recordCustomerPolicyDecision, submitCustomerPolicyEvidence, verifyCusto
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
-import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, rejectSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
+import { approveSandboxPolicyVersion, proposeSandboxPolicyVersion, rejectSandboxPolicyVersion, revokeSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
 import {
   approveLoanClassificationOverride,
   approveOtsSettlement,
@@ -67,7 +67,7 @@ import {
   statutoryFilingSchema,
 } from '@/lib/nidhi/regulatoryDocRules';
 import { resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
-import { buildVerifiedSourceRegister, isInvalidRegulatoryUrl } from '@/lib/nidhi/regulatorySourceCatalogue';
+import { buildPendingSourceRegister, isInvalidRegulatoryUrl } from '@/lib/nidhi/regulatorySourceCatalogue';
 import { approveNidhiStatutoryInput, proposeNidhiStatutoryInput } from '@/lib/nidhi/reports';
 
 const policyVersionReference = z.string().trim().regex(/^[a-z0-9][a-z0-9_.-]{0,127}$/i);
@@ -103,6 +103,11 @@ const commandSchema = z.discriminatedUnion('command', [
   }).strict(),
   z.object({
     command: z.literal('rejectPolicyVersion'),
+    versionId: nidhiReference,
+    reason: z.string().trim().min(8).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('revokePolicyVersion'),
     versionId: nidhiReference,
     reason: z.string().trim().min(8).max(500),
   }).strict(),
@@ -498,14 +503,25 @@ export async function POST(request: Request) {
     const input = parsed.data;
     if (input.command === 'proposePolicyVersion') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      if (input.appliesUntil <= input.appliesFrom) {
+        return withNoStore(fail('NIDHI_INVALID_EFFECTIVE_WINDOW', 400));
+      }
       if (input.sourceRegister?.some((s) => isInvalidRegulatoryUrl(s.url))) {
         return withNoStore(fail('NIDHI_INVALID_REGULATORY_SOURCE_URL', 400));
       }
-      const sourceRegister = input.sourceRegister ?? buildVerifiedSourceRegister(input.legalRegime).map((s) => ({
+      const sourceRegister = input.sourceRegister ?? buildPendingSourceRegister(input.legalRegime).map((s) => ({
+        sourceId: s.sourceId,
         ruleId: s.ruleId,
         url: s.url,
         section: s.section,
+        title: s.title,
+        statuteRef: s.statuteRef,
+        reviewStatus: s.reviewStatus === 'OFFICIAL_ARCHIVE_PENDING' ? 'OFFICIAL_ARCHIVE_PENDING' as const : undefined,
       }));
+      const coveredFamilies = new Set(sourceRegister.map((s) => s.ruleId));
+      if (coveredFamilies.size < 13) {
+        return withNoStore(fail('NIDHI_POLICY_INCOMPLETE_FAMILIES', 400));
+      }
       const evidenceHash = await resolveServerEvidenceHash(result.staff, {
         evidenceHash: input.evidenceHash,
         evidenceArtifactId: input.evidenceArtifactId,
@@ -524,7 +540,7 @@ export async function POST(request: Request) {
         legalRegime: input.legalRegime,
         evidenceHash,
         appliesFrom: new Date(`${input.appliesFrom}T00:00:00.000Z`),
-        appliesUntil: new Date(`${input.appliesUntil}T23:59:59.000Z`),
+        appliesUntil: new Date(`${input.appliesUntil}T00:00:00.000Z`),
         sourceRegister,
       });
       return withNoStore(ok({ id: version.id, versionCode: version.versionCode }));
@@ -547,12 +563,18 @@ export async function POST(request: Request) {
           signedHash = ver.evidenceHash;
         }
       }
-      const approval = await approveSandboxPolicyVersion(result.staff, input.versionId, signedHash);
+      const approval = await approveSandboxPolicyVersion(result.staff, input.versionId, signedHash, {
+        requireCompleteFamilies: true,
+      });
       return withNoStore(ok({ versionId: approval.versionId, approvedAt: approval.approvedAt }));
     }
     if (input.command === 'rejectPolicyVersion') {
       if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
       return withNoStore(ok(await rejectSandboxPolicyVersion(result.staff, input.versionId, input.reason)));
+    }
+    if (input.command === 'revokePolicyVersion') {
+      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
+      return withNoStore(ok(await revokeSandboxPolicyVersion(result.staff, input.versionId, input.reason)));
     }
     if (input.command === 'recordPolicyDecision') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));

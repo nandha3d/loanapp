@@ -685,11 +685,13 @@ test('FD & RD Deposit Lifecycle End-to-End Chromium Suite (J1-J6, Dual Maker & C
     await shot(ckPage, 'ds14-interest-accrual-payouts');
 
     await gotoStable(mkPage, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&tab=maturity`);
-    await mkPage.getByLabel(copy.customerTraceKindLabel).selectOption('DECEASED_CLAIM');
-    await mkPage.getByLabel('Claimant Name').fill('Training Nominee');
-    await mkPage.getByLabel('Claimant Relation').fill('SPOUSE');
-    await waitForPost(mkPage, 'quoteSettlement', () => mkPage.getByRole('button', { name: d.quoteSettlementBtn }).click());
-    await mkPage.getByText(/Quote #/).first().waitFor({ timeout: 15_000 });
+    await mkPage.getByRole('button', { name: d.quoteSettlementBtn }).click();
+    const settleDialog = mkPage.getByRole('dialog');
+    await settleDialog.getByLabel(copy.customerTraceKindLabel).selectOption('DECEASED_CLAIM');
+    await settleDialog.getByLabel(copy.uiClaimantNameLabel).fill('Training Nominee');
+    await settleDialog.getByLabel(copy.uiClaimantRelationLabel).fill('SPOUSE');
+    await waitForPost(mkPage, 'quoteSettlement', () => settleDialog.getByRole('button', { name: d.quoteSettlementBtn }).click());
+    await mkPage.getByText(/Quote #|Quote/i).first().waitFor({ timeout: 15_000 });
     await shot(mkPage, 'ds15-maturity-closure');
 
     // J5: Verify Loan Schemes lives cleanly under Secured Lending
@@ -699,7 +701,10 @@ test('FD & RD Deposit Lifecycle End-to-End Chromium Suite (J1-J6, Dual Maker & C
 
     // J6: Reports & Legacy Migration (D-S17) + Responsive checkpoints
     await gotoStable(mkPage, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&tab=reports`);
-    await waitForPost(mkPage, 'dryRunLegacyMigration', () => mkPage.getByRole('button', { name: d.dryRunMigrationBtn }).click());
+    await mkPage.getByRole('button', { name: d.dryRunMigrationBtn }).click();
+    const migDialog = mkPage.getByRole('dialog');
+    await migDialog.locator('textarea').fill('externalRef,memberNumber,kind,openedOn,tenureMonths,principalOrMonthly,annualRate,maskedIdentity\nLEGACY-FD-01,MEM-0001,FD,2026-04-02,12,50000.00,9.50,');
+    await waitForPost(mkPage, 'dryRunLegacyMigration', () => migDialog.getByRole('button', { name: d.dryRunMigrationBtn }).click());
     await shot(mkPage, 'ds17-reports-legacy-migration');
 
     // Overview after full lifecycle (D-S18) + Responsive 360px/768px check

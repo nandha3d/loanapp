@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { lockSandboxLedger, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
 import prisma from '@/lib/db';
@@ -19,6 +18,7 @@ const BANK_RECON_GROUP = 'nidhi_bank_reconciliations';
 
 export interface RegisteredBankAccount {
   id: string;
+  branchId?: string;
   ownerType: 'HOUSE_BANK' | 'MEMBER_BENEFICIARY';
   customerId?: string;
   bankName: string;
@@ -39,6 +39,7 @@ export interface RegisteredBankAccount {
 
 export interface BankReconCloseRecord {
   id: string;
+  branchId?: string;
   bankAccountId: string;
   periodEndDate: string;
   openingBalance: string;
@@ -90,6 +91,7 @@ export async function proposeBankAccountRegistration(
     const id = `bnk_${accountDigest.slice(0, 16)}`;
     const record: RegisteredBankAccount = {
       id,
+      branchId: actor.branchId,
       ownerType: parsed.ownerType,
       customerId: parsed.customerId,
       bankName: parsed.bankName,
@@ -158,6 +160,9 @@ export async function approveBankAccountRegistration(
     });
     if (!row) throw new Error('NIDHI_BANK_ACCOUNT_NOT_FOUND');
     const record = JSON.parse(row.value) as RegisteredBankAccount;
+    if (record.branchId && record.branchId !== actor.branchId) {
+      throw new Error('NIDHI_SCOPE_DENIED');
+    }
     if (record.status !== 'PENDING_APPROVAL') {
       throw new Error('NIDHI_BANK_ACCOUNT_STATE_INVALID');
     }
@@ -244,7 +249,7 @@ export async function manualMatchBankStatementLine(
     const line = await tx.bankStatementLine.findFirst({
       where: {
         id: parsed.lineId,
-        statement: { bankAccount: { tenantId: actor.tenantId } },
+        statement: { bankAccount: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId } },
       },
     });
     if (!line) throw new Error('NIDHI_BANK_LINE_NOT_FOUND');
@@ -294,6 +299,7 @@ export async function proposeBankReconciliationClose(
 
     const record: BankReconCloseRecord = {
       id,
+      branchId: actor.branchId,
       bankAccountId: parsed.bankAccountId,
       periodEndDate: parsed.periodEndDate,
       ...math,
@@ -341,6 +347,9 @@ export async function approveBankReconciliationClose(
     });
     if (!row) throw new Error('NIDHI_BANK_RECON_NOT_FOUND');
     const record = JSON.parse(row.value) as BankReconCloseRecord;
+    if (record.branchId && record.branchId !== actor.branchId) {
+      throw new Error('NIDHI_SCOPE_DENIED');
+    }
     if (record.status !== 'PENDING_APPROVAL') {
       throw new Error('NIDHI_BANK_RECON_STATE_INVALID');
     }
@@ -386,7 +395,7 @@ export async function approveBankReconciliationClose(
   });
 }
 
-export async function listBankGovernanceData(tenantId: string) {
+export async function listBankGovernanceData(tenantId: string, branchId?: string) {
   const [accountRows, reconRows] = await Promise.all([
     prisma.appSetting.findMany({
       where: { tenantId, group: BANK_ACCOUNTS_GROUP },
@@ -397,8 +406,10 @@ export async function listBankGovernanceData(tenantId: string) {
       orderBy: { updatedAt: 'desc' },
     }),
   ]);
+  const allAccounts = accountRows.map((r) => JSON.parse(r.value) as RegisteredBankAccount);
+  const allRecons = reconRows.map((r) => JSON.parse(r.value) as BankReconCloseRecord);
   return {
-    bankAccounts: accountRows.map((r) => JSON.parse(r.value) as RegisteredBankAccount),
-    reconciliations: reconRows.map((r) => JSON.parse(r.value) as BankReconCloseRecord),
+    bankAccounts: branchId ? allAccounts.filter((r) => !r.branchId || r.branchId === branchId) : allAccounts,
+    reconciliations: branchId ? allRecons.filter((r) => !r.branchId || r.branchId === branchId) : allRecons,
   };
 }

@@ -155,10 +155,27 @@ export function saveDepositPolicyRevisionDraft(
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const policy = await tx.nidhiPolicyVersion.findFirst({
-      where: { id: parsed.policyVersionId, tenantId, appType, approval: { isNot: null } },
+      where: {
+        id: parsed.policyVersionId,
+        tenantId,
+        appType,
+        approval: { isNot: null },
+        appliesFrom: { lte: from },
+        appliesUntil: { gt: from },
+      },
       select: { id: true },
     });
-    if (!policy) throw new Error('NIDHI_POLICY_VERSION_REQUIRED');
+    if (!policy) throw new Error('NIDHI_PARENT_POLICY_NOT_EFFECTIVE_FOR_WINDOW');
+    const policyRevoked = await tx.auditLog.findFirst({
+      where: {
+        tenantId,
+        entityType: 'nidhi_policy_version',
+        entityId: policy.id,
+        action: { in: ['nidhi_policy_version_revoked', 'nidhi_policy_version_rejected'] },
+      },
+      select: { id: true },
+    });
+    if (policyRevoked) throw new Error('NIDHI_POLICY_REVOKED');
 
     const { appProfile, auditedNof } = await loadLatestApprovedApplicability(tx, tenantId, appType);
     validatePolicyBoundsAndAllocations({
@@ -263,6 +280,32 @@ export function submitDepositPolicyRevision(actor: Actor, revisionId: string) {
     });
     if (!['DRAFT', 'RETURNED'].includes(rev.status)) {
       throw new Error('NIDHI_DEPOSIT_POLICY_STATE');
+    }
+    const parentPolicy = await tx.nidhiPolicyVersion.findFirst({
+      where: {
+        id: rev.policyVersionId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        approval: { isNot: null },
+        appliesFrom: { lte: rev.effectiveFrom },
+        appliesUntil: { gt: rev.effectiveFrom },
+      },
+      select: { id: true },
+    });
+    if (!parentPolicy) {
+      throw new Error('NIDHI_PARENT_POLICY_NOT_EFFECTIVE_FOR_WINDOW');
+    }
+    const parentRevoked = await tx.auditLog.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        entityType: 'nidhi_policy_version',
+        entityId: parentPolicy.id,
+        action: { in: ['nidhi_policy_version_revoked', 'nidhi_policy_version_rejected'] },
+      },
+      select: { id: true },
+    });
+    if (parentRevoked) {
+      throw new Error('NIDHI_POLICY_REVOKED');
     }
     const { appProfile, auditedNof } = await loadLatestApprovedApplicability(tx, actor.tenantId, actor.appType);
     validatePolicyBoundsAndAllocations({
@@ -530,6 +573,32 @@ export async function reviewDepositPolicyRevision(
     }
 
     // Revalidate statutory bounds against current audited NOF & external rate cap
+    const parentPolicy = await tx.nidhiPolicyVersion.findFirst({
+      where: {
+        id: rev.policyVersionId,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        approval: { isNot: null },
+        appliesFrom: { lte: rev.effectiveFrom },
+        appliesUntil: { gt: rev.effectiveFrom },
+      },
+      select: { id: true },
+    });
+    if (!parentPolicy) {
+      throw new Error('NIDHI_PARENT_POLICY_NOT_EFFECTIVE_FOR_WINDOW');
+    }
+    const parentRevoked = await tx.auditLog.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        entityType: 'nidhi_policy_version',
+        entityId: parentPolicy.id,
+        action: { in: ['nidhi_policy_version_revoked', 'nidhi_policy_version_rejected'] },
+      },
+      select: { id: true },
+    });
+    if (parentRevoked) {
+      throw new Error('NIDHI_POLICY_REVOKED');
+    }
     const { appProfile, auditedNof } = await loadLatestApprovedApplicability(tx, actor.tenantId, actor.appType);
     try {
       validatePolicyBoundsAndAllocations({
@@ -902,8 +971,6 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
   const periodKey = businessDateIso.slice(0, 7);
   const { matrix } = buildSandboxLedgerMatrixSummary();
 
-  const expectedRule14RefIso = computeRule14ReferenceDate(businessDateIso);
-
   const [
     applicability,
     latestStatutoryInput,
@@ -919,6 +986,7 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     openTellerSession,
     coaCount,
     withholdingPolicies,
+    approvedCalendars,
   ] = await Promise.all([
     prisma.nidhiCompanyApplicabilityProfile.findFirst({
       where: {
@@ -999,6 +1067,11 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     prisma.nidhiWithholdingPolicy.findMany({
       where: tenantScope,
       orderBy: [{ approvedAt: 'desc' }, { appliesFrom: 'desc' }],
+    }),
+    prisma.nidhiWorkingDayCalendar.findMany({
+      where: { ...tenantScope, status: 'APPROVED' },
+      orderBy: [{ yearMonth: 'desc' }, { calendarVersion: 'desc' }],
+      take: 24,
     }),
   ]);
 
@@ -1109,7 +1182,27 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
             : 'MISSING';
 
   const statutoryInput = effectiveStatutoryInput ?? latestStatutoryInput;
-  const expectedRule14RefDate = computeRule14ReferenceDate(businessDateIso);
+  const calendarRes = deriveRule14ReferenceFromCalendars(
+    businessDateIso,
+    approvedCalendars.map((c) => ({
+      id: c.id,
+      yearMonth: c.yearMonth,
+      calendarVersion: c.calendarVersion,
+      lastWorkingDay: c.lastWorkingDay.toISOString().slice(0, 10),
+      workingDays: Array.isArray(c.workingDaysJson) ? c.workingDaysJson.map(String) : [],
+      rationale: c.rationale,
+      effectiveFrom: c.effectiveFrom.toISOString().slice(0, 10),
+      effectiveTo: c.effectiveTo ? c.effectiveTo.toISOString().slice(0, 10) : null,
+      approvedAt: c.approvedAt?.toISOString() ?? null,
+    })),
+  );
+  const expectedRule14RefDate =
+    calendarRes.status === 'RESOLVED' && calendarRes.referenceDateIso
+      ? calendarRes.referenceDateIso
+      : computeRule14ReferenceDate(businessDateIso);
+  const matchedCal = calendarRes.calendarId
+    ? approvedCalendars.find((c) => c.id === calendarRes.calendarId) ?? null
+    : null;
   const expectedRule14RefDt = depositCalendarDay(expectedRule14RefDate);
   const rule14Compliance = await prisma.$transaction(async (tx) => {
     const [currentDeposits, referenceDeposits] = await Promise.all([
@@ -1135,9 +1228,12 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
   const govRecords = (applicability?.governanceRecordsJson && typeof applicability.governanceRecordsJson === 'object'
     ? applicability.governanceRecordsJson
     : {}) as Record<string, unknown>;
-  const approvedWorkingDays = Array.isArray(govRecords.approvedWorkingDays)
-    ? govRecords.approvedWorkingDays.map(String)
-    : null;
+  const approvedWorkingDays =
+    matchedCal && Array.isArray(matchedCal.workingDaysJson)
+      ? matchedCal.workingDaysJson.map(String)
+      : Array.isArray(govRecords.approvedWorkingDays)
+        ? govRecords.approvedWorkingDays.map(String)
+        : null;
 
   const rule14Row = evaluateRule14ReadinessRow({
     businessDateIso,
@@ -1146,13 +1242,13 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     isSyntheticTraining: Boolean(applicability?.isSyntheticTraining),
     statutoryInput: statutoryInput
       ? {
-          effectiveFromIso: statutoryInput.effectiveFrom.toISOString().slice(0, 10),
-          effectiveToIso: statutoryInput.effectiveTo.toISOString().slice(0, 10),
-          approvedReserveReferenceDateIso: statutoryInput.approvedReserveReferenceDate?.toISOString().slice(0, 10) ?? null,
-          eligibleUnencumberedReserve: statutoryInput.eligibleUnencumberedReserve.toFixed(2),
-          evidenceHash: statutoryInput.evidenceHash,
-          sourceDocumentRef: statutoryInput.sourceDocumentRef,
-        }
+        effectiveFromIso: statutoryInput.effectiveFrom.toISOString().slice(0, 10),
+        effectiveToIso: statutoryInput.effectiveTo.toISOString().slice(0, 10),
+        approvedReserveReferenceDateIso: statutoryInput.approvedReserveReferenceDate?.toISOString().slice(0, 10) ?? null,
+        eligibleUnencumberedReserve: statutoryInput.eligibleUnencumberedReserve.toFixed(2),
+        evidenceHash: statutoryInput.evidenceHash,
+        sourceDocumentRef: statutoryInput.sourceDocumentRef,
+      }
       : null,
     referenceDeposits: rule14Compliance.referenceDeposits,
     ledgerReferenceDeposits: rule14Compliance.ledgerCheck.ledgerReferenceDepositsOutstanding,

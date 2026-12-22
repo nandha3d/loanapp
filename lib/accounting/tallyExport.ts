@@ -13,6 +13,18 @@ import { getOrCreateAccountingSettings } from './premium';
 import { getSetting } from '@/lib/tenant';
 import { NIDHI_JOURNAL_SOURCE } from './postingKeys';
 
+export const NIDHI_TALLY_JOURNAL_SOURCES = [
+  NIDHI_JOURNAL_SOURCE,
+  'nidhi_manual_voucher',
+  'nidhi_fy_carry_forward',
+] as const;
+
+export const NIDHI_TALLY_SOURCE_TYPES = new Set<string>(NIDHI_TALLY_JOURNAL_SOURCES);
+
+export function isNidhiTallySource(sourceType: string | null | undefined): boolean {
+  return Boolean(sourceType && NIDHI_TALLY_SOURCE_TYPES.has(sourceType));
+}
+
 export class TallyExportLimitError extends RangeError {}
 
 export function assertTallyVoucherLimit(count: number, maxVouchers: number) {
@@ -85,7 +97,7 @@ type TallyEntry = Pick<JournalEntry, 'id' | 'entryDate' | 'entryNo' | 'voucherTy
 export function renderTallyVoucherXml(entries: readonly TallyEntry[], companyName: string) {
   const vouchers = entries.map((je) => {
     const vchType = VALID_VOUCHER_TYPES.has(je.voucherType) ? je.voucherType : 'Journal';
-    const nidhi = je.sourceType === NIDHI_JOURNAL_SOURCE;
+    const nidhi = isNidhiTallySource(je.sourceType);
     const lines = je.lines
       .map((line) => {
         const isDebit = line.debit.gt(0);
@@ -142,7 +154,7 @@ export async function generateTallyLedgersXml(tenantId: string): Promise<string>
   const companyName = settings.tallyCompanyName?.trim() || '##SVCurrentCompany';
 
   const accounts = await prisma.account.findMany({
-    where: { tenantId },
+    where: { tenantId, deletedAt: null },
     select: { name: true, code: true, classType: true },
     orderBy: { code: 'asc' },
   });

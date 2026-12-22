@@ -60,6 +60,7 @@ export const NIDHI_CUSTOMER_SANDBOX_PATH = '/nidhi/app/sandbox';
 export const NIDHI_CUSTOMER_SANDBOX_API_PATH = '/api/nidhi/customer/sandbox';
 export const NIDHI_PAYMENT_WEBHOOK_API_PATH = '/api/nidhi/webhooks/payment';
 export const NIDHI_CUSTOMER_PROFILE_API_PATH = '/api/nidhi/customer/profile';
+export const NIDHI_CUSTOMER_TOUR_API_PATH = '/api/nidhi/customer/tour';
 export const NIDHI_CUSTOMER_WORKSPACE_FLAG = 'nidhi_customer_workspace_enabled';
 export const NIDHI_DEVELOPER_LOGIN_PATH = '/login/nidhi-developer';
 export const NIDHI_DEVELOPER_CUSTOMERS_PATH = '/admin/nidhi-customers';
@@ -265,6 +266,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
     NIDHI_CUSTOMER_PHASE5_API_PATH,
     NIDHI_CUSTOMER_SANDBOX_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
+    NIDHI_CUSTOMER_TOUR_API_PATH,
     NIDHI_LOGIN_PATH,
     NIDHI_FORGOT_PASSWORD_PATH,
     NIDHI_RESET_PASSWORD_PATH,
@@ -295,6 +297,7 @@ export function isNidhiCustomerHttpRoute(path: string, method: string) {
       NIDHI_CUSTOMER_SANDBOX_API_PATH,
       NIDHI_PAYMENT_WEBHOOK_API_PATH,
       NIDHI_CUSTOMER_PROFILE_API_PATH,
+    NIDHI_CUSTOMER_TOUR_API_PATH,
     ].includes(path)) ||
     isNidhiWebAuthRoute(path, method);
 }
@@ -378,6 +381,7 @@ export function isNidhiWorkspaceRoute(path: string, method: string): boolean {
     NIDHI_CUSTOMER_PHASE5_API_PATH,
     NIDHI_CUSTOMER_SANDBOX_API_PATH,
     NIDHI_CUSTOMER_PROFILE_API_PATH,
+    NIDHI_CUSTOMER_TOUR_API_PATH,
   ].includes(path)) {
     return (method === 'GET' || method === 'HEAD' || method === 'POST') && Boolean(getNidhiCustomerProfile());
   }

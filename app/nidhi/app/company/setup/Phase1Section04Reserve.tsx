@@ -3,7 +3,11 @@
 import { useState, type FormEvent } from 'react';
 import { EmptyState, InlineNotice, StatusBadge } from '@/components/nidhi/ui';
 import EvidenceUploader, { type UploadedWorkflowArtifact } from '@/components/nidhi/workflow/EvidenceUploader';
-import type { RawReserveInvestmentInput } from '@/lib/nidhi/phase1Calculators';
+import {
+  deriveDefaultFiscalPeriodEnd,
+  deriveLastWeekdayOfMonth,
+  type RawReserveInvestmentInput,
+} from '@/lib/nidhi/phase1Calculators';
 import type { Phase1Copy, Phase1OverviewData, Phase1PostFn } from './phase1Types';
 
 export default function Phase1Section04Reserve({
@@ -13,6 +17,7 @@ export default function Phase1Section04Reserve({
   busy,
   activeScreen,
   onSelectScreen,
+  onOpenFinancialSection,
   postPhase1,
 }: {
   copy: Phase1Copy;
@@ -21,17 +26,31 @@ export default function Phase1Section04Reserve({
   busy: boolean;
   activeScreen: string;
   onSelectScreen: (screen: string) => void;
+  onOpenFinancialSection?: () => void;
   postPhase1: Phase1PostFn;
 }) {
-  const { actor, calendarResolution, calendars, reconciliation, reserveEvaluation, statutoryInputs, businessDate, asOfDate } = data;
+  const { actor, legalRevisions, calendarResolution, calendars, reconciliation, reserveEvaluation, statutoryInputs, businessDate, asOfDate } = data;
+  const approvedLegal = legalRevisions.find((r) => r.status === 'APPROVED') ?? null;
   const approvedStat = statutoryInputs.find((s) => Boolean(s.approvedAt) && s.reviewStatus !== 'LEGACY_IMPORTED') ?? null;
   const pendingStat = statutoryInputs.find((s) => !s.approvedAt && s.reviewStatus === 'SUBMITTED') ?? null;
   const draftStat = statutoryInputs.find((s) => !s.approvedAt && s.reviewStatus === 'DRAFT' && s.makerId === actor.userId) ?? null;
-  const seedStat = draftStat ?? approvedStat ?? statutoryInputs[0] ?? null;
+  const seedStat = draftStat ?? pendingStat ?? approvedStat ?? statutoryInputs[0] ?? null;
+
+  const fyStartMonth = approvedLegal?.fiscalYearStartMonth ?? (Number(data.legacyProfile?.fiscalYearStartMonth) || null);
+  const defaultEffTo =
+    seedStat?.effectiveTo ??
+    (fyStartMonth && fyStartMonth >= 1 && fyStartMonth <= 12
+      ? deriveDefaultFiscalPeriodEnd(businessDate, fyStartMonth)
+      : '');
+
+  const [editingStatId, setEditingStatId] = useState<string | null>(draftStat?.id ?? null);
+  const [scheduleError, setScheduleError] = useState('');
 
   // Working day calendar form state (Maker)
   const [calYearMonth, setCalYearMonth] = useState(calendarResolution.targetYearMonth);
-  const [calLastWorkingDay, setCalLastWorkingDay] = useState(`${calendarResolution.targetYearMonth}-30`);
+  const [calLastWorkingDay, setCalLastWorkingDay] = useState(() =>
+    deriveLastWeekdayOfMonth(calendarResolution.targetYearMonth),
+  );
   const [calRationale, setCalRationale] = useState('');
   const [calReviewNotes, setCalReviewNotes] = useState('');
 
@@ -52,9 +71,9 @@ export default function Phase1Section04Reserve({
   const [instName, setInstName] = useState('');
   const [instType, setInstType] = useState<RawReserveInvestmentInput['instrumentType']>('FD_SCHEDULED_BANK');
   const [instRef, setInstRef] = useState('');
-  const [ownerName, setOwnerName] = useState(data.tenant.name);
+  const [ownerName, setOwnerName] = useState(approvedLegal?.legalName ?? data.tenant.name);
   const [principalAmt, setPrincipalAmt] = useState('');
-  const [valDate, setValDate] = useState(businessDate);
+  const [valDate, setValDate] = useState(calendarResolution.referenceDateIso ?? businessDate);
   const [matDate, setMatDate] = useState('');
   const [encumbrance, setEncumbrance] = useState<RawReserveInvestmentInput['encumbranceStatus']>('UNENCUMBERED');
   const [itemArtifactId, setItemArtifactId] = useState<string | null>(null);
@@ -102,36 +121,50 @@ export default function Phase1Section04Reserve({
   }
 
   function submitReserveSchedule(submit: boolean) {
-    void postPhase1({
-      command: 'saveOrSubmitFinancialReserveRevision',
-      statutoryInputId: draftStat?.id ?? null,
-      submit,
-      asOfDate,
-      effectiveFrom: seedStat?.effectiveFrom ?? businessDate,
-      effectiveTo: seedStat?.effectiveTo ?? '2027-03-31',
-      statementPeriodFrom: seedStat?.statementPeriodFrom ?? null,
-      statementPeriodTo: seedStat?.statementPeriodTo ?? null,
-      auditedHistoryStatus:
-        (seedStat?.auditedHistoryStatus as 'AUDITED_AVAILABLE' | 'UNAVAILABLE_NEW_COMPANY') ?? 'AUDITED_AVAILABLE',
-      unauditedHistoryReason: seedStat?.unauditedHistoryReason ?? null,
-      paidUpEquityShareCapital: seedStat?.paidUpEquityShareCapital ?? '0.00',
-      auditedFreeReserves: seedStat?.auditedFreeReserves ?? '0.00',
-      accumulatedLosses: seedStat?.accumulatedLosses ?? '0.00',
-      intangibleAssets: seedStat?.intangibleAssets ?? '0.00',
-      excludedCapital: seedStat?.excludedCapital ?? '0.00',
-      auditedDepositTotal: seedStat?.auditedDepositTotal ?? null,
-      npaStatus: (seedStat?.npaStatus as 'KNOWN' | 'UNKNOWN') ?? 'UNKNOWN',
-      npaGrossAmount: seedStat?.npaStatus === 'KNOWN' ? (seedStat?.npaGrossAmount ?? '0.00') : null,
-      npaProvisionHeld: seedStat?.npaStatus === 'KNOWN' ? (seedStat?.npaProvisionHeld ?? '0.00') : null,
-      sourceDocumentRef: seedStat?.sourceDocumentRef ?? 'RULE14-RESERVE-SCHEDULE',
-      caReviewerId: seedStat?.caReviewerId ?? 'FINANCE-REVIEWER',
-      csReviewerId: seedStat?.csReviewerId ?? null,
-      evidenceArtifactId: seedStat?.evidenceArtifactId ?? items.find((i) => i.evidenceArtifactId)?.evidenceArtifactId ?? null,
-      professionalReviewStatus:
-        (seedStat?.professionalReviewStatus as 'UNVERIFIED_SYNTHETIC') ?? 'UNVERIFIED_SYNTHETIC',
-      approvedReserveReferenceDate: calendarResolution.referenceDateIso ?? null,
-      reserveInvestments: items,
-    });
+    const sourceDocRef = seedStat?.sourceDocumentRef?.trim() ?? '';
+    const caReviewerId = seedStat?.caReviewerId?.trim() ?? '';
+    if (!defaultEffTo || !sourceDocRef || !caReviewerId) {
+      setScheduleError(copy.ph1ReserveMissingFinancialsNotice);
+      return;
+    }
+    setScheduleError('');
+    void postPhase1(
+      {
+        command: 'saveOrSubmitFinancialReserveRevision',
+        statutoryInputId: editingStatId,
+        submit,
+        asOfDate,
+        effectiveFrom: seedStat?.effectiveFrom ?? businessDate,
+        effectiveTo: defaultEffTo,
+        statementPeriodFrom: seedStat?.statementPeriodFrom ?? null,
+        statementPeriodTo: seedStat?.statementPeriodTo ?? null,
+        auditedHistoryStatus:
+          (seedStat?.auditedHistoryStatus as 'AUDITED_AVAILABLE' | 'UNAVAILABLE_NEW_COMPANY') ?? 'AUDITED_AVAILABLE',
+        unauditedHistoryReason: seedStat?.unauditedHistoryReason ?? null,
+        paidUpEquityShareCapital: seedStat?.paidUpEquityShareCapital ?? '0.00',
+        auditedFreeReserves: seedStat?.auditedFreeReserves ?? '0.00',
+        accumulatedLosses: seedStat?.accumulatedLosses ?? '0.00',
+        intangibleAssets: seedStat?.intangibleAssets ?? '0.00',
+        excludedCapital: seedStat?.excludedCapital ?? '0.00',
+        auditedDepositTotal: seedStat?.auditedDepositTotal ?? null,
+        npaStatus: (seedStat?.npaStatus as 'KNOWN' | 'UNKNOWN') ?? 'UNKNOWN',
+        npaGrossAmount: seedStat?.npaStatus === 'KNOWN' ? (seedStat?.npaGrossAmount ?? '0.00') : null,
+        npaProvisionHeld: seedStat?.npaStatus === 'KNOWN' ? (seedStat?.npaProvisionHeld ?? '0.00') : null,
+        sourceDocumentRef: sourceDocRef,
+        caReviewerId,
+        csReviewerId: seedStat?.csReviewerId ?? null,
+        evidenceArtifactId: seedStat?.evidenceArtifactId ?? items.find((i) => i.evidenceArtifactId)?.evidenceArtifactId ?? null,
+        professionalReviewStatus:
+          (seedStat?.professionalReviewStatus as 'UNVERIFIED_SYNTHETIC') ?? 'UNVERIFIED_SYNTHETIC',
+        approvedReserveReferenceDate: calendarResolution.referenceDateIso ?? null,
+        reserveInvestments: items,
+      },
+      (resData) => {
+        const saved = resData as { id?: string } | null;
+        if (saved?.id && !submit) setEditingStatId(saved.id);
+        if (submit) setEditingStatId(null);
+      },
+    );
   }
 
   return (
@@ -234,7 +267,7 @@ export default function Phase1Section04Reserve({
             )}
 
             {pendingCalendar && actor.canCheck && pendingCalendar.makerId !== actor.userId && (
-              <div className="workspace-stack" style={{ marginTop: 12 }}>
+              <div className="workspace-stack nidhi-source-card-gap">
                 <InlineNotice
                   tone="info"
                   message={`${pendingCalendar.yearMonth} v${pendingCalendar.calendarVersion} · ${pendingCalendar.lastWorkingDay}`}
@@ -294,8 +327,27 @@ export default function Phase1Section04Reserve({
             />
           </div>
 
+          {pendingStat && actor.canMake && (
+            <InlineNotice
+              tone="warning"
+              message={`${copy.ph1PendingRevisionNotice} (Rev ${pendingStat.revisionNumber})`}
+            />
+          )}
+
+          {scheduleError && (
+            <InlineNotice
+              tone="danger"
+              message={scheduleError}
+              action={onOpenFinancialSection ? (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenFinancialSection}>
+                  {copy.ph1OpenFinancialsBtn}
+                </button>
+              ) : undefined}
+            />
+          )}
+
           {actor.canMake && (
-            <form className="workspace-form-grid" onSubmit={addInvestmentItem} style={{ marginBottom: 16 }}>
+            <form className="workspace-form-grid ph1-form-gap-bottom" onSubmit={addInvestmentItem}>
               <label className="workspace-field">
                 <span>{copy.ph1InstitutionNameLabel}</span>
                 <input className="form-control" value={instName} onChange={(e) => setInstName(e.target.value)} required />
@@ -408,7 +460,7 @@ export default function Phase1Section04Reserve({
           </div>
 
           {actor.canMake && (
-            <div className="workspace-form-actions" style={{ marginTop: 12 }}>
+            <div className="workspace-form-actions nidhi-source-card-gap">
               <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => submitReserveSchedule(false)}>
                 {copy.ph1SaveDraftBtn}
               </button>
@@ -456,7 +508,7 @@ export default function Phase1Section04Reserve({
           )}
 
           {pendingStat ? (
-            <div className="workspace-stack" style={{ marginTop: 12 }}>
+            <div className="workspace-stack nidhi-source-card-gap">
               {actor.canCheck && pendingStat.makerId !== actor.userId ? (
                 <div className="workspace-stack">
                   <label className="workspace-field workspace-field--full">

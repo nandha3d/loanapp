@@ -206,6 +206,37 @@ export function deriveSecondPrecedingYearMonth(businessDateIso: string): string 
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+export function deriveLastWeekdayOfMonth(yearMonth: string): string {
+  if (!/^\d{4}-\d{2}$/.test(yearMonth)) {
+    throw new Error('NIDHI_INVALID_YEAR_MONTH');
+  }
+  const [y, m] = yearMonth.split('-').map(Number);
+  if (m < 1 || m > 12) {
+    throw new Error('NIDHI_INVALID_YEAR_MONTH');
+  }
+  const dt = new Date(Date.UTC(y, m, 0));
+  while (dt.getUTCDay() === 0 || dt.getUTCDay() === 6) {
+    dt.setUTCDate(dt.getUTCDate() - 1);
+  }
+  return dt.toISOString().slice(0, 10);
+}
+
+export function deriveDefaultFiscalPeriodEnd(
+  referenceDateIso: string,
+  fiscalYearStartMonth: number,
+): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(referenceDateIso)) {
+    throw new Error('NIDHI_INVALID_BUSINESS_DATE');
+  }
+  if (!Number.isInteger(fiscalYearStartMonth) || fiscalYearStartMonth < 1 || fiscalYearStartMonth > 12) {
+    throw new Error('NIDHI_INVALID_FISCAL_YEAR_MONTH');
+  }
+  const [y, m] = referenceDateIso.split('-').map(Number);
+  const startYear = m >= fiscalYearStartMonth ? y : y - 1;
+  const endDt = new Date(Date.UTC(startYear + 1, fiscalYearStartMonth - 1, 0));
+  return endDt.toISOString().slice(0, 10);
+}
+
 export type ApprovedCalendarCandidate = {
   id: string;
   yearMonth: string;

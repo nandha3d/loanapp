@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '../edition';
+import { resolveNidhiProfessionalDesignationsInTx } from '../authority';
+import { isProductionFinancialExecutionEnabled } from '../execution/router';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { resolveCohortFromIncorporationDate } from './clauseEvaluators';
 import {
@@ -360,62 +362,122 @@ export async function reviewClauseRevision(
   },
   db: PrismaClient = prisma,
 ) {
-  const row = await db.nidhiStatutoryClauseRevision.findFirst({
-    where: { id: input.clauseRevisionId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
-  });
-  if (!row) throw new Error('NIDHI_CLAUSE_REVISION_NOT_FOUND');
-  if (row.curatorId === actor.userId) {
-    throw new Error('NIDHI_SELF_REVIEW_PROHIBITED');
-  }
-  if (row.reviewStatus === 'PROFESSIONALLY_REVIEWED' || row.reviewStatus === 'SIMULATION_REVIEWED') {
-    throw new Error('NIDHI_IMMUTABLE_APPROVED_CLAUSE_REVISION');
-  }
-
-  if (input.reviewStatus !== 'REJECTED') {
-    const cohorts = Array.isArray(row.applicableCohortsJson) ? (row.applicableCohortsJson as string[]) : [];
-    const activePeers = await db.nidhiStatutoryClauseRevision.findMany({
-      where: {
-        tenantId: actor.tenantId,
-        appType: NIDHI_APP_TYPE,
-        clauseCode: row.clauseCode,
-        id: { not: row.id },
-        reviewStatus: { in: ['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED'] },
-      },
+  const run = async (tx: Prisma.TransactionClient) => {
+    const row = await tx.nidhiStatutoryClauseRevision.findFirst({
+      where: { id: input.clauseRevisionId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
     });
-    const newFrom = row.effectiveFrom.toISOString().slice(0, 10);
-    const newTo = row.effectiveTo?.toISOString().slice(0, 10) ?? '9999-12-31';
-    for (const peer of activePeers) {
-      const peerCohorts = Array.isArray(peer.applicableCohortsJson) ? (peer.applicableCohortsJson as string[]) : [];
-      if (!cohorts.some((c) => peerCohorts.includes(c))) continue;
-      const peerFrom = peer.effectiveFrom.toISOString().slice(0, 10);
-      const peerTo = peer.effectiveTo?.toISOString().slice(0, 10) ?? '9999-12-31';
-      if (newFrom <= peerTo && peerFrom <= newTo) {
-        throw new Error(`NIDHI_CLAUSE_OVERLAPPING_EFFECTIVE_WINDOW:${row.clauseCode}`);
+    if (!row) throw new Error('NIDHI_CLAUSE_REVISION_NOT_FOUND');
+    if (row.curatorId === actor.userId) {
+      throw new Error('NIDHI_SELF_REVIEW_PROHIBITED');
+    }
+    if (row.reviewStatus === 'PROFESSIONALLY_REVIEWED') {
+      throw new Error('NIDHI_PROFESSIONAL_OVERRIDE_FORBIDDEN');
+    }
+    if (row.reviewStatus === 'SIMULATION_REVIEWED') {
+      throw new Error('NIDHI_IMMUTABLE_APPROVED_CLAUSE_REVISION');
+    }
+    if (row.reviewStatus !== 'DRAFT_REVIEW_REQUIRED') {
+      throw new Error('NIDHI_IMMUTABLE_APPROVED_CLAUSE_REVISION');
+    }
+    const isProd = isProductionFinancialExecutionEnabled();
+    if (isProd && input.reviewStatus === 'SIMULATION_REVIEWED') {
+      throw new Error('NIDHI_SIMULATION_REVIEW_BLOCKED_IN_PROD');
+    }
+    if (input.reviewStatus === 'PROFESSIONALLY_REVIEWED') {
+      const prof = await resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd });
+      const effective = isProd ? prof.verifiedDesignations : prof.designations;
+      if (
+        !effective.includes('company_secretary') &&
+        !effective.includes('legal_reviewer') &&
+        !effective.includes('chartered_accountant')
+      ) {
+        throw new Error('NIDHI_PROFESSIONAL_AUTHORITY_REQUIRED');
+      }
+      // Require bound, verified, professionally reviewed source artifact & locator.
+      if (!row.sourceArtifactId || !row.sourcePage?.trim()) {
+        throw new Error('NIDHI_CLAUSE_VERIFIED_SOURCE_REQUIRED');
+      }
+      const artifact = await tx.nidhiRegulatorySourceArtifact.findFirst({
+        where: { id: row.sourceArtifactId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+        select: { id: true, verificationState: true, reviewState: true },
+      });
+      if (
+        !artifact ||
+        artifact.verificationState !== 'ARCHIVED_BYTES_VERIFIED' ||
+        artifact.reviewState !== 'PROFESSIONALLY_REVIEWED'
+      ) {
+        throw new Error('NIDHI_CLAUSE_VERIFIED_SOURCE_REQUIRED');
       }
     }
+
+    if (input.reviewStatus !== 'REJECTED') {
+      const cohorts = Array.isArray(row.applicableCohortsJson) ? (row.applicableCohortsJson as string[]) : [];
+      const activePeers = await tx.nidhiStatutoryClauseRevision.findMany({
+        where: {
+          tenantId: actor.tenantId,
+          appType: NIDHI_APP_TYPE,
+          clauseCode: row.clauseCode,
+          id: { not: row.id },
+          reviewStatus: { in: ['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED'] },
+        },
+      });
+      const newFrom = row.effectiveFrom.toISOString().slice(0, 10);
+      const newTo = row.effectiveTo?.toISOString().slice(0, 10) ?? '9999-12-31';
+      for (const peer of activePeers) {
+        const peerCohorts = Array.isArray(peer.applicableCohortsJson) ? (peer.applicableCohortsJson as string[]) : [];
+        if (!cohorts.some((c) => peerCohorts.includes(c))) continue;
+        const peerFrom = peer.effectiveFrom.toISOString().slice(0, 10);
+        const peerTo = peer.effectiveTo?.toISOString().slice(0, 10) ?? '9999-12-31';
+        // Half-open [from, to): adjacent windows (newFrom === peerTo) are allowed.
+        if (newFrom < peerTo && peerFrom < newTo) {
+          throw new Error(`NIDHI_CLAUSE_OVERLAPPING_EFFECTIVE_WINDOW:${row.clauseCode}`);
+        }
+      }
+    }
+
+    const cas = await tx.nidhiStatutoryClauseRevision.updateMany({
+      where: {
+        id: row.id,
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        reviewStatus: 'DRAFT_REVIEW_REQUIRED',
+      },
+      data: {
+        reviewStatus: input.reviewStatus,
+        reviewerId: actor.userId,
+        reviewedAt: new Date(),
+      },
+    });
+    if (cas.count !== 1) {
+      throw new Error('NIDHI_IMMUTABLE_APPROVED_CLAUSE_REVISION');
+    }
+
+    const updated = await tx.nidhiStatutoryClauseRevision.findFirstOrThrow({
+      where: { id: row.id, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_clause_revision_reviewed',
+        entityType: 'NidhiStatutoryClauseRevision',
+        entityId: updated.id,
+        newValue: JSON.stringify({
+          clauseCode: updated.clauseCode,
+          reviewStatus: updated.reviewStatus,
+          sourceArtifactId: updated.sourceArtifactId,
+        }),
+      },
+    });
+
+    return updated;
+  };
+
+  if (db === prisma && typeof db.$transaction === 'function') {
+    return db.$transaction(run);
   }
-
-  const updated = await db.nidhiStatutoryClauseRevision.update({
-    where: { id: row.id },
-    data: {
-      reviewStatus: input.reviewStatus,
-      reviewerId: actor.userId,
-      reviewedAt: new Date(),
-    },
-  });
-
-  await db.auditLog.create({
-    data: {
-      tenantId: actor.tenantId,
-      userId: actor.userId,
-      action: 'nidhi_clause_revision_reviewed',
-      entityType: 'NidhiStatutoryClauseRevision',
-      entityId: updated.id,
-      newValue: JSON.stringify({ clauseCode: updated.clauseCode, reviewStatus: updated.reviewStatus }),
-    },
-  });
-
-  return updated;
+  return run(db as unknown as Prisma.TransactionClient);
 }
 
 export async function publishRegulatoryBundle(
@@ -434,96 +496,187 @@ export async function publishRegulatoryBundle(
   if (!input.clauseRevisionIds.length) {
     throw new Error('NIDHI_BUNDLE_REQUIRES_CLAUSES');
   }
-  const clauses = await db.nidhiStatutoryClauseRevision.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      appType: NIDHI_APP_TYPE,
-      id: { in: input.clauseRevisionIds },
-    },
-  });
-  if (clauses.length !== input.clauseRevisionIds.length) {
-    throw new Error('NIDHI_BUNDLE_CLAUSE_NOT_FOUND');
+  if (input.effectiveTo && input.effectiveTo <= input.effectiveFrom) {
+    throw new Error('NIDHI_INVALID_EFFECTIVE_WINDOW');
   }
-  for (const clause of clauses) {
-    if (input.publishMode === 'PUBLISHED_PROFESSIONAL' && clause.reviewStatus !== 'PROFESSIONALLY_REVIEWED') {
-      throw new Error(`NIDHI_BUNDLE_REQUIRES_PROFESSIONAL_REVIEW:${clause.clauseCode}`);
+  const uniqueIds = Array.from(new Set(input.clauseRevisionIds));
+  if (uniqueIds.length !== input.clauseRevisionIds.length) {
+    throw new Error('NIDHI_BUNDLE_DUPLICATE_CLAUSE');
+  }
+  const isProd = isProductionFinancialExecutionEnabled();
+  if (isProd && input.publishMode === 'PUBLISHED_SANDBOX') {
+    throw new Error('NIDHI_SIMULATION_REVIEW_BLOCKED_IN_PROD');
+  }
+
+  const run = async (tx: Prisma.TransactionClient) => {
+    if (input.publishMode === 'PUBLISHED_PROFESSIONAL') {
+      const prof = await resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd });
+      const effective = isProd ? prof.verifiedDesignations : prof.designations;
+      if (!effective.includes('company_secretary') && !effective.includes('legal_reviewer')) {
+        throw new Error('NIDHI_CS_LEGAL_AUTHORITY_REQUIRED');
+      }
     }
-    if (!['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED'].includes(clause.reviewStatus)) {
-      throw new Error(`NIDHI_BUNDLE_UNREVIEWED_CLAUSE:${clause.clauseCode}`);
+    const clauses = await tx.nidhiStatutoryClauseRevision.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        id: { in: uniqueIds },
+      },
+    });
+    if (clauses.length !== uniqueIds.length) {
+      throw new Error('NIDHI_BUNDLE_CLAUSE_NOT_FOUND');
     }
-  }
 
-  const artifacts = await db.nidhiRegulatorySourceArtifact.findMany({
-    where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
-    select: { sourceCode: true },
-  });
-  const sourceCodes = new Set([
-    ...REGULATORY_SOURCE_INVENTORY.map((s) => s.sourceCode),
-    ...artifacts.map((a) => a.sourceCode),
-  ]);
-  const check = validateCatalogueForPublication(
-    clauses.map((c) => ({
-      clauseCode: c.clauseCode,
-      citation: c.citation,
-      sourceCode: STARTER_STATUTORY_CLAUSES.find((s) => s.clauseCode === c.clauseCode)?.sourceCode ?? 'SRC-2014',
-      sourcePage: c.sourcePage,
-      handlerKey: c.handlerKey,
-      effectiveFrom: c.effectiveFrom.toISOString().slice(0, 10),
-      effectiveTo: c.effectiveTo?.toISOString().slice(0, 10) ?? null,
-      applicableCohorts: Array.isArray(c.applicableCohortsJson) ? (c.applicableCohortsJson as string[]) : [],
-    })),
-    sourceCodes,
-  );
-  if (!check.valid) {
-    throw new Error(check.errors[0]);
-  }
+    const seenCodes = new Set<string>();
+    for (const clause of clauses) {
+      if (seenCodes.has(clause.clauseCode)) {
+        throw new Error(`NIDHI_BUNDLE_DUPLICATE_CLAUSE:${clause.clauseCode}`);
+      }
+      seenCodes.add(clause.clauseCode);
+      if (!REGISTERED_HANDLER_KEYS.has(clause.handlerKey)) {
+        throw new Error(`NIDHI_CLAUSE_UNMAPPED_HANDLER:${clause.handlerKey}`);
+      }
+      if (input.publishMode === 'PUBLISHED_PROFESSIONAL' && clause.reviewStatus !== 'PROFESSIONALLY_REVIEWED') {
+        throw new Error(`NIDHI_BUNDLE_REQUIRES_PROFESSIONAL_REVIEW:${clause.clauseCode}`);
+      }
+      if (!['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED'].includes(clause.reviewStatus)) {
+        throw new Error(`NIDHI_BUNDLE_UNREVIEWED_CLAUSE:${clause.clauseCode}`);
+      }
+    }
 
-  const handlerManifest = clauses
-    .map((c) => ({
-      clauseCode: c.clauseCode,
-      revision: c.revision,
-      handlerKey: c.handlerKey,
-      handlerVersion: c.handlerVersion,
-      parameterDigest: c.parameterDigest,
-      reviewStatus: c.reviewStatus,
-    }))
-    .sort((a, b) => a.clauseCode.localeCompare(b.clauseCode));
+    const artifacts = await tx.nidhiRegulatorySourceArtifact.findMany({
+      where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+      select: { id: true, sourceCode: true, checksumSha256: true, verificationState: true, reviewState: true },
+    });
+    const artifactById = new Map(artifacts.map((a) => [a.id, a]));
 
-  const bundleDigest = canonicalDigest({ bundleCode: input.bundleCode, handlerManifest });
+    if (input.publishMode === 'PUBLISHED_PROFESSIONAL') {
+      for (const clause of clauses) {
+        const art = clause.sourceArtifactId ? artifactById.get(clause.sourceArtifactId) : null;
+        if (
+          !art ||
+          art.verificationState !== 'ARCHIVED_BYTES_VERIFIED' ||
+          art.reviewState !== 'PROFESSIONALLY_REVIEWED'
+        ) {
+          throw new Error(`NIDHI_BUNDLE_UNVERIFIED_SOURCE_ARTIFACT:${clause.clauseCode}`);
+        }
+      }
+    }
 
-  const created = await db.nidhiRegulatoryBundle.create({
-    data: {
-      tenantId: actor.tenantId,
-      appType: NIDHI_APP_TYPE,
+    const targetReviewStatus =
+      input.publishMode === 'PUBLISHED_PROFESSIONAL' ? 'PUBLISHED_PROFESSIONAL' : 'SIMULATION_REVIEWED';
+    const existingBundles = await tx.nidhiRegulatoryBundle.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        legalRegime: input.legalRegime.trim(),
+        reviewStatus: targetReviewStatus,
+      },
+      select: { id: true, bundleCode: true, effectiveFrom: true, effectiveTo: true },
+    });
+    const newTo = input.effectiveTo ?? '9999-12-31';
+    for (const existingBundle of existingBundles) {
+      const peerFrom = existingBundle.effectiveFrom.toISOString().slice(0, 10);
+      const peerTo = existingBundle.effectiveTo?.toISOString().slice(0, 10) ?? '9999-12-31';
+      if (input.effectiveFrom < peerTo && peerFrom < newTo) {
+        throw new Error(`NIDHI_BUNDLE_OVERLAPPING_EFFECTIVE_WINDOW:${existingBundle.bundleCode}`);
+      }
+    }
+
+    const sourceCodes = new Set([
+      ...REGULATORY_SOURCE_INVENTORY.map((s) => s.sourceCode),
+      ...artifacts.map((a) => a.sourceCode),
+    ]);
+    const check = validateCatalogueForPublication(
+      clauses.map((c) => {
+        const boundArt = c.sourceArtifactId ? artifactById.get(c.sourceArtifactId) : null;
+        const resolvedSourceCode =
+          boundArt?.sourceCode ??
+          (input.publishMode === 'PUBLISHED_PROFESSIONAL'
+            ? ''
+            : STARTER_STATUTORY_CLAUSES.find((s) => s.clauseCode === c.clauseCode)?.sourceCode ?? '');
+        return {
+          clauseCode: c.clauseCode,
+          citation: c.citation,
+          sourceCode: resolvedSourceCode,
+          sourcePage: c.sourcePage,
+          handlerKey: c.handlerKey,
+          effectiveFrom: c.effectiveFrom.toISOString().slice(0, 10),
+          effectiveTo: c.effectiveTo?.toISOString().slice(0, 10) ?? null,
+          applicableCohorts: Array.isArray(c.applicableCohortsJson) ? (c.applicableCohortsJson as string[]) : [],
+        };
+      }),
+      sourceCodes,
+    );
+    if (!check.valid) {
+      throw new Error(check.errors[0]);
+    }
+
+    const handlerManifest = clauses
+      .map((c) => {
+        const boundArt = c.sourceArtifactId ? artifactById.get(c.sourceArtifactId) : null;
+        return {
+          clauseCode: c.clauseCode,
+          revision: c.revision,
+          handlerKey: c.handlerKey,
+          handlerVersion: c.handlerVersion,
+          parameterDigest: c.parameterDigest,
+          reviewStatus: c.reviewStatus,
+          sourceArtifactId: c.sourceArtifactId ?? null,
+          sourceChecksumSha256: boundArt?.checksumSha256 ?? null,
+          reviewerId: c.reviewerId ?? null,
+        };
+      })
+      .sort((a, b) => a.clauseCode.localeCompare(b.clauseCode));
+
+    const bundleDigest = canonicalDigest({
       bundleCode: input.bundleCode.trim(),
-      title: input.title.trim(),
       legalRegime: input.legalRegime.trim(),
-      effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
-      effectiveTo: input.effectiveTo ? new Date(`${input.effectiveTo}T00:00:00.000Z`) : null,
-      clauseRevisionIdsJson: input.clauseRevisionIds,
-      bundleDigest,
-      handlerManifestJson: handlerManifest,
-      reviewStatus: input.publishMode === 'PUBLISHED_PROFESSIONAL' ? 'PUBLISHED_PROFESSIONAL' : 'SIMULATION_REVIEWED',
-      curatorId: actor.userId,
-      reviewerId: clauses[0]?.reviewerId ?? null,
-      publisherId: actor.userId,
-      reviewedAt: new Date(),
-      publishedAt: new Date(),
-    },
-  });
+      effectiveFrom: input.effectiveFrom,
+      effectiveTo: input.effectiveTo ?? null,
+      publishMode: input.publishMode,
+      handlerManifest,
+    });
 
-  await db.auditLog.create({
-    data: {
-      tenantId: actor.tenantId,
-      userId: actor.userId,
-      action: 'nidhi_regulatory_bundle_published',
-      entityType: 'NidhiRegulatoryBundle',
-      entityId: created.id,
-      newValue: JSON.stringify({ bundleCode: created.bundleCode, bundleDigest, reviewStatus: created.reviewStatus }),
-    },
-  });
+    const created = await tx.nidhiRegulatoryBundle.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        bundleCode: input.bundleCode.trim(),
+        title: input.title.trim(),
+        legalRegime: input.legalRegime.trim(),
+        effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
+        effectiveTo: input.effectiveTo ? new Date(`${input.effectiveTo}T00:00:00.000Z`) : null,
+        clauseRevisionIdsJson: uniqueIds,
+        bundleDigest,
+        handlerManifestJson: handlerManifest,
+        reviewStatus: targetReviewStatus,
+        curatorId: actor.userId,
+        reviewerId: clauses[0]?.reviewerId ?? null,
+        publisherId: actor.userId,
+        reviewedAt: new Date(),
+        publishedAt: new Date(),
+      },
+    });
 
-  return created;
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_regulatory_bundle_published',
+        entityType: 'NidhiRegulatoryBundle',
+        entityId: created.id,
+        newValue: JSON.stringify({ bundleCode: created.bundleCode, bundleDigest, reviewStatus: created.reviewStatus }),
+      },
+    });
+
+    return created;
+  };
+
+  if (db === prisma && typeof db.$transaction === 'function') {
+    return db.$transaction(run);
+  }
+  return run(db as unknown as Prisma.TransactionClient);
 }
 
 export type PolicyComparisonResult = {

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { CSSProperties, ReactNode } from 'react';
+import { Suspense, type CSSProperties, type ReactNode } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import ModuleThemeSync from '@/components/layout/ModuleThemeSync';
 import WorkspacePreference from '@/components/layout/WorkspacePreference';
@@ -21,6 +21,7 @@ import {
 import { getSetting } from '@/lib/tenant';
 import { getThemePreset, THEME_PRESETS, THEME_SETTING_KEY } from '@/lib/themes';
 import SignOutButton from '../SignOutButton';
+import { CustomerGuidedTourProvider, GuidedTourTriggerButton } from './CustomerGuidedTour';
 import './customer.css';
 
 export type CustomerPreferences = { branch?: string; lang?: string; theme?: string };
@@ -135,71 +136,89 @@ export default function CustomerWorkspaceFrame({
   return (
     <div lang={language} style={variables} className="nidhi-customer">
       <ModuleThemeSync {...theme} />
-      <WorkspaceShell
-        brand={NIDHI_PRODUCT_NAME}
-        home={NIDHI_CUSTOMER_APP_PATH + scopeQuery}
-        title={title}
-        activeHref={activeHref}
-        navigation={getNidhiCustomerNavigation(dict, workspace.capabilities, scopeQuery)}
-        labels={{
-          navigation: label.workspace,
-          menu: label.customerOpenMenu,
-          close: label.customerCloseMenu,
-          collapse: label.customerCollapseMenu,
-          expand: label.customerExpandMenu,
-        }}
-        footerSlot={
-          <Link href={NIDHI_CUSTOMER_PROFILE_PATH + scopeQuery} className="user-info user-info-link" aria-label={label.customerNavProfile}>
-            <span className="avatar" aria-hidden="true">{initials}</span>
-            <span className="workspace-nav-label nidhi-sidebar-user">
-              <span className="user-name">{session.user.name}</span>
-              <span className="user-role">{roleLabel}</span>
+      <Suspense fallback={children}>
+        <CustomerGuidedTourProvider
+          activeBranchId={workspace.activeBranch.id}
+          scopeQuery={scopeQuery}
+          productionFinancialExecution={workspace.productionFinancialExecution}
+          role={workspace.role}
+          financialAuthority={workspace.financialAuthority}
+          isReadOnlyViewer={workspace.isReadOnlyViewer}
+          copy={label.tour}
+        >
+        <WorkspaceShell
+          brand={NIDHI_PRODUCT_NAME}
+          home={NIDHI_CUSTOMER_APP_PATH + scopeQuery}
+          title={title}
+          activeHref={activeHref}
+          navigation={getNidhiCustomerNavigation(dict, workspace.capabilities, scopeQuery, {
+            role: workspace.role,
+            reviewer: workspace.financialAuthority.reviewer,
+            teller: workspace.financialAuthority.teller,
+            isReadOnlyViewer: workspace.isReadOnlyViewer,
+          })}
+          labels={{
+            navigation: label.workspace,
+            menu: label.customerOpenMenu,
+            close: label.customerCloseMenu,
+            collapse: label.customerCollapseMenu,
+            expand: label.customerExpandMenu,
+          }}
+          footerSlot={
+            <Link href={NIDHI_CUSTOMER_PROFILE_PATH + scopeQuery} className="user-info user-info-link" aria-label={label.customerNavProfile}>
+              <span className="avatar" aria-hidden="true">{initials}</span>
+              <span className="workspace-nav-label nidhi-sidebar-user">
+                <span className="user-name">{session.user.name}</span>
+                <span className="user-role">{roleLabel}</span>
+              </span>
+            </Link>
+          }
+          controls={<>
+            <GuidedTourTriggerButton copy={label.tour} />
+            <span className="nidhi-topbar-meta" title={workspace.companyName}>
+              <span className="material-icons-outlined" aria-hidden="true">calendar_today</span>
+              <time dateTime={workspace.businessDate}>{formattedDate}</time>
             </span>
-          </Link>
-        }
-        controls={<>
-          <span className="nidhi-topbar-meta" title={workspace.companyName}>
-            <span className="material-icons-outlined" aria-hidden="true">calendar_today</span>
-            <time dateTime={workspace.businessDate}>{formattedDate}</time>
-          </span>
-          {branches.length > 1 ? (
+            {branches.length > 1 ? (
+              <WorkspacePreference
+                name="branch"
+                label={label.branch}
+                value={workspace.activeBranch.id}
+                options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
+              />
+            ) : (
+              <span className="nidhi-topbar-meta">
+                <span className="material-icons-outlined" aria-hidden="true">location_on</span>
+                <span>{workspace.activeBranch.name}</span>
+              </span>
+            )}
             <WorkspacePreference
-              name="branch"
-              label={label.branch}
-              value={workspace.activeBranch.id}
-              options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
+              name="lang"
+              label={label.customerLanguage}
+              value={language}
+              options={supportedLanguages.map((option) => ({ value: option.code, label: option.nativeName }))}
             />
-          ) : (
-            <span className="nidhi-topbar-meta">
-              <span className="material-icons-outlined" aria-hidden="true">location_on</span>
-              <span>{workspace.activeBranch.name}</span>
-            </span>
+            <WorkspacePreference
+              name="theme"
+              label={dict.settings.themeTitle}
+              value={themeKey}
+              options={[
+                { value: 'default', label: dict.settings.themeDefault },
+                ...THEME_PRESETS.map((preset) => ({ value: preset.key, label: preset.name })),
+              ]}
+            />
+            <SignOutButton label={label.signOut} error={label.readError} />
+          </>}
+        >
+          {workspace.isReadOnlyViewer && (
+            <div className="nidhi-env-strip" role="status">
+              <span className="nidhi-env-pill">{label.demoReadOnlyNotice}</span>
+            </div>
           )}
-          <WorkspacePreference
-            name="lang"
-            label={label.customerLanguage}
-            value={language}
-            options={supportedLanguages.map((option) => ({ value: option.code, label: option.nativeName }))}
-          />
-          <WorkspacePreference
-            name="theme"
-            label={dict.settings.themeTitle}
-            value={themeKey}
-            options={[
-              { value: 'default', label: dict.settings.themeDefault },
-              ...THEME_PRESETS.map((preset) => ({ value: preset.key, label: preset.name })),
-            ]}
-          />
-          <SignOutButton label={label.signOut} error={label.readError} />
-        </>}
-      >
-        {workspace.isReadOnlyViewer && (
-          <div className="nidhi-env-strip" role="status">
-            <span className="nidhi-env-pill">{label.demoReadOnlyNotice}</span>
-          </div>
-        )}
-        {children}
-      </WorkspaceShell>
+          {children}
+        </WorkspaceShell>
+        </CustomerGuidedTourProvider>
+      </Suspense>
     </div>
   );
 }

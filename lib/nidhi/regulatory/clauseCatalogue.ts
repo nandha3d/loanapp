@@ -838,7 +838,8 @@ export function validateCatalogueForPublication(
         errors.push(`NIDHI_CLAUSE_INVALID_DATE_RANGE:${clause.clauseCode}`);
       }
       for (const prev of existing) {
-        if (clause.effectiveFrom <= prev.to && prev.from <= to) {
+        // Half-open [from, to): adjacent windows (clause.effectiveFrom === prev.to) are allowed.
+        if (clause.effectiveFrom < prev.to && prev.from < to) {
           errors.push(`NIDHI_CLAUSE_OVERLAPPING_EFFECTIVE_WINDOW:${clause.clauseCode}:${cohort}`);
         }
       }
@@ -848,4 +849,41 @@ export function validateCatalogueForPublication(
   }
 
   return errors.length === 0 ? { valid: true } : { valid: false, errors };
+}
+
+export type N01ToN13CrosswalkEntry = {
+  familyCode: string;
+  clauses: Array<{
+    clauseCode: string;
+    citation: string;
+    sourceCode: string;
+    sourcePage: string;
+    handlerKey: string;
+    handlerVersion: string;
+    commands: string[];
+    controlClass: RegulatoryControlClass;
+    executionMode: RegulatoryExecutionMode;
+  }>;
+};
+
+/**
+ * Generates the authoritative N01-N13 compatibility-family to statutory clause crosswalk
+ * directly from STARTER_STATUTORY_CLAUSES (P1-R02 Section E).
+ */
+export function buildN01ToN13Crosswalk(): N01ToN13CrosswalkEntry[] {
+  const families = Array.from({ length: 13 }, (_, i) => `N${String(i + 1).padStart(2, '0')}`);
+  return families.map((familyCode) => ({
+    familyCode,
+    clauses: STARTER_STATUTORY_CLAUSES.filter((c) => c.legacyGroup === familyCode).map((c) => ({
+      clauseCode: c.clauseCode,
+      citation: c.citation,
+      sourceCode: c.sourceCode,
+      sourcePage: c.sourcePage,
+      handlerKey: c.handlerKey,
+      handlerVersion: c.handlerVersion,
+      commands: [...c.commands],
+      controlClass: c.controlClass,
+      executionMode: c.executionMode,
+    })),
+  }));
 }

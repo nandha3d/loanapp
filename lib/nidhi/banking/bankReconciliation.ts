@@ -2,8 +2,12 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import prisma from '@/lib/db';
 import { lockSandboxLedger, runNidhiLedgerTransaction, sandboxLedgerBusinessDay } from '@/lib/accounting/nidhiLedger';
-import { assertTallyVoucherLimit, renderTallyVoucherXml, resolveTallyVoucherLimit } from '@/lib/accounting/tallyExport';
-import { NIDHI_JOURNAL_SOURCE } from '@/lib/accounting/postingKeys';
+import {
+  assertTallyVoucherLimit,
+  NIDHI_TALLY_JOURNAL_SOURCES,
+  renderTallyVoucherXml,
+  resolveTallyVoucherLimit,
+} from '@/lib/accounting/tallyExport';
 import { nidhiReference } from '../approvalIntent';
 import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policyStore';
 import { DepositDecimal } from '../deposits/terms';
@@ -91,24 +95,27 @@ export function exportNidhiTallyManifest(actor: Actor, input: z.input<typeof tal
       tx.appSetting.findUnique({ where: { tenantId_key: { tenantId: scope.tenantId, key: 'tally_export_max_vouchers' } } }),
     ]);
     const maxVouchers = resolveTallyVoucherLimit(limit?.value);
-    const events = await tx.nidhiFinancialEvent.findMany({
+    const entries = await tx.journalEntry.findMany({
       where: {
         ...scope,
-        businessDate: { gte: fromDate, lte: toDate },
-        journal: { ...scope, sourceType: NIDHI_JOURNAL_SOURCE, status: 'posted' },
+        status: 'posted',
+        sourceType: { in: [...NIDHI_TALLY_JOURNAL_SOURCES] },
+        entryDate: { gte: fromDate, lte: toDate },
       },
       include: {
-        journal: {
-          include: {
-            lines: { include: { account: { select: { name: true } } }, orderBy: { lineNo: 'asc' } },
-          },
-        },
+        lines: { include: { account: { select: { name: true } } }, orderBy: { lineNo: 'asc' } },
       },
-      orderBy: [{ businessDate: 'asc' }, { id: 'asc' }],
+      orderBy: [{ entryDate: 'asc' }, { id: 'asc' }],
       take: maxVouchers + 1,
     });
-    assertTallyVoucherLimit(events.length, maxVouchers);
-    const entries = events.map(({ journal }) => journal);
+    assertTallyVoucherLimit(entries.length, maxVouchers);
+    const linkedEvents = entries.length > 0
+      ? await tx.nidhiFinancialEvent.findMany({
+          where: { ...scope, journalEntryId: { in: entries.map((e) => e.id) } },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+        })
+      : [];
     const xml = renderTallyVoucherXml(entries, settings?.tallyCompanyName?.trim() || '##SVCurrentCompany');
 
     const totalDebit = entries.reduce((s, j) => s.plus(j.totalDebit), new DepositDecimal(0)).toFixed(2);
@@ -141,11 +148,38 @@ export function exportNidhiTallyManifest(actor: Actor, input: z.input<typeof tal
         totalCredit,
         fileHash,
         voucherIdsJson: entries.map((e) => e.id),
-        sourceEventIdsJson: events.map((e) => e.id),
+        sourceEventIdsJson: linkedEvents.map((e) => e.id),
         xmlPayload: xml,
         exportedBy: actor.userId,
       },
     });
+  });
+}
+
+export async function updateNidhiTallyCompanyName(actor: Actor, tallyCompanyName: string) {
+  const clean = z.string().trim().max(160).parse(tallyCompanyName);
+  const nextValue = clean.length > 0 ? clean : null;
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const updated = await tx.accountingSettings.upsert({
+      where: { tenantId: actor.tenantId },
+      create: { tenantId: actor.tenantId, tallyCompanyName: nextValue, postingOverrides: '{}' },
+      update: { tallyCompanyName: nextValue },
+      select: { tenantId: true, tallyCompanyName: true },
+    });
+    await tx.accountingAuditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        userId: actor.userId,
+        action: 'tally_settings_updated',
+        entityType: 'accounting_settings',
+        entityId: actor.tenantId,
+        after: JSON.stringify({ tallyCompanyName: updated.tallyCompanyName }),
+      },
+    });
+    return updated;
   });
 }
 

@@ -77,6 +77,7 @@ export default function EmbeddedComplianceSubmitter({
   businessRef,
   quoteSnapshot,
   evidenceHashField,
+  compact = false,
   onRecorded,
 }: {
   copy: typeof en.nidhi;
@@ -91,9 +92,10 @@ export default function EmbeddedComplianceSubmitter({
   businessRef?: string;
   quoteSnapshot?: Record<string, unknown> | null;
   evidenceHashField?: 'evidenceHash' | 'newEvidenceHash' | 'claimantEvidenceHash' | 'resolutionHash';
+  compact?: boolean;
   onRecorded?: (decision: RecordedPolicyDecisionResult) => void;
 }) {
-  const [preview, setPreview] = useState<PreviewResponse | null>(null);
+  const [previewState, setPreviewState] = useState<{ key: string; data: PreviewResponse } | null>(null);
   const [artifacts, setArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -135,7 +137,7 @@ export default function EmbeddedComplianceSubmitter({
         const json = await res.json();
         if (!cancelled && res.ok && json.data) {
           const data = json.data as PreviewResponse;
-          setPreview(data);
+          setPreviewState({ key: targetKey, data });
           if (data.activeRequest?.policyDecisionId) {
             onRecorded?.({
               id: data.activeRequest.policyDecisionId,
@@ -161,7 +163,7 @@ export default function EmbeddedComplianceSubmitter({
 
   if (!reviewerRole) return null;
 
-  const activePreview = resolvedTarget ? preview : null;
+  const activePreview = resolvedTarget && previewState?.key === targetKey ? previewState.data : null;
   const activeRequest = activePreview?.activeRequest ?? null;
   const stage = activeRequest?.stage ?? 'DRAFT';
   const isBlocked = Boolean(activePreview && (!activePreview.compliance.summary.overallReady || activePreview.compliance.summary.hardBlocked));
@@ -204,7 +206,7 @@ export default function EmbeddedComplianceSubmitter({
         body: JSON.stringify({ command: 'previewWorkflow', target: resolvedTarget, evidenceArtifactIds: artifactIds }),
       });
       const refreshJson = await refresh.json();
-      if (refresh.ok && refreshJson.data) setPreview(refreshJson.data);
+      if (refresh.ok && refreshJson.data) setPreviewState({ key: targetKey, data: refreshJson.data as PreviewResponse });
     } catch (err) {
       setNotice({ tone: 'danger', message: err instanceof Error ? err.message : copy.approvalError });
     } finally {
@@ -213,10 +215,10 @@ export default function EmbeddedComplianceSubmitter({
   }
 
   return (
-    <div className="workspace-stack" style={{ gap: '0.75rem' }}>
-      <div className="workspace-panel" style={{ display: 'grid', gap: '0.75rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <h3 style={{ margin: 0 }}>{title}</h3>
+    <div className={compact ? 'nidhi-compliance-box nidhi-compliance-box--compact' : 'nidhi-compliance-box'}>
+      <div className="workspace-panel nidhi-compliance-box__panel">
+        <div className="nidhi-compliance-box__head">
+          <h3 className="nidhi-compliance-box__title">{title}</h3>
           <StatusBadge
             status={stage}
             label={localizedStageLabel(copy, stage)}
@@ -242,7 +244,7 @@ export default function EmbeddedComplianceSubmitter({
               copy={copy}
               activeBranchId={activeBranchId}
               category={inferCategory(targetKind)}
-              subjectRef={preview?.intent.subjectRef ?? String(target?.memberProfileId ?? 'draft-evidence')}
+              subjectRef={activePreview?.intent.subjectRef ?? String(target?.memberProfileId ?? 'draft-evidence')}
               requestId={activeRequest?.id}
               disabled={busy || !target}
               artifacts={artifacts}
@@ -273,7 +275,7 @@ export default function EmbeddedComplianceSubmitter({
         )}
 
         {(stage === 'SUBMITTED' || stage === 'IN_REVIEW') && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div className="nidhi-compliance-box__awaiting">
             <InlineNotice tone="info" message={copy.wp28AwaitingCheckerMsg} />
             <Link
               href={`${NIDHI_CUSTOMER_APPROVALS_PATH}?${approvalsQuery.toString()}`}

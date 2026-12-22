@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   ActionButton,
   DataTable,
-  Drawer,
+  ModalDialog,
   InlineNotice,
   SectionTabs,
   StatusBadge,
@@ -88,12 +88,11 @@ export default function CustomerDepositsClient({
   const [wizardKind, setWizardKind] = useState<'FD' | 'RD' | 'SAVINGS' | undefined>(initialKind);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
-  const [showProdBanner, setShowProdBanner] = useState(true);
 
   // Savings Drawer states (preserved wp23 continuity)
   const [savMemberId, setSavMemberId] = useState(initialMember ?? data.approvedMembers[0]?.id ?? '');
-  const [savAccNo, setSavAccNo] = useState('SAV-001');
-  const [savAmount, setSavAmount] = useState('1000.00');
+  const [savAccNo, setSavAccNo] = useState(data.savingsAccounts[0]?.accountNumber ?? '');
+  const [savAmount, setSavAmount] = useState('');
   const [savingsDrawerOpen, setSavingsDrawerOpen] = useState(initialKind === 'SAVINGS');
 
   void initialWorkflowRequestId;
@@ -236,14 +235,6 @@ export default function CustomerDepositsClient({
     <div className="workspace-stack">
       <h1 className="sr-only">{copy.customerNavDeposits}</h1>
 
-      {showProdBanner && (
-        <InlineNotice
-          tone="warning"
-          message={copy.prodDisabledBanner}
-          onDismiss={() => setShowProdBanner(false)}
-          dismissLabel={copy.uiClose}
-        />
-      )}
       {notice && (
         <InlineNotice
           tone={notice.error ? 'danger' : 'success'}
@@ -466,10 +457,12 @@ export default function CustomerDepositsClient({
       )}
 
       {/* Savings Quick Drawer (wp23 continuity) */}
-      <Drawer
+      <ModalDialog
         open={savingsDrawerOpen}
         onClose={() => setSavingsDrawerOpen(false)}
         title={copy.memberOnboarding.savings}
+        icon="savings"
+        size="md"
         closeLabel={copy.uiClose}
       >
         <div className="workspace-stack">
@@ -506,7 +499,7 @@ export default function CustomerDepositsClient({
             </div>
           )}
         </div>
-      </Drawer>
+      </ModalDialog>
     </div>
   );
 }

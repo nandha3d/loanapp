@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import type { UiSize } from './uiTypes';
 
 const subscribeNoop = () => () => {};
+const openModalStack: symbol[] = [];
 
 export type ModalDialogVariant = 'standard' | 'wizard';
 
@@ -46,16 +47,23 @@ export function ModalDialog({
 
   useEffect(() => {
     if (!open) return;
+    const token = Symbol('nidhi-modal');
+    openModalStack.push(token);
     const opener = document.activeElement;
-    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     closeBtnRef.current?.focus();
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onCloseRef.current();
+      if (event.key === 'Escape' && openModalStack[openModalStack.length - 1] === token) {
+        onCloseRef.current();
+      }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      const idx = openModalStack.lastIndexOf(token);
+      if (idx !== -1) openModalStack.splice(idx, 1);
+      if (openModalStack.length === 0) {
+        document.body.style.overflow = '';
+      }
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
       window.removeEventListener('keydown', onKeyDown);
     };

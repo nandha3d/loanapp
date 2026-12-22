@@ -5,6 +5,8 @@ import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { computeNofBreakdownPaise } from '@/lib/nidhi/phase1Calculators';
 import {
+  certifyApplicabilityRevision,
+  certifyFinancialNofRevision,
   exportLegalIdentityAuditBundle,
   getPhase1SetupOverview,
   proposeWorkingDayCalendar,
@@ -188,6 +190,16 @@ const commandSchema = z.discriminatedUnion('command', [
     action: z.enum(['APPROVE', 'RETURN', 'REJECT']),
     notes: z.string().trim().min(5).max(500),
   }).strict(),
+  z.object({
+    command: z.literal('certifyApplicabilityRevision'),
+    profileId: nidhiReference,
+    notes: z.string().trim().min(5).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('certifyFinancialNofRevision'),
+    statutoryInputId: nidhiReference,
+    notes: z.string().trim().min(5).max(500),
+  }).strict(),
 ]);
 
 function mapErrorStatus(code: string): number {
@@ -299,6 +311,10 @@ export async function POST(request: Request) {
         return withNoStore(ok(await saveOrSubmitFinancialReserveRevision(ready.staff, input)));
       case 'reviewFinancialReserveRevision':
         return withNoStore(ok(await reviewFinancialReserveRevision(ready.staff, input)));
+      case 'certifyApplicabilityRevision':
+        return withNoStore(ok(await certifyApplicabilityRevision(ready.staff, input)));
+      case 'certifyFinancialNofRevision':
+        return withNoStore(ok(await certifyFinancialNofRevision(ready.staff, input)));
     }
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_PHASE1_COMMAND_FAILED';

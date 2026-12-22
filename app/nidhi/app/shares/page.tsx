@@ -17,6 +17,7 @@ export default async function NidhiCustomerSharesPage({
     member?: string;
     kind?: string;
     shares?: string;
+    tab?: string;
     applicationId?: string;
     workflowRequestId?: string;
   }>;
@@ -67,6 +68,7 @@ export default async function NidhiCustomerSharesPage({
         copy={label}
         language={language}
         activeBranchId={workspace.activeBranch.id}
+        activeBranchName={workspace.activeBranch.name}
         businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
@@ -74,6 +76,7 @@ export default async function NidhiCustomerSharesPage({
         initialMember={selected}
         initialShares={parsedShares}
         initialAppId={resolvedAppId}
+        initialTab={params.tab}
       />
     </CustomerWorkspaceFrame>
   );

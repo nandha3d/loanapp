@@ -58,6 +58,7 @@ public/uploads/**
 next-env.d.ts
 
 /app/generated/prisma
+nidhi-sandbox-credentials.txt
 
 # local scratch/export artifacts
 archive/

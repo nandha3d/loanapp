@@ -8,7 +8,7 @@ import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedCom
 import {
   ActionButton,
   DashboardIllustration,
-  Drawer,
+  ModalDialog,
   InlineNotice,
   MetricStrip,
   PageHeader,
@@ -92,24 +92,34 @@ type ReceiptDetail = {
   }[];
 };
 
+type CollectionsTab = 'receipts' | 'collect';
+
+function normalizeCollectionsTab(raw?: string): CollectionsTab {
+  return raw === 'collect' ? 'collect' : 'receipts';
+}
+
 export default function CustomerCollectionsClient({
   copy,
   language,
   activeBranchId,
+  activeBranchName,
   businessDate,
   reviewerRole,
   data,
+  initialTab,
 }: {
   copy: typeof en.nidhi;
   language: string;
   activeBranchId: string;
+  activeBranchName: string;
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
   data: CollectionsData;
+  initialTab?: string;
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [activeTab, setActiveTab] = useState<'receipts' | 'collect'>('receipts');
+  const [activeTab, setActiveTab] = useState<CollectionsTab>(normalizeCollectionsTab(initialTab));
   const [collectDrawerOpen, setCollectDrawerOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
   const [targetType, setTargetType] = useState<'loan' | 'rd_installment'>('loan');
@@ -208,10 +218,10 @@ export default function CustomerCollectionsClient({
 
   const selectedMember = data.approvedMembers.find((m) => m.customerId === selectedCustomerId);
   const metrics: MetricItem[] = [
-    { id: 'total-receipts', label: copy.customerReceiptsTitle, value: numbers.format(data.summary.totalReceipts), icon: 'receipt_long', tone: 'primary' },
-    { id: 'posted-receipts', label: copy.policyApproved, value: numbers.format(data.summary.postedReceipts), icon: 'check_circle', tone: 'success' },
-    { id: 'reversed-receipts', label: copy.customerReversedReceiptsLabel, value: numbers.format(data.summary.reversedReceipts), icon: 'undo', tone: 'warning' },
-    { id: 'active-targets', label: copy.customerActiveTargetsLabel, value: numbers.format(data.summary.activeTargets), icon: 'assignment', tone: 'info' },
+    { id: 'total-receipts', label: copy.customerReceiptsTitle, value: numbers.format(data.summary.totalReceipts), icon: 'receipt_long', tone: 'primary', onClick: () => setActiveTab('receipts') },
+    { id: 'posted-receipts', label: copy.policyApproved, value: numbers.format(data.summary.postedReceipts), icon: 'check_circle', tone: 'success', onClick: () => setActiveTab('receipts') },
+    { id: 'reversed-receipts', label: copy.customerReversedReceiptsLabel, value: numbers.format(data.summary.reversedReceipts), icon: 'undo', tone: 'warning', onClick: () => setActiveTab('receipts') },
+    { id: 'active-targets', label: copy.customerActiveTargetsLabel, value: numbers.format(data.summary.activeTargets), icon: 'assignment', tone: 'info', onClick: () => setActiveTab('collect') },
   ];
 
   return (
@@ -250,12 +260,13 @@ export default function CustomerCollectionsClient({
         ]}
       />
 
-      <Drawer
+      <ModalDialog
         open={collectDrawerOpen}
         onClose={() => setCollectDrawerOpen(false)}
         title={copy.customerCollectionQuoteTitle}
         subtitle={copy.customerCollectionQuoteNote}
-        wide
+        icon="payments"
+        size="lg"
         closeLabel={copy.uiClose}
       >
         <section className="card workspace-panel" aria-labelledby="customer-collection-quote-title">
@@ -344,7 +355,7 @@ export default function CustomerCollectionsClient({
             </dl>
           )}
         </section>
-      </Drawer>
+      </ModalDialog>
 
         {activeTab === 'collect' && (
           <section className="card workspace-panel" aria-labelledby="customer-post-collection-title">
@@ -652,11 +663,12 @@ export default function CustomerCollectionsClient({
       </div>
       )}
 
-      <Drawer
+      <ModalDialog
         open={Boolean(receiptDetail)}
         onClose={() => setReceiptDetail(null)}
         title={receiptDetail ? receiptDetail.receiptRef : ''}
-        wide
+        icon="receipt_long"
+        size="lg"
         closeLabel={copy.uiClose}
       >
         {receiptDetail && (
@@ -665,7 +677,7 @@ export default function CustomerCollectionsClient({
             <ReceiptTemplate
               copy={copy}
               companyName={copy.collectionsWorkbench}
-              branchName={activeBranchId}
+              branchName={activeBranchName}
               documentType={copy.customerReceiptsTitle}
               reference={receiptDetail.receiptRef}
               effectiveDate={receiptDetail.collectionDate}
@@ -679,7 +691,7 @@ export default function CustomerCollectionsClient({
             />
           </section>
         )}
-      </Drawer>
+      </ModalDialog>
     </div>
   );
 }

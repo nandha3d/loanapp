@@ -6,6 +6,33 @@ import { normalizeModuleList } from '@/types/modules';
 import { envReviewerRole, resolveNidhiAuthorityRoleInTx } from './authority';
 import { getNidhiEdition, isNidhiStaffScope, NIDHI_APP_TYPE } from './edition';
 import { assessNidhiPolicy, type NidhiCommand, type NidhiPolicyFacts } from './policy';
+import {
+  computeCanonicalPolicyDigestFromFields,
+  formatIndiaBusinessDate,
+  isValidBusinessDate,
+  parseBusinessDateUtc,
+} from './regulatory/effectiveContext';
+import { isInvalidRegulatoryUrl } from './regulatorySourceCatalogue';
+
+const ALL_POLICY_FAMILIES = Array.from({ length: 13 }, (_, i) => `N${String(i + 1).padStart(2, '0')}`);
+
+export function computeCanonicalPolicyDigest(version: {
+  versionCode: string;
+  legalEntityRef: string;
+  legalRegime: string;
+  appliesFrom: Date;
+  appliesUntil: Date;
+  sourceRegister: unknown;
+}): string {
+  return computeCanonicalPolicyDigestFromFields({
+    versionCode: version.versionCode,
+    legalEntityRef: version.legalEntityRef,
+    legalRegime: version.legalRegime,
+    appliesFrom: version.appliesFrom.toISOString().slice(0, 10),
+    appliesUntil: version.appliesUntil.toISOString().slice(0, 10),
+    sourceRegister: version.sourceRegister,
+  });
+}
 
 export type NidhiPolicyActor = Readonly<{ tenantId: string; appType: string; branchId: string; userId: string; role: string }>;
 type Tx = Prisma.TransactionClient;
@@ -123,7 +150,12 @@ export function proposeSandboxPolicyVersion(actor: NidhiPolicyActor, input: z.in
   });
 }
 
-export function approveSandboxPolicyVersion(actor: NidhiPolicyActor, versionId: string, signedHash: string) {
+export function approveSandboxPolicyVersion(
+  actor: NidhiPolicyActor,
+  versionId: string,
+  signedHash: string,
+  options?: { requireCompleteFamilies?: boolean; expectedCanonicalDigest?: string; asOf?: Date },
+) {
   const signedEvidenceHash = evidenceHash.parse(signedHash);
   return prisma.$transaction(async (tx) => {
     await assertSandboxPolicyAuthority(tx, actor, 'check');
@@ -137,29 +169,64 @@ export function approveSandboxPolicyVersion(actor: NidhiPolicyActor, versionId: 
     });
     if (!version) throw new Error('NIDHI_POLICY_VERSION_NOT_FOUND');
     if (version.makerId === actor.userId) throw new Error('NIDHI_POLICY_SELF_APPROVAL');
-    const rejected = await tx.auditLog.findFirst({
+    const terminalLog = await tx.auditLog.findFirst({
       where: {
         tenantId,
         entityType: 'nidhi_policy_version',
         entityId: versionId,
-        action: 'nidhi_policy_version_rejected',
+        action: { in: ['nidhi_policy_version_rejected', 'nidhi_policy_version_revoked'] },
       },
-      select: { id: true },
+      select: { action: true },
     });
-    if (rejected) throw new Error('NIDHI_POLICY_ALREADY_REJECTED');
+    if (terminalLog?.action === 'nidhi_policy_version_revoked') {
+      throw new Error('NIDHI_POLICY_REVOKED');
+    }
+    if (terminalLog) throw new Error('NIDHI_POLICY_ALREADY_REJECTED');
     if (version.approval) {
       if (version.approval.checkerId === actor.userId && version.approval.signedEvidenceHash === signedEvidenceHash) {
         return version.approval;
       }
       throw new Error('NIDHI_POLICY_ALREADY_APPROVED');
     }
-    if (version.appliesUntil <= new Date()) throw new Error('NIDHI_POLICY_EXPIRED');
+    if (options?.expectedCanonicalDigest) {
+      const actualDigest = computeCanonicalPolicyDigest(version);
+      if (actualDigest !== options.expectedCanonicalDigest.trim().toLowerCase()) {
+        throw new Error('NIDHI_POLICY_DIGEST_MISMATCH');
+      }
+    }
+    if (options?.requireCompleteFamilies) {
+      const reg = Array.isArray(version.sourceRegister)
+        ? (version.sourceRegister as Array<{ ruleId?: string; url?: string }>)
+        : [];
+      const covered = new Set(reg.map((r) => String(r.ruleId ?? '')));
+      const missing = ALL_POLICY_FAMILIES.filter((f) => !covered.has(f));
+      if (missing.length > 0) {
+        throw new Error('NIDHI_POLICY_INCOMPLETE_FAMILIES');
+      }
+      if (reg.some((r) => typeof r.url !== 'string' || isInvalidRegulatoryUrl(r.url))) {
+        throw new Error('NIDHI_INVALID_REGULATORY_SOURCE_URL');
+      }
+    }
+    const now = options?.asOf ?? new Date();
+    if (version.appliesUntil <= now) throw new Error('NIDHI_POLICY_EXPIRED');
     const overlap = await tx.nidhiPolicyVersion.findFirst({
       where: { tenantId, appType, approval: { isNot: null },
         appliesFrom: { lt: version.appliesUntil }, appliesUntil: { gt: version.appliesFrom } },
       select: { id: true },
     });
-    if (overlap) throw new Error('NIDHI_POLICY_INTERVAL_OVERLAP');
+    if (overlap) {
+      // Allow re-using a window only if the prior overlapping version was revoked.
+      const overlapRevoked = await tx.auditLog.findFirst({
+        where: {
+          tenantId,
+          entityType: 'nidhi_policy_version',
+          entityId: overlap.id,
+          action: 'nidhi_policy_version_revoked',
+        },
+        select: { id: true },
+      });
+      if (!overlapRevoked) throw new Error('NIDHI_POLICY_INTERVAL_OVERLAP');
+    }
     const approval = await tx.nidhiPolicyApproval.create({ data: {
       tenantId, appType, versionId, signedEvidenceHash,
       checkerId: actor.userId, checkerBranchId: actor.branchId,
@@ -174,12 +241,62 @@ export function approveSandboxPolicyVersion(actor: NidhiPolicyActor, versionId: 
         newValue: JSON.stringify({
           versionCode: version.versionCode,
           signedEvidenceHash,
+          canonicalDigest: computeCanonicalPolicyDigest(version),
           checkerBranchId: actor.branchId,
           approvedAt: approval.approvedAt.toISOString(),
         }),
       },
     });
     return approval;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+}
+
+export function revokeSandboxPolicyVersion(actor: NidhiPolicyActor, versionId: string, reason: string) {
+  const parsedReason = rejectionReasonSchema.parse(reason);
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'check');
+    const { tenantId, appType } = actor;
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`;
+    const version = await tx.nidhiPolicyVersion.findUnique({
+      where: { tenantId_appType_id: { tenantId, appType, id: versionId } },
+      include: { approval: true },
+    });
+    if (!version) throw new Error('NIDHI_POLICY_VERSION_NOT_FOUND');
+    if (!version.approval) throw new Error('NIDHI_POLICY_NOT_APPROVED');
+    const existingRevocation = await tx.auditLog.findFirst({
+      where: {
+        tenantId,
+        entityType: 'nidhi_policy_version',
+        entityId: versionId,
+        action: 'nidhi_policy_version_revoked',
+      },
+      select: { id: true },
+    });
+    if (existingRevocation) throw new Error('NIDHI_POLICY_ALREADY_REVOKED');
+    const revokedAt = new Date();
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId: actor.userId,
+        action: 'nidhi_policy_version_revoked',
+        entityType: 'nidhi_policy_version',
+        entityId: versionId,
+        newValue: JSON.stringify({
+          versionCode: version.versionCode,
+          checkerId: actor.userId,
+          checkerBranchId: actor.branchId,
+          reason: parsedReason,
+          revokedAt: revokedAt.toISOString(),
+        }),
+      },
+    });
+    return {
+      versionId,
+      versionCode: version.versionCode,
+      revokedBy: actor.userId,
+      revokedAt: revokedAt.toISOString(),
+      reason: parsedReason,
+    };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
@@ -240,6 +357,7 @@ type Assessment = Readonly<{
   subjectRef: string;
   command: NidhiCommand;
   facts: NidhiPolicyFacts | null;
+  valueDate?: string;
   customerEvidence?: Prisma.InputJsonObject;
 }>;
 
@@ -276,11 +394,32 @@ export async function recordSandboxPolicyDecision(actor: NidhiPolicyActor, input
       return prior;
     }
     const evaluatedAt = new Date();
-    const policy = await tx.nidhiPolicyVersion.findFirst({
+    const resolvedValueDate = input.valueDate && isValidBusinessDate(input.valueDate)
+      ? input.valueDate
+      : formatIndiaBusinessDate(evaluatedAt);
+    const valueDateObj = parseBusinessDateUtc(resolvedValueDate);
+    const candidatePolicies = await tx.nidhiPolicyVersion.findMany({
       where: { tenantId, appType, approval: { is: { approvedAt: { lte: evaluatedAt } } },
-        appliesFrom: { lte: evaluatedAt }, appliesUntil: { gt: evaluatedAt } },
+        appliesFrom: { lte: valueDateObj }, appliesUntil: { gt: valueDateObj } },
       include: { approval: true },
+      orderBy: [{ appliesFrom: 'desc' }, { createdAt: 'desc' }],
     });
+    const candidateIds = candidatePolicies.map((p) => p.id);
+    const revokedLogs = candidateIds.length
+      ? await tx.auditLog.findMany({
+          where: {
+            tenantId,
+            entityType: 'nidhi_policy_version',
+            entityId: { in: candidateIds },
+            action: { in: ['nidhi_policy_version_revoked', 'nidhi_policy_version_rejected'] },
+            createdAt: { lte: evaluatedAt },
+          },
+          select: { entityId: true },
+        })
+      : [];
+    const excludedPolicyIds = new Set(revokedLogs.map((l) => l.entityId).filter((v): v is string => Boolean(v)));
+    const activePolicies = candidatePolicies.filter((p) => !excludedPolicyIds.has(p.id));
+    const policy = activePolicies.length === 1 ? activePolicies[0] : null;
     const version = policy?.approval ? {
       ...policy, status: 'APPROVED' as const, checkerId: policy.approval.checkerId,
     } : null;
@@ -289,11 +428,12 @@ export async function recordSandboxPolicyDecision(actor: NidhiPolicyActor, input
     const verifiedFacts = facts && orderedFacts ? {
       ...facts, rules: Object.fromEntries(Object.entries(orderedFacts.rules).filter(([rule]) => signedRules.has(rule))),
     } : null;
-    const result = assessNidhiPolicy(command, { tenantId, appType, branchId, subjectId: subjectRef }, version, verifiedFacts, evaluatedAt);
+    const asOfDate = input.valueDate ? valueDateObj : evaluatedAt;
+    const result = assessNidhiPolicy(command, { tenantId, appType, branchId, subjectId: subjectRef }, version, verifiedFacts, asOfDate);
     try {
       return await tx.nidhiPolicyDecision.create({ data: {
         tenantId, appType, branchId, actorId: userId, subjectRef, decisionRef, command, inputHash, evaluatedAt,
-        evaluation: { ...result, rules: [...result.rules], facts: orderedFacts, customerEvidence: input.customerEvidence },
+        evaluation: { ...result, rules: [...result.rules], valueDate: resolvedValueDate, facts: orderedFacts, customerEvidence: input.customerEvidence },
       } });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;

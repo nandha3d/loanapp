@@ -5,7 +5,12 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import prisma from '@/lib/db';
 import { formatBusinessDate } from '@/lib/businessTime';
 import { notifyApprovers } from '@/lib/notify/approvers';
-import { isNidhiDemoViewerInTx, resolveNidhiStaffAuthoritiesInTx } from './authority';
+import {
+  isNidhiDemoViewerInTx,
+  resolveNidhiProfessionalDesignationsInTx,
+  resolveNidhiStaffAuthoritiesInTx,
+} from './authority';
+import { isProductionFinancialExecutionEnabled } from './execution/router';
 import { getNidhiEdition, isNidhiSandboxRuntimeAllowed, isNidhiStaffScope, NIDHI_APP_TYPE } from './edition';
 import { computeCompanyDepositsAsOfDateInTx } from './companyDepositAsOf';
 import { getCompanyOperatingStatus } from './orgLifecycle';
@@ -25,6 +30,7 @@ import {
 import type { NidhiPolicyActor } from './policyStore';
 import { formatPaise, parsePaise, resolveCohortFromIncorporationDate } from './regulatory/clauseEvaluators';
 import { getSourceCompletenessReport } from './regulatory/sourceLibrary';
+import { resolveSourceCategory } from './regulatorySourceCatalogue';
 
 type DbLike = PrismaClient | Prisma.TransactionClient;
 
@@ -785,6 +791,9 @@ export async function saveOrSubmitApplicabilityRevision(
     }
 
     const cohort = resolveCohortFromIncorporationDate(input.incorporationDate) ?? 'POST_2022';
+    if (input.professionalReviewStatus === 'CS_LEGAL_SIGNED') {
+      throw new Error('NIDHI_CERTIFICATION_REQUIRES_VERIFIED_PROFESSIONAL');
+    }
     const dataPayload = {
       legalName: input.legalName.trim(),
       incorporationDate: new Date(`${input.incorporationDate}T00:00:00.000Z`),
@@ -822,8 +831,8 @@ export async function saveOrSubmitApplicabilityRevision(
       auditedStatementDate: input.auditedStatementDate ? new Date(`${input.auditedStatementDate}T00:00:00.000Z`) : null,
       legalIdentityRevId: input.legalIdentityRevId ?? null,
       statutoryInputId: input.statutoryInputId ?? null,
-      professionalReviewStatus: input.professionalReviewStatus ?? 'UNVERIFIED_SYNTHETIC',
-      professionalReviewerRef: input.professionalReviewerRef?.trim() || null,
+      professionalReviewStatus: 'UNVERIFIED_SYNTHETIC',
+      professionalReviewerRef: null,
       isSyntheticTraining: true,
       evidenceArtifactIdsJson: evidenceIds as unknown as Prisma.InputJsonValue,
       effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
@@ -1299,7 +1308,9 @@ export async function saveOrSubmitFinancialReserveRevision(
       sourceDocumentRef: input.sourceDocumentRef.trim(),
       caReviewerId: input.caReviewerId.trim(),
       csReviewerId: input.csReviewerId?.trim() || null,
-      professionalReviewStatus: input.professionalReviewStatus ?? 'UNVERIFIED_SYNTHETIC',
+      professionalReviewStatus: input.professionalReviewStatus === 'CA_PROFESSIONALLY_SIGNED'
+        ? (() => { throw new Error('NIDHI_CERTIFICATION_REQUIRES_VERIFIED_PROFESSIONAL'); })()
+        : (input.professionalReviewStatus ?? 'UNVERIFIED_SYNTHETIC'),
       reviewStatus: input.submit ? 'SUBMITTED' : 'DRAFT',
       rule14ScheduleJson: {
         calendarStatus: calRes.status,
@@ -1521,8 +1532,10 @@ export async function getPhase1SetupOverview(
       orderBy: [{ sourceCode: 'asc' }, { revision: 'desc' }],
       select: {
         id: true, sourceCode: true, revision: true, title: true, issuer: true, notificationNumber: true,
-        sourceClass: true, originalUrl: true, checksumSha256: true, verificationState: true, reviewState: true,
-        commencementDate: true, notificationDate: true,
+        language: true, sourceClass: true, notificationDate: true, publicationDate: true, commencementDate: true,
+        originalUrl: true, finalUrl: true, httpStatus: true, retrievedAt: true, contentType: true,
+        byteLength: true, checksumSha256: true, pageCount: true, verifiedPagesJson: true,
+        verificationState: true, reviewState: true, reviewerRole: true, reviewedAt: true, reviewNotes: true,
       },
     }),
     prisma.nidhiCompanyApplicabilityProfile.findMany({ where: tenantScope, orderBy: { revision: 'desc' }, take: 25 }),
@@ -1613,8 +1626,10 @@ export async function getPhase1SetupOverview(
     ) ?? null;
   const latestApp = applicabilityProfiles[0] ?? null;
   const appCardSource = effectiveApprovedApp ?? latestApp;
-  const hasReviewedSourceBundle =
-    sourceCompleteness.simulationReviewedCount > 0 || sourceCompleteness.professionallyReviewedCount > 0;
+  const isProd = isProductionFinancialExecutionEnabled();
+  const hasReviewedSourceBundle = isProd
+    ? sourceCompleteness.professionallyReviewedCount > 0 && sourceCompleteness.missingOrPendingCodes.length === 0
+    : sourceCompleteness.simulationReviewedCount > 0 || sourceCompleteness.professionallyReviewedCount > 0;
 
   const profileNofPaise =
     appCardSource?.auditedPaidUpCapital && appCardSource?.auditedFreeReserves
@@ -1818,7 +1833,7 @@ export async function getPhase1SetupOverview(
   });
 
   return {
-    tenant: tenant ?? { id: actor.tenantId, name: 'NidhiCore Sandbox', slug: actor.tenantId },
+    tenant: tenant ?? { id: actor.tenantId, name: actor.tenantId, slug: actor.tenantId },
     businessDate: businessDateIso,
     asOfDate: asOfIso,
     actor: {
@@ -1849,8 +1864,12 @@ export async function getPhase1SetupOverview(
     sourceCompleteness,
     sourceArtifacts: sourceArtifacts.map((a) => ({
       ...a,
-      commencementDate: asIsoDate(a.commencementDate),
+      sourceCategory: resolveSourceCategory(a.sourceCode, a.sourceClass),
       notificationDate: asIsoDate(a.notificationDate),
+      publicationDate: asIsoDate(a.publicationDate),
+      commencementDate: asIsoDate(a.commencementDate),
+      retrievedAt: a.retrievedAt?.toISOString() ?? null,
+      reviewedAt: a.reviewedAt?.toISOString() ?? null,
     })),
     applicabilityProfiles: applicabilityProfiles.map((p) => ({
       ...p,
@@ -1990,4 +2009,115 @@ export async function getPhase1SetupOverview(
       createdAt: e.createdAt.toISOString(),
     })),
   };
+}
+
+/**
+ * Independent CS / Legal Reviewer certification of Companies Act / Nidhi Rules applicability.
+ * Cannot be overridden by Super Admin or operational Checker.
+ */
+export async function certifyApplicabilityRevision(
+  actor: NidhiPolicyActor,
+  input: { profileId: string; notes: string },
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertActorContext(tx, actor, 'read');
+    const isProd = isProductionFinancialExecutionEnabled();
+    const prof = await resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd });
+    const effective = isProd ? prof.verifiedDesignations : prof.designations;
+    if (!effective.includes('company_secretary') && !effective.includes('legal_reviewer')) {
+      throw new Error('NIDHI_CS_LEGAL_AUTHORITY_REQUIRED');
+    }
+
+    const target = await tx.nidhiCompanyApplicabilityProfile.findFirst({
+      where: { id: input.profileId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+    if (!target) throw new Error('NIDHI_APPLICABILITY_PROFILE_NOT_FOUND');
+    if (target.makerId === actor.userId) {
+      throw new Error('NIDHI_SELF_REVIEW_PROHIBITED');
+    }
+    if (target.professionalReviewStatus === 'CS_LEGAL_SIGNED') {
+      throw new Error('NIDHI_PROFESSIONAL_OVERRIDE_FORBIDDEN');
+    }
+
+    const roleLabel = effective.includes('company_secretary') ? 'CS' : 'LEGAL';
+    const refTag = `${roleLabel}:${actor.userId}`;
+    const updated = await tx.nidhiCompanyApplicabilityProfile.update({
+      where: { id: target.id },
+      data: {
+        professionalReviewStatus: 'CS_LEGAL_SIGNED',
+        professionalReviewerRef: refTag,
+        professionalSignedAt: new Date(),
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_applicability_professionally_certified',
+        entityType: 'NidhiCompanyApplicabilityProfile',
+        entityId: updated.id,
+        newValue: JSON.stringify({
+          revision: updated.revision,
+          certifiedByRole: roleLabel,
+          notes: input.notes.trim().slice(0, 500),
+          productionMode: isProd,
+        }),
+      },
+    });
+    return updated;
+  });
+}
+
+/**
+ * Independent Chartered Accountant (CA) certification of audited financial inputs, NOF, and Rule 14 reserve.
+ * Cannot be overridden by Super Admin or operational Checker.
+ */
+export async function certifyFinancialNofRevision(
+  actor: NidhiPolicyActor,
+  input: { statutoryInputId: string; notes: string },
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertActorContext(tx, actor, 'read');
+    const isProd = isProductionFinancialExecutionEnabled();
+    const prof = await resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd });
+    const effective = isProd ? prof.verifiedDesignations : prof.designations;
+    if (!effective.includes('chartered_accountant')) {
+      throw new Error('NIDHI_CA_AUTHORITY_REQUIRED');
+    }
+
+    const target = await tx.nidhiStatutoryInput.findFirst({
+      where: { id: input.statutoryInputId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+    if (!target) throw new Error('NIDHI_STATUTORY_INPUT_NOT_FOUND');
+    if (target.makerId === actor.userId) {
+      throw new Error('NIDHI_SELF_REVIEW_PROHIBITED');
+    }
+    if (target.professionalReviewStatus === 'CA_PROFESSIONALLY_SIGNED') {
+      throw new Error('NIDHI_PROFESSIONAL_OVERRIDE_FORBIDDEN');
+    }
+
+    const updated = await tx.nidhiStatutoryInput.update({
+      where: { id: target.id },
+      data: {
+        caReviewerId: actor.userId,
+        professionalReviewStatus: 'CA_PROFESSIONALLY_SIGNED',
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_financial_nof_ca_certified',
+        entityType: 'NidhiStatutoryInput',
+        entityId: updated.id,
+        newValue: JSON.stringify({
+          revisionNumber: updated.revisionNumber,
+          certifiedByRole: 'CA',
+          notes: input.notes.trim().slice(0, 500),
+          productionMode: isProd,
+        }),
+      },
+    });
+    return updated;
+  });
 }

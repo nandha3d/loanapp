@@ -1,6 +1,7 @@
 'use client';
 
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
+import { ActionButton, DataTable, InlineNotice, ModalDialog, StatusBadge } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import type { BankReconCloseRecord, RegisteredBankAccount } from '@/lib/nidhi/banking/bankGovernance';
 
@@ -23,6 +24,10 @@ export default function CustomerBankGovernancePanel({
   reconciliations,
   runFinanceCommand,
 }: Props) {
+  const [bankModalOpen, setBankModalOpen] = useState(false);
+  const [reconModalOpen, setReconModalOpen] = useState(false);
+  const [ownerType, setOwnerType] = useState<'HOUSE_BANK' | 'MEMBER_BENEFICIARY'>('HOUSE_BANK');
+
   async function handleRegisterBank(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -30,7 +35,7 @@ export default function CustomerBankGovernancePanel({
     await runFinanceCommand(
       {
         command: 'proposeBankAccount',
-        ownerType: String(fd.get('ownerType') ?? 'HOUSE_BANK'),
+        ownerType,
         ...(customerId ? { customerId } : {}),
         bankName: String(fd.get('bankName') ?? '').trim(),
         branchName: String(fd.get('branchName') ?? '').trim(),
@@ -40,6 +45,7 @@ export default function CustomerBankGovernancePanel({
       },
       copy.registerBankAccountAction,
     );
+    setBankModalOpen(false);
   }
 
   async function handleProposeRecon(e: FormEvent<HTMLFormElement>) {
@@ -50,179 +56,260 @@ export default function CustomerBankGovernancePanel({
         command: 'proposeReconClose',
         bankAccountId: String(fd.get('bankAccountId') ?? ''),
         periodEndDate: String(fd.get('periodEndDate') ?? businessDate),
-        openingBalance: String(fd.get('openingBalance') ?? '0.00').trim(),
-        matchedCredits: String(fd.get('matchedCredits') ?? '0.00').trim(),
-        matchedDebits: String(fd.get('matchedDebits') ?? '0.00').trim(),
-        statementEndingBalance: String(fd.get('statementEndingBalance') ?? '0.00').trim(),
+        openingBalance: String(fd.get('openingBalance') ?? '').trim(),
+        matchedCredits: String(fd.get('matchedCredits') ?? '').trim(),
+        matchedDebits: String(fd.get('matchedDebits') ?? '').trim(),
+        statementEndingBalance: String(fd.get('statementEndingBalance') ?? '').trim(),
         unmatchedLineIds: [],
       },
       copy.reconCloseAction,
     );
+    setReconModalOpen(false);
   }
 
   return (
-    <section className="card workspace-panel">
+    <section className="card workspace-panel" aria-labelledby="customer-bank-governance-title">
       <div className="card-header">
-        <h3>{copy.bankGovernanceTitle}</h3>
+        <h2 id="customer-bank-governance-title">{copy.bankGovernanceTitle}</h2>
+        {reviewerRole === 'maker' && (
+          <div className="nidhi-acc-actions-cell">
+            <ActionButton
+              type="button"
+              variant="primary-pill"
+              size="sm"
+              icon="add"
+              disabled={!ready}
+              onClick={() => setBankModalOpen(true)}
+            >
+              {copy.registerBankAccountAction}
+            </ActionButton>
+            {bankAccounts.length > 0 && (
+              <ActionButton
+                type="button"
+                variant="outline-pill"
+                size="sm"
+                icon="fact_check"
+                disabled={!ready}
+                onClick={() => setReconModalOpen(true)}
+              >
+                {copy.reconCloseAction}
+              </ActionButton>
+            )}
+          </div>
+        )}
       </div>
 
-      {reviewerRole === 'maker' && (
-        <div className="workspace-stack">
-          <form className="workspace-form-grid" onSubmit={handleRegisterBank}>
-            <label className="workspace-field">
-              <span>Account Type</span>
-              <select name="ownerType" className="form-control" defaultValue="HOUSE_BANK">
-                <option value="HOUSE_BANK">HOUSE_BANK</option>
-                <option value="MEMBER_BENEFICIARY">MEMBER_BENEFICIARY</option>
-              </select>
-            </label>
-            <label className="workspace-field">
-              <span>Bank Name</span>
-              <input name="bankName" className="form-control" required defaultValue="State Bank of India" />
-            </label>
-            <label className="workspace-field">
-              <span>Branch Name</span>
-              <input name="branchName" className="form-control" required defaultValue="Chennai Main" />
-            </label>
-            <label className="workspace-field">
-              <span>IFSC</span>
-              <input name="ifscCode" className="form-control" required defaultValue="SBIN0000800" />
-            </label>
-            <label className="workspace-field">
-              <span>Account Number</span>
-              <input name="accountNumber" className="form-control" required defaultValue="109876543210" />
-            </label>
-            <label className="workspace-field">
-              <span>Holder Name</span>
-              <input name="accountHolderName" className="form-control" required defaultValue="NidhiCore Demo Ltd" />
-            </label>
-            <button type="submit" className="btn btn-primary" disabled={!ready}>
-              {copy.registerBankAccountAction}
-            </button>
-          </form>
-
-          {bankAccounts.length > 0 && (
-            <form className="workspace-form-grid" onSubmit={handleProposeRecon}>
-              <label className="workspace-field">
-                <span>Bank Account</span>
-                <select name="bankAccountId" className="form-control" required>
-                  {bankAccounts.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.bankName} ({b.maskedAccountNumber})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="workspace-field">
-                <span>Period End</span>
-                <input name="periodEndDate" type="date" className="form-control" defaultValue={businessDate} required />
-              </label>
-              <label className="workspace-field">
-                <span>Opening Balance</span>
-                <input name="openingBalance" className="form-control" defaultValue="100000.00" required />
-              </label>
-              <label className="workspace-field">
-                <span>Matched Credits</span>
-                <input name="matchedCredits" className="form-control" defaultValue="25000.00" required />
-              </label>
-              <label className="workspace-field">
-                <span>Matched Debits</span>
-                <input name="matchedDebits" className="form-control" defaultValue="10000.00" required />
-              </label>
-              <label className="workspace-field">
-                <span>Statement Ending</span>
-                <input name="statementEndingBalance" className="form-control" defaultValue="115000.00" required />
-              </label>
-              <button type="submit" className="btn btn-secondary" disabled={!ready}>
-                {copy.reconCloseAction}
-              </button>
-            </form>
-          )}
-        </div>
+      {reviewerRole === null && (
+        <InlineNotice tone="info" message={copy.accountingReadOnlyNotice} />
       )}
 
-      <div className="table-container workspace-subtable">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Bank</th>
-              <th>IFSC</th>
-              <th>Account (Masked)</th>
-              <th>Status</th>
-              <th>{copy.uiActions}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bankAccounts.length === 0 ? (
-              <tr><td colSpan={5}>{copy.uiNoRecords}</td></tr>
-            ) : bankAccounts.map((b) => (
-              <tr key={b.id}>
-                <td>{b.bankName}</td>
-                <td><code>{b.ifscCode}</code></td>
-                <td><code>{b.maskedAccountNumber}</code></td>
-                <td>{b.status}</td>
-                <td>
-                  {reviewerRole === 'checker' && b.status === 'PENDING_APPROVAL' && (
+      <DataTable
+        copy={copy}
+        rows={bankAccounts}
+        rowKey={(b) => b.id}
+        caption={copy.bankGovernanceTitle}
+        emptyTitle={copy.uiNoRecords}
+        columns={[
+          { key: 'bank', label: copy.customerBankNameLabel, sortValue: (b) => b.bankName, render: (b) => b.bankName },
+          {
+            key: 'owner',
+            label: copy.bankOwnerTypeLabel,
+            sortValue: (b) => b.ownerType,
+            render: (b) => (b.ownerType === 'HOUSE_BANK' ? copy.bankOwnerHouse : copy.bankOwnerMember),
+          },
+          { key: 'ifsc', label: copy.bankIfscLabel, render: (b) => <code>{b.ifscCode}</code> },
+          { key: 'acct', label: copy.bankMaskedAccountLabel, render: (b) => <code>{b.maskedAccountNumber}</code> },
+          {
+            key: 'status',
+            label: copy.statusLabel,
+            sortValue: (b) => b.status,
+            render: (b) => (
+              <StatusBadge
+                status={b.status}
+                label={b.status === 'APPROVED' ? copy.policyApproved : copy.policyPending}
+                size="sm"
+              />
+            ),
+          },
+          {
+            key: 'actions',
+            label: copy.customerActionsCol,
+            render: (b) =>
+              reviewerRole === 'checker' && b.status === 'PENDING_APPROVAL' ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!ready}
+                  onClick={() =>
+                    void runFinanceCommand({ command: 'approveBankAccount', accountId: b.id }, copy.approveButton)
+                  }
+                >
+                  {copy.approveButton}
+                </button>
+              ) : (
+                <span>—</span>
+              ),
+          },
+        ]}
+      />
+
+      {reconciliations.length > 0 && (
+        <div className="nidhi-acc-section-gap">
+          <DataTable
+            copy={copy}
+            rows={reconciliations}
+            rowKey={(r) => r.id}
+            caption={copy.reconCloseAction}
+            emptyTitle={copy.uiNoRecords}
+            columns={[
+              { key: 'periodEnd', label: copy.reconPeriodEndLabel, sortValue: (r) => r.periodEndDate, render: (r) => r.periodEndDate },
+              { key: 'computed', label: copy.reconComputedEndingLabel, align: 'right', render: (r) => r.computedEndingBalance },
+              { key: 'statement', label: copy.reconStatementEndingLabel, align: 'right', render: (r) => r.statementEndingBalance },
+              {
+                key: 'status',
+                label: copy.statusLabel,
+                sortValue: (r) => r.status,
+                render: (r) => (
+                  <StatusBadge
+                    status={r.status}
+                    label={r.status === 'CLOSED' ? copy.customerPeriodClosed : copy.policyPending}
+                    size="sm"
+                  />
+                ),
+              },
+              {
+                key: 'actions',
+                label: copy.customerActionsCol,
+                render: (r) =>
+                  reviewerRole === 'checker' && r.status === 'PENDING_APPROVAL' ? (
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
                       disabled={!ready}
                       onClick={() =>
-                        runFinanceCommand({ command: 'approveBankAccount', accountId: b.id }, copy.approveButton)
+                        void runFinanceCommand(
+                          { command: 'approveReconClose', reconId: r.id },
+                          copy.approveReconCloseAction,
+                        )
                       }
                     >
-                      {copy.approveButton}
+                      {copy.approveReconCloseAction}
                     </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {reconciliations.length > 0 && (
-        <div className="table-container workspace-subtable">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Period End</th>
-                <th>Computed Ending</th>
-                <th>Statement Ending</th>
-                <th>Status</th>
-                <th>{copy.uiActions}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reconciliations.map((rec) => (
-                <tr key={rec.id}>
-                  <td>{rec.periodEndDate}</td>
-                  <td>{rec.computedEndingBalance}</td>
-                  <td>{rec.statementEndingBalance}</td>
-                  <td>{rec.status}</td>
-                  <td>
-                    {reviewerRole === 'checker' && rec.status === 'PENDING_APPROVAL' && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        disabled={!ready}
-                        onClick={() =>
-                          runFinanceCommand(
-                            { command: 'approveReconClose', reconId: rec.id },
-                            copy.approveReconCloseAction,
-                          )
-                        }
-                      >
-                        {copy.approveReconCloseAction}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  ) : (
+                    <span>—</span>
+                  ),
+              },
+            ]}
+          />
         </div>
       )}
+
+      <ModalDialog
+        open={bankModalOpen}
+        onClose={() => setBankModalOpen(false)}
+        title={copy.registerBankAccountAction}
+        icon="account_balance"
+        size="md"
+        closeLabel={copy.uiClose}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBankModalOpen(false)}>
+              {copy.uiCancel}
+            </button>
+            <button type="submit" form="nidhi-register-bank-form" className="btn btn-primary btn-sm" disabled={!ready}>
+              {copy.saveBtn}
+            </button>
+          </>
+        }
+      >
+        <form id="nidhi-register-bank-form" className="nidhi-compact-form-grid nidhi-compact-form-grid--2" onSubmit={handleRegisterBank}>
+          <label className="workspace-field">
+            <span>{copy.bankOwnerTypeLabel}</span>
+            <select
+              name="ownerType"
+              className="form-control"
+              value={ownerType}
+              onChange={(e) => setOwnerType(e.target.value as 'HOUSE_BANK' | 'MEMBER_BENEFICIARY')}
+            >
+              <option value="HOUSE_BANK">{copy.bankOwnerHouse}</option>
+              <option value="MEMBER_BENEFICIARY">{copy.bankOwnerMember}</option>
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.customerBankNameLabel}</span>
+            <input name="bankName" className="form-control" minLength={2} maxLength={120} required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.bankBranchNameLabel}</span>
+            <input name="branchName" className="form-control" minLength={2} maxLength={120} required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.bankIfscLabel}</span>
+            <input name="ifscCode" className="form-control" minLength={11} maxLength={11} required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.bankAccountNoLabel}</span>
+            <input name="accountNumber" className="form-control" inputMode="numeric" pattern="\d{6,20}" required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.bankHolderNameLabel}</span>
+            <input name="accountHolderName" className="form-control" minLength={2} maxLength={120} required />
+          </label>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={reconModalOpen}
+        onClose={() => setReconModalOpen(false)}
+        title={copy.reconCloseAction}
+        icon="fact_check"
+        size="md"
+        closeLabel={copy.uiClose}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReconModalOpen(false)}>
+              {copy.uiCancel}
+            </button>
+            <button type="submit" form="nidhi-recon-close-form" className="btn btn-primary btn-sm" disabled={!ready}>
+              {copy.reconCloseAction}
+            </button>
+          </>
+        }
+      >
+        <form id="nidhi-recon-close-form" className="nidhi-compact-form-grid nidhi-compact-form-grid--2" onSubmit={handleProposeRecon}>
+          <label className="workspace-field">
+            <span>{copy.customerBankAccountLabel}</span>
+            <select name="bankAccountId" className="form-control" defaultValue="" required>
+              <option value="">{copy.customerNone}</option>
+              {bankAccounts.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.bankName} ({b.maskedAccountNumber})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.reconPeriodEndLabel}</span>
+            <input name="periodEndDate" type="date" className="form-control" defaultValue={businessDate} required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.reconOpeningBalLabel}</span>
+            <input name="openingBalance" className="form-control" inputMode="decimal" required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.reconMatchedCreditsLabel}</span>
+            <input name="matchedCredits" className="form-control" inputMode="decimal" required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.reconMatchedDebitsLabel}</span>
+            <input name="matchedDebits" className="form-control" inputMode="decimal" required />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.reconStatementEndingLabel}</span>
+            <input name="statementEndingBalance" className="form-control" inputMode="decimal" required />
+          </label>
+        </form>
+      </ModalDialog>
     </section>
   );
 }

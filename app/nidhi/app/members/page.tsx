@@ -19,7 +19,7 @@ import MemberWorkspace from './MemberWorkspace';
 import './membership.css';
 
 type Query = CustomerPreferences & {
-  q?: string; tab?: string; view?: string; stage?: string; cursor?: string; caseId?: string; memberId?: string;
+  q?: string; tab?: string; filter?: string; view?: string; stage?: string; cursor?: string; caseId?: string; memberId?: string;
   step?: string; memberTab?: string; introducerFor?: string; introducer?: string;
 };
 
@@ -43,7 +43,7 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
       if (error instanceof Error && error.message === 'NIDHI_MEMBER_NOT_FOUND') notFound();
       throw error;
     });
-    return <CustomerWorkspaceFrame {...shell}><MemberWorkspace {...shared} data={data} tab={params.memberTab} /></CustomerWorkspaceFrame>;
+    return <CustomerWorkspaceFrame {...shell}><MemberWorkspace {...shared} data={data} tab={params.memberTab} businessDate={workspace.businessDate} /></CustomerWorkspaceFrame>;
   }
 
   if (guided) {
@@ -65,14 +65,16 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
     if (view !== 'exit' && view !== 'nominees') {
       const tab = view === 'start' ? 'start' : params.tab ?? 'directory';
       if (tab === 'review' && access !== 'checker') notFound();
-      const data = await listOnboarding(actor, access, { tab, search: params.q, cursor: params.cursor, stage: params.stage });
+      const data = await listOnboarding(actor, access, { tab, filter: params.filter, search: params.q, cursor: params.cursor, stage: params.stage });
       return <CustomerWorkspaceFrame {...shell}>
         <OnboardingDirectory
           {...shared}
+          businessDate={workspace.businessDate}
           branchName={workspace.activeBranch.name}
           companyName={workspace.companyName}
           data={data}
           tab={tab}
+          filter={data.effectiveFilter}
           search={params.q ?? ''}
           stage={params.stage ?? ''}
           introducerFor={params.introducerFor}

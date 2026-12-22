@@ -109,11 +109,12 @@ export default function DepositInterestPayoutPanel({
           </div>
         </div>
         {accrualResult && (
-          <div className="dep-callout">
-            <span>
-              Checked: {String(accrualResult.totalActiveChecked ?? 0)} · Posted: {Array.isArray(accrualResult.posted) ? accrualResult.posted.length : 0} · Quoted: {Array.isArray(accrualResult.quoted) ? accrualResult.quoted.length : 0} · Total: {formatDepositInr(language, String(accrualResult.reconciledTotalAmount ?? '0.00'))}
-            </span>
-          </div>
+          <dl className="nidhi-kpi-grid-4">
+            <div className="nidhi-kpi-tile"><dt>{copy.uiCheckedLabel}</dt><dd>{String(accrualResult.totalActiveChecked ?? 0)}</dd></div>
+            <div className="nidhi-kpi-tile"><dt>{copy.uiPostedLabel}</dt><dd>{Array.isArray(accrualResult.posted) ? accrualResult.posted.length : 0}</dd></div>
+            <div className="nidhi-kpi-tile"><dt>{copy.uiQuotedLabel}</dt><dd>{Array.isArray(accrualResult.quoted) ? accrualResult.quoted.length : 0}</dd></div>
+            <div className="nidhi-kpi-tile"><dt>{copy.uiTotalRowsLabel}</dt><dd>{formatDepositInr(language, String(accrualResult.reconciledTotalAmount ?? '0.00'))}</dd></div>
+          </dl>
         )}
       </div>
 
@@ -163,9 +164,17 @@ export default function DepositInterestPayoutPanel({
         </div>
 
         {payoutPreview && (
-          <div className="dep-callout">
-            <span>{JSON.stringify(payoutPreview)}</span>
-          </div>
+          <dl className="nidhi-kpi-grid-4">
+            {Object.entries(payoutPreview)
+              .filter(([, value]) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+              .slice(0, 8)
+              .map(([key, value]) => (
+                <div key={key} className="nidhi-kpi-tile">
+                  <dt>{key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase())}</dt>
+                  <dd>{String(value)}</dd>
+                </div>
+              ))}
+          </dl>
         )}
 
         {debitLines.length > 0 && (

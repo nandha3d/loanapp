@@ -131,7 +131,7 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
   const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
   const today = new Date(`${businessDate}T00:00:00.000Z`);
 
-  const [sessions, movements, cheques, approvedMembers, activeLoans, policyDecisions, bankLines] = await Promise.all([
+  const [sessions, movements, cheques, approvedMembers, activeLoans, staffUsers, policyDecisions, bankLines] = await Promise.all([
     prisma.nidhiTellerSession.findMany({
       where: scope,
       orderBy: [{ businessDate: 'desc' }, { openedAt: 'desc' }],
@@ -164,9 +164,56 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
       take: 100,
       select: { id: true, loanCode: true, customerId: true, perInstalment: true },
     }),
+    prisma.user.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        status: 'active',
+        deletedAt: null,
+        role: { notIn: ['developer', 'DEVELOPER'] },
+        OR: [{ branchId: actor.branchId }, { role: 'superadmin' }],
+      },
+      orderBy: [{ name: 'asc' }, { username: 'asc' }],
+      select: { id: true, name: true, username: true },
+    }),
     listCustomerPolicyDecisions(actor, ['transferBranchCash', 'repayLoan', 'correctFinancialEvent']),
     listAvailableBankStatementLines(actor),
   ]);
+
+  const staffNameMap = new Map(staffUsers.map((u) => [u.id, u.name || u.username]));
+  const missingTellerIds = [...new Set(sessions.map((s) => s.tellerUserId).filter((id) => !staffNameMap.has(id)))];
+  const memberLabelMap = new Map(approvedMembers.map((m) => [m.id, `${m.memberNumber} · ${m.customer.name}`]));
+  const missingMemberIds = [...new Set(cheques.map((c) => c.memberProfileId).filter((id) => !memberLabelMap.has(id)))];
+  const loanCodeMap = new Map(activeLoans.map((l) => [l.id, l.loanCode]));
+  const missingLoanIds = [...new Set(cheques.filter((c) => c.targetType === 'loan').map((c) => c.targetId).filter((id) => !loanCodeMap.has(id)))];
+
+  const [extraTellers, extraMembers, extraLoans] = await Promise.all([
+    missingTellerIds.length > 0
+      ? prisma.user.findMany({
+          where: {
+            tenantId: actor.tenantId,
+            id: { in: missingTellerIds },
+            role: { notIn: ['developer', 'DEVELOPER'] },
+          },
+          select: { id: true, name: true, username: true },
+        })
+      : Promise.resolve([]),
+    missingMemberIds.length > 0
+      ? prisma.nidhiMemberProfile.findMany({
+          where: { ...scope, id: { in: missingMemberIds } },
+          select: { id: true, memberNumber: true, customer: { select: { name: true } } },
+        })
+      : Promise.resolve([]),
+    missingLoanIds.length > 0
+      ? prisma.loan.findMany({
+          where: { ...scope, id: { in: missingLoanIds } },
+          select: { id: true, loanCode: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  for (const u of extraTellers) staffNameMap.set(u.id, u.name || u.username);
+  for (const m of extraMembers) memberLabelMap.set(m.id, `${m.memberNumber} · ${m.customer.name}`);
+  for (const l of extraLoans) loanCodeMap.set(l.id, l.loanCode);
 
   const activeSession = sessions.find(
     (s) => s.businessDate.getTime() === today.getTime() && s.status === 'OPEN',
@@ -175,6 +222,11 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
 
   return {
     cashTransfers: tellerOps.cashTransfers,
+    staffUsers: staffUsers.map((u) => ({
+      id: u.id,
+      name: u.name,
+      username: u.username,
+    })),
     summary: {
       activeSessionStatus: activeSession?.status ?? 'NONE',
       openingBalance: activeSession ? activeSession.openingBalance.toFixed(2) : '0.00',
@@ -185,6 +237,8 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
       id: s.id,
       businessDate: s.businessDate.toISOString().slice(0, 10),
       status: s.status,
+      tellerName: staffNameMap.get(s.tellerUserId) ?? s.tellerUserId,
+      closedAt: s.closedAt ? s.closedAt.toISOString() : null,
       openingBalance: s.openingBalance.toFixed(2),
       receiptsIn: s.derivedReceiptsIn.toFixed(2),
       disbursalsOut: s.derivedDisbursalsOut.toFixed(2),
@@ -222,7 +276,11 @@ export async function getNidhiCustomerTellerData(actor: CollectionsScopeActor, b
       chequeDate: c.chequeDate.toISOString().slice(0, 10),
       targetType: c.targetType,
       targetId: c.targetId,
+      memberLabel: memberLabelMap.get(c.memberProfileId) ?? c.memberProfileId,
+      loanCode: c.targetType === 'loan' ? (loanCodeMap.get(c.targetId) ?? c.targetId) : c.targetId,
       amount: c.amount.toFixed(2),
+      principalAmt: c.principalAmt.toFixed(2),
+      interestAmt: c.interestAmt.toFixed(2),
       status: c.status,
       clearedEventId: c.clearedEventId,
       returnReason: c.returnReason,

@@ -7,7 +7,7 @@ import {
   DashboardIllustration,
   DataTable,
   DetailLayout,
-  Drawer,
+  ModalDialog,
   FilterBar,
   InlineNotice,
   MetricStrip,
@@ -49,10 +49,24 @@ type GrantRow = {
   username: string;
   role: string;
   branchLabel: string;
+  delegatedSourceApproval?: boolean;
   expiresAt: string | null;
   revokedAt: string | null;
   reason: string;
   isDelegation: boolean;
+  active: boolean;
+};
+type ProfessionalGrantRow = {
+  id: string;
+  username: string;
+  designation: string;
+  branchLabel: string;
+  registrationBody: string | null;
+  membershipOrLicenseNo: string | null;
+  credentialStatus: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  reason: string;
   active: boolean;
 };
 type AuditRow = {
@@ -64,7 +78,7 @@ type AuditRow = {
   createdAt: string;
 };
 
-type StaffTab = 'directory' | 'authority' | 'audit';
+type StaffTab = 'directory' | 'authority' | 'professional' | 'audit';
 
 const subscribeToHydration = () => () => {};
 
@@ -77,6 +91,7 @@ export default function CustomerStaffClient({
   branches,
   staff,
   authorityGrants,
+  professionalDesignations = [],
   pendingRoleAssignments = [],
   auditLogs,
 }: {
@@ -88,6 +103,7 @@ export default function CustomerStaffClient({
   branches: BranchOption[];
   staff: StaffRow[];
   authorityGrants: GrantRow[];
+  professionalDesignations?: ProfessionalGrantRow[];
   pendingRoleAssignments?: PendingRoleAssignment[];
   auditLogs: AuditRow[];
 }) {
@@ -101,6 +117,7 @@ export default function CustomerStaffClient({
   const [statusFilter, setStatusFilter] = useState('all');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [grantOpen, setGrantOpen] = useState(false);
+  const [profGrantOpen, setProfGrantOpen] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<StaffRow | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -134,6 +151,16 @@ export default function CustomerStaffClient({
     if (role === 'checker') return copy.customerChecker;
     if (role === 'teller') return copy.customerTeller;
     return copy.customerNone;
+  };
+
+  const designationName = (designation: string) => {
+    if (designation === 'finance_officer') return copy.profDesigFinance;
+    if (designation === 'chartered_accountant') return copy.profDesigCa;
+    if (designation === 'company_secretary') return copy.profDesigCs;
+    if (designation === 'legal_reviewer') return copy.profDesigLegal;
+    if (designation === 'compliance_officer') return copy.profDesigCompliance;
+    if (designation === 'auditor') return copy.profDesigAuditor;
+    return designation;
   };
 
   async function sendCommand(payload: Record<string, unknown>, onSuccess?: () => void) {
@@ -194,9 +221,9 @@ export default function CustomerStaffClient({
   const activeGrantsCount = authorityGrants.filter((g) => g.active).length;
 
   const metrics: MetricItem[] = [
-    { id: 'active-staff', label: copy.customerStatusActive, value: `${activeStaffCount} / ${staff.length}`, icon: 'badge' },
-    { id: 'pending-invites', label: copy.reissueInviteBtn, value: staff.filter((s) => !s.hasPassword).length, icon: 'mark_email_unread' },
-    { id: 'active-grants', label: copy.customerAuthorityGrantsTitle, value: activeGrantsCount, icon: 'verified_user' },
+    { id: 'active-staff', label: copy.customerStatusActive, value: `${activeStaffCount} / ${staff.length}`, icon: 'badge', onClick: () => setActiveTab('directory') },
+    { id: 'pending-invites', label: copy.reissueInviteBtn, value: staff.filter((s) => !s.hasPassword).length, icon: 'mark_email_unread', onClick: () => setActiveTab('directory') },
+    { id: 'active-grants', label: copy.customerAuthorityGrantsTitle, value: activeGrantsCount, icon: 'verified_user', onClick: () => setActiveTab('authority') },
   ];
 
   const staffColumns: DataColumn<StaffRow>[] = [
@@ -259,6 +286,54 @@ export default function CustomerStaffClient({
       key: 'actions',
       label: copy.customerActionsLabel,
       render: (g) => g.active ? (
+        <div className="nidhi-source-row-actions">
+          {g.role === 'checker' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={() =>
+                void sendCommand({
+                  command: 'updateDelegatedSourceApproval',
+                  grantId: g.id,
+                  delegatedSourceApproval: !g.delegatedSourceApproval,
+                  reason: g.delegatedSourceApproval ? 'Revoked delegated source approval' : 'Granted delegated source approval',
+                })
+              }
+            >
+              {g.delegatedSourceApproval ? copy.profDelegatedDisable : copy.profDelegatedEnable}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            disabled={busy}
+            onClick={() =>
+              setConfirmAction({
+                title: copy.revokeAuthorityBtn,
+                message: `@${g.username} · ${authorityName(g.role)} (${g.branchLabel})`,
+                danger: true,
+                payload: { command: 'revokeFinancialAuthority', grantId: g.id, reason: copy.revokeAuthorityBtn },
+              })
+            }
+          >
+            {copy.revokeAuthorityBtn}
+          </button>
+        </div>
+      ) : <span className="workspace-cell-secondary">—</span>,
+    },
+  ];
+
+  const profColumns: DataColumn<ProfessionalGrantRow>[] = [
+    { key: 'username', label: copy.customerStaffMemberLabel, sortValue: (g) => g.username, render: (g) => `@${g.username}` },
+    { key: 'designation', label: copy.profDesignationLabel, render: (g) => designationName(g.designation) },
+    { key: 'body', label: copy.profBodyLabel, render: (g) => g.registrationBody ?? '-' },
+    { key: 'license', label: copy.profLicenseLabel, render: (g) => g.membershipOrLicenseNo ?? '-' },
+    { key: 'credential', label: copy.profCredentialLabel, render: (g) => <StatusBadge status={g.credentialStatus === 'VERIFIED' ? 'APPROVED' : g.credentialStatus === 'REVOKED' ? 'REJECTED' : 'PENDING'} label={g.credentialStatus} /> },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (g) => g.active ? (
         <button
           type="button"
           className="btn btn-danger btn-sm"
@@ -266,9 +341,9 @@ export default function CustomerStaffClient({
           onClick={() =>
             setConfirmAction({
               title: copy.revokeAuthorityBtn,
-              message: `@${g.username} · ${authorityName(g.role)} (${g.branchLabel})`,
+              message: `@${g.username} · ${designationName(g.designation)}`,
               danger: true,
-              payload: { command: 'revokeFinancialAuthority', grantId: g.id, reason: copy.revokeAuthorityBtn },
+              payload: { command: 'revokeProfessionalDesignation', grantId: g.id, reason: copy.revokeAuthorityBtn },
             })
           }
         >
@@ -294,6 +369,9 @@ export default function CustomerStaffClient({
         subtitle={copy.customerAuthorityScopeNote}
         leading={<DashboardIllustration variant="kyc-checklist" size="sm" />}
         actions={<>
+          <button type="button" className="btn btn-secondary" onClick={() => setProfGrantOpen(true)} disabled={!ready || eligibleAuthorityStaff.length === 0}>
+            {copy.profGrantBtn}
+          </button>
           <button type="button" className="btn btn-secondary" onClick={() => setGrantOpen(true)} disabled={!ready || eligibleAuthorityStaff.length === 0}>
             {copy.grantAuthorityBtn}
           </button>
@@ -314,6 +392,7 @@ export default function CustomerStaffClient({
         tabs={[
           { id: 'directory', label: copy.customerStaffDirectory, count: staff.length, icon: 'badge' },
           { id: 'authority', label: copy.customerAuthorityGrantsTitle, count: activeGrantsCount, icon: 'verified_user' },
+          { id: 'professional', label: copy.profTabTitle, count: professionalDesignations.filter((g) => g.active).length, icon: 'workspace_premium' },
           { id: 'audit', label: copy.customerAuditHistoryTitle, count: auditLogs.length, icon: 'history' },
         ]}
       />
@@ -383,7 +462,7 @@ export default function CustomerStaffClient({
             emptyTitle={copy.customerNoAuthorityGrants}
           />
           {pendingRoleAssignments.length > 0 && (
-            <div className="card workspace-panel" style={{ marginTop: 16 }}>
+            <div className="card workspace-panel nidhi-staff-role-gap">
               <div className="card-header">
                 <h2>{copy.nidhiPendingRoleApprovalsTitle}</h2>
               </div>
@@ -425,6 +504,21 @@ export default function CustomerStaffClient({
         </section>
       )}
 
+      {activeTab === 'professional' && (
+        <section aria-labelledby="customer-prof-designations-title" className="workspace-stack">
+          <h2 id="customer-prof-designations-title" className="sr-only">{copy.profTabTitle}</h2>
+          <InlineNotice tone="info" message={copy.profSeparationNote} />
+          <DataTable
+            copy={copy}
+            rows={professionalDesignations}
+            columns={profColumns}
+            rowKey={(g) => g.id}
+            caption={copy.profTabTitle}
+            emptyTitle={copy.profNoGrants}
+          />
+        </section>
+      )}
+
       {activeTab === 'audit' && (
         <section aria-labelledby="customer-staff-audit-title">
           <h2 id="customer-staff-audit-title" className="sr-only">{copy.customerAuditHistoryTitle}</h2>
@@ -439,10 +533,12 @@ export default function CustomerStaffClient({
         </section>
       )}
 
-      <Drawer
+      <ModalDialog
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
         title={copy.inviteStaffBtn}
+        icon="person_add"
+        size="md"
         closeLabel={copy.uiClose}
       >
         <form
@@ -495,13 +591,15 @@ export default function CustomerStaffClient({
             </button>
           </div>
         </form>
-      </Drawer>
+      </ModalDialog>
 
-      <Drawer
+      <ModalDialog
         open={grantOpen}
         onClose={() => setGrantOpen(false)}
         title={copy.grantAuthorityBtn}
         subtitle={copy.customerAuthorityScopeNote}
+        icon="verified_user"
+        size="md"
         closeLabel={copy.uiClose}
       >
         <form
@@ -567,13 +665,15 @@ export default function CustomerStaffClient({
             </button>
           </div>
         </form>
-      </Drawer>
+      </ModalDialog>
 
-      <Drawer
+      <ModalDialog
         open={Boolean(selectedStaff)}
         onClose={() => setSelectedStaff(null)}
         title={selectedStaff?.name ?? ''}
         subtitle={selectedStaff ? `@${selectedStaff.username}` : undefined}
+        icon="manage_accounts"
+        size="lg"
         closeLabel={copy.uiClose}
       >
         {selectedStaff && (
@@ -723,7 +823,109 @@ export default function CustomerStaffClient({
             </div>
           </DetailLayout>
         )}
-      </Drawer>
+      </ModalDialog>
+
+      <ModalDialog
+        open={profGrantOpen}
+        onClose={() => setProfGrantOpen(false)}
+        title={copy.profGrantBtn}
+        subtitle={copy.profSeparationNote}
+        icon="badge"
+        size="md"
+        closeLabel={copy.uiClose}
+      >
+        <form
+          className="workspace-form-grid"
+          onSubmit={(e) =>
+            handleForm(
+              e,
+              (fd) => {
+                const expiresAt = String(fd.get('expiresAt') ?? '').trim();
+                return {
+                  command: 'grantProfessionalDesignation',
+                  targetUserId: String(fd.get('targetUserId') ?? ''),
+                  designation: String(fd.get('designation') ?? 'chartered_accountant'),
+                  branchId: String(fd.get('branchId') ?? '*'),
+                  registrationBody: String(fd.get('registrationBody') ?? 'ICAI'),
+                  membershipOrLicenseNo: String(fd.get('membershipOrLicenseNo') ?? '').trim() || null,
+                  credentialStatus: String(fd.get('credentialStatus') ?? 'SYNTHETIC'),
+                  reason: String(fd.get('reason') ?? '').trim(),
+                  ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+                };
+              },
+              () => setProfGrantOpen(false),
+            )
+          }
+        >
+          <label className="workspace-field workspace-field--full">
+            <span>{copy.customerStaffMemberLabel}</span>
+            <select name="targetUserId" className="form-control" required defaultValue="">
+              <option value="" disabled>{copy.customerSelectStaff}</option>
+              {eligibleAuthorityStaff.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.username}) &middot; {roleName(s.role)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.profDesignationLabel}</span>
+            <select name="designation" className="form-control" defaultValue="chartered_accountant">
+              <option value="chartered_accountant">{copy.profDesigCa}</option>
+              <option value="company_secretary">{copy.profDesigCs}</option>
+              <option value="legal_reviewer">{copy.profDesigLegal}</option>
+              <option value="finance_officer">{copy.profDesigFinance}</option>
+              <option value="compliance_officer">{copy.profDesigCompliance}</option>
+              <option value="auditor">{copy.profDesigAuditor}</option>
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.profBodyLabel}</span>
+            <select name="registrationBody" className="form-control" defaultValue="ICAI">
+              <option value="ICAI">ICAI</option>
+              <option value="ICSI">ICSI</option>
+              <option value="BAR_COUNCIL">BAR_COUNCIL</option>
+              <option value="INTERNAL">INTERNAL</option>
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.profLicenseLabel}</span>
+            <input name="membershipOrLicenseNo" className="form-control" maxLength={80} />
+          </label>
+          <label className="workspace-field">
+            <span>{copy.profCredentialLabel}</span>
+            <select name="credentialStatus" className="form-control" defaultValue="SYNTHETIC">
+              <option value="SYNTHETIC">SYNTHETIC</option>
+              <option value="PENDING">PENDING</option>
+              <option value="VERIFIED">VERIFIED</option>
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.branch}</span>
+            <select name="branchId" className="form-control" defaultValue="*">
+              <option value="*">*</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}{b.code ? ` (${b.code})` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="workspace-field">
+            <span>{copy.delegationExpiryLabel}</span>
+            <input name="expiresAt" type="datetime-local" className="form-control" />
+          </label>
+          <label className="workspace-field workspace-field--full">
+            <span>{copy.authorityReasonLabel}</span>
+            <input name="reason" className="form-control" required minLength={2} maxLength={200} />
+          </label>
+          <div className="workspace-form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy || eligibleAuthorityStaff.length === 0}>
+              {copy.profGrantBtn}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
 
       <ConfirmDialog
         open={Boolean(confirmAction)}

@@ -155,12 +155,22 @@ export async function evaluateOperationalReadiness(
   const savProd = phase4.products.find((p) => p.product === 'SAVINGS')!;
   const lonProd = phase4.products.find((p) => p.product === 'LENDING')!;
 
-  const activeMakerCount = phase2.sec05.staff.filter(
-    (s) => String(s.reviewerTag ?? '').toLowerCase() === 'maker',
-  ).length;
-  const activeCheckerCount = phase2.sec05.staff.filter(
-    (s) => String(s.reviewerTag ?? '').toLowerCase() === 'checker',
-  ).length;
+  const nowMs = Date.now();
+  const makerIds = new Set<string>();
+  const checkerIds = new Set<string>();
+  for (const s of phase2.sec05.staff) {
+    const tag = String(s.reviewerTag ?? '').toLowerCase();
+    if (tag === 'maker') makerIds.add(s.id);
+    if (tag === 'checker') checkerIds.add(s.id);
+  }
+  for (const g of phase2.sec05.grants) {
+    if (g.revokedAt) continue;
+    if (g.expiresAt && new Date(g.expiresAt).getTime() <= nowMs) continue;
+    if (g.role === 'maker') makerIds.add(g.userId);
+    if (g.role === 'checker') checkerIds.add(g.userId);
+  }
+  const activeMakerCount = makerIds.size;
+  const activeCheckerCount = checkerIds.size;
   const hasOpenPeriod = phase2.sec06.periods.some((p) => p.status !== 'closed');
 
   const entityState: ReadinessGateState =
@@ -931,6 +941,24 @@ export async function reviewReleaseManifest(
     const recon = manifest.reconciliationSummaryJson as { trialBalanced?: boolean; pendingIntentsCount?: number };
     if ((qa?.gatesHeld ?? 1) > 0 || !recon?.trialBalanced || (recon?.pendingIntentsCount ?? 0) > 0) {
       throw new Error('NIDHI_RELEASE_MANDATORY_PREREQUISITES_INCOMPLETE');
+    }
+    // Live readiness recomputation at approval time (P1-R02 / R02-10 / P1-R02-AC15).
+    const liveReadiness = await evaluateOperationalReadiness(actor, undefined, manifest.branchId);
+    const liveOpenBlockers = await prisma.nidhiOperationalBlocker.count({
+      where: {
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        branchId: manifest.branchId,
+        status: 'OPEN',
+      },
+    });
+    if (
+      liveReadiness.metrics.heldOrMissingGates > 0 ||
+      liveOpenBlockers > 0 ||
+      !liveReadiness.metrics.trialBalanced ||
+      liveReadiness.metrics.pendingIntentsCount > 0
+    ) {
+      throw new Error('NIDHI_RELEASE_PREREQUISITES_DRIFTED');
     }
   }
 

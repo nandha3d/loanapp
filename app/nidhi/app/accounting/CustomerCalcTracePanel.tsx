@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { ActionButton, DataTable } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 
 export default function CustomerCalcTracePanel({
@@ -25,9 +26,9 @@ export default function CustomerCalcTracePanel({
         {
           command: 'previewCalculationTrace',
           traceKind,
-          principal: String(fd.get('principal') ?? '100000.00').trim(),
-          annualRatePct: Number(fd.get('annualRatePct') ?? 14.75),
-          tenureMonths: Number(fd.get('tenureMonths') ?? 12),
+          principal: String(fd.get('principal') ?? '').trim(),
+          annualRatePct: Number(fd.get('annualRatePct') ?? 0),
+          tenureMonths: Number(fd.get('tenureMonths') ?? 0),
           startDate: String(fd.get('startDate') ?? businessDate),
         },
         undefined,
@@ -37,38 +38,15 @@ export default function CustomerCalcTracePanel({
     }
 
     if (traceKind === 'DEPOSIT') {
-      const amount = String(fd.get('amount') ?? '100000.00').trim();
-      const tenureMonths = Number(fd.get('tenureMonths') ?? 12);
-      const rate = String(fd.get('annualRate') ?? '8.500000').trim();
-      const calcMode = String(fd.get('calculation') ?? 'COMPOUND_QUARTERLY_ACTUAL_365');
       void send(
         {
           command: 'previewCalculationTrace',
           traceKind,
           openedOn: String(fd.get('openedOn') ?? businessDate),
-          tenureMonths,
-          amount,
-          terms: {
-            currency: 'INR',
-            minimumMonths: 1,
-            maximumMonths: 120,
-            minimumAmount: '1000.00',
-            maximumAmount: '10000000.00',
-            rateBands: [{ minMonths: 1, maxMonths: 120, minAmount: '1000.00', maxAmount: '10000000.00', annualRate: rate }],
-            calculation: calcMode,
-            rounding: 'HALF_UP',
-            contributionFrequency: 'LUMP_SUM',
-            firstContribution: 'OPENING',
-            payoutFrequency: 'MATURITY',
-            monthEnd: 'PRESERVE_END',
-            calendar: { version: 'cal-v1', holidays: [], nonWorkingWeekdays: [], maturityShift: 'NONE', contributionHolidays: 'INCLUDE' },
-            partialContributions: false,
-            earlyContributions: false,
-            lateContributions: false,
-            closurePolicyRef: 'cls-v1',
-            taxPolicyRef: 'tax-v1',
-            disclosureVersionRef: 'disc-v1',
-          },
+          tenureMonths: Number(fd.get('tenureMonths') ?? 0),
+          amount: String(fd.get('amount') ?? '').trim(),
+          annualRate: String(fd.get('annualRate') ?? '').trim(),
+          calculation: String(fd.get('calculation') ?? 'COMPOUND_QUARTERLY_ACTUAL_365'),
         },
         undefined,
         (val) => setTraceResult((val as Record<string, unknown>) ?? null),
@@ -80,12 +58,12 @@ export default function CustomerCalcTracePanel({
       {
         command: 'previewCalculationTrace',
         traceKind,
-        grossAmount: String(fd.get('grossAmount') ?? '60000.00').trim(),
-        priorGross: String(fd.get('priorGross') ?? '0.00').trim(),
+        grossAmount: String(fd.get('grossAmount') ?? '').trim(),
+        priorGross: String(fd.get('priorGross') ?? '0.00').trim() || '0.00',
         priorTax: '0.00',
-        thresholdAmount: String(fd.get('thresholdAmount') ?? '50000.00').trim(),
-        ratePct: String(fd.get('ratePct') ?? '10.000000').trim(),
-        missingPanRatePct: String(fd.get('missingPanRatePct') ?? '20.000000').trim(),
+        thresholdAmount: String(fd.get('thresholdAmount') ?? '').trim(),
+        ratePct: String(fd.get('ratePct') ?? '').trim(),
+        missingPanRatePct: String(fd.get('missingPanRatePct') ?? '').trim(),
         hasValidPan: fd.get('hasValidPan') === 'on',
         declaration15G15HVerified: fd.get('decl15gh') === 'on',
       },
@@ -93,6 +71,19 @@ export default function CustomerCalcTracePanel({
       (val) => setTraceResult((val as Record<string, unknown>) ?? null),
     );
   }
+
+  function traceKindLabel(kind: string): string {
+    switch (kind) {
+      case 'LOAN_REDUCING_BALANCE': return copy.calcTraceLoanOption;
+      case 'DEPOSIT': return copy.calcTraceDepositOption;
+      case 'WITHHOLDING_TDS': return copy.calcTraceTdsOption;
+      default: return kind;
+    }
+  }
+
+  const steps = Array.isArray(traceResult?.steps)
+    ? (traceResult.steps as Array<Record<string, unknown>>)
+    : [];
 
   return (
     <section className="card workspace-panel" aria-labelledby="customer-calc-trace-title">
@@ -103,8 +94,8 @@ export default function CustomerCalcTracePanel({
         </div>
       </div>
 
-      <form className="workspace-form-grid" onSubmit={handleRunTrace}>
-        <label className="workspace-field workspace-field--full">
+      <form className="nidhi-compact-form-grid nidhi-compact-form-grid--2" onSubmit={handleRunTrace}>
+        <label className="workspace-field nidhi-field-span-all">
           <span>{copy.customerTraceKindLabel}</span>
           <select
             className="form-control"
@@ -114,9 +105,9 @@ export default function CustomerCalcTracePanel({
               setTraceResult(null);
             }}
           >
-            <option value="LOAN_REDUCING_BALANCE">LOAN_REDUCING_BALANCE</option>
-            <option value="DEPOSIT">DEPOSIT</option>
-            <option value="WITHHOLDING_TDS">WITHHOLDING_TDS</option>
+            <option value="LOAN_REDUCING_BALANCE">{copy.calcTraceLoanOption}</option>
+            <option value="DEPOSIT">{copy.calcTraceDepositOption}</option>
+            <option value="WITHHOLDING_TDS">{copy.calcTraceTdsOption}</option>
           </select>
         </label>
 
@@ -124,15 +115,15 @@ export default function CustomerCalcTracePanel({
           <>
             <label className="workspace-field">
               <span>{copy.requestedPrincipal}</span>
-              <input name="principal" className="form-control" defaultValue="100000.00" required />
+              <input name="principal" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field">
               <span>{copy.annualRatePct}</span>
-              <input name="annualRatePct" type="number" step="0.01" className="form-control" defaultValue="14.75" required />
+              <input name="annualRatePct" type="number" step="0.01" min="0" max="50" className="form-control" required />
             </label>
             <label className="workspace-field">
               <span>{copy.tenureMonths}</span>
-              <input name="tenureMonths" type="number" min={1} max={120} className="form-control" defaultValue={12} required />
+              <input name="tenureMonths" type="number" min={1} max={120} className="form-control" required />
             </label>
             <label className="workspace-field">
               <span>{copy.opsValueDate}</span>
@@ -145,26 +136,26 @@ export default function CustomerCalcTracePanel({
           <>
             <label className="workspace-field">
               <span>{copy.requestedPrincipal}</span>
-              <input name="amount" className="form-control" defaultValue="100000.00" required />
+              <input name="amount" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field">
               <span>{copy.annualRatePct}</span>
-              <input name="annualRate" className="form-control" defaultValue="8.500000" required />
+              <input name="annualRate" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field">
               <span>{copy.tenureMonths}</span>
-              <input name="tenureMonths" type="number" min={1} max={120} className="form-control" defaultValue={12} required />
+              <input name="tenureMonths" type="number" min={1} max={120} className="form-control" required />
             </label>
             <label className="workspace-field">
               <span>{copy.opsValueDate}</span>
               <input name="openedOn" type="date" className="form-control" defaultValue={businessDate} required />
             </label>
-            <label className="workspace-field workspace-field--full">
+            <label className="workspace-field nidhi-field-span-all">
               <span>{copy.customerTraceKindLabel}</span>
               <select name="calculation" className="form-control" defaultValue="COMPOUND_QUARTERLY_ACTUAL_365">
-                <option value="COMPOUND_QUARTERLY_ACTUAL_365">COMPOUND_QUARTERLY_ACTUAL_365</option>
-                <option value="SIMPLE_ACTUAL_365">SIMPLE_ACTUAL_365</option>
-                <option value="SIMPLE_EQUAL_MONTHS">SIMPLE_EQUAL_MONTHS</option>
+                <option value="COMPOUND_QUARTERLY_ACTUAL_365">{copy.calcModeCompoundQuarterly}</option>
+                <option value="SIMPLE_ACTUAL_365">{copy.calcModeSimpleActual365}</option>
+                <option value="SIMPLE_EQUAL_MONTHS">{copy.calcModeSimpleEqualMonths}</option>
               </select>
             </label>
           </>
@@ -174,41 +165,43 @@ export default function CustomerCalcTracePanel({
           <>
             <label className="workspace-field">
               <span>{copy.quoteTotalDue}</span>
-              <input name="grossAmount" className="form-control" defaultValue="60000.00" required />
+              <input name="grossAmount" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field">
               <span>{copy.customerWithholdingThreshold}</span>
-              <input name="thresholdAmount" className="form-control" defaultValue="50000.00" required />
+              <input name="thresholdAmount" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field">
               <span>{copy.customerWithholdingRate}</span>
-              <input name="ratePct" className="form-control" defaultValue="10.000000" required />
+              <input name="ratePct" className="form-control" inputMode="decimal" required />
             </label>
             <label className="workspace-field">
               <span>{copy.customerWithholdingMissingPanRate}</span>
-              <input name="missingPanRatePct" className="form-control" defaultValue="20.000000" required />
+              <input name="missingPanRatePct" className="form-control" inputMode="decimal" required />
             </label>
-            <label className="workspace-inline-form">
+            <label className="nidhi-modal-check-inline">
               <input name="hasValidPan" type="checkbox" defaultChecked />
-              <span>PAN</span>
+              <span>{copy.calcHasValidPanLabel}</span>
             </label>
-            <label className="workspace-inline-form">
+            <label className="nidhi-modal-check-inline">
               <input name="decl15gh" type="checkbox" />
-              <span>15G / 15H</span>
+              <span>{copy.calcDecl15ghLabel}</span>
             </label>
           </>
         )}
 
-        <div className="workspace-form-actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>{copy.customerRunTraceBtn}</button>
+        <div className="nidhi-field-span-all">
+          <ActionButton type="submit" variant="primary-pill" size="sm" icon="calculate" disabled={busy}>
+            {copy.customerRunTraceBtn}
+          </ActionButton>
         </div>
       </form>
 
       {traceResult && (
         <div className="workspace-subtable">
           <dl className="workspace-kv-list">
-            <div><dt>{copy.customerTraceKindLabel}</dt><dd>{String(traceResult.kind ?? '-')}</dd></div>
-            <div><dt>{copy.customerTraceHashLabel}</dt><dd><code>{String(traceResult.traceHash ?? '-').slice(0, 20)}...</code></dd></div>
+            <div><dt>{copy.customerTraceKindLabel}</dt><dd>{traceKindLabel(String(traceResult.kind ?? '-'))}</dd></div>
+            <div><dt>{copy.customerTraceHashLabel}</dt><dd><code className="nidhi-hash-block">{String(traceResult.traceHash ?? '-')}</code></dd></div>
             {typeof traceResult.totalPayable === 'string' && (
               <div><dt>{copy.quoteTotalPayable}</dt><dd>{traceResult.totalPayable}</dd></div>
             )}
@@ -216,33 +209,25 @@ export default function CustomerCalcTracePanel({
               <div><dt>{copy.quoteInterestDue}</dt><dd>{traceResult.grossInterest}</dd></div>
             )}
             {typeof traceResult.netAmount === 'string' && (
-              <div><dt>{copy.netPayable}</dt><dd>{traceResult.netAmount} ({String(traceResult.reason ?? '')})</dd></div>
+              <div><dt>{copy.netPayable}</dt><dd>{traceResult.netAmount}</dd></div>
             )}
           </dl>
-          {Array.isArray(traceResult.steps) && traceResult.steps.length > 0 && (
-            <div className="table-container workspace-subtable">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>{copy.opsValueDate}</th>
-                    <th>{copy.quoteOpeningPrincipal}</th>
-                    <th>{copy.quoteInterestDue}</th>
-                    <th>{copy.quoteTotalDue}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(traceResult.steps as Array<Record<string, unknown>>).map((step, idx) => (
-                    <tr key={idx}>
-                      <td>{String(step.stepNo ?? step.instalmentNo ?? idx + 1)}</td>
-                      <td>{String(step.toDate ?? step.dueDate ?? '-')}</td>
-                      <td>{String(step.principalBase ?? step.openingPrincipal ?? '-')}</td>
-                      <td>{String(step.periodInterest ?? step.interestComponent ?? '-')}</td>
-                      <td>{String(step.cumulativeInterest ?? step.totalDue ?? '-')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {steps.length > 0 && (
+            <div className="nidhi-acc-section-gap">
+              <DataTable
+                copy={copy}
+                rows={steps}
+                rowKey={(s) => `${String(s.stepNo ?? s.instalmentNo ?? '')}-${String(s.toDate ?? s.dueDate ?? '')}`}
+                caption={copy.customerCalcTraceTitle}
+                pageSize={24}
+                columns={[
+                  { key: 'num', label: '#', render: (s) => String(s.stepNo ?? s.instalmentNo ?? '-') },
+                  { key: 'date', label: copy.opsValueDate, render: (s) => String(s.toDate ?? s.dueDate ?? '-') },
+                  { key: 'open', label: copy.quoteOpeningPrincipal, align: 'right', render: (s) => String(s.principalBase ?? s.openingPrincipal ?? '-') },
+                  { key: 'int', label: copy.quoteInterestDue, align: 'right', render: (s) => String(s.periodInterest ?? s.interestComponent ?? '-') },
+                  { key: 'total', label: copy.quoteTotalDue, align: 'right', render: (s) => String(s.cumulativeInterest ?? s.totalDue ?? '-') },
+                ]}
+              />
             </div>
           )}
         </div>

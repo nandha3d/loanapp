@@ -1,43 +1,53 @@
 'use client';
 
 import { useState } from 'react';
+import { ActionLink, DataTable, StatusBadge } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import type { NidhiFinancialStatements, StatementLine } from '@/lib/accounting/nidhiStatements';
 import { NIDHI_CUSTOMER_FINANCE_API_PATH } from '@/lib/nidhi/edition';
 
+function formatAccountClass(copy: typeof en.nidhi, classType: string): string {
+  switch (classType) {
+    case 'asset': return copy.acctClassAsset;
+    case 'liability': return copy.acctClassLiability;
+    case 'equity': return copy.acctClassEquity;
+    case 'income': return copy.acctClassIncome;
+    case 'expense': return copy.acctClassExpense;
+    default: return classType;
+  }
+}
+
 function StatementTable({
   copy,
   rows,
+  caption,
 }: {
   copy: typeof en.nidhi;
   rows: StatementLine[];
+  caption: string;
 }) {
   return (
-    <div className="table-container workspace-subtable">
-      <table className="table">
-        <thead>
-          <tr>
-            <th>{copy.customerAccountCodeLabel}</th>
-            <th>{copy.customerAccountNameLabel}</th>
-            <th>{copy.customerAccountClassLabel}</th>
-            <th>{copy.customerDebitLabel}</th>
-            <th>{copy.customerCreditLabel}</th>
-            <th>{copy.customerNetBalanceLabel}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td>{row.code}</td>
-              <td>{row.name}</td>
-              <td>{row.classType}</td>
-              <td>{row.debit}</td>
-              <td>{row.credit}</td>
-              <td>{row.netBalance}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="workspace-subtable">
+      <DataTable
+        copy={copy}
+        rows={rows}
+        rowKey={(row) => row.id}
+        caption={caption}
+        pageSize={25}
+        columns={[
+          { key: 'code', label: copy.customerAccountCodeLabel, sortValue: (r) => r.code, render: (r) => <code>{r.code}</code> },
+          { key: 'name', label: copy.customerAccountNameLabel, sortValue: (r) => r.name, render: (r) => r.name },
+          {
+            key: 'classType',
+            label: copy.customerAccountClassLabel,
+            sortValue: (r) => r.classType,
+            render: (r) => formatAccountClass(copy, r.classType),
+          },
+          { key: 'debit', label: copy.customerDebitLabel, align: 'right', render: (r) => r.debit },
+          { key: 'credit', label: copy.customerCreditLabel, align: 'right', render: (r) => r.credit },
+          { key: 'netBalance', label: copy.customerNetBalanceLabel, align: 'right', render: (r) => r.netBalance },
+        ]}
+      />
     </div>
   );
 }
@@ -82,7 +92,7 @@ export default function CustomerStatementsPanel({
         </div>
         <div className="workspace-filters">
           {consolidatedStatements && (
-            <label className="workspace-inline-form">
+            <label className="nidhi-modal-check-inline">
               <input
                 type="checkbox"
                 checked={consolidated}
@@ -92,14 +102,14 @@ export default function CustomerStatementsPanel({
             </label>
           )}
           {canExport && (
-            <a className="btn btn-secondary btn-sm" href={statementCsvUrl(subView)}>
+            <ActionLink href={statementCsvUrl(subView)} variant="outline-pill" size="sm" icon="download">
               {copy.customerDownloadCsvBtn}
-            </a>
+            </ActionLink>
           )}
         </div>
       </div>
 
-      <div className="workspace-row-actions">
+      <div className="nidhi-p4-filter-pills">
         <button
           type="button"
           className={`btn btn-sm ${subView === 'pl' ? 'btn-primary' : 'btn-secondary'}`}
@@ -137,7 +147,11 @@ export default function CustomerStatementsPanel({
             <div><dt>{copy.customerTotalExpenseLabel}</dt><dd>{active.profitAndLoss.totalExpense}</dd></div>
             <div><dt>{copy.customerNetSurplusLabel}</dt><dd>{active.profitAndLoss.netSurplus}</dd></div>
           </dl>
-          <StatementTable copy={copy} rows={[...active.profitAndLoss.income, ...active.profitAndLoss.expense]} />
+          <StatementTable
+            copy={copy}
+            caption={copy.customerProfitAndLossTitle}
+            rows={[...active.profitAndLoss.income, ...active.profitAndLoss.expense]}
+          />
         </div>
       )}
 
@@ -149,11 +163,18 @@ export default function CustomerStatementsPanel({
             <div><dt>{copy.customerTotalLiabEquityLabel}</dt><dd>{active.balanceSheet.totalLiabilitiesAndEquity}</dd></div>
             <div>
               <dt>{copy.statusLabel}</dt>
-              <dd>{active.balanceSheet.isBalanced ? copy.customerBalancedLabel : copy.customerUnbalancedLabel}</dd>
+              <dd>
+                <StatusBadge
+                  status={active.balanceSheet.isBalanced ? 'BALANCED' : 'FAILED'}
+                  label={active.balanceSheet.isBalanced ? copy.customerBalancedLabel : copy.customerUnbalancedLabel}
+                  size="sm"
+                />
+              </dd>
             </div>
           </dl>
           <StatementTable
             copy={copy}
+            caption={copy.customerBalanceSheetTitle}
             rows={[...active.balanceSheet.assets, ...active.balanceSheet.liabilities, ...active.balanceSheet.equity]}
           />
         </div>
@@ -166,7 +187,11 @@ export default function CustomerStatementsPanel({
             <div><dt>{copy.customerCreditLabel}</dt><dd>{active.cashBankBook.totalCredit}</dd></div>
             <div><dt>{copy.customerNetBalanceLabel}</dt><dd>{active.cashBankBook.netBalance}</dd></div>
           </dl>
-          <StatementTable copy={copy} rows={active.cashBankBook.rows} />
+          <StatementTable
+            copy={copy}
+            caption={copy.customerCashBankBookTitle}
+            rows={active.cashBankBook.rows}
+          />
         </div>
       )}
 
@@ -177,10 +202,20 @@ export default function CustomerStatementsPanel({
             <div><dt>{copy.customerCreditLabel}</dt><dd>{active.trialBalance.totalCredit}</dd></div>
             <div>
               <dt>{copy.statusLabel}</dt>
-              <dd>{active.trialBalance.isBalanced ? copy.customerBalancedLabel : copy.customerUnbalancedLabel}</dd>
+              <dd>
+                <StatusBadge
+                  status={active.trialBalance.isBalanced ? 'BALANCED' : 'FAILED'}
+                  label={active.trialBalance.isBalanced ? copy.customerBalancedLabel : copy.customerUnbalancedLabel}
+                  size="sm"
+                />
+              </dd>
             </div>
           </dl>
-          <StatementTable copy={copy} rows={active.trialBalance.rows} />
+          <StatementTable
+            copy={copy}
+            caption={copy.customerTrialBalanceTitle}
+            rows={active.trialBalance.rows}
+          />
         </div>
       )}
 

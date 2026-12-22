@@ -62,6 +62,7 @@ export function ActionLink({
 
 export function ActionButton({
   type = 'button',
+  form,
   variant = 'primary-pill',
   size = 'md',
   tone,
@@ -75,6 +76,7 @@ export function ActionButton({
   children,
 }: {
   type?: 'button' | 'submit' | 'reset';
+  form?: string;
   variant?: ActionVariant;
   size?: UiSize;
   tone?: UiTone;
@@ -90,6 +92,7 @@ export function ActionButton({
   return (
     <button
       type={type}
+      form={form}
       data-testid={testId}
       className={buildActionClass(variant, size, tone, className)}
       disabled={disabled}

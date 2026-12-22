@@ -10,9 +10,10 @@ import CustomerCollectionsClient from './CustomerCollectionsClient';
 export default async function NidhiCustomerCollectionsPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences>;
+  searchParams: Promise<CustomerPreferences & { tab?: string }>;
 }) {
-  const ctx = await loadCustomerWorkspaceContext(await searchParams);
+  const params = await searchParams;
+  const ctx = await loadCustomerWorkspaceContext(params);
   if (ctx.status === 'denied') {
     return <CustomerDeniedView language={ctx.language} dict={ctx.dict} />;
   }
@@ -27,9 +28,11 @@ export default async function NidhiCustomerCollectionsPage({
         copy={label}
         language={language}
         activeBranchId={workspace.activeBranch.id}
+        activeBranchName={workspace.activeBranch.name}
         businessDate={workspace.businessDate}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
+        initialTab={params.tab}
       />
     </CustomerWorkspaceFrame>
   );

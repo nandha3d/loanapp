@@ -24,6 +24,7 @@ import type { NidhiPolicyActor } from './policyStore';
 import {
   listNidhiStaffWorkspace,
   inviteNidhiStaffMember,
+  updateNidhiStaffRole,
   revokeNidhiStaffSessions,
   reassignPendingNidhiTasks,
   toggleNidhiStaffStatus,
@@ -335,38 +336,57 @@ export async function getPhase2SetupOverview(
   ]);
 
   let staffMembers: Awaited<ReturnType<typeof listNidhiStaffWorkspace>>['staff'] = [];
+  const formatBranchLabel = (b?: { name: string; code: string | null } | null) =>
+    b ? `${b.name}${b.code ? ` (${b.code})` : ''}` : '-';
+  const resolveGrantBranchLabel = (userId: string) => {
+    const activeGrant = grants.find((g) => g.userId === userId && !g.revokedAt && g.branchId !== '*');
+    if (!activeGrant) return '-';
+    const br = branches.find((b) => b.id === activeGrant.branchId) ?? null;
+    return br ? formatBranchLabel(br) : activeGrant.branchId;
+  };
   if (ctx.user.role === 'superadmin') {
     const ws = await listNidhiStaffWorkspace({ tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, role: 'superadmin', userId: actor.userId }).catch(() => null);
-    staffMembers = (ws?.staff ?? []).map((u) => ({
-      ...u,
-      email: ctx.isReadOnlyViewer ? '***@***' : u.email,
-      phone: ctx.isReadOnlyViewer && u.phone ? `******${u.phone.slice(-4)}` : u.phone,
-    }));
+    staffMembers = (ws?.staff ?? []).map((u) => {
+      const resolvedBranch = u.branchLabel && u.branchLabel !== '-' ? u.branchLabel : resolveGrantBranchLabel(u.id);
+      return {
+        ...u,
+        branchLabel: resolvedBranch,
+        email: ctx.isReadOnlyViewer ? '***@***' : u.email,
+        phone: ctx.isReadOnlyViewer && u.phone ? `******${u.phone.slice(-4)}` : u.phone,
+      };
+    });
   } else {
     const users = await prisma.user.findMany({
       where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, role: { in: ['superadmin', 'admin', 'agent'] }, deletedAt: null },
       select: { id: true, name: true, username: true, role: true, status: true, branchId: true },
       take: 50,
     });
-    staffMembers = users.map((u) => ({
-      id: u.id,
-      name: u.name,
-      username: u.username,
-      email: '***@***',
-      phone: null,
-      role: u.role,
-      status: u.status,
-      branchId: u.branchId,
-      branchName: branches.find((b) => b.id === u.branchId)?.name ?? null,
-      branchCode: branches.find((b) => b.id === u.branchId)?.code ?? null,
-      financialAuthority: grants.filter((g) => g.userId === u.id && !g.revokedAt).map((g) => g.role).join(', ') || null,
-      isTeller: grants.some((g) => g.userId === u.id && !g.revokedAt && g.role === 'teller'),
-      activeGrantCount: grants.filter((g) => g.userId === u.id && !g.revokedAt).length,
-      pendingInviteCount: 0,
-      hasTotp: false,
-      lastLoginAt: null,
-      createdAt: new Date().toISOString(),
-    })) as unknown as Awaited<ReturnType<typeof listNidhiStaffWorkspace>>['staff'];
+    staffMembers = users.map((u) => {
+      const directBranch = branches.find((b) => b.id === u.branchId) ?? null;
+      const branchLabel = directBranch ? formatBranchLabel(directBranch) : resolveGrantBranchLabel(u.id);
+      const reviewerTag = grants.find((g) => g.userId === u.id && !g.revokedAt)?.role ?? null;
+      return {
+        id: u.id,
+        name: u.name,
+        username: u.username,
+        email: '***@***',
+        phone: null,
+        role: u.role,
+        status: u.status,
+        branchId: u.branchId,
+        branchLabel,
+        reviewerTag,
+        branchName: directBranch?.name ?? null,
+        branchCode: directBranch?.code ?? null,
+        financialAuthority: grants.filter((g) => g.userId === u.id && !g.revokedAt).map((g) => g.role).join(', ') || null,
+        isTeller: grants.some((g) => g.userId === u.id && !g.revokedAt && g.role === 'teller'),
+        activeGrantCount: grants.filter((g) => g.userId === u.id && !g.revokedAt).length,
+        pendingInviteCount: 0,
+        hasTotp: false,
+        lastLoginAt: null,
+        createdAt: new Date().toISOString(),
+      };
+    }) as unknown as Awaited<ReturnType<typeof listNidhiStaffWorkspace>>['staff'];
   }
 
   // Evaluate COA Catalogue
@@ -1378,6 +1398,17 @@ export async function dispatchPhase2Action(actor: NidhiPolicyActor, rawBody: Rec
   if (action === 'inviteStaff') {
     await assertPhase2Actor(prisma, actor, 'admin');
     return inviteNidhiStaffMember({ ...actor, role: 'superadmin' }, body as Parameters<typeof inviteNidhiStaffMember>[1]);
+  }
+  if (action === 'updateStaffRole') {
+    await assertPhase2Actor(prisma, actor, 'admin');
+    return updateNidhiStaffRole(
+      { ...actor, role: 'superadmin' },
+      {
+        targetUserId: String(body.targetUserId ?? ''),
+        role: String(body.role ?? 'admin') as 'superadmin' | 'admin' | 'agent',
+        branchId: String(body.branchId ?? ''),
+      },
+    );
   }
   if (action === 'grantAuthority') {
     await assertPhase2Actor(prisma, actor, 'admin');

@@ -21,7 +21,6 @@ import {
   type StepTimelineItem,
 } from '@/components/nidhi/ui';
 import {
-  NIDHI_CUSTOMER_COMPANY_PATH,
   NIDHI_CUSTOMER_COMPANY_SETUP_PATH,
   NIDHI_CUSTOMER_DEPOSITS_PATH,
   NIDHI_CUSTOMER_PHASE3_API_PATH,
@@ -64,7 +63,15 @@ function stepIcon(step: Phase3WizardStep): string {
 
 function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
   const s = status.toUpperCase();
-  if (s === 'READY' || s === 'PASS' || s === 'EFFECTIVE' || s === 'APPROVED' || s === 'COMPLIANT') return 'success';
+  if (
+    s === 'READY' ||
+    s === 'PASS' ||
+    s === 'EFFECTIVE' ||
+    s === 'APPROVED' ||
+    s === 'ACTIVE' ||
+    s === 'COMPLIANT' ||
+    s === 'READY_FOR_PHASE_4'
+  ) return 'success';
   if (s === 'HELD' || s === 'FAIL' || s === 'REJECTED' || s === 'NOT_AUTHORIZED') return 'danger';
   if (s === 'AWAITING_REVIEW' || s === 'SUBMITTED' || s === 'PENDING') return 'info';
   return 'warning';
@@ -72,7 +79,15 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
 
 function isReadyStatus(status: string): boolean {
   const s = status.toUpperCase();
-  return s === 'READY' || s === 'PASS' || s === 'EFFECTIVE' || s === 'APPROVED' || s === 'READY_FOR_NEXT_PHASE';
+  return (
+    s === 'READY' ||
+    s === 'PASS' ||
+    s === 'EFFECTIVE' ||
+    s === 'APPROVED' ||
+    s === 'ACTIVE' ||
+    s === 'READY_FOR_NEXT_PHASE' ||
+    s === 'READY_FOR_PHASE_4'
+  );
 }
 
 export default function Phase3CompanySetupClient({
@@ -93,9 +108,18 @@ export default function Phase3CompanySetupClient({
   const router = useRouter();
   const [data, setData] = useState<Phase3OverviewData>(initialData);
   const startTab = normalizeTab(initialTab);
+  const startScreen = initialScreen?.trim() || defaultScreenForTab(startTab);
+  const urlKey = `${startTab}|${startScreen}`;
+  const [lastUrlKey, setLastUrlKey] = useState<string>(urlKey);
   const [activeTab, setActiveTab] = useState<Phase3Tab>(startTab);
-  const [activeScreen, setActiveScreen] = useState<string>(initialScreen?.trim() || defaultScreenForTab(startTab));
+  const [activeScreen, setActiveScreen] = useState<string>(startScreen);
   const [wizardOpen, setWizardOpen] = useState<boolean>(startTab !== 'overview');
+  if (urlKey !== lastUrlKey) {
+    setLastUrlKey(urlKey);
+    setActiveTab(startTab);
+    setActiveScreen(startScreen);
+    setWizardOpen(startTab !== 'overview');
+  }
   const [asOfInput, setAsOfInput] = useState<string>(initialData.businessDateIso);
   const [taskFilter, setTaskFilter] = useState<'ALL' | 'AWAITING_REVIEW' | 'RETURNED' | 'APPROVED_FUTURE' | 'EFFECTIVE' | 'HISTORY'>('ALL');
   const [migrationRef, setMigrationRef] = useState('p3-legacy-crosswalk-01');
@@ -473,9 +497,6 @@ export default function Phase3CompanySetupClient({
             <ActionLink href={buildHref(NIDHI_CUSTOMER_DEPOSITS_PATH)} variant="outline-pill" size="sm">
               {copy.customerNavDeposits}
             </ActionLink>
-            <ActionLink href={buildHref(NIDHI_CUSTOMER_COMPANY_PATH)} variant="outline-pill" size="sm" icon="arrow_back">
-              {copy.customerNavCompany}
-            </ActionLink>
           </div>
         )}
       />
@@ -485,7 +506,7 @@ export default function Phase3CompanySetupClient({
           <div className="nidhi-setup-case-strip__badges">
             <strong className="nidhi-setup-case-strip__name">{copy.ph3CaseHeaderTitle}</strong>
             <StatusBadge status="SANDBOX" label="SANDBOX" tone="warning" size="sm" />
-            <StatusBadge status="NOT_AUTHORIZED" label={copy.ph1ProdNotAuthorizedBadge} tone="danger" size="sm" />
+            <StatusBadge status="SANDBOX" label="SANDBOX" tone="info" size="sm" />
             <StatusBadge status={readiness.overallReadiness} tone={statusTone(readiness.overallReadiness)} size="sm" />
             <span className="badge badge-neutral">{`NOF: INR ${upstream.auditedNof ?? 'Missing'} · Rule 14: ${upstream.rule14Status}`}</span>
             {actor.isReadOnlyViewer && <StatusBadge status="READ_ONLY" tone="warning" label={copy.ph2ReadOnlyNotice} size="sm" />}
@@ -544,7 +565,7 @@ export default function Phase3CompanySetupClient({
         footer={(
           <div className="nidhi-setup-wizard-footer">
             <span className="nidhi-modal__subtitle">
-              {`${copy.uiStepLabel} ${Math.max(1, currentWizardIndex + 1)} ${copy.uiOf} ${WIZARD_STEPS.length} · ${activeScreen}`}
+              {`${copy.uiStepLabel} ${Math.max(1, currentWizardIndex + 1)} ${copy.uiOf} ${WIZARD_STEPS.length} · ${doneCards} / ${readiness.cards.length} · ${progressPct}% · ${activeScreen}`}
             </span>
             <div className="nidhi-setup-wizard-nav">
               <ActionButton
@@ -586,13 +607,12 @@ export default function Phase3CompanySetupClient({
           ariaLabel={copy.ph3WizardPopupTitle}
           steps={timelineSteps}
         />
-        <div className="nidhi-onboarding-layout">
+        <div className="nidhi-setup-wizard-full">
           <PanelCard variant="elevated" size="lg" icon={stepIcon(currentWizardTab)} iconTone="primary" title={stepLabel(currentWizardTab)}>
             <div className="workspace-stack">
               {renderActiveSectionBody(currentWizardTab)}
             </div>
           </PanelCard>
-          {renderSummarySidebar(true)}
         </div>
       </ModalDialog>
     </div>

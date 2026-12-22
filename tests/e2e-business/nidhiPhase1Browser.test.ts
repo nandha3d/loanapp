@@ -297,20 +297,20 @@ test('Phase 1 Company Foundation & Statutory Setup Chromium E2E Suite (P1-S01..P
     await s02.getByRole('button', { name: copy.ph1SubmitForReviewBtn }).click();
     await page.locator('.nidhi-notice', { hasText: copy.ph1ActionSavedMsg }).waitFor({ timeout: 20_000 });
 
-    // ── Section 02: Sources (P1-S04), Applicability (P1-S05), Compare (P1-S06) ──
+    // ── Section 02: Official Source Document Viewer (P1-S05), Applicability (P1-S04), Compare (P1-S06) ──
     await page.click('[data-testid="phase1-tab-applicability"]');
     await page.waitForSelector('[data-testid="screen-p1-s05"]');
     const sec02 = page.locator('[data-testid="phase1-section-02"]');
-    await sec02.getByRole('button', { name: /P1-S04/ }).click();
-    await page.waitForSelector('[data-testid="screen-p1-s04"]');
-    await page.screenshot({ path: join(SCREENSHOT_DIR, 'p1-s04-sources.png'), fullPage: true });
+    await sec02.getByRole('button', { name: /P1-S05/ }).click();
+    await page.waitForSelector('[data-testid="screen-p1-s05"]');
+    await page.screenshot({ path: join(SCREENSHOT_DIR, 'p1-s05-sources.png'), fullPage: true });
     await sec02.getByRole('button', { name: /P1-S06/ }).click();
     await page.waitForSelector('[data-testid="screen-p1-s06"]');
     await page.screenshot({ path: join(SCREENSHOT_DIR, 'p1-s06-policy-compare.png'), fullPage: true });
 
-    await sec02.getByRole('button', { name: /P1-S05/ }).click();
-    await page.waitForSelector('[data-testid="screen-p1-s05"]');
-    const s05 = page.locator('[data-testid="screen-p1-s05"]');
+    await sec02.getByRole('button', { name: /P1-S04/ }).click();
+    await page.waitForSelector('[data-testid="screen-p1-s04"]');
+    const s05 = page.locator('[data-testid="screen-p1-s04"]');
     await s05.locator('label', { hasText: copy.wp29LegalNameLabel }).locator('input').fill('Navodaya Phase1 UI Ltd');
     await s05.locator('label', { hasText: copy.wp29IncorpDateLabel }).locator('input').fill('2017-06-15');
     await s05.locator('label', { hasText: copy.wp29RegisteredStateLabel }).locator('input').fill('Tamil Nadu');

@@ -124,6 +124,9 @@ export default function DepositOverviewPanel({
               {d.activeRdSchemesLabel}: {activeRdCount} ({draftRdCount} {copy.policyPending})
             </span>
           </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigateTab('schemes')}>
+            {d.manageSchemesBtn}
+          </button>
         </div>
 
         <div className="dep-card">
@@ -132,6 +135,9 @@ export default function DepositOverviewPanel({
           <div className="workspace-cell-secondary">
             FD: {formatDepositInr(language, data.summary.activeFdPrincipal)} · RD: {formatDepositInr(language, data.summary.activeRdPrincipal)}
           </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigateTab('accounts')}>
+            {d.tabAccounts}
+          </button>
         </div>
 
         <div className="dep-card">
@@ -144,6 +150,9 @@ export default function DepositOverviewPanel({
           <div className="workspace-cell-secondary">
             {d.maxLiabilityCapLabel}: {data.summary.companyDepositCap ? formatDepositInr(language, data.summary.companyDepositCap) : '—'}
           </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigateTab('schemes', 'policy')}>
+            {d.manageSchemesBtn}
+          </button>
         </div>
       </div>
 
@@ -154,6 +163,9 @@ export default function DepositOverviewPanel({
           <span className="workspace-cell-secondary">
             FD: {data.summary.activeFds} · RD: {data.summary.activeRds}
           </span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigateTab('accounts')}>
+            {d.tabAccounts}
+          </button>
         </div>
 
         <div className="dep-card">

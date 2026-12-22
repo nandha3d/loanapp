@@ -11,7 +11,7 @@ import CustomerAccountingClient from './CustomerAccountingClient';
 export default async function NidhiCustomerAccountingPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences & { asOf?: string | string[] }>;
+  searchParams: Promise<CustomerPreferences & { asOf?: string | string[]; tab?: string }>;
 }) {
   const requested = await searchParams;
   const ctx = await loadCustomerWorkspaceContext(requested);
@@ -34,6 +34,7 @@ export default async function NidhiCustomerAccountingPage({
         themeKey={ctx.themeKey}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
+        initialTab={typeof requested.tab === 'string' ? requested.tab : undefined}
       />
     </CustomerWorkspaceFrame>
   );

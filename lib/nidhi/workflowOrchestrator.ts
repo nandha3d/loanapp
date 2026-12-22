@@ -914,6 +914,7 @@ async function assertDecisionValidAndAllow(
   expectedCommand?: string,
   expectedSubjectRef?: string,
   allowConsumedFinancialEvent = false,
+  expectedPolicyVersionId?: string,
 ) {
   const decision = await prisma.nidhiPolicyDecision.findFirst({
     where: { id: decisionId, ...scope },
@@ -921,7 +922,11 @@ async function assertDecisionValidAndAllow(
   });
   if (!decision) throw new Error('NIDHI_CUSTOMER_EVIDENCE_REQUIRED');
   if (decision.financialEvent && !allowConsumedFinancialEvent) throw new Error('NIDHI_WORKFLOW_INVALID_STAGE');
-  const evaluation = (decision.evaluation ?? {}) as { status?: string; facts?: { validUntil?: string } };
+  const evaluation = (decision.evaluation ?? {}) as {
+    status?: string;
+    policyVersionId?: string | null;
+    facts?: { validUntil?: string };
+  };
   if (evaluation.status !== 'ALLOW') throw new Error('NIDHI_WORKFLOW_POLICY_DENIED');
   const validUntil = evaluation.facts?.validUntil;
   if (validUntil && new Date(validUntil) <= new Date()) {
@@ -932,6 +937,21 @@ async function assertDecisionValidAndAllow(
   }
   if (expectedSubjectRef && decision.subjectRef !== expectedSubjectRef) {
     throw new Error('NIDHI_WORKFLOW_SUBJECT_MISMATCH');
+  }
+  if (expectedPolicyVersionId && evaluation.policyVersionId !== expectedPolicyVersionId) {
+    throw new Error('NIDHI_POLICY_VERSION_MISMATCH');
+  }
+  if (evaluation.policyVersionId && !allowConsumedFinancialEvent) {
+    const revoked = await prisma.auditLog.findFirst({
+      where: {
+        tenantId: scope.tenantId,
+        entityType: 'nidhi_policy_version',
+        entityId: evaluation.policyVersionId,
+        action: 'nidhi_policy_version_revoked',
+      },
+      select: { id: true },
+    });
+    if (revoked) throw new Error('NIDHI_POLICY_REVOKED');
   }
   return decision;
 }

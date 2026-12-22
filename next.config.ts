@@ -157,6 +157,7 @@ const nextConfig: NextConfig = {
         '/api/borrower/chits/:id/auctions/:auctionId/report',
         '/api/v1/borrower/chits/:id/auctions/:auctionId/report',
         '/api/chits/:id/statutory',
+        '/api/nidhi/customer/regulatory',
       ].map((source) => ({
         source,
         headers: [

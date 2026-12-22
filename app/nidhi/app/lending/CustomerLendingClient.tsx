@@ -8,7 +8,7 @@ import type { CollateralCustodyRecord } from '@/lib/nidhi/collateralCustody';
 import {
   ActionButton,
   DashboardIllustration,
-  Drawer,
+  ModalDialog,
   InlineNotice,
   MetricStrip,
   PageHeader,
@@ -171,6 +171,20 @@ type LendingData = {
 
 type LendingDecisionKind = 'sanctionLoan' | 'fundLoanApproval' | 'fundLoanLedger' | 'settleLoan';
 
+type LendingTab = 'portfolio' | 'pipeline' | 'custody' | 'terms';
+
+function normalizeLendingTab(raw?: string): LendingTab {
+  switch (raw) {
+    case 'portfolio':
+    case 'pipeline':
+    case 'custody':
+    case 'terms':
+      return raw;
+    default:
+      return 'portfolio';
+  }
+}
+
 export default function CustomerLendingClient({
   copy,
   language,
@@ -179,6 +193,7 @@ export default function CustomerLendingClient({
   reviewerRole,
   data,
   initialMember,
+  initialTab,
 }: {
   copy: typeof en.nidhi;
   language: string;
@@ -186,13 +201,14 @@ export default function CustomerLendingClient({
   businessDate: string;
   reviewerRole: 'maker' | 'checker' | null;
   initialMember?: string;
+  initialTab?: string;
   data: LendingData;
 }) {
   const router = useRouter();
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [collateralFilter, setCollateralFilter] = useState('all');
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'portfolio' | 'pipeline' | 'custody' | 'terms'>('portfolio');
+  const [activeTab, setActiveTab] = useState<LendingTab>(normalizeLendingTab(initialTab));
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(Boolean(initialMember));
   const [selectedCustomerId, setSelectedCustomerId] = useState(initialMember ?? data.approvedMembers[0]?.customerId ?? '');
   const [selectedClass, setSelectedClass] = useState<'FD_LIEN' | 'GOLD' | 'PROPERTY'>('FD_LIEN');
@@ -341,10 +357,10 @@ export default function CustomerLendingClient({
 
   const pendingLoans = data.loans.filter((l) => l.status === 'sanctioned' && !l.funded);
   const metrics: MetricItem[] = [
-    { id: 'total-loans', label: copy.securedLoansWorkbench, value: numbers.format(data.summary.totalLoans), icon: 'account_balance_wallet', tone: 'primary' },
-    { id: 'pending-funding', label: copy.customerPendingFunding, value: numbers.format(data.summary.pendingFunding), icon: 'hourglass_top', tone: 'warning' },
-    { id: 'active-loans', label: copy.customerActiveLoans, value: numbers.format(data.summary.activeLoans), icon: 'trending_up', tone: 'success' },
-    { id: 'approved-terms', label: copy.lendingTermsTitle, value: numbers.format(data.summary.approvedTerms), icon: 'verified_user', tone: 'info' },
+    { id: 'total-loans', label: copy.securedLoansWorkbench, value: numbers.format(data.summary.totalLoans), icon: 'account_balance_wallet', tone: 'primary', onClick: () => setActiveTab('portfolio') },
+    { id: 'pending-funding', label: copy.customerPendingFunding, value: numbers.format(data.summary.pendingFunding), icon: 'hourglass_top', tone: 'warning', onClick: () => setActiveTab('pipeline') },
+    { id: 'active-loans', label: copy.customerActiveLoans, value: numbers.format(data.summary.activeLoans), icon: 'trending_up', tone: 'success', onClick: () => setActiveTab('portfolio') },
+    { id: 'approved-terms', label: copy.lendingTermsTitle, value: numbers.format(data.summary.approvedTerms), icon: 'verified_user', tone: 'info', onClick: () => setActiveTab('terms') },
   ];
 
   return (
@@ -379,12 +395,13 @@ export default function CustomerLendingClient({
         ]}
       />
 
-      <Drawer
+      <ModalDialog
         open={quoteDrawerOpen}
         onClose={() => setQuoteDrawerOpen(false)}
         title={copy.customerLoanQuoteTitle}
         subtitle={copy.customerLoanQuoteNote}
-        wide
+        icon="calculate"
+        size="lg"
         closeLabel={copy.uiClose}
       >
         <section className="card workspace-panel" aria-labelledby="customer-loan-quote-title">
@@ -545,7 +562,7 @@ export default function CustomerLendingClient({
             </div>
           )}
         </section>
-      </Drawer>
+      </ModalDialog>
 
         {activeTab === 'pipeline' && (
           <section className="card workspace-panel" aria-labelledby="customer-sanction-loan-title">
@@ -1102,7 +1119,7 @@ export default function CustomerLendingClient({
             </div>
           </form>
         )}
-        <div className="workspace-form-grid" style={{ marginTop: 12 }}>
+        <div className="workspace-form-grid workspace-subtable">
           <label className="workspace-field">
             <span>{copy.nidhiScheduleHistoryTitle}</span>
             <select
@@ -1127,7 +1144,7 @@ export default function CustomerLendingClient({
           </div>
         </div>
         {scheduleHistory.length > 0 && (
-          <div className="table-container" style={{ marginTop: 12 }}>
+          <div className="table-container workspace-subtable">
             <table className="table">
               <thead>
                 <tr>

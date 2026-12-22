@@ -16,12 +16,29 @@ import {
   validateCompanyPolicyAgainstStatutoryBounds,
 } from '@/lib/nidhi/regulatory/bundleService';
 import { evaluateStatutoryCompliance, getSnapshotDetail } from '@/lib/nidhi/regulatory/evaluator';
+import { resolveStatutorySourcePermissions } from '@/lib/nidhi/authority';
+import { isProductionFinancialExecutionEnabled } from '@/lib/nidhi/execution/router';
 import {
   getArchivedSourceBytes,
   getSourceCompletenessReport,
   importRegulatorySourceArtifact,
   reviewRegulatorySourceArtifact,
+  revokeOrSupersedeSourceArtifact,
 } from '@/lib/nidhi/regulatory/sourceLibrary';
+import {
+  buildLinkedPoliciesBySource,
+  probeRegulatorySourceUrl,
+  proposeSourceUrlCorrection,
+  publishActiveSourceAndReassess,
+  readReassessmentAlerts,
+  readSourceMonitorState,
+  readSourceTickets,
+  readSupportingReviews,
+  recordSupportingProfessionalReview,
+  reportBrokenSourceUrl,
+  retrieveAndArchiveFromUrl,
+  submitSourceForIndependentReview,
+} from '@/lib/nidhi/regulatory/sourceWorkflow';
 import { REGULATORY_SOURCE_INVENTORY } from '@/lib/nidhi/regulatorySourceCatalogue';
 import { repairNidhiSyntheticFixtures } from '@/lib/nidhi/syntheticFixtureRepair';
 
@@ -66,9 +83,57 @@ const commandSchema = z.discriminatedUnion('command', [
   z.object({
     command: z.literal('reviewSource'),
     artifactId: nidhiReference,
-    reviewState: z.enum(['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED', 'REJECTED']),
-    reviewerRole: z.enum(['COMPLIANCE_CHECKER', 'LEGAL_COUNSEL', 'COMPANY_SECRETARY', 'CHARTERED_ACCOUNTANT']),
+    reviewState: z.enum(['SIMULATION_REVIEWED', 'PROFESSIONALLY_REVIEWED', 'RETURNED_FOR_CORRECTION', 'REJECTED']),
+    reviewerRole: z.enum(['COMPLIANCE_CHECKER', 'LEGAL_COUNSEL', 'COMPANY_SECRETARY', 'CHARTERED_ACCOUNTANT']).optional(),
     reviewNotes: z.string().trim().min(5).max(500),
+    expectedChecksumSha256: z.string().trim().length(64).nullable().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('revokeOrSupersedeSource'),
+    artifactId: nidhiReference,
+    action: z.enum(['REVOKED', 'SUPERSEDED']),
+    reason: z.string().trim().min(8).max(500),
+    supersededByArtifactId: nidhiReference.nullable().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('validateSourceUrl'),
+    sourceCode: z.string().trim().min(3).max(64),
+    url: z.string().url().max(512),
+  }).strict(),
+  z.object({
+    command: z.literal('reportBrokenLink'),
+    sourceCode: z.string().trim().min(3).max(64),
+    observedUrl: z.string().url().max(512).nullable().optional(),
+    notes: z.string().trim().min(5).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('proposeSourceCorrection'),
+    sourceCode: z.string().trim().min(3).max(64),
+    proposedUrl: z.string().url().max(512),
+    reason: z.string().trim().min(5).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('retrieveAndArchiveSource'),
+    sourceCode: z.string().trim().min(3).max(64),
+    url: z.string().url().max(512),
+    ticketId: nidhiReference.nullable().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('submitSourceForReview'),
+    artifactId: nidhiReference,
+    ticketId: nidhiReference.nullable().optional(),
+    notes: z.string().trim().min(5).max(500),
+  }).strict(),
+  z.object({
+    command: z.literal('publishSourceVersion'),
+    artifactId: nidhiReference,
+    ticketId: nidhiReference.nullable().optional(),
+  }).strict(),
+  z.object({
+    command: z.literal('recordSupportingReview'),
+    entityType: z.enum(['SOURCE', 'APPLICABILITY', 'RESERVE']),
+    entityId: z.string().trim().min(2).max(128),
+    notes: z.string().trim().min(5).max(500),
   }).strict(),
   z.object({
     command: z.literal('proposeClause'),
@@ -176,43 +241,58 @@ const commandSchema = z.discriminatedUnion('command', [
 ]);
 
 async function buildSourcesPayload(tenantId: string) {
-  const [completeness, artifacts] = await Promise.all([
-    getSourceCompletenessReport({ tenantId }, prisma),
-    prisma.nidhiRegulatorySourceArtifact.findMany({
-      where: { tenantId, appType: NIDHI_APP_TYPE },
-      orderBy: [{ sourceCode: 'asc' }, { revision: 'desc' }],
-      select: {
-        id: true,
-        sourceCode: true,
-        revision: true,
-        title: true,
-        issuer: true,
-        notificationNumber: true,
-        language: true,
-        sourceClass: true,
-        notificationDate: true,
-        publicationDate: true,
-        commencementDate: true,
-        originalUrl: true,
-        finalUrl: true,
-        httpStatus: true,
-        retrievedAt: true,
-        contentType: true,
-        byteLength: true,
-        checksumSha256: true,
-        pageCount: true,
-        verifiedPagesJson: true,
-        verificationState: true,
-        reviewState: true,
-        curatorId: true,
-        reviewerId: true,
-        reviewerRole: true,
-        reviewedAt: true,
-        reviewNotes: true,
-        createdAt: true,
-      },
-    }),
-  ]);
+  const [completeness, artifacts, tickets, monitorState, linkedPoliciesBySource, supportingReviews, reassessmentAlerts, auditLogs] =
+    await Promise.all([
+      getSourceCompletenessReport({ tenantId }, prisma),
+      prisma.nidhiRegulatorySourceArtifact.findMany({
+        where: { tenantId, appType: NIDHI_APP_TYPE },
+        orderBy: [{ sourceCode: 'asc' }, { revision: 'desc' }],
+        select: {
+          id: true,
+          sourceCode: true,
+          revision: true,
+          title: true,
+          issuer: true,
+          notificationNumber: true,
+          language: true,
+          sourceClass: true,
+          notificationDate: true,
+          publicationDate: true,
+          commencementDate: true,
+          originalUrl: true,
+          finalUrl: true,
+          httpStatus: true,
+          retrievedAt: true,
+          contentType: true,
+          byteLength: true,
+          checksumSha256: true,
+          pageCount: true,
+          verifiedPagesJson: true,
+          verificationState: true,
+          reviewState: true,
+          curatorId: true,
+          reviewerId: true,
+          reviewerRole: true,
+          reviewedAt: true,
+          reviewNotes: true,
+          createdAt: true,
+        },
+      }),
+      readSourceTickets(tenantId, prisma),
+      readSourceMonitorState(tenantId, prisma),
+      buildLinkedPoliciesBySource(tenantId, prisma),
+      readSupportingReviews(tenantId, prisma),
+      readReassessmentAlerts(tenantId, prisma),
+      prisma.auditLog.findMany({
+        where: {
+          tenantId,
+          entityType: { in: ['NidhiRegulatorySourceArtifact', 'NidhiRegulatorySource', 'NidhiRegulatorySourceMonitor'] },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        select: { id: true, action: true, entityType: true, entityId: true, userId: true, newValue: true, createdAt: true },
+      }),
+    ]);
   return {
     completeness,
     inventory: REGULATORY_SOURCE_INVENTORY,
@@ -225,7 +305,25 @@ async function buildSourcesPayload(tenantId: string) {
       reviewedAt: a.reviewedAt?.toISOString() ?? null,
       createdAt: a.createdAt.toISOString(),
     })),
+    tickets,
+    monitorState,
+    linkedPoliciesBySource,
+    supportingReviews,
+    reassessmentAlerts,
+    auditLogs: auditLogs.map((l) => ({ ...l, createdAt: l.createdAt.toISOString() })),
   };
+}
+
+function computeActorSourcePermissions(result: Extract<Awaited<ReturnType<typeof getNidhiCustomerWorkspace>>, { status: 'ready' }>) {
+  return resolveStatutorySourcePermissions({
+    staffRole: result.staff.role,
+    isReadOnlyViewer: result.workspace.isReadOnlyViewer,
+    reviewerRole: result.workspace.financialAuthority.reviewer,
+    delegatedSourceApproval: result.workspace.financialAuthority.delegatedSourceApproval,
+    designations: result.workspace.financialAuthority.designations,
+    verifiedDesignations: result.workspace.financialAuthority.verifiedDesignations,
+    isProductionMode: isProductionFinancialExecutionEnabled(),
+  });
 }
 
 export async function GET(request: Request) {
@@ -235,22 +333,21 @@ export async function GET(request: Request) {
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
-  const reviewer = result.workspace.financialAuthority.reviewer;
-  if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
-
   const url = new URL(request.url);
   const action = url.searchParams.get('action') ?? 'listSources';
+  const sourcePerms = computeActorSourcePermissions(result);
 
   try {
     if (action === 'downloadSourceArchive') {
       const sourceId = nidhiReference.parse(url.searchParams.get('sourceId'));
+      const inline = url.searchParams.get('inline') === '1';
       const { artifact, bytes } = await getArchivedSourceBytes(result.staff, sourceId);
       const safeName = `${artifact.sourceCode.replace(/[^a-z0-9_.-]+/gi, '-')}-r${artifact.revision}.${artifact.contentType === 'application/pdf' ? 'pdf' : 'txt'}`;
       return withNoStore(
         new Response(new Uint8Array(bytes), {
           headers: {
             'Content-Type': artifact.contentType ?? 'application/pdf',
-            'Content-Disposition': `attachment; filename="${safeName}"`,
+            'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${safeName}"`,
             'X-Content-Type-Options': 'nosniff',
           },
         }),
@@ -330,7 +427,7 @@ export async function GET(request: Request) {
       return withNoStore(ok(detail));
     }
 
-    return withNoStore(ok(await buildSourcesPayload(result.staff.tenantId)));
+    return withNoStore(ok({ ...(await buildSourcesPayload(result.staff.tenantId)), actorAuthority: sourcePerms }));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_REGULATORY_QUERY_FAILED';
     if (['NIDHI_SOURCE_ARTIFACT_NOT_FOUND', 'NIDHI_POLICY_COMPARISON_NOT_FOUND'].includes(code)) {
@@ -364,12 +461,74 @@ export async function POST(request: Request) {
   }
 
   const reviewer = result.workspace.financialAuthority.reviewer;
-  if (!reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
-
+  const sourcePerms = computeActorSourcePermissions(result);
   const input = parsed.data;
+  const allRoleCommands = new Set([
+    'listSources',
+    'getSourceDetail',
+    'validateSourceUrl',
+    'reportBrokenLink',
+    'proposeSourceCorrection',
+    'recordSupportingReview',
+    'reviewSource',
+    'revokeOrSupersedeSource',
+    'retrieveAndArchiveSource',
+    'importSource',
+    'submitSourceForReview',
+    'publishSourceVersion',
+  ]);
+  if (!allRoleCommands.has(input.command) && !reviewer) {
+    return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+  }
+
   try {
     if (input.command === 'listSources') {
-      return withNoStore(ok(await buildSourcesPayload(result.staff.tenantId)));
+      return withNoStore(ok({ ...(await buildSourcesPayload(result.staff.tenantId)), actorAuthority: sourcePerms }));
+    }
+    if (input.command === 'validateSourceUrl') {
+      const spec = REGULATORY_SOURCE_INVENTORY.find((s) => s.sourceCode === input.sourceCode.trim().toUpperCase());
+      const { result: validation } = await probeRegulatorySourceUrl(
+        input.url,
+        spec?.sourceClass ?? 'AMENDMENT',
+        { downloadBody: false },
+      );
+      return withNoStore(ok({ validation }));
+    }
+    if (input.command === 'reportBrokenLink') {
+      const ticket = await reportBrokenSourceUrl(result.staff, input);
+      return withNoStore(ok({ ticket }));
+    }
+    if (input.command === 'proposeSourceCorrection') {
+      const ticket = await proposeSourceUrlCorrection(result.staff, input);
+      return withNoStore(ok({ ticket }));
+    }
+    if (input.command === 'retrieveAndArchiveSource') {
+      if (!sourcePerms.canRetrieveAndArchive) return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      const archived = await retrieveAndArchiveFromUrl(result.staff, input);
+      return withNoStore(ok({
+        id: archived.artifact.id,
+        sourceCode: archived.artifact.sourceCode,
+        revision: archived.artifact.revision,
+        checksumSha256: archived.artifact.checksumSha256,
+        validation: archived.validation,
+      }));
+    }
+    if (input.command === 'submitSourceForReview') {
+      if (!sourcePerms.canSubmitForReview) return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      return withNoStore(ok(await submitSourceForIndependentReview(result.staff, input)));
+    }
+    if (input.command === 'publishSourceVersion') {
+      if (
+        !sourcePerms.canApproveFinancialSources &&
+        !sourcePerms.canApproveLegalSources &&
+        !sourcePerms.canApproveDelegatedSources
+      ) {
+        return withNoStore(fail('NIDHI_SOURCE_REVIEW_AUTHORITY_DENIED', 403));
+      }
+      return withNoStore(ok(await publishActiveSourceAndReassess(result.staff, input)));
+    }
+    if (input.command === 'recordSupportingReview') {
+      return withNoStore(ok({ entry: await recordSupportingProfessionalReview(result.staff, input) }));
     }
     if (input.command === 'getSourceDetail') {
       const artifact = await prisma.nidhiRegulatorySourceArtifact.findFirst({
@@ -398,14 +557,17 @@ export async function POST(request: Request) {
       return withNoStore(ok({ artifact }));
     }
     if (input.command === 'importSource') {
-      if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
+      if (!sourcePerms.canUploadDocument) return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
       const created = await importRegulatorySourceArtifact(result.staff, input);
       return withNoStore(ok({ id: created.id, sourceCode: created.sourceCode, checksumSha256: created.checksumSha256 }));
     }
     if (input.command === 'reviewSource') {
-      if (reviewer !== 'checker') return withNoStore(fail('NIDHI_POLICY_CHECKER_REQUIRED', 403));
       const updated = await reviewRegulatorySourceArtifact(result.staff, input);
-      return withNoStore(ok({ id: updated.id, reviewState: updated.reviewState }));
+      return withNoStore(ok({ id: updated.id, reviewState: updated.reviewState, reviewerRole: updated.reviewerRole }));
+    }
+    if (input.command === 'revokeOrSupersedeSource') {
+      const out = await revokeOrSupersedeSourceArtifact(result.staff, input);
+      return withNoStore(ok({ id: out.artifact.id, reviewState: out.artifact.reviewState, alert: out.alert }));
     }
     if (input.command === 'proposeClause') {
       if (reviewer !== 'maker') return withNoStore(fail('NIDHI_POLICY_MAKER_REQUIRED', 403));
@@ -473,13 +635,34 @@ export async function POST(request: Request) {
     return withNoStore(fail('NIDHI_REGULATORY_COMMAND_INVALID', 400));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_REGULATORY_COMMAND_FAILED';
-    if (['NIDHI_POLICY_AUTHORITY_DENIED', 'NIDHI_SELF_REVIEW_PROHIBITED', 'NIDHI_SELF_APPROVAL_PROHIBITED'].includes(code)) {
+    if (
+      [
+        'NIDHI_POLICY_AUTHORITY_DENIED',
+        'NIDHI_SELF_REVIEW_PROHIBITED',
+        'NIDHI_SELF_APPROVAL_PROHIBITED',
+        'NIDHI_CA_AUTHORITY_REQUIRED',
+        'NIDHI_CS_LEGAL_AUTHORITY_REQUIRED',
+        'NIDHI_PROFESSIONAL_AUTHORITY_REQUIRED',
+        'NIDHI_PROFESSIONAL_OVERRIDE_FORBIDDEN',
+        'NIDHI_SOURCE_REVIEW_AUTHORITY_DENIED',
+        'NIDHI_SUPPORTING_REVIEW_AUTHORITY_DENIED',
+        'NIDHI_SIMULATION_REVIEW_BLOCKED_IN_PROD',
+        'NIDHI_FORGED_REVIEWER_ROLE_REJECTED',
+      ].includes(code)
+    ) {
       return withNoStore(fail(code, 403));
     }
     if (['NIDHI_SOURCE_ARTIFACT_NOT_FOUND', 'NIDHI_CLAUSE_REVISION_NOT_FOUND', 'NIDHI_APPLICABILITY_PROFILE_NOT_FOUND'].includes(code)) {
       return withNoStore(fail(code, 404));
     }
-    if (['NIDHI_APPROVAL_ALREADY_DECIDED', 'NIDHI_IMMUTABLE_APPROVED_CLAUSE_REVISION', 'NIDHI_ARCHIVE_INTEGRITY_MISMATCH'].includes(code)) {
+    if ([
+      'NIDHI_APPROVAL_ALREADY_DECIDED',
+      'NIDHI_IMMUTABLE_APPROVED_CLAUSE_REVISION',
+      'NIDHI_ARCHIVE_INTEGRITY_MISMATCH',
+      'NIDHI_SOURCE_CONCURRENT_REVIEW_CONFLICT',
+      'NIDHI_SOURCE_ALREADY_REVIEWED',
+      'NIDHI_STALE_SOURCE_DIGEST',
+    ].includes(code)) {
       return withNoStore(fail(code, 409));
     }
     return withNoStore(fail(code.startsWith('NIDHI_') ? code : 'NIDHI_REGULATORY_COMMAND_FAILED', 400));

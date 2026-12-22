@@ -664,8 +664,8 @@ export default function CustomerMembersClient({
                     value={exitType}
                     onChange={(e) => setExitType(e.target.value as 'VOLUNTARY_EXIT' | 'DECEASED_TRANSMISSION')}
                   >
-                    <option value="VOLUNTARY_EXIT">VOLUNTARY_EXIT</option>
-                    <option value="DECEASED_TRANSMISSION">DECEASED_TRANSMISSION</option>
+                    <option value="VOLUNTARY_EXIT">{copy.memberExitVoluntary}</option>
+                    <option value="DECEASED_TRANSMISSION">{copy.memberExitDeceased}</option>
                   </select>
                 </label>
               </div>
@@ -706,8 +706,8 @@ export default function CustomerMembersClient({
               <label className="workspace-field">
                 <span>{copy.customerRequestTypeLabel}</span>
                 <select name="exitType" className="form-control" defaultValue="VOLUNTARY_EXIT">
-                  <option value="VOLUNTARY_EXIT">VOLUNTARY_EXIT</option>
-                  <option value="DECEASED_TRANSMISSION">DECEASED_TRANSMISSION</option>
+                  <option value="VOLUNTARY_EXIT">{copy.memberExitVoluntary}</option>
+                  <option value="DECEASED_TRANSMISSION">{copy.memberExitDeceased}</option>
                 </select>
               </label>
               <div className="workspace-form-actions">

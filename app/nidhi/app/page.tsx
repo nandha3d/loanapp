@@ -24,6 +24,7 @@ import {
   NIDHI_CUSTOMER_LENDING_PATH,
   NIDHI_CUSTOMER_MEMBERS_PATH,
   NIDHI_CUSTOMER_PROFILE_PATH,
+  NIDHI_CUSTOMER_SHARES_PATH,
   NIDHI_CUSTOMER_TELLER_PATH,
 } from '@/lib/nidhi/edition';
 import CustomerWorkspaceFrame, {
@@ -31,6 +32,7 @@ import CustomerWorkspaceFrame, {
   loadCustomerWorkspaceContext,
   type CustomerPreferences,
 } from './CustomerWorkspaceFrame';
+import { GuidedTourWelcomeBanner } from './CustomerGuidedTour';
 
 const ACTIVITY_TONES: UiTone[] = ['primary', 'info', 'success', 'warning'];
 
@@ -103,11 +105,11 @@ export default async function NidhiCustomerDashboard({
     {
       id: 'pending-approvals',
       label: label.pendingApprovalsCount,
-      value: numbers.format(dashboard.queues.pendingApprovals),
+      value: numbers.format(dashboard.totalPendingApprovals),
       icon: 'groups',
       tone: 'warning',
       asOf: `${label.uiAsOfLabel} ${formattedDate}`,
-      href: workspace.capabilities.viewGovernance ? NIDHI_CUSTOMER_APPROVALS_PATH + scopeQuery : undefined,
+      href: workspace.capabilities.viewGovernance ? `${NIDHI_CUSTOMER_APPROVALS_PATH}${scopeQuery}&tab=AWAITING_REVIEW` : undefined,
     },
   ] : [];
 
@@ -128,7 +130,7 @@ export default async function NidhiCustomerDashboard({
       icon: 'account_balance',
       watermarkIcon: 'account_balance',
       tone: 'primary',
-      href: workspace.capabilities.viewDeposits ? NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery : undefined,
+      href: workspace.capabilities.viewDeposits ? `${NIDHI_CUSTOMER_DEPOSITS_PATH}${scopeQuery}&tab=accounts` : undefined,
     },
     {
       id: 'active-rd',
@@ -137,7 +139,7 @@ export default async function NidhiCustomerDashboard({
       icon: 'sync',
       watermarkIcon: 'sync',
       tone: 'info',
-      href: workspace.capabilities.viewDeposits ? NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery : undefined,
+      href: workspace.capabilities.viewDeposits ? `${NIDHI_CUSTOMER_DEPOSITS_PATH}${scopeQuery}&tab=rd` : undefined,
     },
     {
       id: 'maturing-soon',
@@ -147,7 +149,7 @@ export default async function NidhiCustomerDashboard({
       icon: 'event_available',
       watermarkIcon: 'event_note',
       tone: 'danger',
-      href: workspace.capabilities.viewDeposits ? NIDHI_CUSTOMER_DEPOSITS_PATH + scopeQuery : undefined,
+      href: workspace.capabilities.viewDeposits ? `${NIDHI_CUSTOMER_DEPOSITS_PATH}${scopeQuery}&tab=maturity` : undefined,
     },
   ] : [];
 
@@ -157,54 +159,63 @@ export default async function NidhiCustomerDashboard({
       label: label.wp28CheckKycRequired,
       value: numbers.format(dashboard.pendingKycMembers),
       tone: 'warning',
+      href: workspace.capabilities.viewMembers ? `${NIDHI_CUSTOMER_MEMBERS_PATH}${scopeQuery}&tab=directory&filter=kyc_pending` : undefined,
     },
     {
       id: 'pending-share-apps-row',
       label: label.customerNavShares,
       value: numbers.format(dashboard.pendingShareApplications),
       tone: 'primary',
+      href: workspace.capabilities.viewShares ? `${NIDHI_CUSTOMER_SHARES_PATH}${scopeQuery}&tab=applications` : undefined,
     },
     {
       id: 'draft-deposits-row',
       label: `${label.customerNavDeposits} (${label.policyPending})`,
       value: `${numbers.format(dashboard.draftDepositsCount)} · ${inr.format(Number(dashboard.draftDepositsAmount))}`,
       tone: 'info',
+      href: workspace.capabilities.viewDeposits ? `${NIDHI_CUSTOMER_DEPOSITS_PATH}${scopeQuery}&tab=applications` : undefined,
     },
     {
       id: 'draft-loans-row',
       label: label.memberOnboarding.initiatedLoanDraftsHeading,
       value: numbers.format(dashboard.draftLoansCount),
       tone: 'success',
+      href: workspace.capabilities.viewLending ? `${NIDHI_CUSTOMER_LENDING_PATH}${scopeQuery}&tab=pipeline` : undefined,
     },
     {
       id: 'pending-approvals-row',
       label: label.pendingApprovalsCount,
-      value: numbers.format(dashboard.queues.pendingApprovals),
+      value: numbers.format(dashboard.totalPendingApprovals),
       tone: 'info',
+      href: workspace.capabilities.viewGovernance ? `${NIDHI_CUSTOMER_APPROVALS_PATH}${scopeQuery}&tab=AWAITING_REVIEW` : undefined,
     },
     {
       id: 'held-ledger-days-row',
       label: label.heldLedgerDaysCount,
       value: numbers.format(dashboard.queues.heldLedgerDays),
       tone: 'warning',
+      href: workspace.capabilities.viewFinance ? `${NIDHI_CUSTOMER_ACCOUNTING_PATH}${scopeQuery}&tab=ledger` : undefined,
     },
     {
       id: 'review-settlements-row',
       label: label.reviewSettlementsCount,
       value: numbers.format(dashboard.queues.reviewSettlements),
       tone: 'primary',
+      href: workspace.capabilities.viewDeposits ? `${NIDHI_CUSTOMER_DEPOSITS_PATH}${scopeQuery}&tab=maturity` : undefined,
     },
     {
       id: 'unknown-payouts-row',
       label: label.unknownPayoutAttemptsCount,
       value: numbers.format(dashboard.queues.unknownPayoutAttempts),
       tone: 'neutral',
+      href: workspace.capabilities.viewFinance ? `${NIDHI_CUSTOMER_ACCOUNTING_PATH}${scopeQuery}&tab=payouts` : undefined,
     },
     {
       id: 'teller-exceptions-row',
       label: label.tellerExceptionsCount,
       value: numbers.format(dashboard.queues.tellerExceptions),
       tone: 'success',
+      href: workspace.capabilities.viewTeller ? `${NIDHI_CUSTOMER_TELLER_PATH}${scopeQuery}&tab=session` : undefined,
     },
   ] : [];
 
@@ -252,6 +263,8 @@ export default async function NidhiCustomerDashboard({
           </ActionLink>
         }
       />
+
+      <GuidedTourWelcomeBanner copy={label.tour} />
 
       {dashboard ? (
         <div className="workspace-stack">

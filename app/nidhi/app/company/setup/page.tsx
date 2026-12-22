@@ -78,7 +78,7 @@ export default async function NidhiCompanySetupPage({
       <CustomerWorkspaceFrame
         ctx={ctx}
         title={label.ph4WorkspaceTitle}
-        activePath={NIDHI_CUSTOMER_COMPANY_SETUP_PATH}
+        activePath={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?phase=4`}
       >
         <Phase4CompanySetupClient
           copy={label}
@@ -97,7 +97,7 @@ export default async function NidhiCompanySetupPage({
       <CustomerWorkspaceFrame
         ctx={ctx}
         title={label.ph3WorkspaceTitle}
-        activePath={NIDHI_CUSTOMER_COMPANY_SETUP_PATH}
+        activePath={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?phase=3`}
       >
         <Phase3CompanySetupClient
           copy={label}
@@ -117,7 +117,7 @@ export default async function NidhiCompanySetupPage({
       <CustomerWorkspaceFrame
         ctx={ctx}
         title={label.ph2WorkspaceTitle}
-        activePath={NIDHI_CUSTOMER_COMPANY_SETUP_PATH}
+        activePath={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?phase=2`}
       >
         <Phase2CompanySetupClient
           copy={label}
@@ -137,7 +137,7 @@ export default async function NidhiCompanySetupPage({
     <CustomerWorkspaceFrame
       ctx={ctx}
       title={label.ph1NavCompanySetup}
-      activePath={NIDHI_CUSTOMER_COMPANY_SETUP_PATH}
+      activePath={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?phase=1`}
     >
       <Phase1CompanySetupClient
         copy={label}

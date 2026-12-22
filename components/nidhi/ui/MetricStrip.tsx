@@ -12,6 +12,7 @@ export type MetricItem = {
   helper?: string;
   asOf?: string;
   href?: string;
+  onClick?: () => void;
   unavailable?: boolean;
   tone?: UiTone;
   trendIcon?: string;
@@ -60,7 +61,7 @@ export function MetricStrip({
           `nidhi-metric-card--${variant}`,
           `nidhi-metric-card--${size}`,
           `nidhi-tone nidhi-tone--${tone}`,
-          item.href ? 'nidhi-metric-card--interactive' : '',
+          item.href || item.onClick ? 'nidhi-metric-card--interactive' : '',
         ].filter(Boolean).join(' ');
 
         const body = isWave ? (
@@ -118,6 +119,19 @@ export function MetricStrip({
             <Link key={item.id} href={item.href} className={cardClasses}>
               {body}
             </Link>
+          );
+        }
+
+        if (item.onClick) {
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              className={`${cardClasses} nidhi-metric-card--btn`}
+            >
+              {body}
+            </button>
           );
         }
 

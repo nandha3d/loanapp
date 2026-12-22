@@ -19,6 +19,7 @@ import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { approveNidhiMembership, readNidhiKycEvidence, submitNidhiMembership, uploadNidhiKycEvidence } from '@/lib/nidhi/membership/members';
 import { nomineeProofProposalSchema, proposeNidhiNomineesWithProof, verifyNidhiNominees } from '@/lib/nidhi/membership/nominees';
 import { readNomineeProof } from '@/lib/nidhi/membership/nomineeProof';
+import { getMemberWorkspace } from '@/lib/nidhi/membership/memberWorkspace';
 import {
   getNomineeWorkspace,
   linkExistingNomineeEvidenceSchema,
@@ -218,6 +219,33 @@ export async function GET(request: Request) {
 
   const params = new URL(request.url).searchParams;
   if (params.get('onboarding') === '1') return getOnboardingResponse(request, result);
+  if (params.get('exitContext') === '1') {
+    const memberId = nidhiReference.safeParse(params.get('memberId'));
+    if (!memberId.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));
+    if (!result.workspace.financialAuthority.reviewer) return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
+    try {
+      const ws = await getMemberWorkspace(result.staff, memberId.data);
+      return withNoStore(ok({
+        id: ws.id,
+        name: ws.name,
+        memberNumber: ws.memberNumber,
+        membershipStatus: ws.membershipStatus,
+        netShareCount: ws.netShareCount,
+        depositPrincipal: ws.totals.depositPrincipal,
+        loanOutstanding: ws.totals.loanOutstanding,
+        liens: ws.liens,
+        exits: ws.exits.map((entry) => ({
+          id: entry.id,
+          requestKey: entry.requestKey,
+          status: entry.status,
+          createdAt: entry.createdAt.toISOString(),
+        })),
+      }));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'NIDHI_MEMBER_NOT_FOUND';
+      return withNoStore(fail(code, code === 'NIDHI_MEMBER_NOT_FOUND' ? 404 : 400));
+    }
+  }
   if (params.get('nomineeWorkspace') === '1') {
     const memberId = nidhiReference.safeParse(params.get('memberId'));
     if (!memberId.success) return withNoStore(fail('NIDHI_MEMBER_COMMAND_INVALID', 400));

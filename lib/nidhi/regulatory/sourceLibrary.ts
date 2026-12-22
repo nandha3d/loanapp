@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import prisma from '@/lib/db';
 import { decryptField, encryptField } from '@/lib/pii';
 import { NIDHI_APP_TYPE } from '../edition';
@@ -7,9 +7,17 @@ import { requireCleanEvidence } from '../evidenceScan';
 import type { NidhiPolicyActor } from '../policyStore';
 import { NIDHI_EVIDENCE_MAX_BYTES } from '../regulatoryDocRules';
 import {
+  resolveNidhiProfessionalDesignationsInTx,
+  resolveNidhiStaffAuthoritiesInTx,
+} from '../authority';
+import { isProductionFinancialExecutionEnabled } from '../execution/router';
+import {
   ALLOWED_REGULATORY_HOSTS,
   classifyRegulatoryUrlDefect,
+  COMPATIBILITY_GROUP_METADATA,
   REGULATORY_SOURCE_INVENTORY,
+  resolveSourceCategory,
+  type RegulatorySourceCategory,
   type RegulatorySourceClass,
 } from '../regulatorySourceCatalogue';
 
@@ -26,6 +34,8 @@ export type RegulatoryArtifactSummary = {
   notificationNumber: string;
   language: string;
   sourceClass: string;
+  sourceCategory: RegulatorySourceCategory;
+  liveAuditStatus: string | null;
   notificationDate: string | null;
   publicationDate: string | null;
   commencementDate: string | null;
@@ -223,49 +233,321 @@ export async function reviewRegulatorySourceArtifact(
   actor: NidhiPolicyActor,
   input: {
     artifactId: string;
-    reviewState: 'SIMULATION_REVIEWED' | 'PROFESSIONALLY_REVIEWED' | 'REJECTED';
-    reviewerRole: 'COMPLIANCE_CHECKER' | 'LEGAL_COUNSEL' | 'COMPANY_SECRETARY' | 'CHARTERED_ACCOUNTANT';
+    reviewState: 'SIMULATION_REVIEWED' | 'PROFESSIONALLY_REVIEWED' | 'RETURNED_FOR_CORRECTION' | 'REJECTED';
+    reviewerRole?: 'COMPLIANCE_CHECKER' | 'LEGAL_COUNSEL' | 'COMPANY_SECRETARY' | 'CHARTERED_ACCOUNTANT';
     reviewNotes: string;
+    expectedChecksumSha256?: string | null;
   },
   db: PrismaClient = prisma,
 ) {
-  const existing = await db.nidhiRegulatorySourceArtifact.findFirst({
-    where: { id: input.artifactId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
-  });
-  if (!existing) throw new Error('NIDHI_SOURCE_ARTIFACT_NOT_FOUND');
-  if (existing.curatorId === actor.userId) {
-    throw new Error('NIDHI_SELF_REVIEW_PROHIBITED');
-  }
-  if (existing.verificationState !== 'ARCHIVED_BYTES_VERIFIED' && input.reviewState !== 'REJECTED') {
-    throw new Error('NIDHI_SOURCE_UNVERIFIED_BYTES_CANNOT_BE_PUBLISHED');
-  }
-  if (existing.sourceClass === 'DISCOVERY_PORTAL' && input.reviewState !== 'REJECTED') {
-    throw new Error('NIDHI_SOURCE_PORTAL_ONLY_DISALLOWED');
+  const isRejectionOrReturn =
+    input.reviewState === 'REJECTED' || input.reviewState === 'RETURNED_FOR_CORRECTION';
+  if (isRejectionOrReturn && input.reviewNotes.trim().length < 5) {
+    throw new Error('NIDHI_REVIEW_REASON_REQUIRED');
   }
 
-  const updated = await db.nidhiRegulatorySourceArtifact.update({
-    where: { id: existing.id },
-    data: {
-      reviewState: input.reviewState,
-      reviewerId: actor.userId,
-      reviewerRole: input.reviewerRole,
-      reviewedAt: new Date(),
-      reviewNotes: input.reviewNotes.trim().slice(0, 500),
-    },
-  });
+  const run = async (tx: Prisma.TransactionClient) => {
+    const existing = await tx.nidhiRegulatorySourceArtifact.findFirst({
+      where: { id: input.artifactId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+    if (!existing) throw new Error('NIDHI_SOURCE_ARTIFACT_NOT_FOUND');
+    if (existing.curatorId === actor.userId) {
+      throw new Error('NIDHI_SELF_REVIEW_PROHIBITED');
+    }
+    // Existing professional certification is immutable — nobody (including Super Admin/Checker) may override it.
+    if (existing.reviewState === 'PROFESSIONALLY_REVIEWED') {
+      throw new Error('NIDHI_PROFESSIONAL_OVERRIDE_FORBIDDEN');
+    }
+    if (existing.reviewState !== 'PENDING_REVIEW') {
+      throw new Error('NIDHI_SOURCE_ALREADY_REVIEWED');
+    }
+    if (
+      input.expectedChecksumSha256 &&
+      existing.checksumSha256 &&
+      input.expectedChecksumSha256.trim().toLowerCase() !== existing.checksumSha256.toLowerCase()
+    ) {
+      throw new Error('NIDHI_STALE_SOURCE_DIGEST');
+    }
+    if (
+      existing.verificationState !== 'ARCHIVED_BYTES_VERIFIED' &&
+      !isRejectionOrReturn
+    ) {
+      throw new Error('NIDHI_SOURCE_UNVERIFIED_BYTES_CANNOT_BE_PUBLISHED');
+    }
+    if (
+      existing.sourceClass === 'DISCOVERY_PORTAL' &&
+      !isRejectionOrReturn
+    ) {
+      throw new Error('NIDHI_SOURCE_PORTAL_ONLY_DISALLOWED');
+    }
 
-  await db.auditLog.create({
-    data: {
-      tenantId: actor.tenantId,
-      userId: actor.userId,
-      action: 'nidhi_regulatory_source_reviewed',
-      entityType: 'NidhiRegulatorySourceArtifact',
-      entityId: updated.id,
-      newValue: JSON.stringify({ reviewState: updated.reviewState, reviewerRole: input.reviewerRole }),
-    },
-  });
+    const isProd = isProductionFinancialExecutionEnabled();
+    if (isProd && input.reviewState === 'SIMULATION_REVIEWED') {
+      throw new Error('NIDHI_SIMULATION_REVIEW_BLOCKED_IN_PROD');
+    }
 
-  return updated;
+    const [auth, prof] = await Promise.all([
+      resolveNidhiStaffAuthoritiesInTx(tx, actor),
+      resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd }),
+    ]);
+    const effectiveDesignations = isProd ? prof.verifiedDesignations : prof.designations;
+    const hasCa = effectiveDesignations.includes('chartered_accountant');
+    const hasCsOrLegal =
+      effectiveDesignations.includes('company_secretary') || effectiveDesignations.includes('legal_reviewer');
+    const hasDelegatedChecker =
+      auth.reviewerRole === 'checker' &&
+      auth.activeGrants.some((g) => g.role === 'checker' && Boolean(g.delegatedSourceApproval));
+    const category = resolveSourceCategory(existing.sourceCode, existing.sourceClass);
+
+    // Enforce source-category routing & block self-declared roles or Super Admin automatic authority.
+    let verifiedReviewerRole: string;
+    if (input.reviewState === 'PROFESSIONALLY_REVIEWED') {
+      if (category === 'FINANCIAL') {
+        if (!hasCa) throw new Error('NIDHI_CA_AUTHORITY_REQUIRED');
+        verifiedReviewerRole = 'CHARTERED_ACCOUNTANT';
+      } else if (category === 'LEGAL') {
+        if (!hasCsOrLegal) throw new Error('NIDHI_CS_LEGAL_AUTHORITY_REQUIRED');
+        verifiedReviewerRole = effectiveDesignations.includes('company_secretary')
+          ? 'COMPANY_SECRETARY'
+          : 'LEGAL_COUNSEL';
+      } else {
+        throw new Error('NIDHI_NON_AUTHORITATIVE_SOURCE_CANNOT_CERTIFY');
+      }
+    } else {
+      const allowedByCategory =
+        (category === 'FINANCIAL' && (hasCa || hasDelegatedChecker)) ||
+        (category === 'LEGAL' && (hasCsOrLegal || hasDelegatedChecker)) ||
+        (category === 'ADVISORY_OR_SECONDARY' && hasDelegatedChecker);
+      if (!allowedByCategory) {
+        throw new Error('NIDHI_SOURCE_REVIEW_AUTHORITY_DENIED');
+      }
+      verifiedReviewerRole = hasCa && category === 'FINANCIAL'
+        ? 'CHARTERED_ACCOUNTANT'
+        : hasCsOrLegal && category === 'LEGAL'
+          ? (effectiveDesignations.includes('company_secretary') ? 'COMPANY_SECRETARY' : 'LEGAL_COUNSEL')
+          : 'COMPLIANCE_CHECKER';
+    }
+
+    // Reject forged/conflicting caller-supplied reviewerRole claims.
+    if (input.reviewerRole && input.reviewerRole !== verifiedReviewerRole) {
+      throw new Error('NIDHI_FORGED_REVIEWER_ROLE_REJECTED');
+    }
+
+    const reviewedAt = new Date();
+    const cas = await tx.nidhiRegulatorySourceArtifact.updateMany({
+      where: {
+        id: existing.id,
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        reviewState: 'PENDING_REVIEW',
+      },
+      data: {
+        reviewState: input.reviewState,
+        reviewerId: actor.userId,
+        reviewerRole: verifiedReviewerRole,
+        reviewedAt,
+        reviewNotes: input.reviewNotes.trim().slice(0, 500),
+      },
+    });
+    if (cas.count !== 1) {
+      throw new Error('NIDHI_SOURCE_CONCURRENT_REVIEW_CONFLICT');
+    }
+
+    const updated = await tx.nidhiRegulatorySourceArtifact.findFirstOrThrow({
+      where: { id: existing.id, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action:
+          input.reviewState === 'RETURNED_FOR_CORRECTION'
+            ? 'nidhi_source_review_returned'
+            : input.reviewState === 'REJECTED'
+              ? 'nidhi_source_review_rejected'
+              : 'nidhi_regulatory_source_reviewed',
+        entityType: 'NidhiRegulatorySourceArtifact',
+        entityId: updated.id,
+        newValue: JSON.stringify({
+          reviewState: updated.reviewState,
+          reviewerRole: verifiedReviewerRole,
+          sourceCategory: category,
+          checksumSha256: updated.checksumSha256,
+          productionMode: isProd,
+        }),
+      },
+    });
+
+    return updated;
+  };
+
+  if (db === prisma && typeof db.$transaction === 'function') {
+    return db.$transaction(run);
+  }
+  return run(db as unknown as Prisma.TransactionClient);
+}
+
+export async function revokeOrSupersedeSourceArtifact(
+  actor: NidhiPolicyActor,
+  input: {
+    artifactId: string;
+    action: 'REVOKED' | 'SUPERSEDED';
+    reason: string;
+    supersededByArtifactId?: string | null;
+  },
+  db: PrismaClient = prisma,
+) {
+  const reason = input.reason.trim();
+  if (reason.length < 8) {
+    throw new Error('NIDHI_REVIEW_REASON_REQUIRED');
+  }
+
+  const run = async (tx: Prisma.TransactionClient) => {
+    const existing = await tx.nidhiRegulatorySourceArtifact.findFirst({
+      where: { id: input.artifactId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+    if (!existing) throw new Error('NIDHI_SOURCE_ARTIFACT_NOT_FOUND');
+    if (existing.reviewState === 'REVOKED' || existing.reviewState === 'SUPERSEDED') {
+      throw new Error('NIDHI_SOURCE_ALREADY_REVIEWED');
+    }
+
+    if (input.action === 'SUPERSEDED' && input.supersededByArtifactId) {
+      const successor = await tx.nidhiRegulatorySourceArtifact.findFirst({
+        where: {
+          id: input.supersededByArtifactId,
+          tenantId: actor.tenantId,
+          appType: NIDHI_APP_TYPE,
+          sourceCode: existing.sourceCode,
+        },
+        select: { id: true },
+      });
+      if (!successor) throw new Error('NIDHI_SOURCE_ARTIFACT_NOT_FOUND');
+    }
+
+    const isProd = isProductionFinancialExecutionEnabled();
+    const [auth, prof] = await Promise.all([
+      resolveNidhiStaffAuthoritiesInTx(tx, actor),
+      resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd }),
+    ]);
+    const effectiveDesignations = isProd ? prof.verifiedDesignations : prof.designations;
+    const category = resolveSourceCategory(existing.sourceCode, existing.sourceClass);
+    const hasCa = effectiveDesignations.includes('chartered_accountant');
+    const hasCsOrLegal =
+      effectiveDesignations.includes('company_secretary') || effectiveDesignations.includes('legal_reviewer');
+    const hasCompliance = effectiveDesignations.includes('compliance_officer');
+    const hasDelegatedChecker =
+      auth.reviewerRole === 'checker' &&
+      auth.activeGrants.some((g) => g.role === 'checker' && Boolean(g.delegatedSourceApproval));
+
+    const authorized =
+      (category === 'FINANCIAL' && (hasCa || hasCompliance)) ||
+      (category === 'LEGAL' && (hasCsOrLegal || hasCompliance)) ||
+      (category === 'ADVISORY_OR_SECONDARY' && (hasCompliance || hasDelegatedChecker));
+    if (!authorized) {
+      throw new Error('NIDHI_SOURCE_REVIEW_AUTHORITY_DENIED');
+    }
+    if (existing.curatorId === actor.userId && !hasCompliance) {
+      throw new Error('NIDHI_SELF_REVIEW_PROHIBITED');
+    }
+
+    const now = new Date();
+    const updated = await tx.nidhiRegulatorySourceArtifact.update({
+      where: { id: existing.id },
+      data: {
+        reviewState: input.action,
+        reviewNotes: `${input.action}: ${reason}`.slice(0, 500),
+      },
+    });
+
+    const affectedGroups = Object.entries(COMPATIBILITY_GROUP_METADATA)
+      .filter(([, meta]) => meta.sourceCode === existing.sourceCode)
+      .map(([ruleId]) => ruleId);
+
+    const policies = await tx.nidhiPolicyVersion.findMany({
+      where: { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+      select: { id: true, sourceRegister: true },
+    });
+    const affectedPolicyIds = policies
+      .filter((p) => {
+        if (!Array.isArray(p.sourceRegister)) return false;
+        return p.sourceRegister.some((entry) => {
+          const item = entry as { ruleId?: string; sourceId?: string };
+          return (
+            item.sourceId === existing.sourceCode ||
+            (typeof item.ruleId === 'string' && affectedGroups.includes(item.ruleId))
+          );
+        });
+      })
+      .map((p) => p.id);
+
+    const alertsKey = 'nidhi_source_reassessment_alerts';
+    const existingSetting = await tx.appSetting.findUnique({
+      where: { tenantId_key: { tenantId: actor.tenantId, key: alertsKey } },
+      select: { value: true },
+    });
+    let currentAlerts: unknown[] = [];
+    try {
+      const parsed = existingSetting?.value ? JSON.parse(existingSetting.value) : [];
+      if (Array.isArray(parsed)) currentAlerts = parsed;
+    } catch {
+      currentAlerts = [];
+    }
+    const alert = {
+      id: randomUUID(),
+      sourceCode: existing.sourceCode,
+      artifactId: existing.id,
+      revision: existing.revision,
+      affectedGroups,
+      affectedPolicyIds,
+      status: 'REASSESSMENT_REQUIRED' as const,
+      triggeredById: actor.userId,
+      triggeredAt: now.toISOString(),
+      reason,
+      action: input.action,
+      supersededByArtifactId: input.supersededByArtifactId ?? null,
+    };
+    const nextAlerts = [alert, ...currentAlerts].slice(0, 200);
+    await tx.appSetting.upsert({
+      where: { tenantId_key: { tenantId: actor.tenantId, key: alertsKey } },
+      create: {
+        tenantId: actor.tenantId,
+        key: alertsKey,
+        value: JSON.stringify(nextAlerts),
+        group: 'nidhi_regulatory',
+      },
+      update: { value: JSON.stringify(nextAlerts) },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action:
+          input.action === 'REVOKED'
+            ? 'nidhi_regulatory_source_revoked'
+            : 'nidhi_regulatory_source_superseded',
+        entityType: 'NidhiRegulatorySourceArtifact',
+        entityId: updated.id,
+        newValue: JSON.stringify({
+          sourceCode: existing.sourceCode,
+          revision: existing.revision,
+          action: input.action,
+          reason,
+          supersededByArtifactId: input.supersededByArtifactId ?? null,
+          affectedGroups,
+          affectedPolicyIds,
+        }),
+      },
+    });
+
+    return { artifact: updated, alert };
+  };
+
+  if (db === prisma && typeof db.$transaction === 'function') {
+    return db.$transaction(run);
+  }
+  return run(db as unknown as Prisma.TransactionClient);
 }
 
 export async function getArchivedSourceBytes(
@@ -351,6 +633,8 @@ export async function getSourceCompletenessReport(
         notificationNumber: dbRow.notificationNumber,
         language: dbRow.language,
         sourceClass: dbRow.sourceClass,
+        sourceCategory: spec.sourceCategory,
+        liveAuditStatus: spec.liveAuditStatus ?? null,
         notificationDate: dbRow.notificationDate?.toISOString().slice(0, 10) ?? null,
         publicationDate: dbRow.publicationDate?.toISOString().slice(0, 10) ?? null,
         commencementDate: dbRow.commencementDate?.toISOString().slice(0, 10) ?? null,
@@ -388,6 +672,8 @@ export async function getSourceCompletenessReport(
       notificationNumber: spec.notificationNumber,
       language: 'en',
       sourceClass: spec.sourceClass,
+      sourceCategory: spec.sourceCategory,
+      liveAuditStatus: spec.liveAuditStatus ?? null,
       notificationDate: spec.notificationDate,
       publicationDate: null,
       commencementDate: spec.commencementDate,
@@ -426,6 +712,8 @@ export async function getSourceCompletenessReport(
       notificationNumber: dbRow.notificationNumber,
       language: dbRow.language,
       sourceClass: dbRow.sourceClass,
+      sourceCategory: resolveSourceCategory(dbRow.sourceCode, dbRow.sourceClass),
+      liveAuditStatus: null,
       notificationDate: dbRow.notificationDate?.toISOString().slice(0, 10) ?? null,
       publicationDate: dbRow.publicationDate?.toISOString().slice(0, 10) ?? null,
       commencementDate: dbRow.commencementDate?.toISOString().slice(0, 10) ?? null,

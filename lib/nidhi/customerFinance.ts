@@ -42,6 +42,7 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
     manualVoucherApprovals,
     ledgerDays,
     fyApprovals,
+    accountingSettings,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { tenantId: actor.tenantId, isActive: true, deletedAt: null },
@@ -204,6 +205,10 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
       take: 12,
       select: { id: true, entityId: true, status: true, reviewNote: true, createdAt: true },
     }),
+    prisma.accountingSettings.findUnique({
+      where: { tenantId: actor.tenantId },
+      select: { tallyCompanyName: true },
+    }),
   ]);
 
   const sumMap = new Map(
@@ -232,9 +237,12 @@ export async function getNidhiCustomerFinanceData(actor: FinanceScopeActor, asOf
     };
   });
 
-  const bankGovernance = await listBankGovernanceData(actor.tenantId);
+  const bankGovernance = await listBankGovernanceData(actor.tenantId, actor.branchId);
   return {
     bankGovernance,
+    tallyConfig: {
+      companyName: accountingSettings?.tallyCompanyName ?? null,
+    },
     asOf: asOf ?? null,
     summary: {
       coaCount: accounts.length,
@@ -377,7 +385,7 @@ export async function readNidhiCustomerAccountJournal(actor: FinanceScopeActor, 
     account: { tenantId: actor.tenantId },
     entry: {
       tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId,
-      entryDate: { lte: new Date(`${asOf}T00:00:00.000Z`) }, status: 'posted',
+      entryDate: { lte: new Date(`${asOf}T23:59:59.999Z`) }, status: 'posted',
     },
   };
   if (cursor && !await prisma.journalLine.findFirst({ where: { ...where, id: cursor }, select: { id: true } })) {

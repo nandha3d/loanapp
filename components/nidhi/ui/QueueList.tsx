@@ -32,7 +32,14 @@ export function QueueList({
               )}
               <span>{item.label}</span>
             </dt>
-            <dd className="nidhi-queue-list__value">{item.value}</dd>
+            <dd className="nidhi-queue-list__value">
+              <span>{item.value}</span>
+              {item.href && (
+                <span className="material-icons-outlined nidhi-queue-list__chevron" aria-hidden="true">
+                  chevron_right
+                </span>
+              )}
+            </dd>
           </>
         );
 

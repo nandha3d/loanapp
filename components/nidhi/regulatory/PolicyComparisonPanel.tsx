@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { InlineNotice, StatusBadge } from '@/components/nidhi/ui';
+import { ActionButton, InlineNotice, PanelCard, StatusBadge } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_CUSTOMER_REGULATORY_API_PATH } from '@/lib/nidhi/edition';
 
@@ -63,74 +63,88 @@ export default function PolicyComparisonPanel({
 
   return (
     <div className="workspace-stack" data-testid="wp29-policy-comparison">
-      <section className="card workspace-panel">
-        <div className="card-header">
-          <div>
-            <h2>{copy.wp29PolicyCompareTitle}</h2>
-            <p className="workspace-cell-secondary">{copy.wp29PolicyCompareSubtitle}</p>
-          </div>
-          <StatusBadge status="APPROVED" label={copy.wp29StatutoryFloorEnforcedLabel} />
-        </div>
-
-        <div className="workspace-form-grid">
-          <label className="workspace-field">
-            <span>{copy.wp29CompareLeftLabel}</span>
-            <select className="form-control" value={leftId} onChange={(e) => setLeftId(e.target.value)}>
-              {policies.map((p) => <option key={p.id} value={p.id}>{p.versionCode} ({p.legalRegime})</option>)}
-            </select>
-          </label>
-          <label className="workspace-field">
-            <span>{copy.wp29CompareRightLabel}</span>
-            <select className="form-control" value={rightId} onChange={(e) => setRightId(e.target.value)}>
-              {policies.map((p) => <option key={p.id} value={p.id}>{p.versionCode} ({p.legalRegime})</option>)}
-            </select>
-          </label>
-          <div className="workspace-form-actions">
-            <button type="button" className="btn btn-primary" disabled={busy || !leftId || !rightId} onClick={() => void runCompare()}>
-              {copy.wp29CompareBtn}
-            </button>
-          </div>
-        </div>
-
-        {diff && (
-          <div className="workspace-stack" style={{ marginTop: '0.75rem' }}>
-            {diff.regimeLabelOnlyDiff && <InlineNotice tone="info" message={copy.wp29RegimeLabelOnlyDiffMsg} />}
-            <div className="nidhi-table-scroll">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>{copy.wp29RuleOrControlCol}</th>
-                    <th>{copy.wp29ControlClassCol}</th>
-                    <th>{diff.leftVersionCode}</th>
-                    <th>{diff.rightVersionCode}</th>
-                    <th>{copy.wp29CitationCol}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...diff.statutoryParameterDiffs, ...diff.companyParameterDiffs].map((row) => (
-                    <tr key={row.field}>
-                      <td><strong>{row.field}</strong></td>
-                      <td>{row.controlClass}</td>
-                      <td>{row.leftValue}</td>
-                      <td>{row.rightValue}</td>
-                      <td>{row.citation}</td>
-                    </tr>
-                  ))}
-                  {diff.statutoryParameterDiffs.length === 0 && diff.companyParameterDiffs.length === 0 && (
-                    <tr><td colSpan={5}>{copy.wp29NoParamDiffsMsg}</td></tr>
-                  )}
-                </tbody>
-              </table>
+      <PanelCard
+        title={copy.wp29PolicyCompareTitle}
+        subtitle={copy.wp29PolicyCompareSubtitle}
+        icon="compare_arrows"
+        variant="elevated"
+        headerAction={<StatusBadge status="APPROVED" label={copy.wp29StatutoryFloorEnforcedLabel} />}
+      >
+        <div className="workspace-stack">
+          <div className="workspace-form-grid">
+            <label className="workspace-field">
+              <span>{copy.wp29CompareLeftLabel}</span>
+              <select className="form-control" value={leftId} onChange={(e) => setLeftId(e.target.value)}>
+                {policies.map((p) => <option key={p.id} value={p.id}>{p.versionCode} ({p.legalRegime})</option>)}
+              </select>
+            </label>
+            <label className="workspace-field">
+              <span>{copy.wp29CompareRightLabel}</span>
+              <select className="form-control" value={rightId} onChange={(e) => setRightId(e.target.value)}>
+                {policies.map((p) => <option key={p.id} value={p.id}>{p.versionCode} ({p.legalRegime})</option>)}
+              </select>
+            </label>
+            <div className="workspace-form-actions">
+              <ActionButton
+                variant="primary-pill"
+                size="sm"
+                icon="compare_arrows"
+                disabled={busy || !leftId || !rightId}
+                onClick={() => void runCompare()}
+              >
+                {copy.wp29CompareBtn}
+              </ActionButton>
             </div>
           </div>
-        )}
-      </section>
+
+          {diff && (
+            <div className="workspace-stack nidhi-section-gap-top">
+              {diff.regimeLabelOnlyDiff && <InlineNotice tone="info" message={copy.wp29RegimeLabelOnlyDiffMsg} />}
+              <div className="nidhi-table-scroll">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>{copy.wp29RuleOrControlCol}</th>
+                      <th>{copy.wp29ControlClassCol}</th>
+                      <th>{diff.leftVersionCode}</th>
+                      <th>{diff.rightVersionCode}</th>
+                      <th>{copy.wp29CitationCol}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...diff.statutoryParameterDiffs, ...diff.companyParameterDiffs].map((row) => (
+                      <tr key={row.field}>
+                        <td><strong>{row.field}</strong></td>
+                        <td>
+                          <StatusBadge
+                            status={row.controlClass === 'STATUTORY_RULE' ? 'APPROVED' : 'PENDING'}
+                            tone={row.controlClass === 'STATUTORY_RULE' ? 'primary' : 'info'}
+                            label={row.controlClass}
+                            size="sm"
+                          />
+                        </td>
+                        <td>{row.leftValue}</td>
+                        <td>{row.rightValue}</td>
+                        <td>{row.citation}</td>
+                      </tr>
+                    ))}
+                    {diff.statutoryParameterDiffs.length === 0 && diff.companyParameterDiffs.length === 0 && (
+                      <tr><td colSpan={5}>{copy.wp29NoParamDiffsMsg}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </PanelCard>
 
       {activePol && (
-        <section className="card workspace-panel">
-          <div className="card-header">
-            <h3>{copy.wp29LayerHierarchyTitle} ({activePol.versionCode})</h3>
-          </div>
+        <PanelCard
+          title={`${copy.wp29LayerHierarchyTitle} (${activePol.versionCode})`}
+          icon="layers"
+          variant="elevated"
+        >
           <div className="nidhi-table-scroll">
             <table className="table">
               <thead>
@@ -143,21 +157,29 @@ export default function PolicyComparisonPanel({
               </thead>
               <tbody>
                 <tr>
-                  <td>FD Tenure Window (Rule 13(1))</td>
-                  <td>STATUTORY_RULE</td>
-                  <td>6 – 60 months</td>
-                  <td>{activePol.configuredParameters.depositLimits ? `${activePol.configuredParameters.depositLimits.minimumFdMonths} – ${activePol.configuredParameters.depositLimits.maximumMonths} months` : copy.uiUnavailableLabel}</td>
+                  <td>{copy.wp29HierarchyFdWindow}</td>
+                  <td><StatusBadge status="APPROVED" tone="primary" label={copy.wp29HierarchyStatutoryRule} size="sm" /></td>
+                  <td>6 – 60 {copy.wp29HierarchyMonthsSuffix}</td>
+                  <td>
+                    {activePol.configuredParameters.depositLimits
+                      ? `${activePol.configuredParameters.depositLimits.minimumFdMonths} – ${activePol.configuredParameters.depositLimits.maximumMonths} ${copy.wp29HierarchyMonthsSuffix}`
+                      : copy.uiUnavailableLabel}
+                  </td>
                 </tr>
                 <tr>
-                  <td>RD Tenure Window (Rule 13(2))</td>
-                  <td>STATUTORY_RULE</td>
-                  <td>12 – 60 months</td>
-                  <td>{activePol.configuredParameters.depositLimits ? `${activePol.configuredParameters.depositLimits.minimumRdMonths} – ${activePol.configuredParameters.depositLimits.maximumMonths} months` : copy.uiUnavailableLabel}</td>
+                  <td>{copy.wp29HierarchyRdWindow}</td>
+                  <td><StatusBadge status="APPROVED" tone="primary" label={copy.wp29HierarchyStatutoryRule} size="sm" /></td>
+                  <td>12 – 60 {copy.wp29HierarchyMonthsSuffix}</td>
+                  <td>
+                    {activePol.configuredParameters.depositLimits
+                      ? `${activePol.configuredParameters.depositLimits.minimumRdMonths} – ${activePol.configuredParameters.depositLimits.maximumMonths} ${copy.wp29HierarchyMonthsSuffix}`
+                      : copy.uiUnavailableLabel}
+                  </td>
                 </tr>
                 {activePol.configuredParameters.lendingTerms.map((lt) => (
                   <tr key={lt.collateralClass}>
-                    <td>{lt.collateralClass} Lending LTV / Term / Spread</td>
-                    <td>COMPANY_POLICY (Bounded)</td>
+                    <td>{lt.collateralClass} {copy.wp29HierarchyLendingSuffix}</td>
+                    <td><StatusBadge status="PENDING" tone="info" label={copy.wp29HierarchyCompanyPolicy} size="sm" /></td>
                     <td>
                       {lt.collateralClass === 'GOLD'
                         ? '≤ 80% LTV · ≤ 12m · +7.50%'
@@ -171,7 +193,7 @@ export default function PolicyComparisonPanel({
               </tbody>
             </table>
           </div>
-        </section>
+        </PanelCard>
       )}
     </div>
   );

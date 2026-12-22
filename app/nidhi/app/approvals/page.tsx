@@ -36,6 +36,7 @@ export default async function NidhiCustomerApprovalsPage({
         copy={label}
         language={language}
         activeBranchId={workspace.activeBranch.id}
+        scopeQuery={ctx.scopeQuery}
         reviewerRole={workspace.financialAuthority.reviewer}
         data={data}
         unifiedInbox={unifiedInbox}

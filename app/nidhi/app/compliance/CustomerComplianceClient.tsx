@@ -4,14 +4,22 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  ActionButton,
+  ActionLink,
+  DashboardIllustration,
   DataTable,
   Drawer,
+  EmptyState,
   FilterBar,
   InlineNotice,
+  MetricStrip,
+  ModalDialog,
   PageHeader,
+  PanelCard,
   SectionTabs,
   StatusBadge,
   type DataColumn,
+  type MetricItem,
 } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import CustomerRecoveryReportsPanel from '@/components/nidhi/CustomerRecoveryReportsPanel';
@@ -49,6 +57,38 @@ import {
 const subscribeToHydration = () => () => {};
 const ALL_RULE_IDS = ['N01', 'N02', 'N03', 'N04', 'N05', 'N06', 'N07', 'N08', 'N09', 'N10', 'N11', 'N12', 'N13'] as const;
 
+type ComplianceTab =
+  | 'overview'
+  | 'regulatoryLibrary'
+  | 'applicability'
+  | 'policyCompare'
+  | 'policies'
+  | 'evidence'
+  | 'statutory'
+  | 'provenance'
+  | 'reports'
+  | 'governanceOps';
+
+const VALID_TABS = new Set<ComplianceTab>([
+  'overview',
+  'regulatoryLibrary',
+  'applicability',
+  'policyCompare',
+  'policies',
+  'evidence',
+  'statutory',
+  'provenance',
+  'reports',
+  'governanceOps',
+]);
+
+function normalizeComplianceTab(raw: string | null): ComplianceTab {
+  return raw && VALID_TABS.has(raw as ComplianceTab) ? (raw as ComplianceTab) : 'overview';
+}
+
+const PROPOSE_POLICY_FORM_ID = 'nidhi-propose-policy-form';
+const PROPOSE_STATUTORY_FORM_ID = 'nidhi-propose-statutory-form';
+
 type PolicyVersionRow = {
   id: string;
   versionCode: string;
@@ -59,10 +99,16 @@ type PolicyVersionRow = {
   appliesFrom: string;
   appliesUntil: string;
   createdAt: string;
-  status: 'PENDING' | 'APPROVED' | 'EXPIRED' | 'REJECTED';
+  status: 'PENDING' | 'APPROVED' | 'EXPIRED' | 'REJECTED' | 'REVOKED' | 'SCHEDULED';
+  reviewStatus?: string;
+  effectiveStatus?: string;
+  operationalEligibility?: string;
+  eligibilityReasons?: string[];
+  isSyntheticTraining?: boolean;
   approved: boolean;
   expired: boolean;
   rejected: boolean;
+  revoked?: boolean;
   approvedAt: string | null;
   makerId: string;
   maker: string | null;
@@ -71,9 +117,11 @@ type PolicyVersionRow = {
   checker: string | null;
   checkerBranchId: string | null;
   rejection: { checker: string | null; reason: string; rejectedAt: string } | null;
+  revocation?: { checker: string | null; reason: string; revokedAt: string } | null;
   canApprove: boolean;
   canReject: boolean;
-  sourceRegister: { ruleId: string; url: string; section: string }[];
+  canRevoke?: boolean;
+  sourceRegister: { ruleId: string; url: string; section: string; isSafeUrl?: boolean; defectCategory?: string | null; reviewStatus?: string }[];
   configuredParameters: {
     lendingTerms: {
       id: string;
@@ -105,7 +153,7 @@ type PolicyVersionRow = {
   };
   availableDocuments: { kind: 'SOURCE' | 'TEMPLATE' | 'ENCRYPTED_EVIDENCE'; label: string; ref: string; hash?: string }[];
   approvalHistory: {
-    event: 'PROPOSED' | 'APPROVED' | 'REJECTED';
+    event: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'REVOKED';
     actor: string | null;
     at: string;
     branchId: string | null;
@@ -152,6 +200,8 @@ type PolicyDecisionRow = {
     businessDate: string;
   } | null;
   evaluatedAt: string;
+  valueDate?: string | null;
+  businessDate?: string | null;
   evaluationSnapshotId?: string | null;
   overallDisposition?: string;
   clauseResults?: WP29ClauseResult[];
@@ -166,6 +216,29 @@ type PolicyDecisionRow = {
     approvalRef: string | null;
     annotatedAt: string;
   }>;
+};
+
+type PolicyEvidenceRow = {
+  id: string;
+  maker: string | null;
+  evidenceRef: string;
+  evidenceHash: string;
+  reason: string;
+  ruleOutcomes: Record<string, 'PASS' | 'FAIL' | 'UNRESOLVED'>;
+  expiresAt: string;
+  targetKind: string;
+  status: 'VERIFIED' | 'REJECTED' | 'PENDING';
+  canVerify: boolean;
+};
+
+type ReportCatalogueRow = {
+  code: string;
+  category: string;
+  basis: string;
+  scope: string;
+  requiresCaCsSignoff: boolean;
+  canDownload: boolean;
+  currentOnly: boolean;
 };
 
 type ComplianceData = {
@@ -211,27 +284,8 @@ type ComplianceData = {
       npaProvisionHeld: string;
     };
   } | null;
-  reportCatalogue: {
-    code: string;
-    category: string;
-    basis: string;
-    scope: string;
-    requiresCaCsSignoff: boolean;
-    canDownload: boolean;
-    currentOnly: boolean;
-  }[];
-  policyEvidence: {
-    id: string;
-    maker: string | null;
-    evidenceRef: string;
-    evidenceHash: string;
-    reason: string;
-    ruleOutcomes: Record<string, 'PASS' | 'FAIL' | 'UNRESOLVED'>;
-    expiresAt: string;
-    targetKind: string;
-    status: 'VERIFIED' | 'REJECTED' | 'PENDING';
-    canVerify: boolean;
-  }[];
+  reportCatalogue: ReportCatalogueRow[];
+  policyEvidence: PolicyEvidenceRow[];
   recoveryAndExports: {
     classifications: ClassificationHistoryRecord[];
     provisionBatches: ProvisionBatchRecord[];
@@ -292,23 +346,40 @@ export default function CustomerComplianceClient({
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const returnTo = searchParams.get('returnTo');
-  const validTabs = new Set([
-    'overview', 'regulatoryLibrary', 'applicability', 'policyCompare', 'policies', 'evidence', 'statutory', 'provenance', 'reports', 'governanceOps',
-  ]);
-  const initialTab = (requestedTab && validTabs.has(requestedTab) ? requestedTab : 'overview') as
-    'overview' | 'regulatoryLibrary' | 'applicability' | 'policyCompare' | 'policies' | 'evidence' | 'statutory' | 'provenance' | 'reports' | 'governanceOps';
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'regulatoryLibrary' | 'applicability' | 'policyCompare' | 'policies' | 'evidence' | 'statutory' | 'provenance' | 'reports' | 'governanceOps'
-  >(initialTab);
+
+  const urlTab = normalizeComplianceTab(requestedTab);
+  const [lastUrlTab, setLastUrlTab] = useState<ComplianceTab>(urlTab);
+  const [activeTab, setActiveTab] = useState<ComplianceTab>(urlTab);
+  if (urlTab !== lastUrlTab) {
+    setLastUrlTab(urlTab);
+    setActiveTab(urlTab);
+  }
+
+  function handleTabChange(nextTab: ComplianceTab) {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', nextTab);
+      window.history.replaceState(null, '', url.pathname + url.search);
+    }
+  }
+
   const [inspectDecisionId, setInspectDecisionId] = useState<string | null>(null);
   const [inspectSnapshotId, setInspectSnapshotId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reportAsOf, setReportAsOf] = useState(businessDate);
+  const [reportCategory, setReportCategory] = useState('ALL');
+  const [reportSearch, setReportSearch] = useState('');
   const [notice, setNotice] = useState<{
     error: boolean;
     message: string;
     issues?: { field: string; message: string; howToFix: string }[];
   }>();
+
+  // Modal controls (UI-7)
+  const [proposePolicyOpen, setProposePolicyOpen] = useState(false);
+  const [proposeStatutoryOpen, setProposeStatutoryOpen] = useState(false);
+  const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | null>(null);
 
   // Policy versions search & filter
   const [policySearch, setPolicySearch] = useState('');
@@ -316,9 +387,14 @@ export default function CustomerComplianceClient({
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(null);
   const [checkerReviewConfirmed, setCheckerReviewConfirmed] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [revokeReason, setRevokeReason] = useState('');
   const [policyRegime, setPolicyRegime] = useState('NIDHI_RULES_2014');
   const [policyArtifacts, setPolicyArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
   const [statutoryArtifacts, setStatutoryArtifacts] = useState<UploadedWorkflowArtifact[]>([]);
+
+  // Evidence queue search & filter
+  const [evidenceSearch, setEvidenceSearch] = useState('');
+  const [evidenceStatusFilter, setEvidenceStatusFilter] = useState('ALL');
 
   const reviewedSources = useMemo(
     () => buildVerifiedSourceRegister(policyRegime === 'NIDHI_RULES_2014_AMENDED_2022' ? 'Nidhi (Amendment) Rules 2022' : 'Nidhi Rules 2014'),
@@ -332,7 +408,7 @@ export default function CustomerComplianceClient({
   const [decisionConsumedFilter, setDecisionConsumedFilter] = useState('ALL');
   const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(null);
 
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = useMemo(() => new Intl.NumberFormat(language), [language]);
 
   function workspaceHref(basePath: string) {
     const params = new URLSearchParams({ branch: activeBranchId, lang: language, theme: themeKey });
@@ -351,6 +427,33 @@ export default function CustomerComplianceClient({
     }
   }
 
+  const reportTitleMap = useMemo<Record<string, string>>(() => ({
+    MEMBER_REGISTER: copy.reportTitle_MEMBER_REGISTER,
+    SHARE_ALLOTMENT_AND_TRANSFER: copy.reportTitle_SHARE_ALLOTMENT_AND_TRANSFER,
+    DIVIDEND_REGISTER: copy.reportTitle_DIVIDEND_REGISTER,
+    FD_RD_DEPOSIT_LEDGER: copy.reportTitle_FD_RD_DEPOSIT_LEDGER,
+    RD_ARREARS_AGEING: copy.reportTitle_RD_ARREARS_AGEING,
+    UPCOMING_MATURITIES: copy.reportTitle_UPCOMING_MATURITIES,
+    DEPOSIT_INTEREST_SUMMARY: copy.reportTitle_DEPOSIT_INTEREST_SUMMARY,
+    PRODUCT_VERSION_USAGE: copy.reportTitle_PRODUCT_VERSION_USAGE,
+    LOAN_OUTSTANDING_AND_OVERDUE: copy.customerReportPostedPrincipal,
+    GOLD_CUSTODY_AND_VALUATION: copy.reportTitle_GOLD_CUSTODY_AND_VALUATION,
+    NPA_AND_PROVISIONING: copy.reportTitle_NPA_AND_PROVISIONING,
+    TELLER_DAYBOOK_AND_HANDOVER: copy.reportTitle_TELLER_DAYBOOK_AND_HANDOVER,
+    GL_TRIAL_BALANCE_AND_REC: copy.reportTitle_GL_TRIAL_BALANCE_AND_REC,
+    NDH_3_HALF_YEARLY_WORKPAPER: copy.reportTitle_NDH_3_HALF_YEARLY_WORKPAPER,
+    RULE_14_RESERVE_SNAPSHOT: copy.reportTitle_RULE_14_RESERVE_SNAPSHOT,
+  }), [copy]);
+
+  const reportCategoryLabels = useMemo<Record<string, string>>(() => ({
+    ALL: copy.reportCatAll,
+    MEMBERS_AND_SHARES: copy.reportCatMembersShares,
+    DEPOSITS: copy.reportCatDeposits,
+    SECURED_LOANS: copy.reportCatSecuredLoans,
+    OPERATIONS_AND_TELLER: copy.reportCatOpsTeller,
+    STATUTORY_AND_GL: copy.reportCatStatutoryGl,
+  }), [copy]);
+
   const selectedPolicy = useMemo(
     () => data.policyVersions.find((p) => p.id === selectedPolicyId) ?? null,
     [data.policyVersions, selectedPolicyId],
@@ -359,6 +462,16 @@ export default function CustomerComplianceClient({
   const selectedDecision = useMemo(
     () => data.policyDecisions.find((d) => d.id === selectedDecisionId) ?? null,
     [data.policyDecisions, selectedDecisionId],
+  );
+
+  const selectedEvidence = useMemo(
+    () => data.policyEvidence.find((e) => e.id === selectedEvidenceId) ?? null,
+    [data.policyEvidence, selectedEvidenceId],
+  );
+
+  const approvedPolicyCount = useMemo(
+    () => data.policyVersions.filter((pv) => pv.status === 'APPROVED').length,
+    [data.policyVersions],
   );
 
   const filteredPolicies = useMemo(() => {
@@ -371,18 +484,58 @@ export default function CustomerComplianceClient({
     });
   }, [data.policyVersions, policySearch, policyStatusFilter]);
 
+  const filteredEvidence = useMemo(() => {
+    const q = evidenceSearch.trim().toLowerCase();
+    return data.policyEvidence.filter((item) => {
+      if (evidenceStatusFilter !== 'ALL' && item.status !== evidenceStatusFilter) return false;
+      if (!q) return true;
+      return [item.evidenceRef, item.maker ?? '', item.targetKind, item.reason]
+        .some((val) => val.toLowerCase().includes(q));
+    });
+  }, [data.policyEvidence, evidenceSearch, evidenceStatusFilter]);
+
+  const reportCategoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: data.reportCatalogue.length };
+    for (const rep of data.reportCatalogue) {
+      counts[rep.category] = (counts[rep.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [data.reportCatalogue]);
+
+  const filteredReports = useMemo(() => {
+    const q = reportSearch.trim().toLowerCase();
+    return data.reportCatalogue.filter((rep) => {
+      if (reportCategory !== 'ALL' && rep.category !== reportCategory) return false;
+      if (!q) return true;
+      const title = reportTitleMap[rep.code] ?? rep.code;
+      return [title, rep.code, rep.category, rep.basis, rep.scope]
+        .some((val) => val.toLowerCase().includes(q));
+    });
+  }, [data.reportCatalogue, reportCategory, reportSearch, reportTitleMap]);
+
   const commandLabels = useMemo<Record<string, string>>(() => ({
-    admitMember: copy.wp28OpAdmitMember, verifyNominees: copy.wp28OpVerifyNominees,
-    approveShareTerms: copy.wp28OpApproveShareTerms, approveDepositLimits: copy.wp28OpApproveDepositLimits,
-    publishDepositProduct: copy.wp28OpPublishDepositProduct, allotShares: copy.wp28OpShareAllotment,
-    transferShares: copy.wp28OpTransferShares, exitMembership: copy.wp28OpExitMembership,
-    openDeposit: copy.wp28OpOpenDeposit, acceptDeposit: copy.customerContributionsTitle,
-    collectFieldDeposit: copy.customerNavCollections, collectMixedReceipt: copy.customerReceiptsTitle,
-    renewDeposit: copy.customerRenewDepositBtn, sanctionSecuredLoan: copy.wp28OpSanctionLoan,
-    fundSecuredLoan: copy.wp28OpFundLoanLedger, repayLoan: copy.wp28OpCollectionLoanRepayment,
-    closeDeposit: copy.wp28OpApproveSettlement, payInterest: copy.wp28InterestPayment,
-    payDividend: copy.wp28DividendPayment, recoverLoan: copy.wp28OpSettleLoan,
-    transferBranchCash: copy.customerCashMovementsTitle, correctFinancialEvent: copy.wp28EventCorrection,
+    admitMember: copy.wp28OpAdmitMember,
+    verifyNominees: copy.wp28OpVerifyNominees,
+    approveShareTerms: copy.wp28OpApproveShareTerms,
+    approveDepositLimits: copy.wp28OpApproveDepositLimits,
+    publishDepositProduct: copy.wp28OpPublishDepositProduct,
+    allotShares: copy.wp28OpShareAllotment,
+    transferShares: copy.wp28OpTransferShares,
+    exitMembership: copy.wp28OpExitMembership,
+    openDeposit: copy.wp28OpOpenDeposit,
+    acceptDeposit: copy.customerContributionsTitle,
+    collectFieldDeposit: copy.customerNavCollections,
+    collectMixedReceipt: copy.customerReceiptsTitle,
+    renewDeposit: copy.customerRenewDepositBtn,
+    sanctionSecuredLoan: copy.wp28OpSanctionLoan,
+    fundSecuredLoan: copy.wp28OpFundLoanLedger,
+    repayLoan: copy.wp28OpCollectionLoanRepayment,
+    closeDeposit: copy.wp28OpApproveSettlement,
+    payInterest: copy.wp28InterestPayment,
+    payDividend: copy.wp28DividendPayment,
+    recoverLoan: copy.wp28OpSettleLoan,
+    transferBranchCash: copy.customerCashMovementsTitle,
+    correctFinancialEvent: copy.wp28EventCorrection,
     activateImport: copy.wp28ActivateImport,
   }), [copy]);
   const commandLabel = (command: string) => commandLabels[command] ?? copy.wp28OpGeneric;
@@ -405,7 +558,7 @@ export default function CustomerComplianceClient({
     });
   }, [commandLabels, reviewerRole, data.policyDecisions, decisionSearch, decisionStatusFilter, decisionCommandFilter, decisionConsumedFilter]);
 
-  async function sendGovernanceCommand(payload: Record<string, unknown>) {
+  async function sendGovernanceCommand(payload: Record<string, unknown>): Promise<boolean> {
     setBusy(true);
     setNotice(undefined);
     try {
@@ -430,7 +583,7 @@ export default function CustomerComplianceClient({
             : (json?.error || copy.approvalError);
         const fullMessage = remediation ? `${baseError} — ${remediation}` : baseError;
         setNotice({ error: true, message: fullMessage, issues });
-        return;
+        return false;
       }
       setNotice({
         error: false,
@@ -443,8 +596,10 @@ export default function CustomerComplianceClient({
         setRejectReason('');
       }
       router.refresh();
+      return true;
     } catch (err) {
       setNotice({ error: true, message: err instanceof Error ? err.message : copy.approvalError });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -455,32 +610,35 @@ export default function CustomerComplianceClient({
     const fd = new FormData(event.currentTarget);
     const legalRegime = String(fd.get('legalRegime') ?? 'NIDHI_RULES_2014').trim();
     const artifactId = policyArtifacts[policyArtifacts.length - 1]?.evidenceId;
-    await sendGovernanceCommand({
+    const ok = await sendGovernanceCommand({
       command: 'proposePolicyVersion',
       versionCode: String(fd.get('versionCode') ?? '').trim(),
       legalEntityRef: String(fd.get('legalEntityRef') ?? '').trim(),
       legalRegime,
       ...(artifactId ? { evidenceArtifactId: artifactId } : {}),
       appliesFrom: String(fd.get('appliesFrom') ?? businessDate),
-      appliesUntil: String(fd.get('appliesUntil') ?? businessDate),
+      appliesUntil: String(fd.get('appliesUntil') ?? ''),
       sourceRegister: reviewedSources.map((entry) => ({
         ruleId: entry.ruleId,
         url: entry.url,
         section: entry.section,
       })),
     });
-    setPolicyArtifacts([]);
+    if (ok) {
+      setPolicyArtifacts([]);
+      setProposePolicyOpen(false);
+    }
   }
 
   async function proposeInput(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fd = new FormData(event.currentTarget);
     const artifactId = statutoryArtifacts[statutoryArtifacts.length - 1]?.evidenceId;
-    await sendGovernanceCommand({
+    const ok = await sendGovernanceCommand({
       command: 'proposeStatutoryInput',
       asOfDate: String(fd.get('asOfDate') ?? businessDate),
       effectiveFrom: String(fd.get('effectiveFrom') ?? businessDate),
-      effectiveTo: String(fd.get('effectiveTo') ?? businessDate),
+      effectiveTo: String(fd.get('effectiveTo') ?? ''),
       paidUpEquityShareCapital: String(fd.get('paidUpEquityShareCapital') ?? ''),
       netOwnedFunds: String(fd.get('netOwnedFunds') ?? ''),
       eligibleUnencumberedReserve: String(fd.get('eligibleUnencumberedReserve') ?? ''),
@@ -491,18 +649,30 @@ export default function CustomerComplianceClient({
       sourceDocumentRef: String(fd.get('sourceDocumentRef') ?? ''),
       caReviewerId: String(fd.get('caReviewerId') ?? ''),
     });
-    setStatutoryArtifacts([]);
+    if (ok) {
+      setStatutoryArtifacts([]);
+      setProposeStatutoryOpen(false);
+    }
   }
 
   function policyStatusBadge(pv: PolicyVersionRow) {
-    const label = pv.status === 'APPROVED'
-      ? copy.policyApproved
-      : pv.status === 'REJECTED'
-        ? copy.policyRejectedStatus
-        : pv.status === 'EXPIRED'
-          ? copy.policyExpiredStatus
-          : copy.policyPending;
-    return <StatusBadge status={pv.status === 'EXPIRED' ? 'DRAFT' : pv.status} label={label} />;
+    const label = pv.status === 'REVOKED'
+      ? copy.policyStatusRevoked
+      : pv.status === 'SCHEDULED'
+        ? copy.policyStatusScheduled
+        : pv.status === 'APPROVED'
+          ? copy.policyApproved
+          : pv.status === 'REJECTED'
+            ? copy.policyRejectedStatus
+            : pv.status === 'EXPIRED'
+              ? copy.policyExpiredStatus
+              : copy.policyPending;
+    const badgeStatus = pv.status === 'EXPIRED' || pv.status === 'SCHEDULED'
+      ? 'DRAFT'
+      : pv.status === 'REVOKED'
+        ? 'REJECTED'
+        : pv.status;
+    return <StatusBadge status={badgeStatus} label={label} size="sm" />;
   }
 
   function decisionStatusBadge(dec: PolicyDecisionRow) {
@@ -515,11 +685,14 @@ export default function CustomerComplianceClient({
           : copy.policyDecisionReview;
     const statusKey = dec.status === 'EXPIRED' ? 'DRAFT' : dec.status === 'REVIEW_REQUIRED' ? 'PENDING' : dec.status;
     return (
-      <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        <StatusBadge status={statusKey} label={label} />
-        <span className={`badge ${dec.consumed ? 'badge-approved' : 'badge-pending'}`}>
-          {dec.consumed ? copy.customerConsumedTag : copy.policyUnconsumedTag}
-        </span>
+      <span className="nidhi-badge-pair">
+        <StatusBadge status={statusKey} label={label} size="sm" />
+        <StatusBadge
+          status={dec.consumed ? 'APPROVED' : 'PENDING'}
+          tone={dec.consumed ? 'info' : 'neutral'}
+          label={dec.consumed ? copy.customerConsumedTag : copy.policyUnconsumedTag}
+          size="sm"
+        />
       </span>
     );
   }
@@ -539,6 +712,45 @@ export default function CustomerComplianceClient({
     }
     return null;
   }
+
+  const headerKpis: MetricItem[] = [
+    {
+      id: 'status',
+      label: copy.complianceStatus,
+      value: data.snapshot
+        ? (data.snapshot.overallStatus === 'COMPLIANT' ? copy.policyCompliantLabel : copy.policyReviewRequiredLabel)
+        : copy.complianceSnapshot,
+      icon: 'gavel',
+      tone: data.snapshot ? (data.snapshot.overallStatus === 'COMPLIANT' ? 'success' : 'warning') : 'info',
+      onClick: () => handleTabChange('overview'),
+    },
+    {
+      id: 'policies',
+      label: copy.complianceKpiPoliciesLabel,
+      value: `${numbers.format(approvedPolicyCount)} / ${numbers.format(data.policyVersions.length)}`,
+      icon: 'policy',
+      tone: 'primary',
+      onClick: () => handleTabChange('policies'),
+    },
+    {
+      id: 'sources',
+      label: copy.complianceKpiSourcesLabel,
+      value: data.wp29
+        ? `${numbers.format(data.wp29.sourceCompleteness.archivedCount)} / ${numbers.format(data.wp29.sourceCompleteness.totalCatalogued)}`
+        : numbers.format(0),
+      icon: 'menu_book',
+      tone: 'info',
+      onClick: () => handleTabChange('regulatoryLibrary'),
+    },
+    {
+      id: 'reports',
+      label: copy.complianceKpiReportsLabel,
+      value: numbers.format(data.reportCatalogue.length),
+      icon: 'description',
+      tone: 'success',
+      onClick: () => handleTabChange('reports'),
+    },
+  ];
 
   const policyColumns: DataColumn<PolicyVersionRow>[] = [
     {
@@ -657,6 +869,135 @@ export default function CustomerComplianceClient({
     },
   ];
 
+  const evidenceColumns: DataColumn<PolicyEvidenceRow>[] = [
+    {
+      key: 'evidenceRef',
+      label: copy.customerEvidenceDocumentRef,
+      sortValue: (e) => e.evidenceRef,
+      render: (e) => <strong>{e.evidenceRef}</strong>,
+    },
+    {
+      key: 'maker',
+      label: copy.customerRequestedByLabel,
+      sortValue: (e) => e.maker ?? '',
+      render: (e) => e.maker ?? copy.customerNone,
+    },
+    {
+      key: 'targetKind',
+      label: copy.customerCommandLabel,
+      sortValue: (e) => e.targetKind,
+      render: (e) => e.targetKind,
+    },
+    {
+      key: 'status',
+      label: copy.statusLabel,
+      sortValue: (e) => e.status,
+      render: (e) => (
+        <StatusBadge
+          status={e.status}
+          label={e.status === 'VERIFIED' ? copy.customerEvidenceVerified : e.status === 'REJECTED' ? copy.customerReviewRejected : copy.customerReviewPending}
+          size="sm"
+        />
+      ),
+    },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (item) => (
+        <ActionButton
+          variant="secondary"
+          size="sm"
+          icon="fact_check"
+          onClick={() => setSelectedEvidenceId(item.id)}
+        >
+          {copy.complianceEvidenceInspectBtn}
+        </ActionButton>
+      ),
+    },
+  ];
+
+  const reportColumns: DataColumn<ReportCatalogueRow>[] = [
+    {
+      key: 'code',
+      label: copy.reportCode,
+      sortValue: (rep) => reportTitleMap[rep.code] ?? rep.code,
+      render: (rep) => (
+        <div>
+          <strong>{reportTitleMap[rep.code] ?? rep.code}</strong>
+          <div className="nidhi-report-code-sub">{rep.code}</div>
+          {rep.currentOnly && <div className="workspace-cell-secondary">{copy.customerReportCurrentRegister}</div>}
+        </div>
+      ),
+    },
+    {
+      key: 'basis',
+      label: copy.reportBasis,
+      sortValue: (rep) => rep.basis,
+      render: (rep) => (
+        <StatusBadge
+          status="INFO"
+          tone={rep.basis === 'cash' ? 'info' : 'neutral'}
+          icon={rep.basis === 'cash' ? 'payments' : 'account_balance'}
+          label={rep.basis === 'cash' ? copy.reportBasisCash : copy.reportBasisAccrual}
+          size="sm"
+        />
+      ),
+    },
+    {
+      key: 'scope',
+      label: copy.reportScope,
+      sortValue: (rep) => rep.scope,
+      render: (rep) => (
+        <StatusBadge
+          status="INFO"
+          tone={rep.scope === 'company_authorized' ? 'primary' : 'neutral'}
+          icon={rep.scope === 'company_authorized' ? 'domain' : 'store'}
+          label={rep.scope === 'company_authorized' ? copy.reportScopeCompany : copy.reportScopeBranch}
+          size="sm"
+        />
+      ),
+    },
+    {
+      key: 'signoff',
+      label: copy.reportSignoff,
+      sortValue: (rep) => (rep.requiresCaCsSignoff ? 1 : 0),
+      render: (rep) => (
+        <StatusBadge
+          status={rep.requiresCaCsSignoff ? 'PENDING' : 'NONE'}
+          tone={rep.requiresCaCsSignoff ? 'warning' : 'neutral'}
+          label={rep.requiresCaCsSignoff ? copy.policySignoffRequired : copy.policySignoffNotRequired}
+          size="sm"
+        />
+      ),
+    },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (rep) => {
+        if (!rep.canDownload) {
+          return <span className="workspace-cell-secondary">{copy.customerReportAccessRequired}</span>;
+        }
+        if (rep.currentOnly && reportAsOf && reportAsOf !== businessDate) {
+          return <span className="workspace-cell-secondary">{copy.customerReportCurrentRegister}</span>;
+        }
+        const params = new URLSearchParams({
+          report: rep.code,
+          asOf: reportAsOf || businessDate,
+          branchId: activeBranchId,
+        });
+        return (
+          <a
+            className="btn btn-primary btn-sm"
+            href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${params}`}
+          >
+            <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
+            <span>{copy.customerDownloadCsvBtn}</span>
+          </a>
+        );
+      },
+    },
+  ];
+
   const policyExportUrl = `${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${new URLSearchParams({
     report: 'POLICY_VERSIONS_REGISTER',
     asOf: businessDate,
@@ -668,12 +1009,49 @@ export default function CustomerComplianceClient({
     branchId: activeBranchId,
   })}`;
 
+  const snapshotMissingCa = Boolean(data.snapshot?.reviewReasons.includes('MISSING_SIGNED_CA_INPUTS'));
+  const snapshotMissingReserve = Boolean(data.snapshot?.reviewReasons.includes('MISSING_RESERVE_REFERENCE_BALANCE'));
+
+  const snapshotMetrics: MetricItem[] = data.snapshot
+    ? [
+        {
+          id: 'refDate',
+          label: copy.rule14ReferenceDate,
+          value: data.snapshot.expectedRule14ReferenceDate,
+          icon: 'event',
+          tone: 'primary',
+        },
+        {
+          id: 'depositCap',
+          label: copy.depositCap,
+          value: snapshotMissingCa ? copy.wp29NotCalculatedMissingInputs : data.snapshot.metrics.depositCap,
+          icon: 'account_balance',
+          tone: snapshotMissingCa ? 'warning' : 'success',
+        },
+        {
+          id: 'requiredReserve',
+          label: copy.requiredReserve,
+          value: snapshotMissingReserve ? copy.wp29NotCalculatedMissingInputs : data.snapshot.metrics.requiredRule14Reserve,
+          icon: 'savings',
+          tone: snapshotMissingReserve ? 'warning' : 'info',
+        },
+        {
+          id: 'members',
+          label: copy.members,
+          value: numbers.format(data.snapshot.metrics.memberCount),
+          icon: 'groups',
+          tone: 'primary',
+        },
+      ]
+    : [];
+
   return (
     <div className="workspace-stack">
       <PageHeader
         as="h1"
         variant="banner"
-        size="md"
+        size="sm"
+        leading={<DashboardIllustration variant="vault-shield" size="sm" />}
         title={copy.customerNavCompliance}
         subtitle={`${companyName} · ${activeBranchName} · ${copy.forecastAsOf}: ${businessDate}`}
         scope={data.snapshot ? (
@@ -685,54 +1063,37 @@ export default function CustomerComplianceClient({
         actions={(
           <div className="nidhi-row-gap-sm">
             {returnTo && returnTo.startsWith('/nidhi/app/') && (
-              <Link className="btn btn-secondary btn-sm" href={returnTo}>{copy.backToSetupBtn}</Link>
+              <ActionLink href={returnTo} variant="outline-pill" size="sm" icon="arrow_back">
+                {copy.backToSetupBtn}
+              </ActionLink>
             )}
-            <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_MEMBERS_PATH)}>{copy.customerNavMembers}</Link>
-            <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_DEPOSITS_PATH)}>{copy.customerNavDeposits}</Link>
-            <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_LENDING_PATH)}>{copy.customerNavLending}</Link>
-            <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_COLLECTIONS_PATH)}>{copy.customerNavCollections}</Link>
-            <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_APPROVALS_PATH)}>{copy.customerNavApprovals}</Link>
-            <Link className="btn btn-ghost btn-sm" href={workspaceHref(NIDHI_CUSTOMER_ACCOUNTING_PATH)}>{copy.customerNavAccounting}</Link>
+            <ActionLink href={workspaceHref(NIDHI_CUSTOMER_COMPANY_SETUP_PATH)} variant="outline-pill" size="sm" icon="verified_user">
+              {copy.ph1NavCompanySetup}
+            </ActionLink>
+            {reportUrl && (
+              <a className="btn btn-primary btn-sm" href={reportUrl}>
+                <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
+                <span>{copy.customerDownloadComplianceReport}</span>
+              </a>
+            )}
           </div>
         )}
       />
 
-      {canReadEntityReport && (
-        <section className="card workspace-panel" aria-label={copy.complianceSnapshot}>
-          <form method="get" action={NIDHI_CUSTOMER_COMPLIANCE_PATH} className="workspace-form-grid">
-            <input type="hidden" name="branch" value={activeBranchId} />
-            <input type="hidden" name="lang" value={language} />
-            <input type="hidden" name="theme" value={themeKey} />
-            <label className="workspace-field">
-              <span>{copy.forecastAsOf}</span>
-              <input type="date" name="asOf" className="form-control" defaultValue={asOf ?? businessDate} max={businessDate} required />
-            </label>
-            <div className="workspace-form-actions">
-              <button className="btn btn-primary" type="submit">{copy.customerLoadComplianceReport}</button>
-              {reportUrl && <a className="btn btn-secondary" href={reportUrl}>{copy.customerDownloadComplianceReport}</a>}
-            </div>
-          </form>
-          {!asOf && <p role="alert">{copy.customerInvalidReportDate}</p>}
-        </section>
-      )}
+      <MetricStrip items={headerKpis} ariaLabel={copy.customerNavCompliance} variant="wave-compact" size="sm" />
 
       {notice && (
         <div className="workspace-stack">
-          <InlineNotice tone={notice.error ? 'danger' : 'success'} message={notice.message} />
+          <InlineNotice
+            tone={notice.error ? 'danger' : 'success'}
+            message={notice.message}
+            onDismiss={() => setNotice(undefined)}
+            dismissLabel={copy.customerCloseBtn}
+          />
           {notice.error && notice.issues && notice.issues.length > 0 && (
-            <div
-              role="alert"
-              style={{
-                padding: '12px 16px',
-                borderRadius: 10,
-                border: '1px solid var(--danger)',
-                background: 'var(--surface)',
-                color: 'var(--text)',
-                fontSize: 13,
-              }}
-            >
-              <strong style={{ display: 'block', marginBottom: 6 }}>{copy.howToFixTitle}</strong>
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <div role="alert" className="nidhi-issue-box">
+              <strong className="nidhi-issue-box__title">{copy.howToFixTitle}</strong>
+              <ul className="nidhi-issue-box__list">
                 {notice.issues.map((issue, idx) => (
                   <li key={`${issue.field}-${idx}`}>
                     <code>{issue.field}</code>: {issue.howToFix}
@@ -747,7 +1108,7 @@ export default function CustomerComplianceClient({
       <SectionTabs
         ariaLabel={copy.customerNavCompliance}
         activeTab={activeTab}
-        onChange={setActiveTab}
+        onChange={handleTabChange}
         tabs={[
           { id: 'overview', label: copy.complianceSnapshot, icon: 'gavel' },
           { id: 'regulatoryLibrary', label: copy.wp29TabLibrary, count: data.wp29?.sourceInventory.length, icon: 'menu_book' },
@@ -763,163 +1124,176 @@ export default function CustomerComplianceClient({
       />
 
       {activeTab === 'overview' && (
-        <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
-          <section className="card workspace-panel" aria-labelledby="customer-compliance-snapshot-title">
-            <div className="card-header">
-              <h2 id="customer-compliance-snapshot-title">{copy.complianceSnapshot}</h2>
-              {data.snapshot && (
-                <StatusBadge
-                  status={data.snapshot.overallStatus === 'COMPLIANT' ? 'APPROVED' : 'PENDING'}
-                  label={data.snapshot.overallStatus === 'COMPLIANT' ? copy.policyCompliantLabel : copy.policyReviewRequiredLabel}
-                />
+        <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" className="workspace-stack">
+          <PanelCard
+            id="customer-compliance-snapshot-title"
+            title={copy.complianceSnapshot}
+            icon="gavel"
+            variant="summary-cap"
+            headerAction={data.snapshot ? (
+              <StatusBadge
+                status={data.snapshot.overallStatus === 'COMPLIANT' ? 'APPROVED' : 'PENDING'}
+                label={data.snapshot.overallStatus === 'COMPLIANT' ? copy.policyCompliantLabel : copy.policyReviewRequiredLabel}
+              />
+            ) : undefined}
+          >
+            <div className="workspace-stack">
+              {canReadEntityReport && (
+                <form method="get" action={NIDHI_CUSTOMER_COMPLIANCE_PATH} className="nidhi-compliance-asof-bar">
+                  <input type="hidden" name="branch" value={activeBranchId} />
+                  <input type="hidden" name="lang" value={language} />
+                  <input type="hidden" name="theme" value={themeKey} />
+                  <label className="workspace-field nidhi-compliance-asof-bar__field">
+                    <span>{copy.forecastAsOf}</span>
+                    <input type="date" name="asOf" className="form-control" defaultValue={asOf ?? businessDate} max={businessDate} required />
+                  </label>
+                  <div className="nidhi-compliance-asof-bar__actions">
+                    <button className="btn btn-primary btn-sm" type="submit">{copy.customerLoadComplianceReport}</button>
+                    {reportUrl && <a className="btn btn-secondary btn-sm" href={reportUrl}>{copy.customerDownloadComplianceReport}</a>}
+                  </div>
+                  {!asOf && <p role="alert" className="nidhi-text-danger">{copy.customerInvalidReportDate}</p>}
+                </form>
+              )}
+
+              {data.snapshot ? (
+                <div className="workspace-stack">
+                  {(data.snapshot.reviewReasons.includes('MISSING_SIGNED_CA_INPUTS') ||
+                    data.snapshot.reviewReasons.includes('AUTHORITATIVE_FINANCIAL_FACTS_REQUIRED')) && (
+                    <InlineNotice tone="warning" message={copy.wp28CaCsUnavailableNotice} />
+                  )}
+
+                  <MetricStrip items={snapshotMetrics} ariaLabel={copy.complianceSnapshot} variant="wave-compact" size="md" />
+
+                  <PanelCard
+                    title={copy.complianceMetricsDetailTitle}
+                    icon="account_balance"
+                    variant="outlined"
+                    size="sm"
+                  >
+                    <dl className="nidhi-kv-grid">
+                      <div className="nidhi-kv-item">
+                        <dt>{copy.customerPaidUpEquityLabel}</dt>
+                        <dd>{snapshotMissingCa ? copy.wp29NotCalculatedMissingInputs : data.snapshot.metrics.paidUpEquityShareCapital}</dd>
+                      </div>
+                      <div className="nidhi-kv-item">
+                        <dt>{copy.customerNofLabel}</dt>
+                        <dd>{snapshotMissingCa ? copy.wp29NotCalculatedMissingInputs : data.snapshot.metrics.netOwnedFunds}</dd>
+                      </div>
+                      <div className="nidhi-kv-item">
+                        <dt>{copy.complianceDepositsOutstandingLabel}</dt>
+                        <dd>{data.snapshot.metrics.currentDepositsOutstanding}</dd>
+                      </div>
+                      <div className="nidhi-kv-item">
+                        <dt>{copy.customerReserveHeldLabel}</dt>
+                        <dd>{snapshotMissingReserve ? copy.wp29NotCalculatedMissingInputs : data.snapshot.metrics.eligibleUnencumberedReserve}</dd>
+                      </div>
+                      <div className="nidhi-kv-item">
+                        <dt>{copy.complianceReserveShortfallLabel}</dt>
+                        <dd>{snapshotMissingReserve ? copy.wp29NotCalculatedMissingInputs : data.snapshot.metrics.reserveShortfall}</dd>
+                      </div>
+                      <div className="nidhi-kv-item">
+                        <dt>{copy.customerNpaGrossLabel}</dt>
+                        <dd>{data.snapshot.metrics.npaGrossAmount}</dd>
+                      </div>
+                      <div className="nidhi-kv-item">
+                        <dt>{copy.customerNpaProvisionLabel}</dt>
+                        <dd>{data.snapshot.metrics.npaProvisionHeld}</dd>
+                      </div>
+                    </dl>
+                  </PanelCard>
+
+                  {data.snapshot.reviewReasons.length > 0 && (
+                    <div className="workspace-stack" aria-label={copy.reviewReasons}>
+                      <h3 className="nidhi-subhead">{copy.reviewReasons}</h3>
+                      {data.snapshot.reviewReasons.map((code) => {
+                        const explanation = (copy.policyReviewReasonLabels as Record<string, string>)[code] ?? code;
+                        const action = correctiveActionForReason(code);
+                        return (
+                          <InlineNotice
+                            key={code}
+                            tone="warning"
+                            message={explanation}
+                            action={action ? (
+                              action.kind === 'tab' ? (
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleTabChange(action.tab)}>
+                                  {copy.policyCorrectiveActionLabel}: {action.label}
+                                </button>
+                              ) : (
+                                <Link className="btn btn-secondary btn-sm" href={action.href}>
+                                  {copy.policyCorrectiveActionLabel}: {action.label}
+                                </Link>
+                              )
+                            ) : undefined}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="workspace-stack">
+                  <InlineNotice tone="info" message={copy.complianceCheckerRequired} />
+                  <h3 className="nidhi-subhead">{copy.complianceQuickNavTitle}</h3>
+                  <div className="nidhi-compliance-quick-grid">
+                    {[
+                      { tab: 'regulatoryLibrary' as const, icon: 'menu_book', title: copy.wp29TabLibrary, meta: `${data.wp29?.sourceInventory.length ?? 0}` },
+                      { tab: 'policies' as const, icon: 'policy', title: copy.policyReview, meta: `${data.policyVersions.length}` },
+                      { tab: 'evidence' as const, icon: 'fact_check', title: copy.customerEvidenceQueue, meta: `${data.policyEvidence.length}` },
+                      { tab: 'reports' as const, icon: 'description', title: copy.reportCatalogue, meta: `${data.reportCatalogue.length}` },
+                    ].map((card) => (
+                      <button
+                        key={card.tab}
+                        type="button"
+                        className="nidhi-compliance-quick-card"
+                        onClick={() => handleTabChange(card.tab)}
+                      >
+                        <span className="nidhi-compliance-quick-card__icon" aria-hidden="true">
+                          <span className="material-icons-outlined">{card.icon}</span>
+                        </span>
+                        <span className="nidhi-compliance-quick-card__body">
+                          <span className="nidhi-compliance-quick-card__title">{card.title}</span>
+                          <span className="nidhi-compliance-quick-card__meta">{card.meta}</span>
+                        </span>
+                        <span className="material-icons-outlined nidhi-compliance-quick-card__arrow" aria-hidden="true">chevron_right</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
-            {data.snapshot ? (
-              <div className="workspace-stack">
-                {(data.snapshot.reviewReasons.includes('MISSING_SIGNED_CA_INPUTS') ||
-                  data.snapshot.reviewReasons.includes('AUTHORITATIVE_FINANCIAL_FACTS_REQUIRED')) && (
-                  <InlineNotice tone="warning" message={copy.wp28CaCsUnavailableNotice} />
-                )}
-                <div className="workspace-metrics">
-                  <article className="card workspace-metric">
-                    <span className="material-icons-outlined" aria-hidden="true">event</span>
-                    <div><h3 className="stat-label">{copy.rule14ReferenceDate}</h3><p className="stat-value">{data.snapshot.expectedRule14ReferenceDate}</p></div>
-                  </article>
-                  <article className="card workspace-metric">
-                    <span className="material-icons-outlined" aria-hidden="true">account_balance</span>
-                    <div>
-                      <h3 className="stat-label">{copy.depositCap}</h3>
-                      <p className="stat-value">
-                        {data.snapshot.reviewReasons.includes('MISSING_SIGNED_CA_INPUTS')
-                          ? copy.wp29NotCalculatedMissingInputs
-                          : data.snapshot.metrics.depositCap}
-                      </p>
-                    </div>
-                  </article>
-                  <article className="card workspace-metric">
-                    <span className="material-icons-outlined" aria-hidden="true">savings</span>
-                    <div>
-                      <h3 className="stat-label">{copy.requiredReserve}</h3>
-                      <p className="stat-value">
-                        {data.snapshot.reviewReasons.includes('MISSING_RESERVE_REFERENCE_BALANCE')
-                          ? copy.wp29NotCalculatedMissingInputs
-                          : data.snapshot.metrics.requiredRule14Reserve}
-                      </p>
-                    </div>
-                  </article>
-                  <article className="card workspace-metric">
-                    <span className="material-icons-outlined" aria-hidden="true">groups</span>
-                    <div><h3 className="stat-label">{copy.members}</h3><p className="stat-value">{numbers.format(data.snapshot.metrics.memberCount)}</p></div>
-                  </article>
-                </div>
-                {data.snapshot.reviewReasons.length > 0 && (
-                  <div className="workspace-stack" aria-label={copy.reviewReasons}>
-                    <h3>{copy.reviewReasons}</h3>
-                    {data.snapshot.reviewReasons.map((code) => {
-                      const explanation = (copy.policyReviewReasonLabels as Record<string, string>)[code] ?? code;
-                      const action = correctiveActionForReason(code);
-                      return (
-                        <InlineNotice
-                          key={code}
-                          tone="warning"
-                          message={explanation}
-                          action={action ? (
-                            action.kind === 'tab' ? (
-                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActiveTab(action.tab)}>
-                                {copy.policyCorrectiveActionLabel}: {action.label}
-                              </button>
-                            ) : (
-                              <Link className="btn btn-secondary btn-sm" href={action.href}>
-                                {copy.policyCorrectiveActionLabel}: {action.label}
-                              </Link>
-                            )
-                          ) : undefined}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <InlineNotice tone="info" message={copy.complianceCheckerRequired} />
-            )}
-          </section>
+          </PanelCard>
         </div>
       )}
 
       {activeTab === 'policies' && (
         <div role="tabpanel" id="panel-policies" aria-labelledby="tab-policies" className="workspace-stack">
-          <section className="card workspace-panel" aria-labelledby="customer-policy-versions-title">
-            <div className="card-header">
-              <h2 id="customer-policy-versions-title">{copy.policyReview}</h2>
-              {reviewerRole && (
-                <a className="btn btn-secondary btn-sm" href={policyExportUrl}>{copy.policyExportCsvBtn}</a>
-              )}
-            </div>
-            {reviewerRole === 'maker' && (
-              <form className="workspace-form-grid" onSubmit={(e) => void proposePolicyVersion(e)} style={{ marginBottom: 16 }}>
-                <label className="workspace-field">
-                  <span>{copy.opsPolicyVersion}</span>
-                  <input name="versionCode" className="form-control" defaultValue="v2026-01" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerLegalEntityRefLabel}</span>
-                  <input name="legalEntityRef" className="form-control" defaultValue="nidhi-entity-01" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerLegalRegimeLabel}</span>
-                  <select
-                    name="legalRegime"
-                    className="form-control"
-                    value={policyRegime}
-                    onChange={(e) => setPolicyRegime(e.target.value)}
-                  >
-                    <option value="NIDHI_RULES_2014">NIDHI_RULES_2014</option>
-                    <option value="NIDHI_RULES_2014_AMENDED_2022">NIDHI_RULES_2014_AMENDED_2022</option>
-                  </select>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerPeriodFromLabel}</span>
-                  <input name="appliesFrom" type="date" className="form-control" defaultValue={businessDate} required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerPeriodToLabel}</span>
-                  <input name="appliesUntil" type="date" className="form-control" defaultValue="2027-12-31" required />
-                </label>
-                <div className="workspace-field workspace-field--full">
-                  <span>{copy.wp28RegSourceRegisterLabel}</span>
-                  <p className="workspace-cell-secondary">{copy.wp28RegSourcesAutoNote}</p>
-                  <details>
-                    <summary className="workspace-cell-secondary" style={{ cursor: 'pointer' }}>
-                      {reviewedSources.length} {copy.customerRuleOutcomeLabel}
-                    </summary>
-                    <ul style={{ marginTop: 6, display: 'grid', gap: 4 }}>
-                      {reviewedSources.map((src) => (
-                        <li key={src.ruleId} className="workspace-cell-secondary">
-                          <strong>{src.ruleId}</strong>: {src.title} — <a href={src.url} target="_blank" rel="noopener noreferrer">{src.statuteRef}</a>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </div>
-                <div className="workspace-field workspace-field--full">
-                  <EvidenceUploader
-                    copy={copy}
-                    activeBranchId={activeBranchId}
-                    category="DOCUMENT"
-                    subjectRef="policy-version-draft"
+          <PanelCard
+            id="customer-policy-versions-title"
+            title={copy.policyReview}
+            icon="policy"
+            variant="elevated"
+            headerAction={(
+              <div className="nidhi-compliance-inline-actions">
+                {reviewerRole && (
+                  <a className="btn btn-secondary btn-sm" href={policyExportUrl}>
+                    <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
+                    <span>{copy.policyExportCsvBtn}</span>
+                  </a>
+                )}
+                {reviewerRole === 'maker' && (
+                  <ActionButton
+                    variant="primary-pill"
+                    size="sm"
+                    icon="add"
                     disabled={busy || !ready}
-                    artifacts={policyArtifacts}
-                    onUploaded={(artifact) => setPolicyArtifacts((prev) => [...prev, artifact])}
-                  />
-                </div>
-                <div className="workspace-form-actions">
-                  <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                    onClick={() => setProposePolicyOpen(true)}
+                  >
                     {copy.customerProposePolicyVersionBtn}
-                  </button>
-                </div>
-              </form>
+                  </ActionButton>
+                )}
+              </div>
             )}
+          >
             <DataTable
               copy={copy}
               rows={filteredPolicies}
@@ -957,15 +1331,20 @@ export default function CustomerComplianceClient({
                 />
               )}
             />
-          </section>
+          </PanelCard>
 
-          <section className="card workspace-panel" aria-labelledby="customer-policy-decisions-title">
-            <div className="card-header">
-              <h2 id="customer-policy-decisions-title">{copy.customerPolicyDecisionsTitle}</h2>
-              {reviewerRole && (
-                <a className="btn btn-secondary btn-sm" href={decisionExportUrl}>{copy.policyExportCsvBtn}</a>
-              )}
-            </div>
+          <PanelCard
+            id="customer-policy-decisions-title"
+            title={copy.customerPolicyDecisionsTitle}
+            icon="gavel"
+            variant="elevated"
+            headerAction={reviewerRole ? (
+              <a className="btn btn-secondary btn-sm" href={decisionExportUrl}>
+                <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
+                <span>{copy.policyExportCsvBtn}</span>
+              </a>
+            ) : undefined}
+          >
             <DataTable
               copy={copy}
               rows={filteredDecisions}
@@ -1031,179 +1410,96 @@ export default function CustomerComplianceClient({
                 />
               )}
             />
-          </section>
+          </PanelCard>
         </div>
       )}
 
       {activeTab === 'evidence' && (
         <div role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence">
-          <section className="card workspace-panel" id="customer-policy-evidence" aria-labelledby="customer-policy-evidence-title">
-            <div className="card-header"><h2 id="customer-policy-evidence-title">{copy.customerEvidenceQueue}</h2></div>
+          <PanelCard
+            id="customer-policy-evidence-title"
+            title={copy.customerEvidenceQueue}
+            icon="fact_check"
+            variant="elevated"
+          >
             {!reviewerRole ? (
               <InlineNotice tone="info" message={copy.policyEvidenceReviewerOnly} />
             ) : (
-              <div className="table-container">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>{copy.customerEvidenceDocumentRef}</th>
-                      <th>{copy.customerRequestedByLabel}</th>
-                      <th>{copy.statusLabel}</th>
-                      <th>{copy.customerReviewEvidence}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.policyEvidence.length === 0 && (
-                      <tr><td colSpan={4}>{copy.customerNoPolicyDecisions}</td></tr>
-                    )}
-                    {data.policyEvidence.map((item) => (
-                      <tr key={item.id}>
-                        <td>{item.evidenceRef}</td>
-                        <td>{item.maker ?? copy.customerNone}</td>
-                        <td>
-                          <StatusBadge
-                            status={item.status}
-                            label={item.status === 'VERIFIED' ? copy.customerEvidenceVerified :
-                              item.status === 'REJECTED' ? copy.customerReviewRejected : copy.customerReviewPending}
-                          />
-                        </td>
-                        <td>
-                          <details>
-                            <summary>{copy.customerReviewEvidence}</summary>
-                            <dl className="workspace-kv-list">
-                              <div><dt>{copy.customerEvidenceRequest}</dt><dd><code>{item.id}</code></dd></div>
-                              <div><dt>{copy.customerCommandLabel}</dt><dd>{item.targetKind}</dd></div>
-                              <div><dt>{copy.fileChecksum}</dt><dd><code>{item.evidenceHash}</code></dd></div>
-                              <div><dt>{copy.remarksLabel}</dt><dd>{item.reason}</dd></div>
-                              {Object.entries(item.ruleOutcomes).map(([rule, outcome]) => (
-                                <div key={rule}>
-                                  <dt>{(copy.customerPolicyRuleNames as Record<string, string>)[rule]}</dt>
-                                  <dd>{outcome === 'PASS' ? copy.customerRulePass : outcome === 'FAIL' ? copy.customerRuleFail : copy.customerRuleUnresolved}</dd>
-                                </div>
-                              ))}
-                            </dl>
-                            {item.canVerify && (
-                              <form className="workspace-inline-form" onSubmit={(event) => {
-                                event.preventDefault();
-                                const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-                                const review = submitter?.value;
-                                if (review !== 'VERIFIED' && review !== 'REJECTED') return;
-                                void sendGovernanceCommand({
-                                  command: 'verifyPolicyEvidence', evidenceId: item.id, review,
-                                  notes: String(new FormData(event.currentTarget).get('notes') ?? ''),
-                                });
-                              }}>
-                                <input name="notes" aria-label={copy.remarksLabel} className="form-control" required minLength={8} maxLength={500} />
-                                <button type="submit" value="VERIFIED" className="btn btn-primary" disabled={busy || !ready}>{copy.customerEvidenceVerify}</button>
-                                <button type="submit" value="REJECTED" className="btn btn-secondary" disabled={busy || !ready}>{copy.rejectButton}</button>
-                              </form>
-                            )}
-                          </details>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                copy={copy}
+                rows={filteredEvidence}
+                columns={evidenceColumns}
+                rowKey={(item) => item.id}
+                caption={copy.customerEvidenceQueue}
+                pageSize={10}
+                emptyTitle={copy.customerNoPolicyDecisions}
+                toolbar={(
+                  <FilterBar
+                    copy={copy}
+                    search={evidenceSearch}
+                    onSearchChange={setEvidenceSearch}
+                    searchPlaceholder={copy.complianceEvidenceSearchPlaceholder}
+                    activeFilterCount={(evidenceSearch ? 1 : 0) + (evidenceStatusFilter !== 'ALL' ? 1 : 0)}
+                    onClear={() => {
+                      setEvidenceSearch('');
+                      setEvidenceStatusFilter('ALL');
+                    }}
+                    selects={[
+                      {
+                        id: 'evidence-status-filter',
+                        label: copy.statusLabel,
+                        value: evidenceStatusFilter,
+                        onChange: setEvidenceStatusFilter,
+                        options: [
+                          { value: 'ALL', label: copy.policyAllStatuses },
+                          { value: 'PENDING', label: copy.customerReviewPending },
+                          { value: 'VERIFIED', label: copy.customerEvidenceVerified },
+                          { value: 'REJECTED', label: copy.customerReviewRejected },
+                        ],
+                      },
+                    ]}
+                  />
+                )}
+              />
             )}
-          </section>
+          </PanelCard>
         </div>
       )}
 
       {activeTab === 'statutory' && (
         <div role="tabpanel" id="panel-statutory" aria-labelledby="tab-statutory" className="workspace-stack">
-          <section className="card workspace-panel" aria-labelledby="customer-propose-statutory-title">
-            <div className="card-header">
-              <h2 id="customer-propose-statutory-title">{copy.customerProposeInputTitle}</h2>
-              <Link
-                href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?branch=${encodeURIComponent(activeBranchId)}&section=financials`}
-                className="btn btn-secondary btn-sm"
-              >
-                {copy.ph1NavCompanySetup}
-              </Link>
-            </div>
-            {reviewerRole === 'maker' ? (
-              <form className="workspace-form-grid" onSubmit={(e) => void proposeInput(e)}>
-                <label className="workspace-field">
-                  <span>{copy.opsValueDate}</span>
-                  <input name="asOfDate" type="date" className="form-control" defaultValue={businessDate} required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerPeriodFromLabel}</span>
-                  <input name="effectiveFrom" type="date" className="form-control" defaultValue={businessDate} required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerPeriodToLabel}</span>
-                  <input name="effectiveTo" type="date" className="form-control" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.rule14ReferenceDate}</span>
-                  <input
-                    name="approvedReserveReferenceDate"
-                    type="date"
-                    className="form-control"
-                    defaultValue={data.snapshot?.expectedRule14ReferenceDate ?? businessDate}
-                    required
-                  />
-                  <small className="workspace-cell-secondary">
-                    {copy.rule14ReferenceDateHint}: {data.snapshot?.expectedRule14ReferenceDate ?? businessDate}
-                  </small>
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerPaidUpEquityLabel}</span>
-                  <input name="paidUpEquityShareCapital" className="form-control" placeholder="0.00" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerNofLabel}</span>
-                  <input name="netOwnedFunds" className="form-control" placeholder="0.00" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerReserveHeldLabel}</span>
-                  <input name="eligibleUnencumberedReserve" className="form-control" placeholder="0.00" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerNpaGrossLabel}</span>
-                  <input name="npaGrossAmount" className="form-control" placeholder="0.00" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerNpaProvisionLabel}</span>
-                  <input name="npaProvisionHeld" className="form-control" placeholder="0.00" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerSourceDocRefLabel}</span>
-                  <input name="sourceDocumentRef" className="form-control" required />
-                </label>
-                <label className="workspace-field">
-                  <span>{copy.customerCaReviewerLabel}</span>
-                  <input name="caReviewerId" className="form-control" defaultValue="ca-sandbox-01" required />
-                  <small className="workspace-cell-secondary">{copy.caReviewerIdFormatHint}</small>
-                </label>
-                <div className="workspace-field workspace-field--full">
-                  <EvidenceUploader
-                    copy={copy}
-                    activeBranchId={activeBranchId}
-                    category="DOCUMENT"
-                    subjectRef="statutory-ca-certificate"
+          <PanelCard
+            id="customer-statutory-inputs-title"
+            title={copy.customerStatutoryInputsTitle}
+            icon="assignment"
+            variant="elevated"
+            headerAction={(
+              <div className="nidhi-compliance-inline-actions">
+                <Link
+                  href={`${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?branch=${encodeURIComponent(activeBranchId)}&section=financials`}
+                  className="btn btn-secondary btn-sm"
+                >
+                  {copy.ph1NavCompanySetup}
+                </Link>
+                {reviewerRole === 'maker' && (
+                  <ActionButton
+                    variant="primary-pill"
+                    size="sm"
+                    icon="add"
                     disabled={busy || !ready}
-                    artifacts={statutoryArtifacts}
-                    onUploaded={(artifact) => setStatutoryArtifacts((prev) => [...prev, artifact])}
-                  />
-                </div>
-                <div className="workspace-form-actions">
-                  <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                    onClick={() => setProposeStatutoryOpen(true)}
+                  >
                     {copy.customerProposeInputTitle}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <InlineNotice tone="info" message={copy.customerMakerRequiredNote} />
+                  </ActionButton>
+                )}
+              </div>
             )}
-          </section>
-
-          <section className="card workspace-panel" aria-labelledby="customer-statutory-inputs-title">
-            <div className="card-header">
-              <h2 id="customer-statutory-inputs-title">{copy.customerStatutoryInputsTitle}</h2>
-            </div>
+          >
+            {reviewerRole !== 'maker' && (
+              <div className="ph1-form-gap-bottom">
+                <InlineNotice tone="info" message={copy.customerMakerRequiredNote} />
+              </div>
+            )}
             <div className="table-container">
               <table className="table">
                 <thead>
@@ -1234,6 +1530,7 @@ export default function CustomerComplianceClient({
                         <StatusBadge
                           status={item.approved ? 'APPROVED' : 'PENDING'}
                           label={item.approved ? copy.policyApproved : copy.policyPending}
+                          size="sm"
                         />
                         {item.approved && (
                           <div className="workspace-cell-secondary">
@@ -1245,30 +1542,34 @@ export default function CustomerComplianceClient({
                         <td>
                           {!item.approved ? (
                             <details>
-                              <summary>{copy.customerReviewEvidence}</summary>
-                              <dl className="workspace-kv-list">
-                                <div><dt>{copy.customerPeriodFromLabel}</dt><dd>{item.effectiveFrom}</dd></div>
-                                <div><dt>{copy.customerPeriodToLabel}</dt><dd>{item.effectiveTo}</dd></div>
-                                <div><dt>{copy.customerPaidUpEquityLabel}</dt><dd>{item.paidUpEquityShareCapital}</dd></div>
-                                <div><dt>{copy.customerReserveHeldLabel}</dt><dd>{item.eligibleUnencumberedReserve}</dd></div>
-                                <div><dt>{copy.rule14ReferenceDate}</dt><dd>{item.approvedReserveReferenceDate}</dd></div>
-                                <div><dt>{copy.customerNpaProvisionLabel}</dt><dd>{item.npaProvisionHeld}</dd></div>
-                                <div><dt>{copy.customerCaReviewerLabel}</dt><dd>{item.caReviewerId}</dd></div>
-                                {item.csReviewerId && <div><dt>{copy.customerCsReviewerLabel}</dt><dd>{item.csReviewerId}</dd></div>}
-                              </dl>
-                              <button
-                                type="button"
-                                className="btn btn-secondary"
-                                disabled={busy || !ready}
-                                onClick={() => {
-                                  void sendGovernanceCommand({
-                                    command: 'approveStatutoryInput',
-                                    statutoryInputId: item.id,
-                                  });
-                                }}
-                              >
-                                {copy.customerApproveInputBtn}
-                              </button>
+                              <summary className="nidhi-details-summary">{copy.customerReviewEvidence}</summary>
+                              <div className="nidhi-inline-review__panel">
+                                <dl className="nidhi-modal-kv-grid">
+                                  <div><dt>{copy.customerPeriodFromLabel}</dt><dd>{item.effectiveFrom}</dd></div>
+                                  <div><dt>{copy.customerPeriodToLabel}</dt><dd>{item.effectiveTo}</dd></div>
+                                  <div><dt>{copy.customerPaidUpEquityLabel}</dt><dd>{item.paidUpEquityShareCapital}</dd></div>
+                                  <div><dt>{copy.customerReserveHeldLabel}</dt><dd>{item.eligibleUnencumberedReserve}</dd></div>
+                                  <div><dt>{copy.rule14ReferenceDate}</dt><dd>{item.approvedReserveReferenceDate}</dd></div>
+                                  <div><dt>{copy.customerNpaProvisionLabel}</dt><dd>{item.npaProvisionHeld}</dd></div>
+                                  <div><dt>{copy.customerCaReviewerLabel}</dt><dd>{item.caReviewerId}</dd></div>
+                                  {item.csReviewerId && <div><dt>{copy.customerCsReviewerLabel}</dt><dd>{item.csReviewerId}</dd></div>}
+                                </dl>
+                                <div>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    disabled={busy || !ready}
+                                    onClick={() => {
+                                      void sendGovernanceCommand({
+                                        command: 'approveStatutoryInput',
+                                        statutoryInputId: item.id,
+                                      });
+                                    }}
+                                  >
+                                    {copy.customerApproveInputBtn}
+                                  </button>
+                                </div>
+                              </div>
                             </details>
                           ) : copy.customerNone}
                         </td>
@@ -1278,71 +1579,71 @@ export default function CustomerComplianceClient({
                 </tbody>
               </table>
             </div>
-          </section>
+          </PanelCard>
         </div>
       )}
 
       {activeTab === 'reports' && (
         <div role="tabpanel" id="panel-reports" aria-labelledby="tab-reports" className="workspace-stack">
-          <section className="card workspace-panel" aria-labelledby="customer-report-catalogue-title">
-            <div className="card-header">
-              <h2 id="customer-report-catalogue-title">{copy.reportCatalogue}</h2>
-              <label className="workspace-preference">
-                <span>{copy.forecastAsOf}</span>
+          <PanelCard
+            id="customer-report-catalogue-title"
+            title={copy.reportCatalogue}
+            icon="description"
+            variant="summary-cap"
+            headerAction={(
+              <label className="nidhi-compliance-asof-inline">
+                <span className="nidhi-compliance-asof-inline__label">{copy.forecastAsOf}</span>
                 <input
                   type="date"
-                  className="form-control"
+                  className="form-control nidhi-compliance-asof-inline__input"
                   value={reportAsOf}
                   max={businessDate}
                   onChange={(e) => setReportAsOf(e.target.value)}
                 />
               </label>
+            )}
+          >
+            <div className="workspace-stack">
+              <div className="nidhi-p4-filter-pills" role="group" aria-label={copy.reportCatalogue}>
+                {['ALL', 'MEMBERS_AND_SHARES', 'DEPOSITS', 'SECURED_LOANS', 'OPERATIONS_AND_TELLER', 'STATUTORY_AND_GL'].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`nidhi-p4-filter-pill${reportCategory === cat ? ' is-active' : ''}`}
+                    onClick={() => setReportCategory(cat)}
+                  >
+                    <span>{reportCategoryLabels[cat] ?? cat}</span>
+                    <span> ({reportCategoryCounts[cat] ?? 0})</span>
+                  </button>
+                ))}
+              </div>
+
+              <DataTable
+                copy={copy}
+                rows={filteredReports}
+                columns={reportColumns}
+                rowKey={(rep) => rep.code}
+                caption={copy.reportCatalogue}
+                pageSize={15}
+                emptyTitle={copy.uiNoRecords}
+                toolbar={(
+                  <FilterBar
+                    copy={copy}
+                    search={reportSearch}
+                    onSearchChange={setReportSearch}
+                    searchPlaceholder={copy.reportSearchPlaceholder}
+                    activeFilterCount={(reportSearch ? 1 : 0) + (reportCategory !== 'ALL' ? 1 : 0)}
+                    onClear={() => {
+                      setReportSearch('');
+                      setReportCategory('ALL');
+                    }}
+                    selects={[]}
+                  />
+                )}
+              />
             </div>
-            <div className="table-container">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>{copy.reportCode}</th>
-                    <th>{copy.reportBasis}</th>
-                    <th>{copy.reportScope}</th>
-                    <th>{copy.reportSignoff}</th>
-                    <th>{copy.customerActionsLabel}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.reportCatalogue.map((rep) => {
-                    const params = new URLSearchParams({
-                      report: rep.code,
-                      asOf: reportAsOf || businessDate,
-                      branchId: activeBranchId,
-                    });
-                    return (
-                      <tr key={rep.code}>
-                        <td>
-                          {rep.code === 'LOAN_OUTSTANDING_AND_OVERDUE' ? copy.customerReportPostedPrincipal : rep.code}
-                          {rep.currentOnly && <div className="workspace-cell-secondary">{copy.customerReportCurrentRegister}</div>}
-                        </td>
-                        <td>{rep.basis}</td>
-                        <td>{rep.scope}</td>
-                        <td>{rep.requiresCaCsSignoff ? copy.policySignoffRequired : copy.policySignoffNotRequired}</td>
-                        <td>
-                          {!rep.canDownload ? copy.customerReportAccessRequired
-                            : rep.currentOnly && reportAsOf && reportAsOf !== businessDate ? copy.customerReportCurrentRegister : (
-                              <a
-                                className="btn btn-secondary"
-                                href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${params}`}
-                              >
-                                {copy.customerDownloadCsvBtn}
-                              </a>
-                            )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          </PanelCard>
+
           <CustomerRecoveryReportsPanel
             copy={copy}
             reviewerRole={reviewerRole}
@@ -1350,7 +1651,9 @@ export default function CustomerComplianceClient({
             businessDate={businessDate}
             activeBranchId={activeBranchId}
             recoveryAndExports={data.recoveryAndExports}
-            sendGovernanceCommand={sendGovernanceCommand}
+            sendGovernanceCommand={async (payload) => {
+              await sendGovernanceCommand(payload);
+            }}
           />
         </div>
       )}
@@ -1411,10 +1714,243 @@ export default function CustomerComplianceClient({
             ready={ready}
             activeBranchId={activeBranchId}
             governanceOps={data.governanceOps}
-            sendGovernanceCommand={sendGovernanceCommand}
+            sendGovernanceCommand={async (payload) => {
+              await sendGovernanceCommand(payload);
+            }}
           />
         </div>
       )}
+
+      {/* Propose Policy Version Modal (UI-7) */}
+      {reviewerRole === 'maker' && (
+        <ModalDialog
+          open={proposePolicyOpen}
+          onClose={() => setProposePolicyOpen(false)}
+          title={copy.customerProposePolicyVersionBtn}
+          icon="policy"
+          variant="wizard"
+          size="lg"
+          closeLabel={copy.customerCloseBtn}
+          footer={(
+            <div className="nidhi-compact-modal-actions">
+              <ActionButton variant="secondary" size="sm" onClick={() => setProposePolicyOpen(false)}>
+                {copy.customerCloseBtn}
+              </ActionButton>
+              <ActionButton type="submit" form={PROPOSE_POLICY_FORM_ID} variant="primary-pill" size="sm" icon="send" disabled={busy || !ready}>
+                {copy.customerProposePolicyVersionBtn}
+              </ActionButton>
+            </div>
+          )}
+        >
+          <form id={PROPOSE_POLICY_FORM_ID} className="workspace-stack" onSubmit={(e) => void proposePolicyVersion(e)}>
+            <div className="nidhi-compact-form-grid nidhi-compact-form-grid--3">
+              <label className="workspace-field">
+                <span>{copy.opsPolicyVersion}</span>
+                <input name="versionCode" className="form-control" placeholder={copy.complianceFormPlaceholderVersion} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerLegalEntityRefLabel}</span>
+                <input name="legalEntityRef" className="form-control" placeholder={copy.complianceFormPlaceholderEntity} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerLegalRegimeLabel}</span>
+                <select
+                  name="legalRegime"
+                  className="form-control"
+                  value={policyRegime}
+                  onChange={(e) => setPolicyRegime(e.target.value)}
+                >
+                  <option value="NIDHI_RULES_2014">NIDHI_RULES_2014</option>
+                  <option value="NIDHI_RULES_2014_AMENDED_2022">NIDHI_RULES_2014_AMENDED_2022</option>
+                </select>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPeriodFromLabel}</span>
+                <input name="appliesFrom" type="date" className="form-control" defaultValue={businessDate} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPeriodToLabel}</span>
+                <input name="appliesUntil" type="date" className="form-control" required />
+              </label>
+            </div>
+            <div className="workspace-field">
+              <span>{copy.wp28RegSourceRegisterLabel}</span>
+              <p className="workspace-cell-secondary">{copy.wp28RegSourcesAutoNote}</p>
+              <details>
+                <summary className="nidhi-details-summary">
+                  {reviewedSources.length} {copy.customerRuleOutcomeLabel}
+                </summary>
+                <ul className="nidhi-details-list">
+                  {reviewedSources.map((src) => (
+                    <li key={src.ruleId} className="workspace-cell-secondary">
+                      <strong>{src.ruleId}</strong>: {src.title} — <a href={src.url} target="_blank" rel="noopener noreferrer">{src.statuteRef}</a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+            <EvidenceUploader
+              copy={copy}
+              activeBranchId={activeBranchId}
+              category="DOCUMENT"
+              subjectRef="policy-version-draft"
+              disabled={busy || !ready}
+              artifacts={policyArtifacts}
+              onUploaded={(artifact) => setPolicyArtifacts((prev) => [...prev, artifact])}
+            />
+          </form>
+        </ModalDialog>
+      )}
+
+      {/* Propose Statutory Financial Inputs Modal (UI-7) */}
+      {reviewerRole === 'maker' && (
+        <ModalDialog
+          open={proposeStatutoryOpen}
+          onClose={() => setProposeStatutoryOpen(false)}
+          title={copy.customerProposeInputTitle}
+          icon="assignment"
+          variant="wizard"
+          size="lg"
+          closeLabel={copy.customerCloseBtn}
+          footer={(
+            <div className="nidhi-compact-modal-actions">
+              <ActionButton variant="secondary" size="sm" onClick={() => setProposeStatutoryOpen(false)}>
+                {copy.customerCloseBtn}
+              </ActionButton>
+              <ActionButton type="submit" form={PROPOSE_STATUTORY_FORM_ID} variant="primary-pill" size="sm" icon="send" disabled={busy || !ready}>
+                {copy.customerProposeInputTitle}
+              </ActionButton>
+            </div>
+          )}
+        >
+          <form id={PROPOSE_STATUTORY_FORM_ID} className="workspace-stack" onSubmit={(e) => void proposeInput(e)}>
+            <div className="nidhi-compact-form-grid nidhi-compact-form-grid--3">
+              <label className="workspace-field">
+                <span>{copy.opsValueDate}</span>
+                <input name="asOfDate" type="date" className="form-control" defaultValue={businessDate} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPeriodFromLabel}</span>
+                <input name="effectiveFrom" type="date" className="form-control" defaultValue={businessDate} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPeriodToLabel}</span>
+                <input name="effectiveTo" type="date" className="form-control" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.rule14ReferenceDate}</span>
+                <input
+                  name="approvedReserveReferenceDate"
+                  type="date"
+                  className="form-control"
+                  defaultValue={data.snapshot?.expectedRule14ReferenceDate ?? businessDate}
+                  required
+                />
+                <small className="workspace-cell-secondary">
+                  {copy.rule14ReferenceDateHint}: {data.snapshot?.expectedRule14ReferenceDate ?? businessDate}
+                </small>
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerPaidUpEquityLabel}</span>
+                <input name="paidUpEquityShareCapital" className="form-control" placeholder="0.00" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerNofLabel}</span>
+                <input name="netOwnedFunds" className="form-control" placeholder="0.00" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerReserveHeldLabel}</span>
+                <input name="eligibleUnencumberedReserve" className="form-control" placeholder="0.00" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerNpaGrossLabel}</span>
+                <input name="npaGrossAmount" className="form-control" placeholder="0.00" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerNpaProvisionLabel}</span>
+                <input name="npaProvisionHeld" className="form-control" placeholder="0.00" required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerSourceDocRefLabel}</span>
+                <input name="sourceDocumentRef" className="form-control" placeholder={copy.complianceFormPlaceholderDocRef} required />
+              </label>
+              <label className="workspace-field">
+                <span>{copy.customerCaReviewerLabel}</span>
+                <input name="caReviewerId" className="form-control" placeholder={copy.complianceFormPlaceholderCaId} required />
+                <small className="workspace-cell-secondary">{copy.caReviewerIdFormatHint}</small>
+              </label>
+            </div>
+            <EvidenceUploader
+              copy={copy}
+              activeBranchId={activeBranchId}
+              category="DOCUMENT"
+              subjectRef="statutory-ca-certificate"
+              disabled={busy || !ready}
+              artifacts={statutoryArtifacts}
+              onUploaded={(artifact) => setStatutoryArtifacts((prev) => [...prev, artifact])}
+            />
+          </form>
+        </ModalDialog>
+      )}
+
+      {/* Evidence Review Modal (UI-7) */}
+      <ModalDialog
+        open={Boolean(selectedEvidence)}
+        onClose={() => setSelectedEvidenceId(null)}
+        title={selectedEvidence ? `${copy.customerReviewEvidence}: ${selectedEvidence.evidenceRef}` : copy.customerReviewEvidence}
+        icon="fact_check"
+        size="md"
+        closeLabel={copy.customerCloseBtn}
+      >
+        {selectedEvidence ? (
+          <div className="workspace-stack">
+            <div className="nidhi-drawer-row-between">
+              <StatusBadge
+                status={selectedEvidence.status}
+                label={selectedEvidence.status === 'VERIFIED' ? copy.customerEvidenceVerified : selectedEvidence.status === 'REJECTED' ? copy.customerReviewRejected : copy.customerReviewPending}
+              />
+              <span className="workspace-cell-secondary">{selectedEvidence.expiresAt.slice(0, 10)}</span>
+            </div>
+            <dl className="nidhi-modal-kv-grid">
+              <div><dt>{copy.customerEvidenceRequest}</dt><dd><code className="nidhi-code-wrap">{selectedEvidence.id}</code></dd></div>
+              <div><dt>{copy.customerCommandLabel}</dt><dd>{selectedEvidence.targetKind}</dd></div>
+              <div className="nidhi-kv-item--full"><dt>{copy.fileChecksum}</dt><dd><code className="nidhi-code-wrap">{selectedEvidence.evidenceHash}</code></dd></div>
+              <div className="nidhi-kv-item--full"><dt>{copy.remarksLabel}</dt><dd>{selectedEvidence.reason}</dd></div>
+              {Object.entries(selectedEvidence.ruleOutcomes).map(([rule, outcome]) => (
+                <div key={rule}>
+                  <dt>{(copy.customerPolicyRuleNames as Record<string, string>)[rule] ?? rule}</dt>
+                  <dd>{outcome === 'PASS' ? copy.customerRulePass : outcome === 'FAIL' ? copy.customerRuleFail : copy.customerRuleUnresolved}</dd>
+                </div>
+              ))}
+            </dl>
+            {selectedEvidence.canVerify && (
+              <form
+                className="workspace-inline-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+                  const review = submitter?.value;
+                  if (review !== 'VERIFIED' && review !== 'REJECTED') return;
+                  void sendGovernanceCommand({
+                    command: 'verifyPolicyEvidence',
+                    evidenceId: selectedEvidence.id,
+                    review,
+                    notes: String(new FormData(event.currentTarget).get('notes') ?? ''),
+                  }).then((ok) => {
+                    if (ok) setSelectedEvidenceId(null);
+                  });
+                }}
+              >
+                <input name="notes" aria-label={copy.remarksLabel} placeholder={copy.complianceFormPlaceholderNotes} className="form-control" required minLength={8} maxLength={500} />
+                <button type="submit" value="VERIFIED" className="btn btn-primary btn-sm" disabled={busy || !ready}>{copy.customerEvidenceVerify}</button>
+                <button type="submit" value="REJECTED" className="btn btn-secondary btn-sm" disabled={busy || !ready}>{copy.rejectButton}</button>
+              </form>
+            )}
+          </div>
+        ) : (
+          <EmptyState icon="fact_check" title={copy.customerNoPolicyDecisions} />
+        )}
+      </ModalDialog>
 
       {/* Policy Version Details Drawer */}
       <Drawer
@@ -1427,14 +1963,41 @@ export default function CustomerComplianceClient({
       >
         {selectedPolicy && (
           <div className="workspace-stack">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              {policyStatusBadge(selectedPolicy)}
+            <div className="nidhi-drawer-row-between">
+              <span className="nidhi-badge-pair">
+                {policyStatusBadge(selectedPolicy)}
+                {selectedPolicy.effectiveStatus && (
+                  <StatusBadge
+                    status={selectedPolicy.effectiveStatus === 'ACTIVE' ? 'APPROVED' : selectedPolicy.effectiveStatus === 'REVOKED' ? 'REJECTED' : 'DRAFT'}
+                    label={`${copy.policyEffectiveStatusLabel}: ${selectedPolicy.effectiveStatus}`}
+                    size="sm"
+                  />
+                )}
+                {selectedPolicy.operationalEligibility && (
+                  <StatusBadge
+                    status={selectedPolicy.operationalEligibility === 'ELIGIBLE_PROFESSIONAL' ? 'APPROVED' : selectedPolicy.operationalEligibility === 'BLOCKED' ? 'REJECTED' : 'PENDING'}
+                    label={`${copy.policyOperationalEligibilityLabel}: ${selectedPolicy.operationalEligibility}`}
+                    size="sm"
+                  />
+                )}
+              </span>
               <span className="workspace-cell-secondary">
                 {selectedPolicy.appliesFrom} – {selectedPolicy.appliesUntil}
               </span>
             </div>
 
-            <dl className="workspace-kv-list">
+            {selectedPolicy.isSyntheticTraining && (
+              <InlineNotice tone="warning" message={copy.policySyntheticTrainingNotice} />
+            )}
+
+            {selectedPolicy.revocation && (
+              <InlineNotice
+                tone="danger"
+                message={`${copy.policyStatusRevoked}: ${selectedPolicy.revocation.checker ?? copy.customerNone} (${selectedPolicy.revocation.revokedAt}) — ${selectedPolicy.revocation.reason}`}
+              />
+            )}
+
+            <dl className="nidhi-modal-kv-grid">
               <div><dt>{copy.customerLegalEntityRefLabel}</dt><dd>{selectedPolicy.legalEntityRef}</dd></div>
               <div><dt>{copy.customerLegalRegimeLabel}</dt><dd>{selectedPolicy.legalRegime}</dd></div>
               <div>
@@ -1453,10 +2016,10 @@ export default function CustomerComplianceClient({
               </div>
             </dl>
             <details className="workspace-panel">
-              <summary className="workspace-cell-secondary" style={{ cursor: 'pointer' }}>{copy.wp28AdvancedTechnicalSummary}</summary>
-              <dl className="workspace-kv-list" style={{ marginTop: 8 }}>
-                <div><dt>{copy.approvalHash}</dt><dd><code>{selectedPolicy.evidenceHash}</code></dd></div>
-                <div><dt>{copy.policySignedEvidenceHashLabel}</dt><dd><code>{selectedPolicy.signedEvidenceHash ?? copy.customerNone}</code></dd></div>
+              <summary className="nidhi-details-summary">{copy.wp28AdvancedTechnicalSummary}</summary>
+              <dl className="nidhi-modal-kv-grid nidhi-kv-detail-gap">
+                <div className="nidhi-kv-item--full"><dt>{copy.approvalHash}</dt><dd><code className="nidhi-code-wrap">{selectedPolicy.evidenceHash}</code></dd></div>
+                <div className="nidhi-kv-item--full"><dt>{copy.policySignedEvidenceHashLabel}</dt><dd><code className="nidhi-code-wrap">{selectedPolicy.signedEvidenceHash ?? copy.customerNone}</code></dd></div>
               </dl>
             </details>
 
@@ -1468,7 +2031,7 @@ export default function CustomerComplianceClient({
             )}
 
             <section className="workspace-stack">
-              <h3>{copy.policyRuleOutcomesTitle}</h3>
+              <h3>{copy.policyStatutoryCitationsTitle}</h3>
               <div className="table-container">
                 <table className="table">
                   <thead>
@@ -1487,7 +2050,14 @@ export default function CustomerComplianceClient({
                           <td>{src?.section ?? copy.customerNone}</td>
                           <td>
                             {src?.url ? (
-                              <a href={src.url} target="_blank" rel="noopener noreferrer">{src.url}</a>
+                              src.isSafeUrl ? (
+                                <a href={src.url} target="_blank" rel="noopener noreferrer">{src.url}</a>
+                              ) : (
+                                <span className="nidhi-badge-pair">
+                                  <code className="nidhi-code-wrap">{src.url}</code>
+                                  <StatusBadge status="PENDING" label={copy.policyUnverifiedLegacyLink} size="sm" />
+                                </span>
+                              )
                             ) : copy.customerNone}
                           </td>
                         </tr>
@@ -1511,11 +2081,11 @@ export default function CustomerComplianceClient({
                       <table className="table">
                         <thead>
                           <tr>
-                            <th>Collateral</th>
-                            <th>Max LTV %</th>
-                            <th>Max Tenure</th>
-                            <th>Rate Spread %</th>
-                            <th>Exposure Cap</th>
+                            <th>{copy.policyParamCollateralCol}</th>
+                            <th>{copy.policyParamMaxLtvCol}</th>
+                            <th>{copy.policyParamMaxTenureCol}</th>
+                            <th>{copy.policyParamRateSpreadCol}</th>
+                            <th>{copy.policyParamExposureCapCol}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1533,15 +2103,15 @@ export default function CustomerComplianceClient({
                     </div>
                   )}
                   {selectedPolicy.configuredParameters.depositLimits && (
-                    <dl className="workspace-kv-list">
-                      <div><dt>FD / RD Tenure</dt><dd>{selectedPolicy.configuredParameters.depositLimits.minimumFdMonths}–{selectedPolicy.configuredParameters.depositLimits.maximumMonths}m / {selectedPolicy.configuredParameters.depositLimits.minimumRdMonths}m+</dd></div>
-                      <div><dt>Max Rate / Liability</dt><dd>{selectedPolicy.configuredParameters.depositLimits.maximumRate}% / {selectedPolicy.configuredParameters.depositLimits.maximumDepositLiability}</dd></div>
+                    <dl className="nidhi-modal-kv-grid">
+                      <div><dt>{copy.policyParamDepositTenureLabel}</dt><dd>{selectedPolicy.configuredParameters.depositLimits.minimumFdMonths}–{selectedPolicy.configuredParameters.depositLimits.maximumMonths}m / {selectedPolicy.configuredParameters.depositLimits.minimumRdMonths}m+</dd></div>
+                      <div><dt>{copy.policyParamDepositRateCapLabel}</dt><dd>{selectedPolicy.configuredParameters.depositLimits.maximumRate}% / {selectedPolicy.configuredParameters.depositLimits.maximumDepositLiability}</dd></div>
                     </dl>
                   )}
                   {selectedPolicy.configuredParameters.shareTerms && (
-                    <dl className="workspace-kv-list">
-                      <div><dt>Share Nominal Value</dt><dd>{selectedPolicy.configuredParameters.shareTerms.nominalValue}</dd></div>
-                      <div><dt>Min FD / RD Shares</dt><dd>{selectedPolicy.configuredParameters.shareTerms.minimumFdShares} / {selectedPolicy.configuredParameters.shareTerms.minimumRdShares}</dd></div>
+                    <dl className="nidhi-modal-kv-grid">
+                      <div><dt>{copy.policyParamShareNominalLabel}</dt><dd>{selectedPolicy.configuredParameters.shareTerms.nominalValue}</dd></div>
+                      <div><dt>{copy.policyParamShareMinLabel}</dt><dd>{selectedPolicy.configuredParameters.shareTerms.minimumFdShares} / {selectedPolicy.configuredParameters.shareTerms.minimumRdShares}</dd></div>
                     </dl>
                   )}
                 </div>
@@ -1556,7 +2126,7 @@ export default function CustomerComplianceClient({
                 <ul className="workspace-stack">
                   {selectedPolicy.availableDocuments.map((doc, idx) => (
                     <li key={`${doc.kind}-${doc.ref}-${idx}`}>
-                      <strong>{doc.label}</strong> — <code>{doc.hash ?? doc.ref}</code>
+                      <strong>{doc.label}</strong> — <code className="nidhi-code-wrap">{doc.hash ?? doc.ref}</code>
                     </li>
                   ))}
                 </ul>
@@ -1577,7 +2147,7 @@ export default function CustomerComplianceClient({
 
             {selectedPolicy.canApprove && (
               <section className="card workspace-panel">
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <label className="nidhi-drawer-check">
                   <input
                     type="checkbox"
                     checked={checkerReviewConfirmed}
@@ -1585,7 +2155,7 @@ export default function CustomerComplianceClient({
                   />
                   <span>{copy.policyReviewChecklistLabel}</span>
                 </label>
-                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                <div className="nidhi-drawer-actions-row">
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -1601,8 +2171,7 @@ export default function CustomerComplianceClient({
                 </div>
                 {selectedPolicy.canReject && (
                   <form
-                    className="workspace-inline-form"
-                    style={{ marginTop: 12 }}
+                    className="workspace-inline-form nidhi-drawer-form-gap"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void sendGovernanceCommand({
@@ -1629,6 +2198,37 @@ export default function CustomerComplianceClient({
                 )}
               </section>
             )}
+            {selectedPolicy.canRevoke && (
+              <section className="card workspace-panel">
+                <form
+                  className="workspace-inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void sendGovernanceCommand({
+                      command: 'revokePolicyVersion',
+                      versionId: selectedPolicy.id,
+                      reason: revokeReason,
+                    }).then((ok) => {
+                      if (ok) setRevokeReason('');
+                    });
+                  }}
+                >
+                  <input
+                    className="form-control"
+                    aria-label={copy.policyRevokeReasonLabel}
+                    placeholder={copy.policyRevokeReasonLabel}
+                    value={revokeReason}
+                    onChange={(e) => setRevokeReason(e.target.value)}
+                    minLength={8}
+                    maxLength={500}
+                    required
+                  />
+                  <button type="submit" className="btn btn-secondary" disabled={busy || !ready || revokeReason.trim().length < 8}>
+                    {copy.policyRevokeBtn}
+                  </button>
+                </form>
+              </section>
+            )}
           </div>
         )}
       </Drawer>
@@ -1648,30 +2248,30 @@ export default function CustomerComplianceClient({
 
             {reviewerRole && (
               <details>
-                <summary className="workspace-cell-secondary">{copy.wp28AdvancedTechnicalSummary}</summary>
-                <dl className="workspace-kv-list">
-                  <div><dt>{copy.customerDecisionIdLabel}</dt><dd><code>{selectedDecision.id}</code></dd></div>
-                  <div><dt>{copy.wp28DecisionReference}</dt><dd><code>{selectedDecision.decisionRef}</code></dd></div>
+                <summary className="nidhi-details-summary">{copy.wp28AdvancedTechnicalSummary}</summary>
+                <dl className="nidhi-modal-kv-grid nidhi-kv-detail-gap">
+                  <div className="nidhi-kv-item--full"><dt>{copy.customerDecisionIdLabel}</dt><dd><code className="nidhi-code-wrap">{selectedDecision.id}</code></dd></div>
+                  <div className="nidhi-kv-item--full"><dt>{copy.wp28DecisionReference}</dt><dd><code className="nidhi-code-wrap">{selectedDecision.decisionRef}</code></dd></div>
                   <div><dt>{copy.customerCommandLabel}</dt><dd>{selectedDecision.command}</dd></div>
-                  <div><dt>{copy.customerSubjectRefLabel}</dt><dd><code>{selectedDecision.subjectRef}</code></dd></div>
-                  <div><dt>{copy.remarksLabel}</dt><dd>{selectedDecision.reason ?? copy.customerNone}</dd></div>
+                  <div><dt>{copy.customerSubjectRefLabel}</dt><dd><code className="nidhi-code-wrap">{selectedDecision.subjectRef}</code></dd></div>
+                  <div className="nidhi-kv-item--full"><dt>{copy.remarksLabel}</dt><dd>{selectedDecision.reason ?? copy.customerNone}</dd></div>
                   {selectedDecision.verifiedEvidence && (
-                    <div><dt>{copy.fileChecksum}</dt><dd><code>{selectedDecision.verifiedEvidence.evidenceHash}</code></dd></div>
+                    <div className="nidhi-kv-item--full"><dt>{copy.fileChecksum}</dt><dd><code className="nidhi-code-wrap">{selectedDecision.verifiedEvidence.evidenceHash}</code></dd></div>
                   )}
                   {selectedDecision.financialEvent && (
-                    <div><dt>{copy.policyLinkedEventLabel}</dt><dd>
-                      <code>{selectedDecision.financialEvent.id} · {selectedDecision.financialEvent.kind} · {selectedDecision.financialEvent.sourceRef}</code>
+                    <div className="nidhi-kv-item--full"><dt>{copy.policyLinkedEventLabel}</dt><dd>
+                      <code className="nidhi-code-wrap">{selectedDecision.financialEvent.id} · {selectedDecision.financialEvent.kind} · {selectedDecision.financialEvent.sourceRef}</code>
                     </dd></div>
                   )}
                 </dl>
               </details>
             )}
-            <dl className="workspace-kv-list">
-              <div>
+            <dl className="nidhi-modal-kv-grid">
+              <div className="nidhi-kv-item--full">
                 <dt>{copy.policyLinkedVersionLabel}</dt>
                 <dd>
                   {selectedDecision.policyVersionCode ? (
-                    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    <span className="nidhi-badge-pair">
                       <span>{selectedDecision.policyVersionCode} ({selectedDecision.legalEntityRef})</span>
                       {selectedDecision.policyVersionId && (
                         <button
@@ -1692,12 +2292,13 @@ export default function CustomerComplianceClient({
               </div>
               <div><dt>{copy.policyProposedByLabel}</dt><dd>{selectedDecision.maker ?? copy.customerNone}</dd></div>
               <div><dt>{copy.policyApprovedByLabel}</dt><dd>{selectedDecision.checker ?? copy.customerNone}</dd></div>
-              <div><dt>{copy.opsValueDate}</dt><dd>{selectedDecision.evaluatedAt}</dd></div>
+              <div><dt>{copy.policyValueDateLabel}</dt><dd>{selectedDecision.valueDate ?? copy.customerNone}</dd></div>
+              <div><dt>{copy.policyEvaluatedAtLabel}</dt><dd>{selectedDecision.evaluatedAt}</dd></div>
               <div><dt>{copy.policyExpiryLabel}</dt><dd>{selectedDecision.expiresAt ?? copy.customerNone}</dd></div>
             </dl>
 
             <section className="workspace-stack">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div className="nidhi-drawer-row-between">
                 <h3>{copy.policyRuleOutcomesTitle}</h3>
                 <button
                   type="button"
@@ -1714,7 +2315,7 @@ export default function CustomerComplianceClient({
                 <InlineNotice tone="warning" message={copy.wp29HistoricalClauseUnavailableMsg} />
               )}
               {selectedDecision.clauseResults && selectedDecision.clauseResults.length > 0 ? (
-                <dl className="workspace-kv-list">
+                <dl className="nidhi-modal-kv-grid">
                   {selectedDecision.clauseResults.map((clause) => (
                     <div key={clause.clauseCode}>
                       <dt><strong>{clause.clauseCode}</strong> — {clause.citation}</dt>
@@ -1723,7 +2324,7 @@ export default function CustomerComplianceClient({
                   ))}
                 </dl>
               ) : Object.keys(selectedDecision.ruleOutcomes).length > 0 ? (
-                <dl className="workspace-kv-list">
+                <dl className="nidhi-modal-kv-grid">
                   {Object.entries(selectedDecision.ruleOutcomes).map(([rule, outcome]) => (
                     <div key={rule}>
                       <dt><strong>{rule}</strong> — {(copy.customerPolicyRuleNames as Record<string, string>)[rule] ?? rule}</dt>
@@ -1732,7 +2333,7 @@ export default function CustomerComplianceClient({
                   ))}
                 </dl>
               ) : selectedDecision.evaluatedRules.length > 0 ? (
-                <dl className="workspace-kv-list">
+                <dl className="nidhi-modal-kv-grid">
                   {selectedDecision.evaluatedRules.map((rule) => (
                     <div key={rule}>
                       <dt><strong>{rule}</strong> — {(copy.customerPolicyRuleNames as Record<string, string>)[rule] ?? rule}</dt>
@@ -1748,7 +2349,7 @@ export default function CustomerComplianceClient({
             <section className="workspace-stack">
               <h3>{copy.policyVerifiedEvidenceTitle}</h3>
               {selectedDecision.verifiedEvidence ? (
-                <dl className="workspace-kv-list">
+                <dl className="nidhi-modal-kv-grid">
                   <div><dt>{copy.customerEvidenceRefLabel}</dt><dd>{selectedDecision.verifiedEvidence.evidenceRef}</dd></div>
                   <div><dt>{copy.remarksLabel}</dt><dd>{selectedDecision.verifiedEvidence.reason}</dd></div>
                   <div><dt>{copy.policyApprovedByLabel}</dt><dd>{selectedDecision.verifiedEvidence.verifiedBy ?? copy.customerNone}</dd></div>
@@ -1761,7 +2362,7 @@ export default function CustomerComplianceClient({
             <section className="workspace-stack">
               <h3>{copy.policyLinkedEventLabel}</h3>
               {selectedDecision.financialEvent ? (
-                <dl className="workspace-kv-list">
+                <dl className="nidhi-modal-kv-grid">
                   <div><dt>{copy.opsValueDate}</dt><dd>{selectedDecision.financialEvent.businessDate}</dd></div>
                 </dl>
               ) : (
@@ -1771,7 +2372,7 @@ export default function CustomerComplianceClient({
 
             <section className="workspace-stack">
               <h3>{copy.policyCrossNavTitle}</h3>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className="nidhi-drawer-actions-row">
                 {moduleHref(selectedDecision.subjectModule) && (
                   <Link className="btn btn-secondary btn-sm" href={moduleHref(selectedDecision.subjectModule)!}>
                     {copy.policyOpenSubjectBtn}
@@ -1788,6 +2389,7 @@ export default function CustomerComplianceClient({
           </div>
         )}
       </Drawer>
+
       {inspectDecisionId && (
         <TransactionComplianceDrawer
           copy={copy}

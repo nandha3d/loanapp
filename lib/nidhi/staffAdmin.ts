@@ -4,7 +4,10 @@ import { findScopedNidhiReviewSubject, nidhiReviewRequestKinds } from '@/lib/nid
 import { issueNidhiRecoveryTokenInTx } from '@/lib/nidhi/authRecovery';
 import {
   isAuthorityGrantActive,
+  isProfessionalGrantActive,
   readAuthorityGrantsInTx,
+  readProfessionalGrantsInTx,
+  resolveNidhiProfessionalDesignationsInTx,
   resolveNidhiStaffAuthoritiesInTx,
 } from '@/lib/nidhi/authority';
 import {
@@ -41,7 +44,7 @@ function assertSuperadminActor(actor: SuperadminActor) {
 
 export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
   const edition = assertSuperadminActor(actor);
-  const [staff, branches, allGrants] = await Promise.all([
+  const [staff, branches, allGrants, allProfessionalGrants] = await Promise.all([
     prisma.user.findMany({
       where: {
         tenantId: edition.tenantId,
@@ -69,16 +72,24 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
       select: { id: true, name: true, code: true },
     }),
     readAuthorityGrantsInTx(prisma, edition.tenantId),
+    readProfessionalGrantsInTx(prisma, edition.tenantId),
   ]);
 
   const now = new Date();
   const staffWithAuth = await Promise.all(
     staff.map(async (u) => {
-      const resolved = await resolveNidhiStaffAuthoritiesInTx(
-        prisma,
-        { tenantId: edition.tenantId, branchId: u.branchId, userId: u.id },
-        now,
-      );
+      const [resolved, prof] = await Promise.all([
+        resolveNidhiStaffAuthoritiesInTx(
+          prisma,
+          { tenantId: edition.tenantId, branchId: u.branchId, userId: u.id },
+          now,
+        ),
+        resolveNidhiProfessionalDesignationsInTx(
+          prisma,
+          { tenantId: edition.tenantId, branchId: u.branchId, userId: u.id },
+          { now },
+        ),
+      ]);
       const tag = resolved.reviewerRole ?? (resolved.isTeller ? 'teller' : null);
       return {
         id: u.id,
@@ -92,6 +103,7 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
         branchLabel: u.branch ? `${u.branch.name}${u.branch.code ? ` (${u.branch.code})` : ''}` : '-',
         hasPassword: Boolean(u.passwordHash),
         reviewerTag: tag,
+        designations: prof.designations,
       };
     }),
   );
@@ -117,9 +129,19 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
       .reverse()
       .map((g) => ({
         ...g,
+        delegatedSourceApproval: Boolean(g.delegatedSourceApproval),
         username: staffById.get(g.userId) ?? g.userId,
         branchLabel: g.branchId === '*' ? '*' : (branchById.get(g.branchId) ?? g.branchId),
         active: isAuthorityGrantActive(g, g.branchId, now),
+      })),
+    professionalDesignations: allProfessionalGrants
+      .slice()
+      .reverse()
+      .map((g) => ({
+        ...g,
+        username: staffById.get(g.userId) ?? g.userId,
+        branchLabel: g.branchId === '*' ? '*' : (branchById.get(g.branchId) ?? g.branchId),
+        active: isProfessionalGrantActive(g, g.branchId, { now }),
       })),
     pendingRoleAssignments: pendingRoleRows.flatMap((row) => {
       try {

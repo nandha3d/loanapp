@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { StatusBadge } from '@/components/nidhi/ui';
+import { StatusBadge, StepTimeline, type StepTimelineItem } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import {
   NIDHI_CUSTOMER_APPROVALS_PATH,
   NIDHI_CUSTOMER_DEPOSITS_PATH,
   NIDHI_CUSTOMER_MEMBERS_PATH,
+  NIDHI_CUSTOMER_SHARES_API_PATH,
 } from '@/lib/nidhi/edition';
 import type { ShareTransactionLifecycle } from '@/lib/nidhi/membership/shareLifecyclePolicy';
 
@@ -109,6 +110,7 @@ export default function ShareTransactionWorkspace({
   ready,
   sendShareCommand,
   onViewCertificate,
+  inModal = false,
 }: {
   copy: Copy;
   language: string;
@@ -123,6 +125,7 @@ export default function ShareTransactionWorkspace({
   ready: boolean;
   sendShareCommand: (payload: Record<string, unknown>, onSuccess?: () => void) => Promise<void>;
   onViewCertificate?: (certificateId: string, autoPrint?: boolean) => void;
+  inModal?: boolean;
 }) {
   const m = copy.memberOnboarding;
   const app = applications.find((item) => item.id === selectedAppId) ?? applications[0] ?? null;
@@ -151,62 +154,79 @@ export default function ShareTransactionWorkspace({
   const subWfPendingOrApproved = Boolean(app.subscriptionWorkflow && ['SUBMITTED', 'IN_REVIEW', 'AUTHORIZED', 'EXECUTED'].includes(app.subscriptionWorkflow.stage));
   const allotWfPendingOrApproved = Boolean(app.allotmentWorkflow && ['SUBMITTED', 'IN_REVIEW', 'AUTHORIZED', 'EXECUTED'].includes(app.allotmentWorkflow.stage));
 
-  return (
-    <section className="card workspace-panel workspace-stack" aria-labelledby="share-lifecycle-workspace-title">
-      <div className="workspace-panel-header">
-        <div>
-          <h2 id="share-lifecycle-workspace-title">{m.shareLifecycleTitle}</h2>
-          <p className="workspace-muted">
-            {app.memberNumber} · {app.memberName} · {app.shareCount} {m.sharesCountSuffix} ({inr(app.totalAmount)})
-          </p>
-        </div>
-        <div className="workspace-row-actions">
-          <StatusBadge
-            status={lc.responsibleRole === 'COMPLETED' ? 'APPROVED' : 'PENDING'}
-            label={`${m.responsibleRoleLabel}: ${roleText(copy, lc.responsibleRole)}`}
-          />
-          {applications.length > 1 && (
-            <select
-              aria-label={copy.customerShareApplicationsTitle}
-              className="form-control"
-              value={app.id}
-              onChange={(e) => onSelectAppId(e.target.value)}
-            >
-              {applications.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.memberNumber} · {item.shareCount} {m.sharesCountSuffix} ({item.totalAmount}) · {item.fundingReference}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      </div>
+  const timelineSteps: StepTimelineItem[] = lc.steps.map((step) => ({
+    id: step.key,
+    label: stepLabel(copy, step.key),
+    description: step.status === 'DONE' ? m.complete : roleText(copy, step.responsibleRole),
+    status: step.status === 'DONE' ? 'done' : step.status === 'CURRENT' ? 'active' : 'pending',
+  }));
 
-      <dl className="workspace-kv-list">
-        <div><dt>{copy.memberNumber}</dt><dd>{app.memberNumber} · {app.memberName}</dd></div>
-        <div><dt>{copy.customerShareCountLabel}</dt><dd>{app.shareCount} {m.sharesCountSuffix} × {inr(app.nominalValue)}</dd></div>
-        <div><dt>{m.calculatedSubAmount}</dt><dd><strong>{inr(app.totalAmount)}</strong></dd></div>
-        <div><dt>{m.pendingActionLabel}</dt><dd>{actionLabel(copy, lc.pendingActionCode)}</dd></div>
-        {app.allotment && (
-          <div><dt>{copy.customerCertificateLabel}</dt><dd>{app.allotment.certificateNo} ({app.allotment.range}){app.certificate ? ` · ${app.certificate.serialNumber}` : ''}</dd></div>
-        )}
+  const statusText = (item: ShareApplicationItem) =>
+    item.allotment ? copy.policyApproved : item.funded ? copy.fundingPending : copy.policyPending;
+
+  return (
+    <section
+      className={inModal ? 'workspace-stack' : 'card workspace-panel workspace-stack nidhi-share-lifecycle-card'}
+      aria-labelledby="share-lifecycle-workspace-title"
+    >
+      {!inModal && (
+        <div className="workspace-panel-header">
+          <div>
+            <h2 id="share-lifecycle-workspace-title">{m.shareLifecycleTitle}</h2>
+            <p className="workspace-muted">
+              {app.memberNumber} · {app.memberName} · {app.shareCount} {m.sharesCountSuffix} ({inr(app.totalAmount)})
+            </p>
+          </div>
+          <div className="workspace-row-actions">
+            <StatusBadge
+              status={lc.responsibleRole === 'COMPLETED' ? 'APPROVED' : 'PENDING'}
+              label={`${m.responsibleRoleLabel}: ${roleText(copy, lc.responsibleRole)}`}
+            />
+            {applications.length > 1 && (
+              <select
+                aria-label={copy.customerShareApplicationsTitle}
+                className="form-control nidhi-select-compact"
+                value={app.id}
+                onChange={(e) => onSelectAppId(e.target.value)}
+              >
+                {applications.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.memberNumber} · {item.memberName} ({item.shareCount} {m.sharesCountSuffix} · {statusText(item)})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+      )}
+      {inModal && <h3 id="share-lifecycle-workspace-title" className="sr-only">{m.shareLifecycleTitle}</h3>}
+
+      <dl className="nidhi-kpi-grid-4">
+        <div className="nidhi-kpi-tile">
+          <dt>{copy.memberNumber}</dt>
+          <dd>{app.memberNumber} · {app.memberName}</dd>
+        </div>
+        <div className="nidhi-kpi-tile">
+          <dt>{copy.customerShareCountLabel}</dt>
+          <dd>{app.shareCount} × {inr(app.nominalValue)}</dd>
+        </div>
+        <div className="nidhi-kpi-tile">
+          <dt>{m.calculatedSubAmount}</dt>
+          <dd>{inr(app.totalAmount)}</dd>
+        </div>
+        <div className="nidhi-kpi-tile">
+          <dt>{m.pendingActionLabel}</dt>
+          <dd>{app.allotment ? `#${app.allotment.certificateNo} (${app.allotment.range})` : actionLabel(copy, lc.pendingActionCode)}</dd>
+        </div>
       </dl>
 
-      <ol className="member-lifecycle-rail" aria-label={m.shareLifecycleTitle}>
-        {lc.steps.map((step, index) => (
-          <li key={step.key} data-status={step.status} className="member-lifecycle-step">
-            <span className="member-lifecycle-marker" aria-hidden="true">
-              {step.status === 'DONE' ? '✓' : step.status === 'CURRENT' ? '●' : index + 1}
-            </span>
-            <div className="member-lifecycle-copy">
-              <strong>{stepLabel(copy, step.key)}</strong>
-              <small>
-                {step.status === 'DONE' ? m.complete : `${step.status === 'CURRENT' ? m.actionNeeded : m.incomplete} · ${roleText(copy, step.responsibleRole)}`}
-              </small>
-            </div>
-          </li>
-        ))}
-      </ol>
+      <StepTimeline
+        variant="compact-pills"
+        size="sm"
+        tone="primary"
+        ariaLabel={m.shareLifecycleTitle}
+        steps={timelineSteps}
+      />
 
       {hasMismatch && !app.funded && (
         <div role="alert" className="workspace-alert workspace-alert--error">
@@ -222,7 +242,7 @@ export default function ShareTransactionWorkspace({
 
       {app.stagedPayment && !app.funded && (
         <div role="status" className="workspace-alert">
-          <span className="badge badge-pending">{m.syntheticPaymentBadge}</span>{' '}
+          <StatusBadge status="PENDING" label={m.syntheticPaymentBadge} />{' '}
           <span>{m.stagedPaymentReadyNote}: {app.stagedPayment.bankName} ({inr(app.stagedPayment.amount)})</span>
         </div>
       )}
@@ -234,57 +254,55 @@ export default function ShareTransactionWorkspace({
       )}
 
       {reviewerRole === 'maker' && !app.allotment && (
-        <div className="member-document">
+        <div className="nidhi-action-strip">
           {!app.funded && (
-            <div className="workspace-stack">
-              <div className="workspace-row-actions">
-                {!subWfPendingOrApproved && (
+            <div className="workspace-row-actions">
+              {!subWfPendingOrApproved && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={busy || !ready}
+                  onClick={() => void sendShareCommand({
+                    command: 'submitShareCompliance',
+                    applicationId: app.id,
+                    phase: 'subscription',
+                    businessDate: actionDate,
+                  })}
+                >
+                  {m.submitSubscriptionReviewBtn}
+                </button>
+              )}
+              {!paymentReady && (
+                <>
+                  {bankAccounts.length > 0 && (
+                    <select
+                      aria-label={copy.customerBankAccountLabel}
+                      className="form-control nidhi-select-compact"
+                      value={selectedBankId}
+                      onChange={(e) => setSelectedBankId(e.target.value)}
+                    >
+                      {bankAccounts.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name} ({b.bankName})</option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-secondary btn-sm"
                     disabled={busy || !ready}
                     onClick={() => void sendShareCommand({
-                      command: 'submitShareCompliance',
+                      command: 'recordSyntheticSharePayment',
                       applicationId: app.id,
-                      phase: 'subscription',
+                      bankAccountId: selectedBankId || undefined,
                       businessDate: actionDate,
                     })}
                   >
-                    {m.submitSubscriptionReviewBtn}
+                    {m.simulateSandboxPaymentBtn} ({inr(app.totalAmount)})
                   </button>
-                )}
-                {!paymentReady && (
-                  <>
-                    {bankAccounts.length > 0 && (
-                      <select
-                        aria-label={copy.customerBankAccountLabel}
-                        className="form-control"
-                        value={selectedBankId}
-                        onChange={(e) => setSelectedBankId(e.target.value)}
-                      >
-                        {bankAccounts.map((b) => (
-                          <option key={b.id} value={b.id}>{b.name} ({b.bankName})</option>
-                        ))}
-                      </select>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy || !ready}
-                      onClick={() => void sendShareCommand({
-                        command: 'recordSyntheticSharePayment',
-                        applicationId: app.id,
-                        bankAccountId: selectedBankId || undefined,
-                        businessDate: actionDate,
-                      })}
-                    >
-                      {m.simulateSandboxPaymentBtn} ({inr(app.totalAmount)})
-                    </button>
-                  </>
-                )}
-              </div>
+                </>
+              )}
               {subWfPendingOrApproved && paymentReady && (
-                <p className="member-note">{m.shareActConfirmPay}</p>
+                <span className="workspace-muted">{m.shareActConfirmPay}</span>
               )}
             </div>
           )}
@@ -294,7 +312,7 @@ export default function ShareTransactionWorkspace({
               {!allotWfPendingOrApproved ? (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary btn-sm"
                   disabled={busy || !ready}
                   onClick={() => void sendShareCommand({
                     command: 'submitShareCompliance',
@@ -306,7 +324,7 @@ export default function ShareTransactionWorkspace({
                   {m.submitAllotmentReviewBtn}
                 </button>
               ) : (
-                <p className="member-note">{m.shareActApproveAllot}</p>
+                <span className="workspace-muted">{m.shareActApproveAllot}</span>
               )}
             </div>
           )}
@@ -314,13 +332,14 @@ export default function ShareTransactionWorkspace({
       )}
 
       {reviewerRole === 'checker' && !app.allotment && (
-        <div className="member-document" aria-labelledby="checker-share-workspace-heading">
+        <div className="nidhi-action-strip" aria-labelledby="checker-share-workspace-heading">
           <div className="member-row-heading">
             <h3 id="checker-share-workspace-heading">{m.checkerShareWorkspaceTitle}</h3>
             {activeWf && (
-              <span className="badge badge-approved">
-                {copy.wp28ComplianceTitle}: {activeWf.passedChecks} {copy.wp28CheckPassed}
-              </span>
+              <StatusBadge
+                status="APPROVED"
+                label={`${copy.wp28ComplianceTitle}: ${activeWf.passedChecks} ${copy.wp28CheckPassed}`}
+              />
             )}
           </div>
           <div className="workspace-form-grid">
@@ -349,7 +368,7 @@ export default function ShareTransactionWorkspace({
             {!app.funded && subWfPendingOrApproved && paymentReady && (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-sm"
                 disabled={busy || !ready}
                 onClick={() => void sendShareCommand({
                   command: 'confirmAndPostShareSubscription',
@@ -369,7 +388,7 @@ export default function ShareTransactionWorkspace({
             {app.funded && !app.allotment && allotWfPendingOrApproved && (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-sm"
                 disabled={busy || !ready}
                 onClick={() => void sendShareCommand({
                   command: 'approveAndAllotShares',
@@ -385,18 +404,18 @@ export default function ShareTransactionWorkspace({
               </button>
             )}
             {((!app.funded && !subWfPendingOrApproved) || (app.funded && !allotWfPendingOrApproved)) && (
-              <p className="member-note">{actionLabel(copy, lc.pendingActionCode)}</p>
+              <span className="workspace-muted">{actionLabel(copy, lc.pendingActionCode)}</span>
             )}
-            <Link className="btn btn-secondary" href={approvalsHref}>{copy.customerNavApprovals}</Link>
+            <Link className="btn btn-secondary btn-sm" href={approvalsHref}>{copy.customerNavApprovals}</Link>
           </div>
         </div>
       )}
 
       {app.allotment && (
-        <div className="member-document">
+        <div className="nidhi-action-strip">
           <div className="member-row-heading">
             <strong>{m.shareRegisterUpdatedMsg}</strong>
-            <span className="badge badge-approved">#{app.allotment.certificateNo} ({app.allotment.range})</span>
+            <StatusBadge status="APPROVED" label={`#${app.allotment.certificateNo} (${app.allotment.range})`} />
           </div>
           <div className="workspace-row-actions">
             {app.certificate ? (
@@ -404,7 +423,7 @@ export default function ShareTransactionWorkspace({
                 {onViewCertificate && (
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-primary btn-sm"
                     disabled={busy || !ready}
                     onClick={() => onViewCertificate(app.certificate!.id, false)}
                   >
@@ -412,15 +431,15 @@ export default function ShareTransactionWorkspace({
                   </button>
                 )}
                 <a
-                  className="btn btn-secondary"
-                  href={`/api/nidhi/customer/shares?certificateId=${encodeURIComponent(app.certificate.id)}&download=1`}
+                  className="btn btn-secondary btn-sm"
+                  href={`${NIDHI_CUSTOMER_SHARES_API_PATH}?certificateId=${encodeURIComponent(app.certificate.id)}&download=1&branch=${encodeURIComponent(activeBranchId)}`}
                 >
                   {m.download}
                 </a>
                 {onViewCertificate && (
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-secondary btn-sm"
                     disabled={busy || !ready}
                     onClick={() => onViewCertificate(app.certificate!.id, true)}
                   >
@@ -432,7 +451,7 @@ export default function ShareTransactionWorkspace({
               reviewerRole === 'checker' && (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary btn-sm"
                   disabled={busy || !ready}
                   onClick={() => void sendShareCommand({
                     command: 'issueShareCertificate',
@@ -445,15 +464,15 @@ export default function ShareTransactionWorkspace({
                 </button>
               )
             )}
-            <Link className="btn btn-primary" href={member360Href}>{m.backToMember360}</Link>
+            <Link className="btn btn-secondary btn-sm" href={member360Href}>{m.backToMember360}</Link>
             {onboardingHref && (
-              <Link className="btn btn-secondary" href={onboardingHref}>{m.continueToOnboarding}</Link>
+              <Link className="btn btn-secondary btn-sm" href={onboardingHref}>{m.continueToOnboarding}</Link>
             )}
             {reviewerRole === 'maker' && (
               <>
-                <Link className="btn btn-secondary" href={fdHref}>{m.fd}</Link>
-                <Link className="btn btn-secondary" href={rdHref}>{m.rd}</Link>
-                <Link className="btn btn-secondary" href={savingsHref}>{m.savings}</Link>
+                <Link className="btn btn-secondary btn-sm" href={fdHref}>{m.fd}</Link>
+                <Link className="btn btn-secondary btn-sm" href={rdHref}>{m.rd}</Link>
+                <Link className="btn btn-secondary btn-sm" href={savingsHref}>{m.savings}</Link>
               </>
             )}
           </div>
@@ -462,13 +481,13 @@ export default function ShareTransactionWorkspace({
 
       <details className="member-terms-details">
         <summary>{copy.uiDetails}</summary>
-        <dl className="workspace-kv-list">
-          <div><dt>{copy.referenceLabel}</dt><dd><code>{app.fundingReference}</code></dd></div>
+        <dl className="nidhi-kpi-grid-4">
+          <div className="nidhi-kpi-tile"><dt>{copy.referenceLabel}</dt><dd><code>{app.fundingReference}</code></dd></div>
           {app.subscriptionWorkflow?.decisionId && (
-            <div><dt>{copy.customerPostSubscriptionBtn}</dt><dd><code>{app.subscriptionWorkflow.decisionId}</code></dd></div>
+            <div className="nidhi-kpi-tile"><dt>{copy.customerPostSubscriptionBtn}</dt><dd><code>{app.subscriptionWorkflow.decisionId}</code></dd></div>
           )}
           {app.allotmentWorkflow?.decisionId && (
-            <div><dt>{copy.customerAllotSharesBtn}</dt><dd><code>{app.allotmentWorkflow.decisionId}</code></dd></div>
+            <div className="nidhi-kpi-tile"><dt>{copy.customerAllotSharesBtn}</dt><dd><code>{app.allotmentWorkflow.decisionId}</code></dd></div>
           )}
         </dl>
       </details>

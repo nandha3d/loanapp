@@ -1,13 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { StatusBadge } from '@/components/nidhi/ui';
+import { ActionButton, ModalDialog, PanelCard, StatusBadge } from '@/components/nidhi/ui';
+import { formatMaturityInstruction } from './DepositSchemeEditorModal';
 import {
   formatDepositInr,
   type DepositCommandRunner,
   type DepositCopy,
   type DepositsWorkspaceData,
 } from './depositTypes';
+
+function formatSettlementType(copy: DepositCopy, value: string): string {
+  switch (value) {
+    case 'NORMAL_MATURITY': return copy.uiSettleNormal;
+    case 'PREMATURE_CLOSURE': return copy.uiSettlePremature;
+    case 'DECEASED_CLAIM': return copy.uiSettleDeceased;
+    default: return value;
+  }
+}
 
 export default function DepositMaturityClosurePanel({
   copy,
@@ -30,6 +40,7 @@ export default function DepositMaturityClosurePanel({
 }) {
   const d = copy.dep;
   const activeOrMaturedAccounts = data.accounts.filter((a) => a.status === 'active' || a.status === 'matured_unpaid');
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
   const [accountId, setAccountId] = useState(initialAccountId ?? activeOrMaturedAccounts[0]?.id ?? '');
   const [settlementType, setSettlementType] = useState<'NORMAL_MATURITY' | 'PREMATURE_CLOSURE' | 'DECEASED_CLAIM'>('NORMAL_MATURITY');
   const [requestedDate, setRequestedDate] = useState(businessDate);
@@ -47,121 +58,57 @@ export default function DepositMaturityClosurePanel({
 
   return (
     <div className="workspace-stack">
-      <div className="dep-grid-2">
-        <div className="dep-card">
-          <div className="dep-cardhead">
-            <h2>{d.maturitySettlementTitle}</h2>
-            <StatusBadge status="PENDING" label={selectedAccount?.status ?? copy.customerNone} />
-          </div>
-          <div className="workspace-form-grid">
-            <label className="workspace-field">
-              <span>{d.depositAccountColLabel}</span>
-              <select className="form-control" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                {activeOrMaturedAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.accountNumber} ({a.kind}) — {a.memberName} · {a.maturityDate}
-                  </option>
+      <PanelCard
+        variant="elevated"
+        size="lg"
+        icon="event_available"
+        iconTone="primary"
+        title={`${d.settlementsTitle} (${data.settlements.length})`}
+        subtitle={d.maturitySettlementTitle}
+        headerAction={(
+          <div className="workspace-row-actions">
+            {debitLines.length > 0 && (
+              <select
+                aria-label={copy.customerBankLineLabel}
+                className="form-control nidhi-select-compact"
+                value={selectedDebitLineId}
+                onChange={(e) => setSelectedDebitLineId(e.target.value)}
+              >
+                {debitLines.map((l) => (
+                  <option key={l.id} value={l.id}>{l.reference} · {l.amount}</option>
                 ))}
               </select>
-            </label>
-            <label className="workspace-field">
-              <span>{copy.customerTraceKindLabel}</span>
-              <select className="form-control" value={settlementType} onChange={(e) => setSettlementType(e.target.value as typeof settlementType)}>
-                <option value="NORMAL_MATURITY">NORMAL_MATURITY</option>
-                <option value="PREMATURE_CLOSURE">PREMATURE_CLOSURE</option>
-                <option value="DECEASED_CLAIM">DECEASED_CLAIM</option>
-              </select>
-            </label>
-            <label className="workspace-field">
-              <span>{copy.opsValueDate}</span>
-              <input type="date" className="form-control" value={requestedDate} onChange={(e) => setRequestedDate(e.target.value)} />
-            </label>
-            {settlementType === 'DECEASED_CLAIM' && (
-              <>
-                <label className="workspace-field"><span>Claimant Name</span>
-                  <input className="form-control" value={claimantName} onChange={(e) => setClaimantName(e.target.value)} /></label>
-                <label className="workspace-field"><span>Claimant Relation</span>
-                  <input className="form-control" value={claimantRelation} onChange={(e) => setClaimantRelation(e.target.value)} /></label>
-              </>
             )}
-          </div>
-          {reviewerRole === 'maker' && data.activePolicyVersionId && (
-            <div className="workspace-row-actions">
-              <button
+            {reviewerRole === 'maker' && data.activePolicyVersionId && (
+              <ActionButton
                 type="button"
-                className="btn btn-primary"
-                disabled={busy || !accountId || Boolean(selectedAccount?.encumbered)}
-                onClick={async () => {
-                  const res = await runCommand({
-                    command: 'quoteSettlement',
-                    accountId,
-                    requestKey: `settle-${Date.now().toString(36)}`,
-                    settlementType,
-                    requestedDate,
-                    businessDate,
-                    policyVersionId: data.activePolicyVersionId,
-                    ...(claimantName.trim() ? { claimantName: claimantName.trim(), claimantRelation: claimantRelation.trim() || 'Nominee' } : {}),
-                  }, { successMessage: d.approvalRecordedBadge });
-                  if (res) setLastQuoted(res);
-                }}
+                variant="primary-pill"
+                size="sm"
+                icon="calculate"
+                onClick={() => setQuoteModalOpen(true)}
               >
                 {d.quoteSettlementBtn}
-              </button>
-            </div>
-          )}
-          {lastQuoted && (
-            <div className="dep-callout">
-              <span>Quote #{String(lastQuoted.id ?? '')} · Net payable: {formatDepositInr(language, String(lastQuoted.netPayable ?? '0.00'))}</span>
-            </div>
-          )}
-        </div>
-
-        <div className="dep-card">
-          <h3>Required Settlement Checks</h3>
-          <div className="dep-kv-rows">
-            <div className="dep-kv-row"><span>Principal posted</span><strong>{selectedAccount ? formatDepositInr(language, selectedAccount.postedPrincipal) : '—'}</strong></div>
-            <div className="dep-kv-row"><span>Lien / encumbrance</span><StatusBadge status={selectedAccount?.encumbered ? 'BLOCKED' : 'APPROVED'} label={selectedAccount?.encumbered ? 'LIEN_ACTIVE' : 'CLEAR'} /></div>
-            <div className="dep-kv-row"><span>Maturity date</span><strong>{selectedAccount?.maturityDate ?? '—'}</strong></div>
-            <div className="dep-kv-row"><span>Maturity instruction</span><strong>{selectedAccount?.maturityInstruction ?? 'PAYOUT_TO_BANK'}</strong></div>
+              </ActionButton>
+            )}
           </div>
-        </div>
-      </div>
-
-      {/* Pending & Historical Settlements Table */}
-      <div className="dep-card">
-        <div className="dep-cardhead">
-          <h3>{d.settlementsTitle} ({data.settlements.length})</h3>
-          {debitLines.length > 0 && (
-            <select className="form-control" value={selectedDebitLineId} onChange={(e) => setSelectedDebitLineId(e.target.value)} style={{ width: 'auto' }}>
-              {debitLines.map((l) => (
-                <option key={l.id} value={l.id}>{l.reference} · {l.amount}</option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <div className="workspace-form-grid">
-          <label className="workspace-field"><span>{d.renewDepositBtn} ({d.selectSchemeLabel})</span>
-            <select className="form-control" value={renewProductCode} onChange={(e) => setRenewProductCode(e.target.value)}>
-              {data.products.map((p) => (
-                <option key={p.versionId} value={p.productCode}>{p.productCode}:{p.versionCode} ({p.kind})</option>
-              ))}
-            </select>
-          </label>
-          <label className="workspace-field"><span>{d.tenureLabel}</span>
-            <input type="number" min={1} className="form-control" value={renewTenure} onChange={(e) => setRenewTenure(Number(e.target.value))} /></label>
-        </div>
+        )}
+      >
+        {lastQuoted && (
+          <div className="dep-callout">
+            <span>{copy.opsQuote} #{String(lastQuoted.id ?? '')} · {copy.netPayable}: {formatDepositInr(language, String(lastQuoted.netPayable ?? '0.00'))}</span>
+          </div>
+        )}
 
         <div className="nidhi-table-scroll">
           <table className="nidhi-table">
             <thead>
               <tr>
                 <th>{d.depositAccountColLabel}</th>
-                <th>Type</th>
+                <th>{copy.customerTraceKindLabel}</th>
                 <th>{copy.opsValueDate}</th>
-                <th className="nidhi-num">Principal</th>
-                <th className="nidhi-num">Interest</th>
-                <th className="nidhi-num">Net Payable</th>
+                <th className="nidhi-num">{copy.uiPrincipalLabel}</th>
+                <th className="nidhi-num">{copy.uiInterestLabel}</th>
+                <th className="nidhi-num">{copy.netPayable}</th>
                 <th>{copy.statusLabel}</th>
                 <th>{copy.customerActionsLabel}</th>
               </tr>
@@ -170,7 +117,7 @@ export default function DepositMaturityClosurePanel({
               {data.settlements.map((s) => (
                 <tr key={s.id}>
                   <td>{s.accountNumber}</td>
-                  <td>{s.settlementType}</td>
+                  <td>{formatSettlementType(copy, s.settlementType)}</td>
                   <td>{s.requestedDate}</td>
                   <td className="nidhi-num">{formatDepositInr(language, s.fundedPrincipal)}</td>
                   <td className="nidhi-num">{formatDepositInr(language, s.grossEarnedInterest)}</td>
@@ -232,7 +179,100 @@ export default function DepositMaturityClosurePanel({
             </tbody>
           </table>
         </div>
-      </div>
+
+        {data.products.length > 0 && (
+          <div className="workspace-form-grid workspace-subtable">
+            <label className="workspace-field"><span>{d.renewDepositBtn} ({d.selectSchemeLabel})</span>
+              <select className="form-control" value={renewProductCode} onChange={(e) => setRenewProductCode(e.target.value)}>
+                {data.products.map((p) => (
+                  <option key={p.versionId} value={p.productCode}>{p.productCode}:{p.versionCode} ({p.kind})</option>
+                ))}
+              </select>
+            </label>
+            <label className="workspace-field"><span>{d.tenureLabel}</span>
+              <input type="number" min={1} className="form-control" value={renewTenure} onChange={(e) => setRenewTenure(Number(e.target.value))} />
+            </label>
+          </div>
+        )}
+      </PanelCard>
+
+      <ModalDialog
+        open={quoteModalOpen}
+        onClose={() => setQuoteModalOpen(false)}
+        title={d.maturitySettlementTitle}
+        icon="calculate"
+        size="lg"
+        closeLabel={copy.uiClose}
+      >
+        <div className="workspace-stack">
+          <div className="nidhi-modal-grid-3">
+            <label className="workspace-field nidhi-span-2">
+              <span>{d.depositAccountColLabel}</span>
+              <select className="form-control" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                {activeOrMaturedAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.accountNumber} ({a.kind}) — {a.memberName} · {a.maturityDate}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="workspace-field">
+              <span>{copy.customerTraceKindLabel}</span>
+              <select className="form-control" value={settlementType} onChange={(e) => setSettlementType(e.target.value as typeof settlementType)}>
+                <option value="NORMAL_MATURITY">{copy.uiSettleNormal}</option>
+                <option value="PREMATURE_CLOSURE">{copy.uiSettlePremature}</option>
+                <option value="DECEASED_CLAIM">{copy.uiSettleDeceased}</option>
+              </select>
+            </label>
+            <label className="workspace-field">
+              <span>{copy.opsValueDate}</span>
+              <input type="date" className="form-control" value={requestedDate} onChange={(e) => setRequestedDate(e.target.value)} />
+            </label>
+            {settlementType === 'DECEASED_CLAIM' && (
+              <>
+                <label className="workspace-field"><span>{copy.uiClaimantNameLabel}</span>
+                  <input className="form-control" value={claimantName} onChange={(e) => setClaimantName(e.target.value)} /></label>
+                <label className="workspace-field"><span>{copy.uiClaimantRelationLabel}</span>
+                  <input className="form-control" value={claimantRelation} onChange={(e) => setClaimantRelation(e.target.value)} /></label>
+              </>
+            )}
+          </div>
+
+          <dl className="nidhi-kpi-grid-4">
+            <div className="nidhi-kpi-tile"><dt>{copy.uiPrincipalLabel}</dt><dd>{selectedAccount ? formatDepositInr(language, selectedAccount.postedPrincipal) : '—'}</dd></div>
+            <div className="nidhi-kpi-tile"><dt>{copy.uiLienStatusLabel}</dt><dd><StatusBadge status={selectedAccount?.encumbered ? 'BLOCKED' : 'APPROVED'} label={selectedAccount?.encumbered ? copy.uiLienActive : copy.uiLienClear} /></dd></div>
+            <div className="nidhi-kpi-tile"><dt>{d.maturityDateLabel}</dt><dd>{selectedAccount?.maturityDate ?? '—'}</dd></div>
+            <div className="nidhi-kpi-tile"><dt>{d.maturityInstructionLabel}</dt><dd>{selectedAccount ? formatMaturityInstruction(copy, selectedAccount.maturityInstruction ?? '') : '—'}</dd></div>
+          </dl>
+
+          <div className="workspace-row-actions nidhi-modal-split-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setQuoteModalOpen(false)}>{copy.uiCancel}</button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !accountId || Boolean(selectedAccount?.encumbered) || !data.activePolicyVersionId}
+              onClick={async () => {
+                const res = await runCommand({
+                  command: 'quoteSettlement',
+                  accountId,
+                  requestKey: `settle-${Date.now().toString(36)}`,
+                  settlementType,
+                  requestedDate,
+                  businessDate,
+                  policyVersionId: data.activePolicyVersionId,
+                  ...(claimantName.trim() ? { claimantName: claimantName.trim(), claimantRelation: claimantRelation.trim() || 'Nominee' } : {}),
+                }, { successMessage: d.approvalRecordedBadge });
+                if (res) {
+                  setLastQuoted(res);
+                  setQuoteModalOpen(false);
+                }
+              }}
+            >
+              {d.quoteSettlementBtn}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

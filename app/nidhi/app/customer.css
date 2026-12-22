@@ -1,7 +1,12 @@
 .app-layout--workspace .topbar {
   height: auto;
   min-height: var(--topbar-h);
-  gap: var(--space-lg);
+  gap: var(--space-md);
+}
+
+.app-layout--workspace .topbar-left {
+  flex: 0 0 auto;
+  min-width: max-content;
 }
 
 .app-layout--workspace .topbar-left .breadcrumb {
@@ -9,13 +14,16 @@
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .app-layout--workspace .topbar-right {
+  flex: 1 1 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-md);
+  gap: var(--space-sm);
   padding-block: var(--space-sm);
+  min-width: 0;
 }
 
 .workspace-preference {
@@ -130,14 +138,22 @@
     --sidebar-w: calc(var(--topbar-h) + var(--space-sm));
   }
 
-  .app-layout--workspace[data-sidebar-collapsed="true"] :is(.workspace-nav-label, .nav-section) {
+  .app-layout--workspace[data-sidebar-collapsed="true"] :is(.workspace-nav-label, .nav-section, .workspace-nav-chevron) {
     display: none;
   }
 
-  .app-layout--workspace[data-sidebar-collapsed="true"] .sidebar-nav details>a {
+  .app-layout--workspace[data-sidebar-collapsed="true"] .sidebar-nav details>a,
+  .app-layout--workspace[data-sidebar-collapsed="true"] .workspace-nav-parent,
+  .app-layout--workspace[data-sidebar-collapsed="true"] .workspace-nav-children a {
     display: flex;
     justify-content: center;
     padding-inline: 0;
+  }
+
+  .app-layout--workspace[data-sidebar-collapsed="true"] .workspace-nav-children {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
   }
 
   .app-layout--workspace[data-sidebar-collapsed="true"] :is(.sidebar-footer, .sidebar-brand) {
@@ -460,6 +476,70 @@
 
 .nidhi-customer .sidebar-nav a .material-icons-outlined {
   font-size: 19px;
+}
+
+.workspace-nav-group {
+  margin-bottom: 2px;
+}
+
+.workspace-nav-parent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--surface) 72%, transparent);
+  font-weight: 500;
+  font-size: 0.9rem;
+  cursor: pointer;
+  list-style: none;
+  transition: background var(--transition), color var(--transition);
+}
+
+.workspace-nav-parent::-webkit-details-marker {
+  display: none;
+}
+
+.workspace-nav-parent:hover {
+  background: var(--sidebar-hover);
+  color: var(--surface);
+}
+
+.workspace-nav-parent.is-active-group {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  color: var(--surface);
+}
+
+.workspace-nav-parent .material-icons-outlined {
+  font-size: 19px;
+  flex-shrink: 0;
+}
+
+.workspace-nav-chevron {
+  margin-left: auto;
+  transition: transform var(--transition);
+}
+
+.workspace-nav-group:not([open]) .workspace-nav-chevron {
+  transform: rotate(-90deg);
+}
+
+.workspace-nav-children {
+  display: grid;
+  gap: 2px;
+  margin-left: 16px;
+  padding-left: 10px;
+  margin-top: 2px;
+  border-left: 1px solid color-mix(in srgb, var(--surface) 14%, transparent);
+}
+
+.nidhi-customer .sidebar-nav .workspace-nav-children a {
+  padding: 7px 12px;
+  font-size: 0.83rem;
+}
+
+.nidhi-customer .sidebar-nav .workspace-nav-children a .material-icons-outlined {
+  font-size: 17px;
 }
 
 .nidhi-topbar-meta {
@@ -1308,10 +1388,32 @@
 
 .nidhi-queue-list__value {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   font-weight: 700;
   font-size: 0.95rem;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+
+.nidhi-queue-list__chevron {
+  font-size: 1.05rem;
+  color: var(--text-secondary);
+  transition: transform var(--transition), color var(--transition);
+}
+
+.nidhi-queue-list__row--link:hover .nidhi-queue-list__chevron {
+  color: var(--primary);
+  transform: translateX(2px);
+}
+
+.nidhi-metric-card--btn {
+  appearance: none;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
 }
 
 /* TimelineList (Variants: cards | vertical-track | compact-log; Sizes: sm | md | lg) */
@@ -1394,44 +1496,44 @@
 /* Tabs (Variants: default | pill-bar; Sizes: sm | md | lg) — Full Theme-Colored Bar */
 .nidhi-tabs {
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  align-items: center;
   max-width: 100%;
   min-width: 0;
-  gap: var(--space-xs);
-  padding: 0.4rem 0.5rem;
+  gap: 0.35rem;
+  padding: 0.45rem 0.55rem;
   background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 58%, var(--primary-dark) 100%);
   border: 1px solid var(--primary-dark);
   border-radius: var(--radius-lg, 0.9rem);
   box-shadow: 0 8px 22px var(--primary-glow);
   margin-block-end: var(--space-md, 0.9rem);
-  scrollbar-width: thin;
 }
 
 .nidhi-tabs--pill-bar {
   flex-wrap: wrap;
-  gap: var(--space-sm);
-  padding: 0.4rem 0.5rem;
+  gap: 0.35rem;
+  padding: 0.45rem 0.55rem;
   border-radius: var(--radius-lg, 0.9rem);
   background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 58%, var(--primary-dark) 100%);
   border: 1px solid var(--primary-dark);
   box-shadow: 0 8px 22px var(--primary-glow);
 }
 
-.nidhi-tabs--sm .nidhi-tab { min-height: 36px; padding: var(--space-xs) var(--space-md); font-size: 0.8125rem; }
-.nidhi-tabs--lg .nidhi-tab { min-height: 44px; padding: var(--space-sm) var(--space-lg); font-size: 0.92rem; }
+.nidhi-tabs--sm .nidhi-tab { min-height: 34px; padding: 0.35rem 0.75rem; font-size: 0.8125rem; }
+.nidhi-tabs--lg .nidhi-tab { min-height: 42px; padding: var(--space-sm) var(--space-lg); font-size: 0.92rem; }
 
 .nidhi-tab {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  min-height: 38px;
-  border-radius: var(--radius-sm);
+  gap: 0.4rem;
+  padding: 0.42rem 0.85rem;
+  min-height: 36px;
+  border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: color-mix(in srgb, var(--surface) 88%, transparent);
-  font-size: 0.875rem;
+  font-size: 0.835rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1459,7 +1561,7 @@
 }
 
 .nidhi-tabs--pill-bar .nidhi-tab {
-  border-radius: var(--radius-sm);
+  border-radius: 999px;
 }
 
 .nidhi-tabs--with-actions {
@@ -3345,18 +3447,36 @@
 }
 
 .ph1-card-dl {
-  margin: 0;
+  margin: 0 0 0.9rem;
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  gap: 0.7rem;
   font-size: 0.88rem;
 }
 
+.ph1-card-dl > div {
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-md, 0.7rem);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
 .ph1-card-dl dt {
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
 }
 
-.ph1-card-dl dd,
+.ph1-card-dl dd {
+  margin: 0.25rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .workspace-panel pre,
 .workspace-panel code {
   margin: 2px 0 0;
@@ -3854,8 +3974,8 @@
 }
 
 .nidhi-modal--wizard {
-  width: min(94vw, 76rem);
-  max-height: 92vh;
+  width: min(97vw, 88rem);
+  max-height: 95vh;
 }
 
 .nidhi-field-label__head {
@@ -4853,3 +4973,2679 @@
     flex-wrap: wrap;
   }
 }
+
+/* ─── Interactive Five-Phase Guided Tour (UI-3..6, theme-variable driven) ─── */
+@keyframes nidhi-tour-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 3px var(--primary),
+      0 0 0 8px color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px var(--primary-dark),
+      0 0 0 12px color-mix(in srgb, var(--primary) 34%, transparent);
+  }
+}
+
+.nidhi-tour-target {
+  position: relative;
+  z-index: 5;
+  border-radius: 14px;
+  scroll-margin-top: 96px;
+  animation: nidhi-tour-pulse 2s ease-in-out infinite;
+}
+
+.nidhi-tour-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--primary-border);
+  background: linear-gradient(135deg, var(--primary-tint), var(--surface));
+  color: var(--primary-dark);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.nidhi-tour-trigger:hover {
+  background: linear-gradient(135deg, var(--primary-light), var(--primary-tint));
+  box-shadow: 0 4px 12px var(--primary-glow);
+  transform: translateY(-1px);
+}
+
+.nidhi-tour-trigger .material-icons-outlined {
+  font-size: 1.05rem;
+  color: var(--primary);
+}
+
+.nidhi-tour-trigger__count {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--surface);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.nidhi-tour-banner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.95rem 1.2rem;
+  border-radius: 18px;
+  border: 1px solid var(--primary-border);
+  background:
+    radial-gradient(circle at 95% 20%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 46%),
+    linear-gradient(135deg, var(--primary-tint), var(--surface));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.nidhi-tour-banner__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  color: var(--surface);
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px var(--primary-glow);
+}
+
+.nidhi-tour-banner__copy {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.nidhi-tour-banner__copy strong {
+  display: block;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.nidhi-tour-banner__copy p {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.nidhi-tour-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-tour-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nidhi-tour-icon-btn:hover {
+  color: var(--text);
+  border-color: var(--primary-border);
+}
+
+.nidhi-tour-icon-btn--light {
+  border-color: color-mix(in srgb, var(--surface) 32%, transparent);
+  background: color-mix(in srgb, var(--surface) 16%, transparent);
+  color: var(--surface);
+}
+
+.nidhi-tour-icon-btn--light:hover {
+  background: color-mix(in srgb, var(--surface) 28%, transparent);
+  color: var(--surface);
+}
+
+.nidhi-text-danger {
+  color: var(--danger);
+}
+
+.nidhi-kv-item--full {
+  grid-column: 1 / -1;
+}
+
+.nidhi-compact-card-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.nidhi-compact-form-grid {
+  display: grid;
+  gap: 0.9rem 1rem;
+  align-items: end;
+}
+
+.nidhi-compact-form-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.nidhi-compact-form-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.nidhi-compact-span-2 {
+  grid-column: span 2;
+}
+
+.nidhi-compact-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .nidhi-compact-card-row,
+  .nidhi-compact-form-grid--3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nidhi-compact-span-2 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .nidhi-compact-card-row,
+  .nidhi-compact-form-grid--2,
+  .nidhi-compact-form-grid--3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Compact No-Scrollbar Member Modals, Filter Strip & Compliance Box ── */
+.nidhi-modal--compact .nidhi-modal__body {
+  overflow-x: hidden;
+  padding: 0.9rem 1.25rem;
+  gap: 0.75rem;
+}
+
+.nidhi-compact-stat-row {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.nidhi-compact-stat-row--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.nidhi-compact-stat-tile {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--primary-border);
+  background: var(--primary-tint);
+  min-width: 0;
+}
+
+.nidhi-compact-stat-tile__label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.nidhi-compact-stat-tile__value {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.nidhi-modal-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.nidhi-modal-kv-grid > div {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  min-width: 0;
+}
+
+.nidhi-modal-kv-grid dt {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.nidhi-modal-kv-grid dd {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.nidhi-modal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.nidhi-modal-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.nidhi-modal-list__main {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+.nidhi-modal-list__main strong {
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.nidhi-modal-list__main small {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.nidhi-modal-fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 0.85rem;
+  background: var(--bg);
+  margin: 0;
+}
+
+.nidhi-modal-fieldset legend {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  padding-inline: 0.35rem;
+}
+
+.nidhi-modal-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.nidhi-compliance-box {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.nidhi-compliance-box__panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.nidhi-compliance-box--compact .nidhi-compliance-box__panel {
+  padding: 0.7rem 0.85rem;
+  gap: 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.nidhi-compliance-box__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nidhi-compliance-box__title {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.nidhi-compliance-box__awaiting {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nidhi-member-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-block-end: 0.75rem;
+}
+
+.nidhi-member-filter-bar .nidhi-p4-filter-pills a {
+  text-decoration: none;
+}
+
+.nidhi-member-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.nidhi-modal-scroll-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-modal-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+@media (max-width: 900px) {
+  .nidhi-compact-stat-row--4,
+  .nidhi-modal-kv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .nidhi-compact-stat-row--4,
+  .nidhi-modal-kv-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.nidhi-tour-dock {
+  position: fixed;
+  right: 1.15rem;
+  bottom: 1.15rem;
+  z-index: 1050;
+  width: min(372px, calc(100vw - 1.5rem));
+  border-radius: 20px;
+  border: 1px solid var(--primary-border);
+  background: var(--surface);
+  box-shadow: 0 20px 44px color-mix(in srgb, var(--text) 22%, transparent);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.nidhi-tour-role-pill-head {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.48rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--surface) 38%, transparent);
+  color: var(--surface);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+.nidhi-tour-roadmap__head .nidhi-tour-role-pill-head {
+  margin-left: 0.55rem;
+}
+
+.nidhi-tour-dock-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.4rem 0.8rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.nidhi-tour-dock-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.34rem 0.4rem;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nidhi-tour-dock-tab:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.nidhi-tour-dock-tab--active {
+  background: var(--primary-tint);
+  border-color: var(--primary-border);
+  color: var(--primary-dark);
+}
+
+.nidhi-tour-wrong-screen {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.nidhi-tour-dock__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.95rem 1.05rem;
+  background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+  color: var(--surface);
+}
+
+.nidhi-tour-dock__stage {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.nidhi-tour-dock__icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 18%, transparent);
+  color: var(--surface);
+  flex-shrink: 0;
+}
+
+.nidhi-tour-dock__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  opacity: 0.92;
+}
+
+.nidhi-tour-dock__title {
+  margin: 0.18rem 0 0;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--surface);
+}
+
+.nidhi-tour-dock__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.nidhi-tour-dock__progress {
+  padding: 0.45rem 1.05rem;
+  background: var(--primary-tint);
+  border-bottom: 1px solid var(--primary-border);
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.nidhi-tour-progress-bar {
+  flex: 1 1 auto;
+  height: 7px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--primary) 18%, var(--surface));
+  appearance: none;
+}
+
+.nidhi-tour-progress-bar::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--primary) 18%, var(--surface));
+  border-radius: 999px;
+}
+
+.nidhi-tour-progress-bar::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--primary), var(--primary-dark));
+  border-radius: 999px;
+}
+
+.nidhi-tour-progress-bar::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--primary), var(--primary-dark));
+  border-radius: 999px;
+}
+
+.nidhi-tour-dock__progress-meta {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  white-space: nowrap;
+}
+
+.nidhi-tour-dock__body {
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-height: 170px;
+  max-height: min(46vh, 360px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.nidhi-tour-guide-grid {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.nidhi-tour-guide-card {
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.nidhi-tour-guide-card strong {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 0.25rem;
+}
+
+.nidhi-tour-guide-card strong .material-icons-outlined {
+  font-size: 0.96rem;
+}
+
+.nidhi-tour-guide-card p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.42;
+  color: var(--text-secondary);
+}
+
+.nidhi-tour-guide-card--where {
+  border-color: var(--primary-border);
+  background: var(--surface);
+}
+
+.nidhi-tour-guide-card--where strong,
+.nidhi-tour-guide-card--where strong .material-icons-outlined {
+  color: var(--primary-dark);
+}
+
+.nidhi-tour-guide-card--steps {
+  background: var(--surface);
+}
+
+.nidhi-tour-guide-card--error {
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--border));
+  background: var(--warning-bg);
+}
+
+.nidhi-tour-guide-card--error strong,
+.nidhi-tour-guide-card--error strong .material-icons-outlined {
+  color: var(--warning);
+}
+
+.nidhi-tour-guide-card--finish {
+  border-color: color-mix(in srgb, var(--success) 35%, var(--border));
+  background: var(--success-bg);
+}
+
+.nidhi-tour-guide-card--finish strong,
+.nidhi-tour-guide-card--finish strong .material-icons-outlined {
+  color: var(--success);
+}
+
+.nidhi-tour-guide-list {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.22rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.nidhi-tour-details {
+  margin-top: 0.5rem;
+  border-top: 1px dashed var(--border);
+  padding-top: 0.45rem;
+}
+
+.nidhi-tour-details summary {
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  user-select: none;
+}
+
+.nidhi-tour-details[open] .nidhi-tour-guide-grid {
+  margin-top: 0.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .nidhi-tour-details[open] .nidhi-tour-guide-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.nidhi-tour-dock__badges {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-tour-role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.22rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.nidhi-tour-role-chip .material-icons-outlined {
+  font-size: 0.9rem;
+  color: var(--primary);
+}
+
+.nidhi-tour-observed {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-tour-observed strong {
+  color: var(--text);
+}
+
+.nidhi-tour-dock__desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.nidhi-tour-dock__action-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 14px;
+  border: 1px solid var(--primary-border);
+  background: var(--primary-tint);
+  color: var(--text);
+}
+
+.nidhi-tour-dock__action-box .material-icons-outlined {
+  font-size: 1.1rem;
+  color: var(--primary-dark);
+  margin-top: 0.08rem;
+  flex-shrink: 0;
+}
+
+.nidhi-tour-dock__action-box strong {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+
+.nidhi-tour-dock__action-box p {
+  margin: 0.16rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.nidhi-tour-dock__action-box small {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-tour-dock__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1.05rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.nidhi-tour-pill {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 1050;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.4rem 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+  color: var(--surface);
+  box-shadow: 0 12px 28px var(--primary-glow);
+}
+
+.nidhi-tour-pill__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border: 0;
+  background: transparent;
+  color: var(--surface);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nidhi-tour-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1210;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--text) 56%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.nidhi-tour-roadmap {
+  width: min(980px, 100%);
+  max-height: min(88vh, 860px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  border: 1px solid var(--primary-border);
+  background: var(--surface);
+  box-shadow: 0 28px 64px color-mix(in srgb, var(--text) 32%, transparent);
+  overflow: hidden;
+}
+
+.nidhi-tour-roadmap__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-shrink: 0;
+  padding: 1.05rem 1.35rem;
+  background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+  color: var(--surface);
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle {
+  flex-direction: row;
+  gap: 0.7rem;
+  flex-shrink: 0;
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle__graphic {
+  width: 3.75rem;
+  height: 3.75rem;
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle__track {
+  stroke: color-mix(in srgb, var(--surface) 24%, transparent);
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle__fill {
+  stroke: var(--surface);
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle__value,
+.nidhi-tour-roadmap__head .nidhi-progress-circle__label,
+.nidhi-tour-roadmap__head .nidhi-progress-circle__sublabel {
+  color: var(--surface);
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle__caption {
+  text-align: left;
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle__label {
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.nidhi-tour-roadmap__head .nidhi-progress-circle__sublabel {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.88;
+  white-space: nowrap;
+}
+
+.nidhi-tour-roadmap__head-main {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.nidhi-tour-roadmap__head-main h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--surface);
+}
+
+.nidhi-tour-roadmap__head-main p {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+  opacity: 0.92;
+  color: var(--surface);
+}
+
+.nidhi-tour-roadmap__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.nidhi-tour-roadmap__head-actions .btn-outline {
+  border-color: color-mix(in srgb, var(--surface) 40%, transparent);
+  background: color-mix(in srgb, var(--surface) 14%, transparent);
+  color: var(--surface);
+}
+
+.nidhi-tour-roadmap__head-actions .btn-outline:hover {
+  background: color-mix(in srgb, var(--surface) 24%, transparent);
+}
+
+.nidhi-tour-stage-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  min-height: max-content;
+  padding: 0.7rem 1.25rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--primary-tint);
+  border-bottom: 1px solid var(--primary-border);
+}
+
+.nidhi-tour-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  padding: 0.55rem 1.25rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.nidhi-tour-filter-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.nidhi-tour-filter-chip {
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nidhi-tour-filter-chip:hover {
+  border-color: var(--primary-border);
+  color: var(--primary-dark);
+}
+
+.nidhi-tour-filter-chip--active {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+}
+
+.nidhi-tour-stage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid var(--primary-border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nidhi-tour-stage-chip .material-icons-outlined {
+  font-size: 0.95rem;
+  color: var(--primary);
+}
+
+.nidhi-tour-stage-chip--active {
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  color: var(--surface);
+  border-color: var(--primary-dark);
+}
+
+.nidhi-tour-stage-chip--active .material-icons-outlined {
+  color: var(--surface);
+}
+
+.nidhi-tour-stage-chip__count {
+  padding: 0.06rem 0.42rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  font-size: 0.7rem;
+}
+
+.nidhi-tour-stage-chip--active .nidhi-tour-stage-chip__count {
+  background: color-mix(in srgb, var(--surface) 24%, transparent);
+  color: var(--surface);
+}
+
+.nidhi-tour-roadmap__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  background: var(--bg);
+}
+
+.nidhi-tour-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.85rem 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.nidhi-tour-row--current {
+  border-color: var(--primary);
+  box-shadow: 0 6px 18px var(--primary-glow);
+}
+
+.nidhi-tour-row__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.nidhi-tour-row--completed .nidhi-tour-row__icon {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.nidhi-tour-row--action_required .nidhi-tour-row__icon {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.nidhi-tour-row--waiting_review .nidhi-tour-row__icon {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.nidhi-tour-row__content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nidhi-tour-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-tour-meta-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.nidhi-tour-visited-tag {
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.nidhi-tour-row__content h3 {
+  margin: 0.25rem 0 0;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.nidhi-tour-row__content p {
+  margin: 0.18rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.42;
+}
+
+.nidhi-tour-row__foot {
+  margin-top: 0.45rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-tour-row__action {
+  flex-shrink: 0;
+}
+
+.nidhi-tour-roadmap__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+@media (max-width: 640px) {
+  .nidhi-tour-trigger__label {
+    display: none;
+  }
+
+  .nidhi-tour-dock {
+    right: 0.65rem;
+    left: 0.65rem;
+    bottom: 0.65rem;
+    width: auto;
+  }
+
+  .nidhi-tour-pill {
+    right: 0.75rem;
+    bottom: 0.75rem;
+  }
+
+  .nidhi-tour-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nidhi-tour-row__action {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .nidhi-tour-roadmap__head {
+    padding: 0.9rem 1rem;
+    flex-wrap: wrap;
+  }
+
+  .nidhi-tour-roadmap__head-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* ── P1-R01: Official Source Document Viewer (P1-S05) & Professional Designations ── */
+.nidhi-source-lib {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.nidhi-source-lib .nidhi-panel__header {
+  padding-block: 0.65rem 0.55rem;
+  gap: 0.65rem;
+}
+
+.nidhi-source-lib .nidhi-panel__title {
+  font-size: 1.02rem;
+}
+
+.nidhi-source-lib .nidhi-panel__subtitle {
+  font-size: 0.78rem;
+}
+
+.nidhi-source-lib .nidhi-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.nidhi-source-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.65rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.65rem;
+  background: var(--warning-bg);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.nidhi-source-meta-strip__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nidhi-source-meta-strip__icon {
+  font-size: 0.95rem;
+  color: var(--warning);
+  flex-shrink: 0;
+}
+
+.nidhi-source-meta-strip__icon--info {
+  color: var(--info);
+}
+
+.nidhi-source-lib .nidhi-metric-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.nidhi-source-lib .nidhi-metric-card {
+  padding: 0.55rem 0.75rem;
+  min-height: 0;
+}
+
+.nidhi-source-lib .nidhi-metric-card__value {
+  font-size: 1.25rem;
+  line-height: 1.15;
+}
+
+.nidhi-source-lib .nidhi-metric-card__label {
+  font-size: 0.72rem;
+}
+
+.nidhi-source-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nidhi-source-search-row .form-control {
+  flex: 1 1 14rem;
+  min-height: 2.15rem;
+  padding-block: 0.3rem;
+  font-size: 0.84rem;
+}
+
+.nidhi-source-lib .nidhi-table-wrap,
+.nidhi-source-lib .nidhi-table-scroll {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.nidhi-source-lib table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.8rem;
+  border-collapse: collapse;
+}
+
+.nidhi-source-lib table thead th {
+  white-space: normal;
+  line-height: 1.25;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  padding: 0.5rem 0.6rem;
+}
+
+.nidhi-source-lib table tbody td {
+  padding: 0.5rem 0.6rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  vertical-align: middle;
+}
+
+.nidhi-source-lib table th:nth-child(1),
+.nidhi-source-lib table td:nth-child(1) { width: 28%; }
+.nidhi-source-lib table th:nth-child(2),
+.nidhi-source-lib table td:nth-child(2) { width: 15%; }
+.nidhi-source-lib table th:nth-child(3),
+.nidhi-source-lib table td:nth-child(3) { width: 11%; }
+.nidhi-source-lib table th:nth-child(4),
+.nidhi-source-lib table td:nth-child(4) { width: 23%; }
+.nidhi-source-lib table th:nth-child(5),
+.nidhi-source-lib table td:nth-child(5) { width: 13%; }
+.nidhi-source-lib table th:nth-child(6),
+.nidhi-source-lib table td:nth-child(6) { width: 10%; text-align: right; }
+
+.nidhi-source-lib .nidhi-sort-btn {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.2;
+  max-width: 100%;
+  font-size: 0.72rem;
+}
+
+.nidhi-source-lib .nidhi-status {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.7rem;
+  padding: 0.2rem 0.45rem;
+  gap: 0.25rem;
+}
+
+.nidhi-source-lib .nidhi-status .material-icons-outlined {
+  font-size: 0.85rem;
+}
+
+.nidhi-source-lib .nidhi-action--sm {
+  min-height: 28px;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.74rem;
+  gap: 0.22rem;
+  white-space: nowrap;
+}
+
+.nidhi-source-lib .nidhi-action--sm .material-icons-outlined {
+  font-size: 0.9rem;
+}
+
+.nidhi-wizard-progress-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-wizard-full-panel {
+  width: 100%;
+  min-width: 0;
+}
+
+.nidhi-source-checksum {
+  font-size: 0.75rem;
+  word-break: break-all;
+}
+
+.nidhi-source-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.nidhi-source-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 0.75rem;
+  background: var(--primary-tint);
+  border: 1px solid var(--primary-border);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.nidhi-source-action-bar .nidhi-action,
+.nidhi-source-action-bar .btn {
+  min-height: 30px;
+  padding: 0.28rem 0.6rem;
+  font-size: 0.76rem;
+  gap: 0.28rem;
+}
+
+.nidhi-source-action-bar .material-icons-outlined {
+  font-size: 0.92rem;
+}
+
+.nidhi-source-modal__body .nidhi-tabs {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 0.28rem;
+  padding: 0.32rem 0.38rem;
+  margin-block-end: 0;
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.nidhi-source-modal__body .nidhi-tab {
+  min-height: 30px;
+  padding: 0.24rem 0.55rem;
+  font-size: 0.75rem;
+  gap: 0.28rem;
+}
+
+.nidhi-source-modal__body .nidhi-tab .material-icons-outlined {
+  font-size: 0.92rem;
+}
+
+.nidhi-source-modal__body .nidhi-tab__count {
+  min-width: 1.15rem;
+  height: 1.15rem;
+  font-size: 0.68rem;
+  padding-inline: 0.28rem;
+}
+
+.nidhi-source-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.nidhi-source-kv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  padding: 0.52rem 0.68rem;
+  border-radius: 0.65rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.nidhi-source-kv-card--wide {
+  grid-column: span 2;
+}
+
+.nidhi-source-kv-card dt {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+}
+
+.nidhi-source-kv-card dd {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.nidhi-source-kv-card a {
+  color: var(--primary-dark);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.nidhi-source-pdf-frame {
+  width: 100%;
+  height: min(48vh, 420px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.nidhi-source-review-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.nidhi-source-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.nidhi-source-card-gap {
+  margin-top: 0.75rem;
+}
+
+.ph1-form-gap-bottom {
+  margin-bottom: 1rem;
+}
+
+.nidhi-source-inner-scroll {
+  max-height: 36vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 0.2rem;
+}
+
+.nidhi-source-notice-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.42rem 0.7rem;
+  border-radius: 0.6rem;
+  font-size: 0.78rem;
+  border: 1px solid var(--border);
+  background: var(--info-bg);
+  color: var(--text);
+}
+
+.nidhi-source-notice-compact--success {
+  background: var(--success-bg);
+}
+
+.nidhi-source-notice-compact--danger {
+  background: var(--danger-bg);
+}
+
+.nidhi-source-notice-compact--warning {
+  background: var(--warning-bg);
+}
+
+.nidhi-source-notice-compact__close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0.1rem;
+  line-height: 1;
+}
+
+/* Tighten wizard modal & subnav so Statutory Info fits cleanly on 1 desktop viewport */
+.nidhi-modal--wizard .nidhi-modal__body {
+  overflow-x: hidden;
+  padding: 0.75rem 1rem;
+  gap: 0.65rem;
+}
+
+.nidhi-modal--wizard .nidhi-modal__header {
+  padding: 0.7rem 1.1rem;
+}
+
+.nidhi-modal--wizard .nidhi-modal__footer {
+  padding: 0.6rem 1.1rem;
+}
+
+.nidhi-modal--wizard .nidhi-onboarding-layout {
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: 0.75rem;
+}
+
+.nidhi-modal--wizard .ph1-subnav {
+  width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 0.28rem;
+  gap: 0.25rem;
+}
+
+.nidhi-modal--wizard .ph1-subnav .btn {
+  padding: 0.32rem 0.68rem;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.nidhi-modal--wizard .workspace-panel {
+  padding: 0.8rem 0.9rem;
+}
+
+.nidhi-staff-role-gap {
+  margin-top: 1rem;
+}
+
+.nidhi-designation-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+@media (max-width: 1024px) {
+  .nidhi-source-kv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nidhi-source-kv-card--wide {
+    grid-column: span 2;
+  }
+
+  .nidhi-source-lib .nidhi-metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nidhi-modal--wizard .nidhi-onboarding-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .nidhi-source-kv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nidhi-source-kv-card--wide {
+    grid-column: span 1;
+  }
+
+  .nidhi-modal--wizard .ph1-subnav {
+    flex-wrap: wrap;
+  }
+
+  .nidhi-source-lib .nidhi-table-scroll {
+    overflow-x: auto;
+  }
+
+  .nidhi-source-lib table {
+    min-width: 44rem;
+  }
+}
+
+/* Modal-first setup wizard & single-screen form helpers (UI-4 / UI-7) */
+.nidhi-setup-wizard-full {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.nidhi-field-span-all {
+  grid-column: 1 / -1;
+}
+
+.nidhi-field-span-2 {
+  grid-column: span 2;
+}
+
+.nidhi-select-compact {
+  max-width: 15rem;
+}
+
+.nidhi-section-gap-top {
+  margin-top: 0.75rem;
+}
+
+.nidhi-form-section-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 0.75rem);
+  padding: 0.85rem 1rem;
+  background: var(--surface);
+}
+
+.nidhi-form-section-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--primary-dark);
+}
+
+.nidhi-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0.65rem 0 0;
+  padding: 0;
+}
+
+.nidhi-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--primary-border);
+  background: var(--primary-tint);
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 768px) {
+  .nidhi-field-span-2 {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Phase 2 toolbar & Rule 10 anchor strip */
+.nidhi-p2-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nidhi-p2-toolbar .form-control {
+  min-width: 14rem;
+  flex: 1 1 14rem;
+}
+
+.nidhi-rule10-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-md, 0.7rem);
+  border: 1px solid var(--primary-border);
+  background: var(--primary-tint);
+  color: var(--text);
+  font-size: 0.83rem;
+}
+
+/* Phase 4 product cards, KV grid & manifest polish */
+.workspace-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.workspace-kv-grid > div {
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm, 0.5rem);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.workspace-kv-grid dt {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.workspace-kv-grid dd {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nidhi-p4-product-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 0.9rem);
+  padding: 1rem;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.nidhi-p4-product-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.65rem;
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+  border: 1px solid var(--primary-border);
+  flex-shrink: 0;
+}
+
+.nidhi-p4-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.nidhi-p4-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+
+.nidhi-p4-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nidhi-p4-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nidhi-p4-filter-pill:hover {
+  border-color: var(--primary-border);
+  color: var(--primary-dark);
+}
+
+.nidhi-p4-filter-pill.is-active {
+  background: var(--primary);
+  border-color: var(--primary-dark);
+  color: var(--surface);
+}
+
+.nidhi-p4-manifest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.65rem;
+}
+
+.nidhi-p4-clear-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: var(--radius-md, 0.7rem);
+  border: 1px solid var(--success);
+  background: var(--success-bg);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.nidhi-p4-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 640px) {
+  .workspace-kv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Teller & Day-End workspace */
+.nidhi-teller-session-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: var(--space-md);
+  align-items: start;
+}
+
+.nidhi-denom-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.nidhi-denom-tile {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  min-width: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.nidhi-denom-tile--active {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+}
+
+.nidhi-denom-tile__label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.nidhi-denom-tile--active .nidhi-denom-tile__label {
+  color: var(--primary-dark);
+}
+
+.nidhi-denom-tile .form-control {
+  min-height: 2.1rem;
+  padding: 0.3rem 0.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.nidhi-teller-preview-box {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--primary-border);
+  background: var(--primary-tint);
+}
+
+.nidhi-teller-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.nidhi-teller-blockers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.nidhi-teller-row-main {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.nidhi-teller-row-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.nidhi-teller-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.nidhi-teller-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nidhi-teller-history-panel .nidhi-table th,
+.nidhi-teller-history-panel .nidhi-table td {
+  padding: 0.55rem 0.55rem;
+  font-size: 0.79rem;
+}
+
+.nidhi-teller-history-panel .nidhi-table th {
+  font-size: 0.68rem;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.nidhi-teller-history-panel .nidhi-table .nidhi-num {
+  white-space: nowrap;
+}
+
+@media (max-width: 1024px) {
+  .nidhi-teller-session-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nidhi-denom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .nidhi-denom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Compliance & Reports Overhaul */
+.nidhi-compliance-asof-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md, 0.75rem);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.nidhi-compliance-asof-bar__field {
+  min-width: 12rem;
+  flex: 0 1 16rem;
+}
+
+.nidhi-compliance-asof-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nidhi-compliance-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.nidhi-compliance-quick-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-md, 0.75rem);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.nidhi-compliance-quick-card:hover {
+  border-color: var(--primary-border);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.nidhi-compliance-quick-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 0.65rem;
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+  flex-shrink: 0;
+}
+
+.nidhi-compliance-quick-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.nidhi-compliance-quick-card__title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nidhi-compliance-quick-card__meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-compliance-quick-card__arrow {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.nidhi-issue-box {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-md, 0.65rem);
+  border: 1px solid var(--danger);
+  background: var(--danger-bg);
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.nidhi-issue-box__title {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-weight: 700;
+}
+
+.nidhi-issue-box__list {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.nidhi-badge-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.nidhi-drawer-row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nidhi-drawer-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+.nidhi-drawer-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.nidhi-details-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--primary-dark);
+}
+
+.nidhi-details-list {
+  margin-top: 0.5rem;
+  display: grid;
+  gap: 0.35rem;
+  padding-left: 1.1rem;
+}
+
+.nidhi-inline-review__panel {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 0.65rem);
+  background: var(--bg);
+  margin-top: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.nidhi-checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.625rem;
+}
+
+.nidhi-checkbox-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 0.5rem);
+  background: var(--bg);
+  cursor: pointer;
+  font-size: 0.84rem;
+}
+
+.nidhi-clause-card {
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-md, 0.6rem);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: grid;
+  gap: 0.35rem;
+}
+
+.nidhi-clause-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-clause-card__meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.nidhi-clause-card__compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.nidhi-clause-card__trace {
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm, 0.45rem);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.nidhi-code-wrap {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.nidhi-report-code-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-top: 0.15rem;
+}
+
+.nidhi-audit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.nidhi-audit-toolbar__input {
+  min-width: 11rem;
+  flex: 1 1 12rem;
+}
+
+.nidhi-manifest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius-sm, 0.5rem);
+  border: 1px solid var(--primary-border);
+  background: var(--primary-tint);
+  color: var(--text);
+  font-size: 0.78rem;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.nidhi-subhead {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+}
+
+.nidhi-compliance-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.nidhi-compliance-asof-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.nidhi-compliance-asof-inline__label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.nidhi-compliance-asof-inline__input {
+  width: auto;
+  min-width: 9.5rem;
+}
+
+.nidhi-modal-stack-sm {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.nidhi-drawer-form-gap {
+  margin-top: 0.75rem;
+}
+
+.nidhi-compliance-empty-gap {
+  margin-top: 0.25rem;
+}
+
+.nidhi-kv-detail-gap {
+  margin-top: 0.5rem;
+}
+
+.nidhi-modal-check-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.86rem;
+}
+
+.nidhi-voucher-line-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.nidhi-voucher-line-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.nidhi-tally-config-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md, 0.75rem);
+  border: 1px solid var(--border);
+  background: var(--primary-tint);
+}
+
+.nidhi-tally-config-bar__meta {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.nidhi-tally-config-bar__label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.nidhi-tally-config-bar__value {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nidhi-hash-block {
+  display: block;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm, 0.5rem);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.78rem;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.nidhi-acc-actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.nidhi-acc-section-gap {
+  margin-top: 1rem;
+}
+
+@media (max-width: 900px) {
+  .nidhi-voucher-line-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .nidhi-voucher-line-row {
+    grid-template-columns: 1fr;
+  }
+  .nidhi-compliance-asof-bar,
+  .nidhi-audit-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nidhi-compliance-asof-bar__field,
+  .nidhi-audit-toolbar__input {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .nidhi-checkbox-grid,
+  .nidhi-compliance-quick-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   Modal-First Operational Overhaul (Shares, Deposits Reports/Setup, Approvals)
+   ========================================================================== */
+
+.nidhi-share-lifecycle-card {
+  gap: var(--space-md);
+}
+
+.nidhi-select-compact {
+  width: auto;
+  min-width: 14rem;
+  max-width: 24rem;
+}
+
+.nidhi-kpi-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.nidhi-kpi-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.nidhi-kpi-tile {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.nidhi-kpi-tile dt {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.nidhi-kpi-tile dd {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.nidhi-action-strip {
+  display: grid;
+  gap: var(--space-sm);
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.nidhi-gov-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-md);
+  align-items: stretch;
+}
+
+.nidhi-modal-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem 0.9rem;
+  align-items: end;
+}
+
+.nidhi-span-2 {
+  grid-column: span 2;
+}
+
+.nidhi-span-all {
+  grid-column: 1 / -1;
+}
+
+.nidhi-modal-split-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+.nidhi-section-subtitle {
+  margin: 0 0 0.5rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nidhi-inline-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.nidhi-inline-date .form-control {
+  width: auto;
+  min-width: 9.5rem;
+}
+
+.nidhi-export-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.nidhi-export-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+}
+
+.nidhi-export-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+  border-color: var(--primary-border);
+}
+
+.nidhi-export-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.nidhi-export-card__icon {
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+  flex-shrink: 0;
+}
+
+.nidhi-export-card__title {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nidhi-export-card__desc {
+  margin: 0.25rem 0 0;
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.nidhi-export-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.nidhi-export-card__code {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.nidhi-readiness-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-sm);
+  align-items: stretch;
+}
+
+.nidhi-readiness-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  min-width: 0;
+}
+
+.nidhi-readiness-card strong {
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.nidhi-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.nidhi-text-danger {
+  color: var(--danger);
+}
+
+.nidhi-stage-cell {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+.nidhi-wrap-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.nidhi-grid-gap-sm {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.nidhi-grid-gap-md {
+  display: grid;
+  gap: 0.65rem;
+}
+
+@media (max-width: 1200px) {
+  .nidhi-readiness-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .nidhi-export-grid,
+  .nidhi-gov-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .nidhi-kpi-grid-4,
+  .nidhi-modal-grid-3,
+  .nidhi-readiness-grid,
+  .nidhi-export-grid,
+  .nidhi-gov-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nidhi-span-2 {
+    grid-column: span 1;
+  }
+
+  .nidhi-select-compact {
+    min-width: 0;
+    width: 100%;
+    max-width: none;
+  }
+}
+
+
