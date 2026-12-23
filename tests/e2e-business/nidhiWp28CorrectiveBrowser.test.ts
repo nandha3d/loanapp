@@ -819,17 +819,32 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       const fdApplyData = (await fdApplyRes.json()).data;
       const createdFdId = String(fdApplyData.account.id);
       const fdWfId = String(fdApplyData.workflowRequestId);
+      assert.ok(fdWfId);
+
+      // Submit a compliance-evidenced workflow request for the concurrent Checker review race
+      const raceSubRes = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+        headers,
+        data: {
+          command: 'submitWorkflow',
+          target: { kind: 'openDeposit', accountId: createdFdId },
+          subjectLabel: 'Open WP28 FD Race Check',
+          reason: 'Verify concurrent Checker approval race handling',
+          evidenceArtifactIds: [uploaded.evidenceId],
+        },
+      });
+      assert.equal(raceSubRes.status(), 200, await raceSubRes.text());
+      const raceWfId = String((await raceSubRes.json()).data.id);
 
       // WP28-COR-12: Concurrent Checker review race — one succeeds (200), one conflicts (409)
-      const wfBefore = await prisma.nidhiWorkflowRequest.findUniqueOrThrow({ where: { id: fdWfId } });
+      const wfBefore = await prisma.nidhiWorkflowRequest.findUniqueOrThrow({ where: { id: raceWfId } });
       const [race1, race2] = await Promise.all([
         checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
           headers,
-          data: { command: 'reviewWorkflow', requestId: fdWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 1' },
+          data: { command: 'reviewWorkflow', requestId: raceWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 1' },
         }),
         checker2Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
           headers,
-          data: { command: 'reviewWorkflow', requestId: fdWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 2' },
+          data: { command: 'reviewWorkflow', requestId: raceWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 2' },
         }),
       ]);
       const statuses = [race1.status(), race2.status()].sort();
@@ -946,7 +961,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       // WP28-COR-03: Maker cannot self-approve or manually unlock an unapproved workflow
       const selfApproveDeny = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         headers,
-        data: { command: 'reviewWorkflow', requestId: fdWfId, expectedRevision: 2, action: 'APPROVE', notes: 'Attempt self-approve' },
+        data: { command: 'reviewWorkflow', requestId: raceWfId, expectedRevision: 2, action: 'APPROVE', notes: 'Attempt self-approve' },
       });
       assert.equal(selfApproveDeny.status(), 403);
 
