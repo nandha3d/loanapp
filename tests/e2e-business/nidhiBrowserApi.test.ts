@@ -2147,18 +2147,25 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     // Propose & reject a pending policy version (maker proposes, checker reviews & rejects with recorded reason)
     const { customerContext: makerContext } = await loginCustomer('e2e_maker', undefined, 'MakerUpdatedPass#2026');
     const wp27RejectCode = `WP27-REJ-${Date.now()}`;
+    const pendingPolicyInput = {
+      command: 'proposePolicyVersion',
+      versionCode: wp27RejectCode,
+      legalEntityRef: 'e2e-nidhi-entity',
+      legalRegime: 'NIDHI_RULES_2014',
+      evidenceHash: 'e'.repeat(64),
+      appliesFrom: '2029-01-01',
+      appliesUntil: '2029-12-31',
+    };
+    const incompletePolicy = await makerContext.request.post(governanceUrl, {
+      headers: { origin: customerOrigin, 'x-branch-id': branch.id },
+      data: { ...pendingPolicyInput, sourceRegister: [{ ruleId: 'N01', url: 'https://www.indiacode.nic.in/handle/123456789/2114', section: 'Section 406 Companies Act' }] },
+    });
+    assert.equal(incompletePolicy.status(), 400);
+    assert.equal((await incompletePolicy.json()).error, 'NIDHI_POLICY_INCOMPLETE_FAMILIES');
+    // Use the server's complete pending source catalogue for the independent rejection workflow.
     const proposeRejRes = await makerContext.request.post(governanceUrl, {
       headers: { origin: customerOrigin, 'x-branch-id': branch.id },
-      data: {
-        command: 'proposePolicyVersion',
-        versionCode: wp27RejectCode,
-        legalEntityRef: 'e2e-nidhi-entity',
-        legalRegime: 'NIDHI_RULES_2014',
-        evidenceHash: 'e'.repeat(64),
-        appliesFrom: '2029-01-01',
-        appliesUntil: '2029-12-31',
-        sourceRegister: [{ ruleId: 'N01', url: 'https://www.indiacode.nic.in/handle/123456789/2114', section: 'Section 406 Companies Act' }],
-      },
+      data: pendingPolicyInput,
     });
     assert.equal(proposeRejRes.status(), 200, await proposeRejRes.text());
     await customerPage.reload({ waitUntil: 'networkidle' });
