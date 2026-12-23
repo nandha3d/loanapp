@@ -23,6 +23,8 @@ import {
   evaluateWithholdingTrace,
 } from '@/lib/nidhi/deposits/calculationTrace';
 import { generateTallyLedgersXml, TallyExportLimitError } from '@/lib/accounting/tallyExport';
+import { buildNidhiReportFilename } from '@/lib/nidhi/reportFilename';
+import { buildCsvDownloadResponse, buildPdfFromCsvResponse, humanizeReportTitle } from '@/lib/nidhi/reportResponse';
 import { depositTerms } from '@/lib/nidhi/deposits/terms';
 import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
@@ -286,7 +288,7 @@ export async function GET(request: Request) {
   const reportCode = query.get('report')?.trim() || null;
   const branchParam = query.get('branchId') ?? query.get('branch');
   const result = await getNidhiCustomerWorkspace(
-    request.headers.get('x-branch-id') ?? (artifact || format === 'csv' || reportCode || query.has('accountId') ? branchParam : null) ?? undefined,
+    request.headers.get('x-branch-id') ?? (artifact || format === 'csv' || format === 'pdf' || reportCode || query.has('accountId') ? branchParam : null) ?? undefined,
   );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
@@ -295,12 +297,15 @@ export async function GET(request: Request) {
     if (result.workspace.financialAuthority.reviewer !== 'checker') {
       return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
     }
+    const branchCode = result.workspace.activeBranch.code ?? result.workspace.activeBranch.name;
+    const today = result.workspace.businessDate;
     if (artifact === 'tally-ledgers') {
       const xml = await generateTallyLedgersXml(result.staff.tenantId);
+      const filename = buildNidhiReportFilename({ reportKey: 'tally-ledgers', branchCode, asOf: today, ext: 'xml' });
       return withNoStore(new Response(xml, {
         headers: {
           'Content-Type': 'application/xml; charset=utf-8',
-          'Content-Disposition': 'attachment; filename="nidhi-tally-ledgers-sandbox.xml"',
+          'Content-Disposition': `attachment; filename="${filename}"`,
           'X-Content-Type-Options': 'nosniff',
         },
       }));
@@ -316,7 +321,13 @@ export async function GET(request: Request) {
       ? (await prisma.nidhiBankExportBatch.findFirst({ where, select: { artifactBody: true } }))?.artifactBody
       : (await prisma.nidhiTallyExportManifest.findFirst({ where, select: { xmlPayload: true } }))?.xmlPayload;
     if (payload == null) return withNoStore(fail('NIDHI_EXPORT_NOT_FOUND', 404));
-    const filename = bank ? 'nidhi-bank-payout-sandbox.txt' : 'nidhi-tally-sandbox.xml';
+    const filename = buildNidhiReportFilename({
+      reportKey: bank ? 'bank-payout' : 'tally-vouchers',
+      entityRef: id.data.slice(-8),
+      branchCode,
+      asOf: today,
+      ext: bank ? 'txt' : 'xml',
+    });
     return withNoStore(new Response(payload, {
       headers: {
         'Content-Type': bank ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8',
@@ -341,10 +352,12 @@ export async function GET(request: Request) {
       throw error;
     }
   }
-  if (format === 'csv' || reportCode !== null) {
+  if (format === 'csv' || format === 'pdf' || reportCode !== null) {
     if (!(await getNidhiCustomerReportAuthority(result.staff)).branch) {
       return withNoStore(fail('NIDHI_POLICY_AUTHORITY_DENIED', 403));
     }
+    const branchCode = result.workspace.activeBranch.code ?? result.workspace.activeBranch.name;
+    const branchLabel = `${result.workspace.activeBranch.name}${result.workspace.activeBranch.code ? ` (${result.workspace.activeBranch.code})` : ''}`;
     const stmt = query.get('statement');
     if (stmt === 'tb' || stmt === 'pl' || stmt === 'bs' || stmt === 'cashbook') {
       const data = await getNidhiCustomerFinanceData(result.staff, asOf);
@@ -355,28 +368,55 @@ export async function GET(request: Request) {
       const targetStatements = useConsolidated && data.consolidatedStatements ? data.consolidatedStatements : data.statements;
       const profile = getNidhiCustomerProfile();
       const mode = profile?.workspace === 'hosted_demo' ? `hosted_demo:${profile.demoMode}` : (profile?.workspace ?? 'sandbox');
-      const { csv, filename } = formatStatementCsv(stmt, targetStatements, { demoWatermark: true, mode, asOf });
-      return withNoStore(new Response(csv, {
-        headers: {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'X-Content-Type-Options': 'nosniff',
-        },
-      }));
+      const { csv } = formatStatementCsv(stmt, targetStatements, { demoWatermark: true, mode, asOf });
+      const stmtSlugMap = { tb: 'trial-balance', pl: 'profit-and-loss', bs: 'balance-sheet', cashbook: 'cash-bank-book' } as const;
+      const stmtTitleMap = { tb: 'Trial Balance', pl: 'Profit & Loss Statement', bs: 'Balance Sheet', cashbook: 'Cash & Bank Book' } as const;
+      const uniqueCsvName = buildNidhiReportFilename({
+        reportKey: `${stmtSlugMap[stmt]}${useConsolidated ? '-consolidated' : ''}`,
+        branchCode,
+        asOf,
+        ext: 'csv',
+      });
+      if (format === 'pdf') {
+        return buildPdfFromCsvResponse({
+          csv,
+          csvFilename: uniqueCsvName,
+          reportTitle: `${stmtTitleMap[stmt]}${useConsolidated ? ' (Consolidated)' : ''}`,
+          reportCode: stmt.toUpperCase(),
+          companyName: result.workspace.companyName,
+          branchLabel,
+          branchCode,
+          asOfDate: asOf,
+        });
+      }
+      return buildCsvDownloadResponse(csv, uniqueCsvName);
     }
     try {
+      const effectiveCode = reportCode ?? 'GL_TRIAL_BALANCE_AND_REC';
       const { csv, filename } = await generateNidhiCustomerReportCsv(
         result.staff,
-        reportCode ?? 'GL_TRIAL_BALANCE_AND_REC',
+        effectiveCode,
         asOf,
       );
-      return withNoStore(new Response(csv, {
-        headers: {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'X-Content-Type-Options': 'nosniff',
-        },
-      }));
+      const uniqueCsvName = buildNidhiReportFilename({
+        reportKey: effectiveCode.toLowerCase(),
+        branchCode,
+        asOf,
+        ext: 'csv',
+      });
+      if (format === 'pdf') {
+        return buildPdfFromCsvResponse({
+          csv,
+          csvFilename: uniqueCsvName || filename,
+          reportTitle: humanizeReportTitle(effectiveCode),
+          reportCode: effectiveCode,
+          companyName: result.workspace.companyName,
+          branchLabel,
+          branchCode,
+          asOfDate: asOf,
+        });
+      }
+      return buildCsvDownloadResponse(csv, uniqueCsvName || filename);
     } catch (error) {
       const code = error instanceof Error ? error.message : 'NIDHI_REPORT_FAILED';
       if (code === 'NIDHI_REPORT_NOT_FOUND') return withNoStore(fail(code, 404));

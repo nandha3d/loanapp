@@ -124,8 +124,8 @@ export default function MemberWorkspace({
     for (const [key, value] of Object.entries(extra ?? {})) params.set(key, value);
     return path + '?' + params.toString();
   };
-  const statement = (kind: string, accountId: string) => NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' +
-    new URLSearchParams({ branch, statement: kind, accountId, memberId: data.id }).toString();
+    const statement = (kind: string, accountId: string, format: 'csv' | 'pdf' = 'csv') => NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' +
+    new URLSearchParams({ branch, statement: kind, accountId, memberId: data.id, format }).toString();
   const amount = (value: string | null) => value == null ? m.noAccounts : money.format(value as `${number}`);
   const canManage = data.membershipStatus === 'approved' && access === 'maker';
   const overview = selected === 'overview';
@@ -643,13 +643,27 @@ export default function MemberWorkspace({
                 ? data.deposits.map((item): RecordListItem => ({
                     id: item.id,
                     title: item.accountNumber,
+                    href: `${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scope}&tab=accounts&accountId=${encodeURIComponent(item.id)}`,
                     subtitle: `${item.kind} · ${amount(item.postedPrincipal)}`,
                     avatarIcon: 'savings',
                     avatarTone: 'success',
                     actions: (
-                      <ActionLink href={statement('deposit', item.id)} variant="outline-pill" size="sm" icon="download">
-                        {m.download}
-                      </ActionLink>
+                      <div className="workspace-row-actions">
+                        <ActionLink
+                          href={`${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scope}&tab=accounts&accountId=${encodeURIComponent(item.id)}`}
+                          variant="outline-pill"
+                          size="sm"
+                          icon="timeline"
+                        >
+                          {copy.timelineViewBtn}
+                        </ActionLink>
+                        <ActionLink href={statement('deposit', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
+                          PDF
+                        </ActionLink>
+                        <ActionLink href={statement('deposit', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
+                          CSV
+                        </ActionLink>
+                      </div>
                     ),
                   }))
                 : []),
@@ -657,13 +671,27 @@ export default function MemberWorkspace({
                 ? data.loans.map((item): RecordListItem => ({
                     id: item.id,
                     title: item.loanCode,
+                    href: `${NIDHI_CUSTOMER_LENDING_PATH}?${scope}&tab=portfolio&loanId=${encodeURIComponent(item.id)}`,
                     subtitle: amount(item.outstandingPrincipal),
                     avatarIcon: 'account_balance_wallet',
                     avatarTone: 'info',
                     actions: (
-                      <ActionLink href={statement('loan', item.id)} variant="outline-pill" size="sm" icon="download">
-                        {m.download}
-                      </ActionLink>
+                      <div className="workspace-row-actions">
+                        <ActionLink
+                          href={`${NIDHI_CUSTOMER_LENDING_PATH}?${scope}&tab=portfolio&loanId=${encodeURIComponent(item.id)}`}
+                          variant="outline-pill"
+                          size="sm"
+                          icon="timeline"
+                        >
+                          {copy.timelineViewBtn}
+                        </ActionLink>
+                        <ActionLink href={statement('loan', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
+                          PDF
+                        </ActionLink>
+                        <ActionLink href={statement('loan', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
+                          CSV
+                        </ActionLink>
+                      </div>
                     ),
                   }))
                 : []),

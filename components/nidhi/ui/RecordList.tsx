@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { StatusBadge, type StatusBadgeVariant } from './StatusBadge';
 import type { UiSize, UiTone } from './uiTypes';
 
@@ -15,6 +16,7 @@ export type RecordListBadge = {
 export type RecordListItem = {
   id: string;
   title: string;
+  href?: string;
   subtitle?: string;
   meta?: string;
   avatarIcon?: string;
@@ -49,7 +51,13 @@ export function RecordList({
                 </span>
               )}
               <div className="nidhi-record-list__text">
-                <strong className="nidhi-record-list__title">{item.title}</strong>
+                {item.href ? (
+                  <Link href={item.href} className="nidhi-record-list__title nidhi-cell-link nidhi-cell-link--primary">
+                    {item.title}
+                  </Link>
+                ) : (
+                  <strong className="nidhi-record-list__title">{item.title}</strong>
+                )}
                 {item.subtitle && <small className="nidhi-record-list__sub">{item.subtitle}</small>}
                 {item.meta && <small className="nidhi-record-list__meta">{item.meta}</small>}
               </div>

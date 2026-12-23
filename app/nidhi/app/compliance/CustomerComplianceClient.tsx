@@ -990,14 +990,29 @@ export default function CustomerComplianceClient({
           asOf: reportAsOf || businessDate,
           branchId: activeBranchId,
         });
+        const pdfParams = new URLSearchParams({
+          report: rep.code,
+          asOf: reportAsOf || businessDate,
+          branchId: activeBranchId,
+          format: 'pdf',
+        });
         return (
-          <a
-            className="btn btn-primary btn-sm"
-            href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${params}`}
-          >
-            <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
-            <span>{copy.customerDownloadCsvBtn}</span>
-          </a>
+          <div className="workspace-row-actions">
+            <a
+              className="btn btn-primary btn-sm"
+              href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${pdfParams}`}
+            >
+              <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">picture_as_pdf</span>
+              <span>{copy.customerDownloadPdfBtn}</span>
+            </a>
+            <a
+              className="btn btn-secondary btn-sm"
+              href={`${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${params}`}
+            >
+              <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
+              <span>{copy.customerDownloadCsvBtn}</span>
+            </a>
+          </div>
         );
       },
     },
@@ -1008,11 +1023,13 @@ export default function CustomerComplianceClient({
     asOf: businessDate,
     branchId: activeBranchId,
   })}`;
+  const policyPdfUrl = `${policyExportUrl}&format=pdf`;
   const decisionExportUrl = `${NIDHI_CUSTOMER_GOVERNANCE_API_PATH}?${new URLSearchParams({
     report: 'POLICY_DECISIONS_REGISTER',
     asOf: businessDate,
     branchId: activeBranchId,
   })}`;
+  const decisionPdfUrl = `${decisionExportUrl}&format=pdf`;
 
   const snapshotMissingCa = Boolean(data.snapshot?.reviewReasons.includes('MISSING_SIGNED_CA_INPUTS'));
   const snapshotMissingReserve = Boolean(data.snapshot?.reviewReasons.includes('MISSING_RESERVE_REFERENCE_BALANCE'));
@@ -1280,10 +1297,16 @@ export default function CustomerComplianceClient({
             headerAction={(
               <div className="nidhi-compliance-inline-actions">
                 {reviewerRole && (
-                  <a className="btn btn-secondary btn-sm" href={policyExportUrl}>
-                    <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
-                    <span>{copy.policyExportCsvBtn}</span>
-                  </a>
+                  <>
+                    <a className="btn btn-primary btn-sm" href={policyPdfUrl}>
+                      <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">picture_as_pdf</span>
+                      <span>{copy.customerDownloadPdfBtn}</span>
+                    </a>
+                    <a className="btn btn-secondary btn-sm" href={policyExportUrl}>
+                      <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
+                      <span>{copy.policyExportCsvBtn}</span>
+                    </a>
+                  </>
                 )}
                 {reviewerRole === 'maker' && (
                   <ActionButton
@@ -1344,10 +1367,16 @@ export default function CustomerComplianceClient({
             icon="gavel"
             variant="elevated"
             headerAction={reviewerRole ? (
-              <a className="btn btn-secondary btn-sm" href={decisionExportUrl}>
-                <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
-                <span>{copy.policyExportCsvBtn}</span>
-              </a>
+              <div className="workspace-row-actions">
+                <a className="btn btn-primary btn-sm" href={decisionPdfUrl}>
+                  <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">picture_as_pdf</span>
+                  <span>{copy.customerDownloadPdfBtn}</span>
+                </a>
+                <a className="btn btn-secondary btn-sm" href={decisionExportUrl}>
+                  <span className="material-icons-outlined nidhi-icon--sm" aria-hidden="true">download</span>
+                  <span>{copy.policyExportCsvBtn}</span>
+                </a>
+              </div>
             ) : undefined}
           >
             <DataTable

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { buildNidhiReportFilename } from '@/lib/nidhi/reportFilename';
 import { fail, ok } from '@/lib/api/v1-envelope';
 import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
@@ -420,11 +421,17 @@ export async function GET(request: Request) {
   </div>
 </body>
 </html>`;
-      const safeName = payload.serialNumber.replace(/[^A-Za-z0-9_-]/g, '_');
+      const filename = buildNidhiReportFilename({
+        reportKey: 'share-certificate',
+        memberRef: payload.memberNumber,
+        entityRef: payload.serialNumber,
+        asOf: payload.issuedAt,
+        ext: 'html',
+      });
       return withNoStore(new Response(html, {
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${safeName}-share-certificate.html"`,
+          'Content-Disposition': `attachment; filename="${filename}"`,
           'X-Content-Type-Options': 'nosniff',
         },
       }));

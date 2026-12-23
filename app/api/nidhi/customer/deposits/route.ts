@@ -8,6 +8,9 @@ import { recordSandboxPolicyDecision } from '@/lib/nidhi/policyStore';
 import { previewNidhiDepositAccrualForBatch } from '@/lib/nidhi/deposits/accrual';
 import { runNidhiDepositAccrualBatch } from '@/lib/nidhi/deposits/accrualBatch';
 import { getNidhiCustomerDepositsData, quoteNidhiCustomerDeposit } from '@/lib/nidhi/customerDeposits';
+import { formatCsvRows, withNidhiDemoCsvWatermark } from '@/lib/nidhi/demoGuards';
+import { buildNidhiReportFilename } from '@/lib/nidhi/reportFilename';
+import { buildCsvDownloadResponse, buildPdfReportResponse } from '@/lib/nidhi/reportResponse';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import {
   applyNidhiDepositAccount,
@@ -524,15 +527,117 @@ function withNoStore(res: Response) {
 }
 
 export async function GET(request: Request) {
-  const result = await getNidhiCustomerWorkspace(request.headers.get('x-branch-id') ?? undefined);
+  const url = new URL(request.url);
+  const format = url.searchParams.get('format');
+  const branchParam = url.searchParams.get('branchId') ?? url.searchParams.get('branch');
+  const result = await getNidhiCustomerWorkspace(
+    request.headers.get('x-branch-id') ?? (format === 'csv' || format === 'pdf' ? branchParam : null) ?? undefined,
+  );
   if (result.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (result.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
 
-  const url = new URL(request.url);
   const accountId = url.searchParams.get('accountId');
   if (accountId) {
     try {
-      const detail = await getDepositAccountDetail(result.staff, accountId, result.workspace.businessDate);
+      const asOf = url.searchParams.get('asOf') && /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('asOf')!)
+        ? url.searchParams.get('asOf')!
+        : result.workspace.businessDate;
+      const detail = await getDepositAccountDetail(result.staff, accountId, asOf);
+      const branchCode = result.workspace.activeBranch.code ?? result.workspace.activeBranch.name;
+      const branchLabel = `${result.workspace.activeBranch.name}${result.workspace.activeBranch.code ? ` (${result.workspace.activeBranch.code})` : ''}`;
+
+      if (format === 'csv') {
+        const headers = ['Date', 'Event', 'Reference', 'Deposit', 'Withdrawal/Refund', 'Interest', 'Principal Balance', 'Cumulative Deposited', 'Cumulative Interest', 'Accumulated Balance', 'Status'];
+        const rows = (detail.timeline ?? []).map((r) => [
+          r.date, r.label, r.reference, r.depositAmount, r.withdrawalAmount, r.interestAmount, r.principalBalance, r.cumulativeDeposited, r.cumulativeInterest, r.accumulatedBalance, r.status,
+        ]);
+        const csv = withNidhiDemoCsvWatermark(formatCsvRows(headers, rows), { mode: result.workspace.mode, asOf });
+        const filename = buildNidhiReportFilename({
+          reportKey: `${detail.account.kind.toLowerCase()}-timeline`,
+          memberRef: detail.member.memberNumber,
+          entityRef: detail.account.accountNumber,
+          branchCode,
+          asOf,
+          ext: 'csv',
+        });
+        return buildCsvDownloadResponse(csv, filename);
+      }
+
+      if (format === 'pdf') {
+        const m = detail.asOfMetrics;
+        return buildPdfReportResponse({
+          companyName: result.workspace.companyName,
+          branchLabel,
+          reportTitle: `${detail.account.kind === 'RD' ? 'Recurring Deposit (RD)' : 'Fixed Deposit (FD)'} Complete Timeline & Statement`,
+          reportCode: detail.account.accountNumber,
+          asOfDate: asOf,
+          generatedAt: new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC',
+          watermarkLabel: 'SANDBOX DEMO',
+          orientation: 'landscape',
+          metaPairs: [
+            { label: 'Member Number', value: detail.member.memberNumber },
+            { label: 'Member Name', value: detail.member.name },
+            { label: 'Scheme', value: `${detail.product.name} (${detail.product.code}:${detail.product.versionCode})` },
+            { label: 'Rate / Tenure', value: `${detail.account.annualRate}% p.a. / ${detail.account.tenureMonths} Months` },
+            { label: 'Opened On', value: detail.account.openedOn },
+            { label: 'Maturity Date', value: detail.account.maturityDate },
+            { label: 'Nominee', value: detail.nominee.nomineeName ?? 'Verified' },
+            { label: 'Status', value: detail.account.status.toUpperCase() },
+          ],
+          kpis: m ? [
+            { label: 'Total Deposited Till Date', value: `₹${m.totalDepositedTillDate}` },
+            { label: 'Interest Till Date', value: `₹${m.calculatedInterestTillDate}`, sub: `Posted GL: ₹${m.accruedInterestPosted}` },
+            { label: 'Accumulated Till Date', value: `₹${m.accumulatedTillDate}`, sub: `Days elapsed: ${m.daysElapsed}` },
+            { label: 'Projected Maturity Value', value: `₹${m.projectedMaturityValue}`, sub: `Remaining: ${m.daysRemaining}d` },
+          ] : undefined,
+          sections: [
+            {
+              title: 'Chronological Account Timeline',
+              subtitle: `${detail.timeline?.length ?? 0} entries`,
+              columns: [
+                { label: 'Date', weight: 0.9 },
+                { label: 'Event / Description', weight: 2.2 },
+                { label: 'Ref', weight: 1.0 },
+                { label: 'Deposit', align: 'right', weight: 0.95 },
+                { label: 'Refund', align: 'right', weight: 0.85 },
+                { label: 'Interest', align: 'right', weight: 0.85 },
+                { label: 'Cum. Dep.', align: 'right', weight: 1.0 },
+                { label: 'Cum. Int.', align: 'right', weight: 0.9 },
+                { label: 'Accumulated', align: 'right', weight: 1.05 },
+                { label: 'Status', weight: 0.8 },
+              ],
+              rows: (detail.timeline ?? []).map((r) => [
+                r.date, r.label, r.reference, r.depositAmount, r.withdrawalAmount, r.interestAmount, r.cumulativeDeposited, r.cumulativeInterest, r.accumulatedBalance, r.status,
+              ]),
+            },
+            ...(m?.rdComparison ? [{
+              title: 'RD Maturity Methodology Comparison',
+              subtitle: m.rdComparison.methodologyNote,
+              columns: [
+                { label: 'Chart Formula (Rs.100 Unit QC)', align: 'right' as const },
+                { label: 'Exact Quarterly Compound', align: 'right' as const },
+                { label: 'Simple Equal-Month', align: 'right' as const },
+                { label: 'Actual / 365 Simple', align: 'right' as const },
+                { label: 'Chart vs Simple Variance', align: 'right' as const },
+              ],
+              rows: [[
+                `₹${m.rdComparison.chartUnitQuarterlyRounded}`,
+                `₹${m.rdComparison.exactQuarterlyCompound}`,
+                `₹${m.rdComparison.simpleEqualMonth}`,
+                `₹${m.rdComparison.actual365Simple}`,
+                `₹${m.rdComparison.chartVarianceVsSimple}`,
+              ]],
+            }] : []),
+          ],
+        }, {
+          reportKey: `${detail.account.kind.toLowerCase()}-timeline`,
+          memberRef: detail.member.memberNumber,
+          entityRef: detail.account.accountNumber,
+          branchCode,
+          asOf,
+        });
+      }
+
       return withNoStore(ok(detail));
     } catch (err) {
       const code = err instanceof Error ? err.message : 'NIDHI_DEPOSIT_ACCOUNT_NOT_FOUND';
