@@ -794,7 +794,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       const labels = getDictionarySync('en').nidhi;
       await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
       await makerSession.page.waitForLoadState('load');
-      await makerSession.page.getByRole('button', { name: labels.dep.openNewDepositBtn, exact: true }).click();
+      await makerSession.page.getByRole('button', { name: labels.dep.openNewDepositBtn, exact: true }).first().click();
       // Step 0: Member (WP28-M001 preselected)
       await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
       // Step 1: Scheme (wp28-fd preselected)
