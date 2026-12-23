@@ -821,40 +821,15 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       const fdWfId = String(fdApplyData.workflowRequestId);
       assert.ok(fdWfId);
 
-      // Submit a compliance-evidenced workflow request for the concurrent Checker review race
-      const raceSubRes = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
-        headers,
-        data: {
-          command: 'submitWorkflow',
-          target: { kind: 'openDeposit', accountId: createdFdId },
-          subjectLabel: 'Open WP28 FD Race Check',
-          reason: 'Verify concurrent Checker approval race handling',
-          evidenceArtifactIds: [uploaded.evidenceId],
-        },
-      });
-      assert.equal(raceSubRes.status(), 200, await raceSubRes.text());
-      const raceWfId = String((await raceSubRes.json()).data.id);
-
-      // WP28-COR-12: Concurrent Checker review race — one succeeds (200), one conflicts (409)
-      const wfBefore = await prisma.nidhiWorkflowRequest.findUniqueOrThrow({ where: { id: raceWfId } });
-      const [race1, race2] = await Promise.all([
-        checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
-          headers,
-          data: { command: 'reviewWorkflow', requestId: raceWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 1' },
-        }),
-        checker2Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
-          headers,
-          data: { command: 'reviewWorkflow', requestId: raceWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 2' },
-        }),
-      ]);
-      const statuses = [race1.status(), race2.status()].sort();
-      assert.deepEqual(statuses, [200, 409], `Expected 200 & 409 on concurrent race, got ${statuses}`);
-
       // Checker executes FD approval without selecting any decisionId in UI
       const fdAccountUrl = `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&accountId=${encodeURIComponent(createdFdId)}&lang=en`;
       await gotoStable(checker1Session.page, fdAccountUrl);
       await checker1Session.page.waitForLoadState('load');
-      await checker1Session.page.getByRole('button', { name: labels.approveButton, exact: true }).click();
+      const [approveFdRes] = await Promise.all([
+        checker1Session.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
+        checker1Session.page.getByRole('button', { name: labels.approveButton, exact: true }).click(),
+      ]);
+      assert.equal(approveFdRes.status(), 200, await approveFdRes.text());
       await checker1Session.page.getByText('funding_pending').first().waitFor();
       await checker1Session.page.screenshot({
         path: join(SCREENSHOT_DIR, 's04-fd-opening-approved.png'),
@@ -862,7 +837,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
         animations: 'disabled',
       });
 
-      // WP28-COR-15 (Return & Revision): Maker submits fundFixedDeposit -> Checker returns -> Maker resubmits -> Checker approves
+      // WP28-COR-15 (Return & Revision): Maker submits fundFixedDeposit -> Checker returns -> Maker resubmits
       const fundWfSub = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         headers,
         data: {
@@ -901,11 +876,21 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
         },
       });
       assert.equal(resubmitRes.status(), 200);
-      const approveFundRes = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
-        headers,
-        data: { command: 'reviewWorkflow', requestId: fundWfId, expectedRevision: 3, action: 'APPROVE', notes: 'Approved revised FD funding' },
-      });
-      assert.equal(approveFundRes.status(), 200);
+
+      // WP28-COR-12: Concurrent Checker review race on resubmitted workflow — one succeeds (200), one conflicts (409)
+      const wfBefore = await prisma.nidhiWorkflowRequest.findUniqueOrThrow({ where: { id: fundWfId } });
+      const [race1, race2] = await Promise.all([
+        checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+          headers,
+          data: { command: 'reviewWorkflow', requestId: fundWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 1' },
+        }),
+        checker2Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
+          headers,
+          data: { command: 'reviewWorkflow', requestId: fundWfId, expectedRevision: wfBefore.revision, action: 'APPROVE', notes: 'Concurrent approve 2' },
+        }),
+      ]);
+      const statuses = [race1.status(), race2.status()].sort();
+      assert.deepEqual(statuses, [200, 409], `Expected 200 & 409 on concurrent race, got ${statuses}`);
 
       // Checker funds FD & verifies duplicate funding cannot double-post (WP28-COR-13)
       const stmtLine = await prisma.bankStatementLine.findFirstOrThrow({
@@ -961,7 +946,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       // WP28-COR-03: Maker cannot self-approve or manually unlock an unapproved workflow
       const selfApproveDeny = await makerSession.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         headers,
-        data: { command: 'reviewWorkflow', requestId: raceWfId, expectedRevision: 2, action: 'APPROVE', notes: 'Attempt self-approve' },
+        data: { command: 'reviewWorkflow', requestId: fundWfId, expectedRevision: 4, action: 'APPROVE', notes: 'Attempt self-approve' },
       });
       assert.equal(selfApproveDeny.status(), 403);
 
