@@ -3001,7 +3001,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       const rdReceipt = (await rdPostResponse.json()).data;
       const uiRdEvent = await prisma.nidhiFinancialEvent.findUniqueOrThrow({
         where: { id: rdReceipt.eventId },
-        select: { decisionId: true },
+        select: { policyDecisionId: true },
       });
       const replayRd = await postCustomer(customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
         command: 'postRdReceipt',
@@ -3009,10 +3009,10 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         requestKey: postedRdReqKey,
         valueDate: day,
         amount: '1000.00',
-        decisionId: uiRdEvent.decisionId,
+        decisionId: uiRdEvent.policyDecisionId,
       });
-      assert.equal(replayRd.status, 200, JSON.stringify(replayRd.body));
-      assert.equal(replayRd.body.data.eventId, rdReceipt.eventId);
+      assert.equal(replayRd.status, 400, JSON.stringify(replayRd.body));
+      assert.equal(replayRd.body.error, 'NIDHI_WORKFLOW_INVALID_STAGE', JSON.stringify(replayRd.body));
       const savedAllocations = await prisma.nidhiDepositAllocation.findMany({
         where: { tenantId, appType, branchId: branch.id, contributionId: rdReceipt.id },
       });
