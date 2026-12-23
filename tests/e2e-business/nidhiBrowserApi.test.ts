@@ -59,6 +59,7 @@ import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 import { CUSTOMER_POLICY_TARGET_RULES, type CustomerDecisionTargetKind } from '../../lib/nidhi/customerPolicyDecision';
 import { formatBusinessDate } from '../../lib/businessTime';
 import { buildNidhiReportFilename } from '../../lib/nidhi/reportFilename';
+import { buildPendingSourceRegister } from '../../lib/nidhi/regulatorySourceCatalogue';
 
 async function gotoStable(page: import('@playwright/test').Page, url: string) {
   try {
@@ -338,11 +339,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         versionCode: 'E2E-POL-V2',
         legalEntityRef: 'e2e-nidhi',
         legalRegime: 'NIDHI_RULES_2014',
-        sourceRegister: Array.from({ length: 13 }, (_, i) => ({
-          ruleId: `N${String(i + 1).padStart(2, '0')}`,
-          url: 'https://example.invalid/synthetic',
-          section: 'Synthetic rule evidence',
-        })),
+        sourceRegister: buildPendingSourceRegister(),
         evidenceHash: '1'.repeat(64),
         appliesFrom: new Date(Date.now() - 86_400_000),
         appliesUntil: new Date(Date.now() + 365 * 86_400_000),
