@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import Image from 'next/image';
 import PasswordInput from '@/components/ui/PasswordInput';
 import type { en } from '@/i18n/en';
 import { NIDHI_AUTH_RESET_COMMAND_PATH } from '@/lib/nidhi/edition';
+
+const noopSubscribe = () => () => {};
 
 export default function ResetPasswordForm({
   copy,
@@ -17,14 +19,10 @@ export default function ResetPasswordForm({
   initialIdentifier: string;
   initialCode: string;
 }) {
-  const [ready, setReady] = useState(false);
+  const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [setup, setSetup] = useState<{ qrCodeUrl: string; secret: string; setupToken: string }>();
-
-  useEffect(() => {
-    setReady(true);
-  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

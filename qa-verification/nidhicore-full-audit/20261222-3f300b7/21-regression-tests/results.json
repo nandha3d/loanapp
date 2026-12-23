@@ -1,0 +1,455 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "V:\\pers\\Freelance\\loanapp\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "-c",
+      "qa-verification/nidhicore-full-audit/20261222-3f300b7/21-regression-tests/playwright.audit-run.config.ts"
+    ],
+    "configFile": "V:\\pers\\Freelance\\loanapp\\qa-verification\\nidhicore-full-audit\\20261222-3f300b7\\21-regression-tests\\playwright.audit-run.config.ts",
+    "rootDir": "V:/pers/Freelance/loanapp/qa-verification/nidhicore-full-audit/20261222-3f300b7/21-regression-tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "V:/pers/Freelance/loanapp/qa-verification/nidhicore-full-audit/20261222-3f300b7/21-regression-tests/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "V:/pers/Freelance/loanapp/qa-verification/nidhicore-full-audit/20261222-3f300b7/21-regression-tests",
+        "testIgnore": [],
+        "testMatch": [
+          "*.spec.ts"
+        ],
+        "timeout": 45000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "html",
+        {
+          "outputFolder": "report",
+          "open": "never"
+        }
+      ],
+      [
+        "json",
+        {
+          "outputFile": "results.json"
+        }
+      ],
+      [
+        "list",
+        null
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 10,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "nidhi-audit-regression.spec.ts",
+      "file": "nidhi-audit-regression.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "NidhiCore Full Audit Regression Suite",
+          "file": "nidhi-audit-regression.spec.ts",
+          "line": 14,
+          "column": 6,
+          "specs": [
+            {
+              "title": "REG-01: Login page renders and shows Sandbox Demo notice",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2891,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:48.849Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "V:\\pers\\Freelance\\loanapp\\qa-verification\\nidhicore-full-audit\\20261222-3f300b7\\21-regression-tests\\test-results\\nidhi-audit-regression-Nid-422a5-d-shows-Sandbox-Demo-notice\\test-finished-1.png"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-53a542777ce2c7bacbbc",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 15,
+              "column": 7
+            },
+            {
+              "title": "REG-02: Superadmin dashboard loads with zero 5xx errors",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2154,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:51.990Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "V:\\pers\\Freelance\\loanapp\\qa-verification\\nidhicore-full-audit\\20261222-3f300b7\\21-regression-tests\\test-results\\nidhi-audit-regression-Nid-d3e3d--loads-with-zero-5xx-errors\\test-finished-1.png"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-f242af2d2949b2e8e9c6",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 22,
+              "column": 7
+            },
+            {
+              "title": "REG-03: Unauthenticated API access denied on all core endpoints",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1876,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:54.154Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-96afef275dec260755ff",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 33,
+              "column": 7
+            },
+            {
+              "title": "REG-04: Safety gate keeps productionFinancialExecution=false under override attempts",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 503,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:56.039Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-b321cb0a80f3ea07ff75",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 40,
+              "column": 7
+            },
+            {
+              "title": "REG-05: Teller privilege escalation via grantAuthority is denied (403)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 108,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:56.552Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-6904da23c96be51c0a58",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 60,
+              "column": 7
+            },
+            {
+              "title": "REG-06: Superadmin self-grant with valid fields is denied (NIDHI_SELF_GRANT_FORBIDDEN)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 90,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:56.670Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-00a37011810bd4aba591",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 68,
+              "column": 7
+            },
+            {
+              "title": "REG-07: Cross-origin CSRF POST rejected (403)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 20,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:56.768Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-32458da8f920035c4657",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 78,
+              "column": 7
+            },
+            {
+              "title": "REG-08: Foreign branchId IDOR spoof denied (403 NIDHI_SCOPE_DENIED)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 85,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:56.797Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-4790189124e8a159af1b",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 86,
+              "column": 7
+            },
+            {
+              "title": "REG-09: KNOWN DEFECT D-002 — grantAuthority rejects malformed payload missing authorityRole",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 55,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:56.897Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-c038d84eae613c43711f",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 93,
+              "column": 7
+            },
+            {
+              "title": "REG-10: KNOWN DEFECT D-003 — Teller denied read access to company governance API",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 95,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T11:53:56.959Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "453663b49dbad7a5cf86-8a60668c6126dd85aa3f",
+              "file": "nidhi-audit-regression.spec.ts",
+              "line": 102,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-22T11:53:48.381Z",
+    "duration": 9315.74,
+    "expected": 10,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

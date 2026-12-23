@@ -1,0 +1,374 @@
+{
+  "status": 200,
+  "ms": 150,
+  "headers": {
+    "cache-control": "private, no-store",
+    "connection": "keep-alive",
+    "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://checkout.razorpay.com https://apis.google.com; frame-src 'self' blob: https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com; object-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com https://*.razorpay.com; media-src 'self' blob: data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://yrendecirkkcrgwvozbo.supabase.co wss://yrendecirkkcrgwvozbo.supabase.co https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://lumberjack.razorpay.com https://api.razorpay.com; frame-ancestors 'none'",
+    "content-type": "application/json",
+    "date": "Tue, 22 Dec 2026 11:53:46 GMT",
+    "keep-alive": "timeout=5",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=(self)",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "strict-transport-security": "max-age=31536000",
+    "transfer-encoding": "chunked",
+    "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+  },
+  "json": {
+    "data": {
+      "businessDateIso": "2026-12-22",
+      "fiscalYearStartMonth": 4,
+      "actor": {
+        "userId": "cmxyksesc00069r1dfyprqy1y",
+        "name": "Nidhi Sandbox Superadmin",
+        "username": "nidhi_superadmin",
+        "role": "superadmin",
+        "reviewerRole": null,
+        "isReadOnlyViewer": false,
+        "activeBranchId": "cmxyksesj00089r1dh92acbps"
+      },
+      "activePolicyVersionId": "cmxyksgbj001s9r1dgksjgbqv",
+      "branches": [
+        {
+          "id": "cmxyksesj00089r1dh92acbps",
+          "name": "Head Office (Sandbox)",
+          "code": "HO",
+          "isRegisteredOffice": false
+        }
+      ],
+      "upstream": {
+        "phase1Overall": "NOT_STARTED",
+        "statApplicability": "MISSING",
+        "rule14Status": "NEEDS_RECONCILIATION",
+        "rule14Observed": "No approved statutory financial input exists",
+        "externalRateCapPct": null,
+        "externalRateSourceRef": null,
+        "auditedNof": null,
+        "statutoryMaxDepositCap": null,
+        "depReadinessRows": [
+          {
+            "code": "STATUTORY_APPLICABILITY",
+            "titleKey": "depReadyStatutoryProfile",
+            "status": "MISSING",
+            "observedValue": "Missing approved profile",
+            "requiredValue": "Approved WP29 applicability, audited NOF & active regulatory policy",
+            "explanation": "Determines company cohort, legal declaration status, audited Net Owned Funds, and 20x deposit ceiling.",
+            "missingInfo": [
+              "Missing approved NidhiCompanyApplicabilityProfile"
+            ],
+            "effectiveOrSourceDate": null,
+            "responsibleRole": "MAKER",
+            "actionRoute": "/nidhi/app/compliance?tab=applicability",
+            "actionLabelKey": "depActionReviewStatutory"
+          },
+          {
+            "code": "RULE_14_RESERVE",
+            "titleKey": "depReadyRule14Reserve",
+            "status": "NEEDS_RECONCILIATION",
+            "observedValue": "No approved statutory financial input exists",
+            "requiredValue": "Effective approved input on 2026-12-22, ref date 2026-10-31, ≥ 10% unencumbered reserve (₹0.00) & GL reconciliation",
+            "explanation": "Rule 14 of Nidhi Rules 2014 requires unencumbered term deposits of at least 10% of outstanding deposits on the last working day of the second preceding month.",
+            "missingInfo": [
+              "No approved statutory financial input exists",
+              "Approved working-day calendar missing entry for 2026-10-31"
+            ],
+            "effectiveOrSourceDate": null,
+            "responsibleRole": "FINANCE",
+            "actionRoute": "/nidhi/app/compliance?tab=statutory",
+            "actionLabelKey": "depActionReviewStatutory",
+            "rule14Details": {
+              "expectedRule14RefDate": "2026-10-31",
+              "actualRule14RefDate": null,
+              "approvedWorkingDaysCalendar": false,
+              "workingDaysCountInMonth": 0,
+              "referenceDepositsOutstanding": "0.00",
+              "requiredReserve": "0.00",
+              "actualEligibleReserve": "0.00",
+              "reserveShortfall": "0.00",
+              "reserveExcess": "0.00",
+              "evidenceValid": false,
+              "isSyntheticTraining": false,
+              "ledgerReconciled": true,
+              "complianceResult": "NON_COMPLIANT"
+            }
+          },
+          {
+            "code": "DEPOSIT_POLICY_LIMITS",
+            "titleKey": "depReadyPolicyLimits",
+            "status": "MISSING",
+            "observedValue": "Not configured",
+            "requiredValue": "Approved company rate, tenure & liability cap",
+            "explanation": "Company-wide FD/RD tenure bounds, maximum rate ceiling, and total deposit liability cap.",
+            "missingInfo": [
+              "No active approved deposit policy limits revision"
+            ],
+            "effectiveOrSourceDate": null,
+            "responsibleRole": "MAKER",
+            "actionRoute": "/nidhi/app/deposits?tab=schemes&sub=policy",
+            "actionLabelKey": "depActionConfigurePolicy",
+            "pendingTaskId": null
+          },
+          {
+            "code": "SHARE_ELIGIBILITY",
+            "titleKey": "depReadyShareTerms",
+            "status": "ACTIVE",
+            "observedValue": "FD 10 / RD 10 shares",
+            "requiredValue": "Rule 7 minimum qualifying shares (FD >= 10, RD >= 1)",
+            "explanation": "Members must hold qualifying paid-up shares under Rule 7 before opening FD or RD accounts.",
+            "missingInfo": [],
+            "effectiveOrSourceDate": "2026-12-22",
+            "responsibleRole": "NONE",
+            "actionRoute": "/nidhi/app/shares",
+            "actionLabelKey": "depActionReviewShares"
+          },
+          {
+            "code": "FD_SCHEME",
+            "titleKey": "depReadyFdScheme",
+            "status": "MISSING",
+            "observedValue": "0 active",
+            "requiredValue": "At least 1 active published FD scheme",
+            "explanation": "At least one approved, effective Fixed Deposit scheme with verified rate bands and maturity terms.",
+            "missingInfo": [
+              "FD scheme status: MISSING"
+            ],
+            "effectiveOrSourceDate": null,
+            "responsibleRole": "MAKER",
+            "actionRoute": "/nidhi/app/deposits?tab=schemes&sub=builder&kind=FD",
+            "actionLabelKey": "depActionCreateFdScheme",
+            "pendingTaskId": null
+          },
+          {
+            "code": "RD_SCHEME",
+            "titleKey": "depReadyRdScheme",
+            "status": "MISSING",
+            "observedValue": "0 active",
+            "requiredValue": "At least 1 active published RD scheme",
+            "explanation": "At least one approved, effective Recurring Deposit scheme with verified installment terms.",
+            "missingInfo": [
+              "RD scheme status: MISSING"
+            ],
+            "effectiveOrSourceDate": null,
+            "responsibleRole": "MAKER",
+            "actionRoute": "/nidhi/app/deposits?tab=schemes&sub=builder&kind=RD",
+            "actionLabelKey": "depActionCreateRdScheme",
+            "pendingTaskId": null
+          },
+          {
+            "code": "BANK_TELLER_LEDGER",
+            "titleKey": "depReadyBankLedger",
+            "status": "ACTIVE",
+            "observedValue": "Bank 1, COA 18/18, Period open, Teller none",
+            "requiredValue": "Active bank account, full COA & open period",
+            "explanation": "Balanced double-entry posting requires active settlement bank accounts, complete Nidhi COA, and an open accounting period.",
+            "missingInfo": [],
+            "effectiveOrSourceDate": "2026-12-22",
+            "responsibleRole": "NONE",
+            "actionRoute": "/nidhi/app/accounting",
+            "actionLabelKey": "depActionReviewAccounting"
+          },
+          {
+            "code": "WITHHOLDING_TAX_POLICY",
+            "titleKey": "depReadyTaxPolicy",
+            "status": "NEEDS_RECONCILIATION",
+            "observedValue": "No approved, effective withholding tax policy configured",
+            "requiredValue": "Approved, effective TDS withholding policy with legislation ref & evidence",
+            "explanation": "Interest payouts and accruals require an approved, active withholding tax policy with PAN and missing-PAN rates.",
+            "missingInfo": [
+              "No approved, effective withholding tax policy configured"
+            ],
+            "effectiveOrSourceDate": null,
+            "responsibleRole": "FINANCE",
+            "actionRoute": "/nidhi/app/accounting",
+            "actionLabelKey": "depActionReviewWithholding",
+            "pendingTaskId": null
+          },
+          {
+            "code": "PREMATURE_CLOSURE_POLICY",
+            "titleKey": "depReadyPrematureClosure",
+            "status": "NEEDS_RECONCILIATION",
+            "observedValue": "No active approved FD/RD scheme version to carry premature closure terms",
+            "requiredValue": "Approved Rule 13(6) premature closure schedule (>= 3m lock-in, >= 2% penalty) on active schemes",
+            "explanation": "Premature deposit closures must enforce Rule 13(6) minimum lock-in, zero-interest period, and >= 2% rate penalty.",
+            "missingInfo": [
+              "No active approved FD/RD scheme version to carry premature closure terms"
+            ],
+            "effectiveOrSourceDate": null,
+            "responsibleRole": "MAKER",
+            "actionRoute": "/nidhi/app/deposits?tab=schemes&sub=builder",
+            "actionLabelKey": "depActionReviewClosurePolicy"
+          },
+          {
+            "code": "CUSTOMER_DISCLOSURE_TEMPLATES",
+            "titleKey": "depReadyDisclosureTemplates",
+            "status": "NEEDS_RECONCILIATION",
+            "observedValue": "No active approved scheme with customer disclosure template ref",
+            "requiredValue": "Approved Rule 12 customer disclosure template references on active policy & schemes",
+            "explanation": "Nidhi Rules 12 requires standardized customer disclosures to be accepted prior to deposit origination.",
+            "missingInfo": [
+              "No active approved scheme with customer disclosure template ref"
+            ],
+            "effectiveOrSourceDate": "2026-12-21",
+            "responsibleRole": "MAKER",
+            "actionRoute": "/nidhi/app/deposits?tab=schemes&sub=builder",
+            "actionLabelKey": "depActionReviewDisclosures"
+          }
+        ]
+      },
+      "readiness": {
+        "overallReadiness": "HELD",
+        "productionFinancialExecution": false,
+        "cards": [
+          {
+            "code": "P3_LIMITS",
+            "titleKey": "ph3CardLimitsTitle",
+            "sectionTab": "limits",
+            "screenId": "P3-S03",
+            "status": "MISSING",
+            "observed": "No approved company limits revision",
+            "required": "Approved company limits <= 20x NOF, reviewed rate source & verified Rule 14 reserve",
+            "effectiveDates": null,
+            "blocker": "Missing approved profile",
+            "responsibleRole": "MAKER"
+          },
+          {
+            "code": "P3_TAX",
+            "titleKey": "ph3CardTaxTitle",
+            "sectionTab": "tax",
+            "screenId": "P3-S07",
+            "status": "UNRESOLVED",
+            "observed": "No effective approved withholding tax rule",
+            "required": "Approved tax matrix covering ITA_2025 (Sec 393) with CA review evidence",
+            "effectiveDates": null,
+            "blocker": "Missing approved withholding tax policy covering active regime/payee classes",
+            "responsibleRole": "MAKER"
+          },
+          {
+            "code": "P3_CLOSURE",
+            "titleKey": "ph3CardClosureTitle",
+            "sectionTab": "closure",
+            "screenId": "P3-S11",
+            "status": "MISSING",
+            "observed": "FD: Missing · RD: Missing",
+            "required": "Approved Rule 13(6) closure policies for both FD and RD with exact calendar months",
+            "effectiveDates": null,
+            "blocker": "Both FD and RD closure policies missing",
+            "responsibleRole": "MAKER"
+          },
+          {
+            "code": "P3_DISCLOSURES",
+            "titleKey": "ph3CardDisclosuresTitle",
+            "sectionTab": "disclosures",
+            "screenId": "P3-S15",
+            "status": "MISSING",
+            "observed": "0/5 required categories covered (0 active templates)",
+            "required": "Approved templates for APPLICATION, TERMS, DISCLOSURES, RECEIPT, CERTIFICATE",
+            "effectiveDates": null,
+            "blocker": "Missing approved templates for: APPLICATION, TERMS, DISCLOSURES, RECEIPT, CERTIFICATE",
+            "responsibleRole": "MAKER"
+          }
+        ]
+      },
+      "limits": {
+        "revisions": [],
+        "capacityProjection": {
+          "auditedNof": null,
+          "statutoryMaxDepositCap": null,
+          "companyCeiling": "0.00",
+          "effectiveCeiling": "0.00",
+          "exceedsStatutoryCap": false,
+          "countedLiability": "0.00",
+          "pendingReservations": "0.00",
+          "totalProjectedExposure": "0.00",
+          "availableHeadroom": "0.00",
+          "allocatedBranchSum": "0.00",
+          "branchAllocationsExceedCompanyCap": false,
+          "branches": []
+        },
+        "impactedSchemes": []
+      },
+      "tax": {
+        "policies": [],
+        "declarations": [],
+        "events": [],
+        "remittances": [],
+        "adjustments": [],
+        "reconciliation": {
+          "bookedGrossTotal": "0.00",
+          "bookedTaxTotal": "0.00",
+          "bookedNetTotal": "0.00",
+          "approvedAdjustmentTotal": "0.00",
+          "netTaxLiability": "0.00",
+          "approvedRemittedTotal": "0.00",
+          "outstandingTaxPayable": "0.00",
+          "payeeAggregations": []
+        }
+      },
+      "closure": {
+        "policies": [],
+        "accounts": [],
+        "settlements": [],
+        "activeLiens": []
+      },
+      "disclosures": {
+        "templates": [],
+        "acceptances": [],
+        "certificates": []
+      },
+      "members": [
+        {
+          "id": "cmxyksgda00279r1d0bu68yw0",
+          "memberNumber": "DEMO-MEM-001",
+          "name": "Demo Nidhi Member",
+          "maskedPan": "UNVERIFIED",
+          "panVerified": false
+        }
+      ],
+      "migrationBatches": [],
+      "tasks": [],
+      "handoffManifest": {
+        "tenantId": "nidhi-sandbox-audit",
+        "businessDateIso": "2026-12-22",
+        "overallReadiness": "HELD",
+        "productionFinancialExecution": false,
+        "sandboxOnly": true,
+        "phase1Refs": {
+          "applicabilityRevisionId": null,
+          "statutoryInputId": null,
+          "rule14Sufficient": false,
+          "auditedNof": null
+        },
+        "activePolicyRefs": {
+          "depositLimitsPolicyRevisionId": null,
+          "depositLimitsRecordId": null,
+          "withholdingPolicies": [],
+          "fdClosurePolicy": null,
+          "rdClosurePolicy": null,
+          "disclosureTemplates": []
+        },
+        "unresolvedBlockers": [
+          {
+            "code": "P3_LIMITS",
+            "blocker": "Missing approved profile"
+          },
+          {
+            "code": "P3_TAX",
+            "blocker": "Missing approved withholding tax policy covering active regime/payee classes"
+          },
+          {
+            "code": "P3_CLOSURE",
+            "blocker": "Both FD and RD closure policies missing"
+          },
+          {
+            "code": "P3_DISCLOSURES",
+            "blocker": "Missing approved templates for: APPLICATION, TERMS, DISCLOSURES, RECEIPT, CERTIFICATE"
+          }
+        ]
+      }
+    },
+    "error": null,
+    "pagination": null
+  },
+  "textSnippet": "{\"data\":{\"businessDateIso\":\"2026-12-22\",\"fiscalYearStartMonth\":4,\"actor\":{\"userId\":\"cmxyksesc00069r1dfyprqy1y\",\"name\":\"Nidhi Sandbox Superadmin\",\"username\":\"nidhi_superadmin\",\"role\":\"superadmin\",\"reviewerRole\":null,\"isReadOnlyViewer\":false,\"activeBranchId\":\"cmxyksesj00089r1dh92acbps\"},\"activePolicyVersionId\":\"cmxyksgbj001s9r1dgksjgbqv\",\"branches\":[{\"id\":\"cmxyksesj00089r1dh92acbps\",\"name\":\"Head Off"
+}

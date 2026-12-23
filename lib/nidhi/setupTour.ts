@@ -104,7 +104,15 @@ function mapApprovalEvalStatus(
 function mapCardStatus(status?: string | null): TourStepStatus {
   if (!status) return 'pending';
   const s = status.toUpperCase();
-  if (s === 'ACTIVE' || s === 'READY' || s === 'PASS' || s === 'EFFECTIVE' || s === 'APPROVED' || s === 'READY_FOR_NEXT_PHASE') {
+  if (
+    s === 'ACTIVE' ||
+    s === 'READY' ||
+    s === 'PASS' ||
+    s === 'EFFECTIVE' ||
+    s === 'APPROVED' ||
+    s === 'READY_FOR_NEXT_PHASE' ||
+    s === 'READY_FOR_PHASE_4'
+  ) {
     return 'completed';
   }
   if (s === 'WAITING_ON_REVIEW' || s === 'AWAITING_REVIEW' || s === 'SUBMITTED' || s === 'PENDING_REVIEW') {
@@ -283,27 +291,57 @@ export async function getSetupTourFullState(
 
   const visitedSet = new Set(persisted.visitedStepIds);
 
-  const statusMap = new Map<string, { status: TourStepStatus; observed: string | null }>();
+  const statusMap = new Map<string, { status: TourStepStatus; observed: string | null; issues?: string[] }>();
+
+  const p1CardIssues = (card: NonNullable<typeof p1>['readiness']['cards'][number] | undefined): string[] => {
+    if (!card || (card.evaluationStatus === 'PASS' && card.approvalStatus === 'APPROVED')) return [];
+    const out: string[] = [];
+    for (const b of card.blockers) out.push(`${b} (Role: ${card.responsibleRole})`);
+    if (card.approvalStatus !== 'APPROVED') {
+      out.push(`Approval status: ${card.approvalStatus} (Role: ${card.responsibleRole}).`);
+    }
+    if (card.evaluationStatus !== 'PASS') {
+      out.push(`Observed: ${card.observed} · Required: ${card.required} (Role: ${card.responsibleRole}).`);
+    }
+    return out;
+  };
 
   // Stage 0 — Bootstrap
   statusMap.set('boot-dashboard', { status: 'info', observed: null });
   statusMap.set('boot-company-profile', {
     status: hasProfileBasics ? 'completed' : 'pending',
     observed: hasProfileBasics ? 'Configured' : 'Missing registration details',
+    issues: hasProfileBasics
+      ? []
+      : ['Missing company legalName or registrationNumber in Company Profile (Role: Superadmin).'],
   });
   statusMap.set('boot-branches', {
     status: activeBranchCount >= 1 ? 'completed' : 'action_required',
     observed: `${activeBranchCount}`,
+    issues: activeBranchCount >= 1
+      ? []
+      : ['No active branch exists. Create and activate at least 1 branch (Role: Superadmin).'],
   });
+  const staffIssues: string[] = [];
+  if (makerUsers.size === 0) staffIssues.push('No active Maker grant for this branch (Role: Superadmin).');
+  if (checkerUsers.size === 0) staffIssues.push('No active Checker grant for this branch (Role: Superadmin).');
+  if (makerUsers.size > 0 && checkerUsers.size > 0 && !hasDistinctMakerChecker) {
+    staffIssues.push('Maker and Checker must be distinct users (separation of duties) (Role: Superadmin).');
+  }
   statusMap.set('boot-staff-roles', {
     status: hasDistinctMakerChecker ? 'completed' : 'action_required',
     observed: `M:${makerUsers.size} / C:${checkerUsers.size}`,
+    issues: staffIssues,
   });
 
   // Stage 1 — Phase 1
+  const p1AllIssues = p1
+    ? p1.readiness.cards.flatMap((c) => p1CardIssues(c).map((msg) => `${c.section}: ${msg}`))
+    : ['Phase 1 setup overview could not be loaded for this role/branch.'];
   statusMap.set('p1-overview', {
     status: p1 ? mapCardStatus(p1.readiness.overallReadiness) : 'action_required',
     observed: p1 ? `${p1.readiness.passedSections}/${p1.readiness.totalSections}` : null,
+    issues: p1AllIssues,
   });
   for (const [stepId, tab] of [
     ['p1-legal', 'legal'],
@@ -315,6 +353,7 @@ export async function getSetupTourFullState(
     statusMap.set(stepId, {
       status: card ? mapApprovalEvalStatus(card.evaluationStatus, card.approvalStatus) : 'pending',
       observed: card?.evaluationStatus ?? null,
+      issues: p1 ? p1CardIssues(card) : ['Phase 1 setup data unavailable for this role/branch.'],
     });
   }
   statusMap.set('p1-readiness', {
@@ -324,10 +363,11 @@ export async function getSetupTourFullState(
         ? 'action_required'
         : 'pending',
     observed: p1 ? `${p1.readiness.passedSections}/${p1.readiness.totalSections}` : null,
+    issues: p1 && p1.readiness.passedSections >= p1.readiness.totalSections ? [] : p1AllIssues,
   });
 
   // Stage 2 — Phase 2
-  const p2PendingTasks = p2 ? p2.tasks.filter((t) => t.status === 'AWAITING_REVIEW').length : 0;
+  const p2PendingTasks = p2 ? p2.tasks.filter((t) => t.status === 'AWAITING_REVIEW') : [];
   const p2Sec05 = p2 ? mapCardStatus(p2.readiness.section05Status) : 'action_required';
   const p2Sec06 = p2?.readiness.section06BankChannelReady
     ? 'completed'
@@ -337,47 +377,95 @@ export async function getSetupTourFullState(
     : p2 ? mapCardStatus(p2.readiness.section07Status) : 'action_required';
   const p2AllReady = p2Sec05 === 'completed' && p2Sec06 === 'completed' && p2Sec07 === 'completed';
 
+  const p2Issues = p2 ? [...p2.readiness.blockers] : ['Phase 2 operational setup could not be loaded for this role/branch.'];
+  const p2Sec05Issues: string[] = [];
+  if (!p2) p2Sec05Issues.push('Phase 2 data unavailable for this role/branch.');
+  else if (p2Sec05 !== 'completed') {
+    if (!p2.readiness.registeredOfficeReady) p2Sec05Issues.push('Registered office branch approval pending (Role: Checker/Superadmin).');
+    if (p2.readiness.section05Status !== 'PASS') p2Sec05Issues.push(`Section 05 status: ${p2.readiness.section05Status}.`);
+    for (const b of p2.readiness.blockers.filter((x) => /branch|staff|maker|checker|registered|sec05|05/i.test(x))) p2Sec05Issues.push(b);
+  }
+  const p2Sec06Issues: string[] = [];
+  if (!p2) p2Sec06Issues.push('Phase 2 data unavailable for this role/branch.');
+  else if (p2Sec06 !== 'completed') {
+    if (!p2.readiness.section06BankChannelReady) p2Sec06Issues.push('Approved house bank account missing (Maker submit, Checker approve).');
+    if (!p2.sec06.coaCheck.complete) {
+      p2Sec06Issues.push(`COA role mappings missing: ${p2.sec06.coaCheck.missingRoles.join(', ') || `${p2.sec06.coaCheck.mismatchedRoles.length} mismatched`}.`);
+    }
+    if (!p2.sec06.periods.some((pr) => pr.status !== 'closed')) p2Sec06Issues.push('No open accounting period for business date (Role: Finance/Checker).');
+  }
+  const p2Sec07Issues: string[] = [];
+  if (!p2) p2Sec07Issues.push('Phase 2 data unavailable for this role/branch.');
+  else if (p2Sec07 !== 'completed') {
+    if (!p2.readiness.section07PolicyReady) p2Sec07Issues.push('Approved Share Terms policy missing (Maker submit, Checker approve).');
+    if (!p2.readiness.section07CapitalReady) p2Sec07Issues.push('Capital ceiling not approved or exceeded (Role: Checker/Superadmin).');
+  }
+
   statusMap.set('p2-overview', {
     status: p2AllReady ? 'completed' : p2 ? mapCardStatus(p2.readiness.overallReadiness) : 'action_required',
     observed: p2 ? `${[p2Sec05, p2Sec06, p2Sec07].filter((s) => s === 'completed').length}/3` : null,
+    issues: p2AllReady ? [] : p2Issues,
   });
-  statusMap.set('p2-branches-staff', { status: p2Sec05, observed: p2?.readiness.section05Status ?? null });
+  statusMap.set('p2-branches-staff', { status: p2Sec05, observed: p2?.readiness.section05Status ?? null, issues: p2Sec05Issues });
   statusMap.set('p2-bank-accounting', {
     status: p2Sec06,
     observed: p2 ? (p2.readiness.section06BankChannelReady ? 'BANK_READY' : 'BANK_HELD') : null,
+    issues: p2Sec06Issues,
   });
-  statusMap.set('p2-membership-shares', { status: p2Sec07, observed: p2?.readiness.section07Status ?? null });
+  statusMap.set('p2-membership-shares', { status: p2Sec07, observed: p2?.readiness.section07Status ?? null, issues: p2Sec07Issues });
   statusMap.set('p2-tasks-handoff', {
-    status: p2AllReady && p2PendingTasks === 0 ? 'completed' : p2PendingTasks > 0 ? 'waiting_review' : 'pending',
-    observed: `${p2PendingTasks}`,
+    status: p2AllReady && p2PendingTasks.length === 0 ? 'completed' : p2PendingTasks.length > 0 ? 'waiting_review' : 'pending',
+    observed: `${p2PendingTasks.length}`,
+    issues: [
+      ...p2PendingTasks.slice(0, 5).map((t) => `Awaiting Checker review: ${t.title} (${t.revisionLabel}).`),
+      ...(p2AllReady ? [] : p2Issues),
+    ],
   });
 
   // Stage 3 — Phase 3
-  const p3PendingTasks = p3 ? p3.tasks.filter((t) => t.status === 'AWAITING_REVIEW').length : 0;
+  const p3PendingTasks = p3 ? p3.tasks.filter((t) => t.status === 'AWAITING_REVIEW') : [];
+  const p3CardIssues = (card: NonNullable<typeof p3>['readiness']['cards'][number] | undefined): string[] => {
+    if (!card || card.status === 'ACTIVE') return [];
+    const out: string[] = [];
+    if (card.blocker) out.push(`${card.blocker} (Role: ${card.responsibleRole})`);
+    else out.push(`Status: ${card.status} · Observed: ${card.observed} (Role: ${card.responsibleRole})`);
+    return out;
+  };
+  const p3AllIssues = p3
+    ? p3.readiness.cards.flatMap((c) => p3CardIssues(c).map((m) => `${c.code}: ${m}`))
+    : ['Phase 3 financial policies could not be loaded for this role/branch.'];
   statusMap.set('p3-overview', {
     status: p3 ? mapCardStatus(p3.readiness.overallReadiness) : 'action_required',
     observed: p3?.readiness.overallReadiness ?? null,
+    issues: p3AllIssues,
   });
   statusMap.set('p3-limits', {
     status: mapCardStatus(p3Card('limits')?.status),
     observed: p3Card('limits')?.status ?? null,
+    issues: p3 ? p3CardIssues(p3Card('limits')) : ['Phase 3 data unavailable for this role/branch.'],
   });
   statusMap.set('p3-tax', {
     status: mapCardStatus(p3Card('tax')?.status),
     observed: p3Card('tax')?.status ?? null,
+    issues: p3 ? p3CardIssues(p3Card('tax')) : ['Phase 3 data unavailable for this role/branch.'],
   });
   statusMap.set('p3-closure', {
     status: mapCardStatus(p3Card('closure')?.status),
     observed: p3Card('closure')?.status ?? null,
+    issues: p3 ? p3CardIssues(p3Card('closure')) : ['Phase 3 data unavailable for this role/branch.'],
   });
   const p3DiscStatus = mapCardStatus(p3Card('disclosures')?.status);
   statusMap.set('p3-disclosures-tasks', {
-    status: p3DiscStatus === 'completed' && p3PendingTasks === 0
+    status: p3DiscStatus === 'completed' && p3PendingTasks.length === 0
       ? 'completed'
-      : p3PendingTasks > 0
+      : p3PendingTasks.length > 0
         ? 'waiting_review'
         : p3DiscStatus,
     observed: p3Card('disclosures')?.status ?? null,
+    issues: [
+      ...(p3 ? p3CardIssues(p3Card('disclosures')) : ['Phase 3 data unavailable for this role/branch.']),
+      ...p3PendingTasks.slice(0, 5).map((t) => `Awaiting Checker review: ${t.title} (${t.revisionLabel}).`),
+    ],
   });
 
   // Stage 4 — Phase 4
@@ -385,26 +473,49 @@ export async function getSetupTourFullState(
   const p4Ready = p4Enabled.filter((p) => p.originationReady);
   const p4FdRdCount = p4 ? p4.schemeCatalogue.filter((s) => s.product === 'FD' || s.product === 'RD').length : 0;
   const p4LoanCount = p4 ? p4.schemeCatalogue.filter((s) => s.product === 'LENDING').length : 0;
+  const p4ProdIssues = p4
+    ? p4Enabled
+        .filter((p) => !p.originationReady)
+        .flatMap((p) =>
+          p.blockers.length > 0
+            ? p.blockers.map((b) => `${p.product}: ${b.reason} (Role: ${b.ownerRole})`)
+            : [`${p.product}: origination not ready.`],
+        )
+    : ['Phase 4 product setup could not be loaded for this role/branch.'];
 
   statusMap.set('p4-readiness', {
     status: p4 && p4Enabled.length > 0 && p4Ready.length === p4Enabled.length ? 'completed' : p4 ? 'action_required' : 'pending',
     observed: p4 ? `${p4Ready.length}/${p4Enabled.length}` : null,
+    issues: p4ProdIssues,
   });
   statusMap.set('p4-catalogue-handoff', {
     status: p4 && p4.schemeCatalogue.length > 0 ? 'completed' : 'pending',
     observed: p4 ? `${p4.schemeCatalogue.length}` : null,
+    issues: p4 && p4.schemeCatalogue.length > 0 ? [] : ['No product scheme revisions created yet (Role: Maker).'],
   });
   statusMap.set('p4-deposit-schemes', {
     status: p4FdRdCount > 0 ? 'completed' : 'pending',
     observed: `${p4FdRdCount}`,
+    issues: p4FdRdCount > 0
+      ? []
+      : [
+          'No FD or RD scheme revision created yet (Role: Maker).',
+          ...(p4 ? p4.products.filter((p) => p.product === 'FD' || p.product === 'RD').flatMap((p) => p.blockers.map((b) => `${p.product}: ${b.reason} (Role: ${b.ownerRole})`)) : []),
+        ],
   });
   statusMap.set('p4-lending-schemes', {
     status: p4LoanCount > 0 ? 'completed' : 'pending',
     observed: `${p4LoanCount}`,
+    issues: p4LoanCount > 0
+      ? []
+      : [
+          'No secured loan scheme revision created yet (Role: Maker).',
+          ...(p4 ? p4.products.filter((p) => p.product === 'LENDING').flatMap((p) => p.blockers.map((b) => `LENDING: ${b.reason} (Role: ${b.ownerRole})`)) : []),
+        ],
   });
 
   // Stage 5 — Phase 5 (Ch 14)
-  const p5OpenBlockers = p5 ? p5.blockers.filter((b) => b.status !== 'RESOLVED').length : 0;
+  const p5OpenBlockerRows = p5 ? p5.blockers.filter((b) => b.status !== 'RESOLVED') : [];
   const p5HasManifest = Boolean(p5?.manifests.some((m) => m.status === 'APPROVED_SCOPED'));
   const p5UatCount = p5?.uatRecords.length ?? 0;
   const p5Unknowns = p5?.metrics.pendingIntentsCount ?? 0;
@@ -414,48 +525,81 @@ export async function getSetupTourFullState(
       ? 'completed'
       : p5 ? 'action_required' : 'pending',
     observed: p5 ? `${p5.metrics.effectiveGates}/${p5.metrics.totalGates}` : null,
+    issues: p5
+      ? p5.gates
+          .filter((g) => g.state !== 'EFFECTIVE' && g.state !== 'REVIEWED_NA')
+          .map((g) => `${g.title}: ${g.reasonCode ?? g.state} — Observed: ${g.observedValue} (Role: ${g.ownerRole})`)
+      : ['Phase 5 operational readiness could not be loaded for this role/branch.'],
   });
   statusMap.set('p5-evidence-blockers', {
-    status: p5 && p5OpenBlockers === 0 ? 'completed' : p5 ? 'action_required' : 'pending',
-    observed: `${p5OpenBlockers}`,
+    status: p5 && p5OpenBlockerRows.length === 0 ? 'completed' : p5 ? 'action_required' : 'pending',
+    observed: `${p5OpenBlockerRows.length}`,
+    issues: p5
+      ? p5OpenBlockerRows.slice(0, 8).map((b) => `${b.severity} · ${b.blockerCode}: ${b.reasonCode} — Observed: ${b.observedValue}; Required: ${b.requiredValue} (Role: ${b.ownerRole})`)
+      : ['Phase 5 blockers could not be loaded for this role/branch.'],
   });
   statusMap.set('p5-release-manifest', {
     status: p5HasManifest ? 'completed' : 'pending',
     observed: p5 ? `${p5.manifests.length}` : null,
+    issues: p5HasManifest
+      ? []
+      : !p5 || p5.manifests.length === 0
+        ? ['No release manifest created yet. Draft & submit a manifest (Role: Maker), then approve (Role: Checker).']
+        : [`Latest manifest status: ${p5.manifests[0].status}. Submit (Maker) or approve (Checker) once all gates are EFFECTIVE.`],
   });
   statusMap.set('p5-uat-support', {
     status: p5 && p5UatCount > 0 && p5Unknowns === 0 ? 'completed' : p5Unknowns > 0 ? 'action_required' : 'pending',
     observed: `${p5UatCount}`,
+    issues: [
+      ...(p5Unknowns > 0 ? [`${p5Unknowns} payment intent(s) pending reconciliation or conflict-held (Role: Finance/Checker).`] : []),
+      ...(p5UatCount === 0 ? ['No UAT evidence record submitted yet (Role: Maker).'] : []),
+    ],
   });
 
   // Stage 6 — Phase 5 (Ch 15 Operations)
   statusMap.set('ops-members-kyc', {
     status: membersCount > 0 ? 'completed' : 'pending',
     observed: `${membersCount}`,
+    issues: membersCount > 0 ? [] : ['No approved active member in this branch yet. Admit member & complete KYC review (Maker -> Checker).'],
   });
   statusMap.set('ops-shares', {
     status: shareAllotmentsCount > 0 ? 'completed' : 'pending',
     observed: `${shareAllotmentsCount}`,
+    issues: shareAllotmentsCount > 0 ? [] : ['No share allotment recorded in this branch yet. Subscribe & approve allotment (Maker -> Checker).'],
   });
   statusMap.set('ops-deposits', {
     status: activeDepositsCount > 0 ? 'completed' : 'pending',
     observed: `${activeDepositsCount}`,
+    issues: activeDepositsCount > 0 ? [] : ['No active FD/RD deposit account in this branch yet. Open & fund deposit (Maker -> Checker).'],
   });
   statusMap.set('ops-lending-collections', { status: 'info', observed: null });
   statusMap.set('ops-teller-accounting', {
     status: tellerSessionsCount > 0 ? 'completed' : 'pending',
     observed: `${tellerSessionsCount}`,
+    issues: tellerSessionsCount > 0 ? [] : ['No teller session opened in this branch yet. Open a teller day session (Role: Teller).'],
   });
   statusMap.set('ops-verify-sandbox', { status: 'info', observed: null });
   statusMap.set('ops-accounting-audit', { status: 'info', observed: null });
 
+  const myRolesLabel = roleProfiles.join(' / ');
   const progressRows: TourStepProgress[] = steps.map((step) => {
     const resolved = statusMap.get(step.id);
+    const status: TourStepStatus = step.informational ? 'info' : (resolved?.status ?? 'pending');
+    const issues = status === 'completed' || status === 'info' ? [] : [...(resolved?.issues ?? [])];
+    // Add explicit role-handoff line when the current user's role cannot act on this step.
+    const canActOnStep =
+      step.audiences.includes('all') ||
+      roleProfiles.some((r) => step.audiences.includes(r as never)) ||
+      (roleProfiles.includes('superadmin') && Boolean(step.requiresSuperadmin));
+    if (!canActOnStep && status !== 'completed' && status !== 'info') {
+      issues.push(`Your current role (${myRolesLabel}) is view-only here — hand off to: ${step.fallbackRole}.`);
+    }
     return {
       id: step.id,
-      status: step.informational ? 'info' : (resolved?.status ?? 'pending'),
+      status,
       visited: visitedSet.has(step.id),
       observedSummary: resolved?.observed ?? null,
+      issues,
     };
   });
 

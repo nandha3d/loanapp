@@ -498,7 +498,7 @@ test('Phase 1 Company Foundation & Statutory Setup Migrated DB Suite (All Sectio
     caReviewerId: 'CA-MNO-4455',
     csReviewerId: 'CS-7788',
     evidenceArtifactId: evCa.id,
-    professionalReviewStatus: 'CA_PROFESSIONALLY_SIGNED',
+    professionalReviewStatus: 'UNVERIFIED_SYNTHETIC',
     approvedReserveReferenceDate: lastWorkingDay,
     reserveInvestments: [
       {
@@ -586,7 +586,7 @@ test('Phase 1 Company Foundation & Statutory Setup Migrated DB Suite (All Sectio
     caReviewerId: 'CA-MNO-4455',
     csReviewerId: 'CS-7788',
     evidenceArtifactId: evCa.id,
-    professionalReviewStatus: 'CA_PROFESSIONALLY_SIGNED',
+    professionalReviewStatus: 'UNVERIFIED_SYNTHETIC',
     approvedReserveReferenceDate: lastWorkingDay,
     reserveInvestments: [
       {

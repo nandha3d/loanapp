@@ -29,6 +29,7 @@ export type GuidedTourStepView = {
   stepLines: readonly string[];
   onError: string;
   howToFinish: string;
+  issues?: readonly string[];
 };
 
 export type GuidedTourStageView = {
@@ -433,6 +434,14 @@ export function GuidedTour({
                         </span>
                       )}
                     </div>
+                    {item.issues && item.issues.length > 0 && item.statusKey !== 'completed' && item.statusKey !== 'info' && (
+                      <div className="nidhi-tour-guide-card nidhi-tour-guide-card--error">
+                        <strong><span className="material-icons-outlined" aria-hidden="true">error_outline</span>{labels.onErrorLabel}</strong>
+                        <ul className="nidhi-tour-guide-list">
+                          {item.issues.map((issue, i) => <li key={i}>{issue}</li>)}
+                        </ul>
+                      </div>
+                    )}
                     <details className="nidhi-tour-details">
                       <summary>{labels.guideSummaryLabel}</summary>
                       <div className="nidhi-tour-guide-grid">
@@ -602,6 +611,15 @@ export function GuidedTour({
 
             <p className="nidhi-tour-dock__desc">{step.body}</p>
 
+            {step.issues && step.issues.length > 0 && step.statusKey !== 'completed' && step.statusKey !== 'info' && (
+              <div className="nidhi-tour-guide-card nidhi-tour-guide-card--error">
+                <strong><span className="material-icons-outlined" aria-hidden="true">error_outline</span>{labels.onErrorLabel}</strong>
+                <ul className="nidhi-tour-guide-list">
+                  {step.issues.map((issue, i) => <li key={i}>{issue}</li>)}
+                </ul>
+              </div>
+            )}
+
             <div className="nidhi-tour-dock__action-box">
               <span className="material-icons-outlined" aria-hidden="true">lightbulb</span>
               <div>
@@ -642,6 +660,14 @@ export function GuidedTour({
 
         {dockTab === 'errors' && (
           <div className="nidhi-tour-guide-grid">
+            {step.issues && step.issues.length > 0 && step.statusKey !== 'completed' && step.statusKey !== 'info' && (
+              <div className="nidhi-tour-guide-card nidhi-tour-guide-card--error">
+                <strong><span className="material-icons-outlined" aria-hidden="true">error_outline</span>{labels.onErrorLabel}</strong>
+                <ul className="nidhi-tour-guide-list">
+                  {step.issues.map((issue, i) => <li key={i}>{issue}</li>)}
+                </ul>
+              </div>
+            )}
             <div className="nidhi-tour-guide-card nidhi-tour-guide-card--error">
               <strong><span className="material-icons-outlined" aria-hidden="true">warning_amber</span>{labels.onErrorLabel}</strong>
               <p>{step.onError}</p>

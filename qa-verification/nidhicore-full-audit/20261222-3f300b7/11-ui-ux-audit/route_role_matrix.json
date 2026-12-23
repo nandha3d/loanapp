@@ -1,0 +1,4359 @@
+[
+  {
+    "role": "unauth",
+    "route": "/nidhi",
+    "status": 404,
+    "finalUrl": "/nidhi",
+    "title": "",
+    "loadMs": 938,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/activation",
+    "status": 404,
+    "finalUrl": "/nidhi/activation",
+    "title": "",
+    "loadMs": 877,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/activation",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 4064,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/accounting",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 6277,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/approvals",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 3738,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/collections",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 2884,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/company",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 3613,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/company/setup",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 7222,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/compliance",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 4645,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/deposits",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 4507,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/lending",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 4094,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/members",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 7563,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/profile",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 4039,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/sandbox",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 3623,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/shares",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 7765,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/staff",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 5482,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/app/teller",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 4515,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/collections",
+    "status": 404,
+    "finalUrl": "/nidhi/collections",
+    "title": "",
+    "loadMs": 874,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/collections",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/dividends",
+    "status": 404,
+    "finalUrl": "/nidhi/dividends",
+    "title": "",
+    "loadMs": 851,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/dividends",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/forgot-password",
+    "status": 200,
+    "finalUrl": "/nidhi/forgot-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 9000,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+    ],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 184,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/loans",
+    "status": 404,
+    "finalUrl": "/nidhi/loans",
+    "title": "",
+    "loadMs": 919,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/loans",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/login",
+    "status": 200,
+    "finalUrl": "/nidhi/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 1958,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 161,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/member",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 10714,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+    ],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/member/login",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 7592,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/operations",
+    "status": 404,
+    "finalUrl": "/nidhi/operations",
+    "title": "",
+    "loadMs": 3841,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/operations",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/policy",
+    "status": 404,
+    "finalUrl": "/nidhi/policy",
+    "title": "",
+    "loadMs": 1043,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/policy",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/reset-password",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25025,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/reset-password\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/staff",
+    "status": 404,
+    "finalUrl": "/nidhi/staff",
+    "title": "",
+    "loadMs": 9093,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/staff",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "unauth",
+    "route": "/nidhi/teller",
+    "status": 404,
+    "finalUrl": "/nidhi/teller",
+    "title": "",
+    "loadMs": 5185,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/teller",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi",
+    "status": 404,
+    "finalUrl": "/nidhi",
+    "title": "",
+    "loadMs": 1029,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/activation",
+    "status": 404,
+    "finalUrl": "/nidhi/activation",
+    "title": "",
+    "loadMs": 2515,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/activation",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 23882,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 2503,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/accounting",
+    "status": 200,
+    "finalUrl": "/nidhi/app/accounting",
+    "title": "NidhiCore Finance",
+    "loadMs": 11302,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Accounting & Tally",
+    "bodyLen": 2865,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 1,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/approvals",
+    "status": 200,
+    "finalUrl": "/nidhi/app/approvals",
+    "title": "NidhiCore Finance",
+    "loadMs": 9904,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Approvals & Exceptions",
+    "bodyLen": 1769,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/collections",
+    "status": 200,
+    "finalUrl": "/nidhi/app/collections",
+    "title": "NidhiCore Finance",
+    "loadMs": 8745,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Unified Collections",
+    "bodyLen": 1568,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/company",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company",
+    "title": "NidhiCore Finance",
+    "loadMs": 10767,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Company & Branches",
+    "bodyLen": 1624,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/company/setup",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company/setup",
+    "title": "NidhiCore Finance",
+    "loadMs": 15747,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "",
+    "bodyLen": 3484,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/compliance",
+    "status": 200,
+    "finalUrl": "/nidhi/app/compliance",
+    "title": "NidhiCore Finance",
+    "loadMs": 13095,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Compliance & Reports",
+    "bodyLen": 2127,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/deposits",
+    "status": 200,
+    "finalUrl": "/nidhi/app/deposits",
+    "title": "NidhiCore Finance",
+    "loadMs": 15142,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Deposits & Maturity",
+    "bodyLen": 2123,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/lending",
+    "status": 200,
+    "finalUrl": "/nidhi/app/lending",
+    "title": "NidhiCore Finance",
+    "loadMs": 17472,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Secured Lending",
+    "bodyLen": 1865,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/members",
+    "status": 200,
+    "finalUrl": "/nidhi/app/members",
+    "title": "NidhiCore Finance",
+    "loadMs": 12072,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Members & KYC",
+    "bodyLen": 1904,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/profile",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25071,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/profile\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/sandbox",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25021,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/sandbox\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/shares",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25007,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/shares\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/staff",
+    "status": 200,
+    "finalUrl": "/nidhi/app/staff",
+    "title": "NidhiCore Finance",
+    "loadMs": 15871,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Staff & Authority",
+    "bodyLen": 2383,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/app/teller",
+    "status": 200,
+    "finalUrl": "/nidhi/app/teller",
+    "title": "NidhiCore Finance",
+    "loadMs": 22971,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Teller & Day-End",
+    "bodyLen": 1799,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/collections",
+    "status": 404,
+    "finalUrl": "/nidhi/collections",
+    "title": "",
+    "loadMs": 903,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/collections",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/dividends",
+    "status": 404,
+    "finalUrl": "/nidhi/dividends",
+    "title": "",
+    "loadMs": 5562,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/dividends",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/forgot-password",
+    "status": 200,
+    "finalUrl": "/nidhi/forgot-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 14844,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 184,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/loans",
+    "status": 404,
+    "finalUrl": "/nidhi/loans",
+    "title": "",
+    "loadMs": 840,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/loans",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/login",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 5334,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 2503,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/member",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 15671,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/member/login",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 5077,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/operations",
+    "status": 404,
+    "finalUrl": "/nidhi/operations",
+    "title": "",
+    "loadMs": 2529,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/operations",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/policy",
+    "status": 404,
+    "finalUrl": "/nidhi/policy",
+    "title": "",
+    "loadMs": 7851,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/policy",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/reset-password",
+    "status": 200,
+    "finalUrl": "/nidhi/reset-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 10683,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 239,
+    "overflowX": 0,
+    "inlineStyleCount": 4,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/staff",
+    "status": 404,
+    "finalUrl": "/nidhi/staff",
+    "title": "",
+    "loadMs": 1008,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/staff",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "superadmin",
+    "route": "/nidhi/teller",
+    "status": 404,
+    "finalUrl": "/nidhi/teller",
+    "title": "",
+    "loadMs": 970,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/teller",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi",
+    "status": 404,
+    "finalUrl": "/nidhi",
+    "title": "",
+    "loadMs": 2247,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/activation",
+    "status": 404,
+    "finalUrl": "/nidhi/activation",
+    "title": "",
+    "loadMs": 870,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/activation",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 7803,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 2493,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/accounting",
+    "status": 200,
+    "finalUrl": "/nidhi/app/accounting",
+    "title": "NidhiCore Finance",
+    "loadMs": 18436,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Accounting & Tally",
+    "bodyLen": 2829,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 1,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/approvals",
+    "status": 200,
+    "finalUrl": "/nidhi/app/approvals",
+    "title": "NidhiCore Finance",
+    "loadMs": 7399,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Approvals & Exceptions",
+    "bodyLen": 1711,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/collections",
+    "status": 200,
+    "finalUrl": "/nidhi/app/collections",
+    "title": "NidhiCore Finance",
+    "loadMs": 9512,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Unified Collections",
+    "bodyLen": 1552,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/company",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company",
+    "title": "NidhiCore Finance",
+    "loadMs": 8938,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Company & Branches",
+    "bodyLen": 1104,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/company/setup",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company/setup",
+    "title": "NidhiCore Finance",
+    "loadMs": 11125,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "",
+    "bodyLen": 3426,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/compliance",
+    "status": 200,
+    "finalUrl": "/nidhi/app/compliance",
+    "title": "NidhiCore Finance",
+    "loadMs": 13838,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Compliance & Reports",
+    "bodyLen": 2069,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/deposits",
+    "status": 200,
+    "finalUrl": "/nidhi/app/deposits",
+    "title": "NidhiCore Finance",
+    "loadMs": 14056,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Deposits & Maturity",
+    "bodyLen": 2065,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/lending",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25008,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/lending\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 6,
+    "consoleErrors": [
+      "Failed to load resource: net::ERR_CONNECTION_RESET",
+      "Failed to load resource: net::ERR_CONNECTION_RESET",
+      "Failed to load resource: net::ERR_CONNECTION_RESET"
+    ],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/members",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25010,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/members\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 2,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Refused to execute script from 'http://127.0.0.1:3100/_next/static/chunks/app-pages-internals.js' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled."
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/_next/static/chunks/app-pages-internals.js",
+        "status": 404
+      }
+    ]
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/profile",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25048,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/profile\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/sandbox",
+    "status": 200,
+    "finalUrl": "/nidhi/app/sandbox",
+    "title": "NidhiCore Finance",
+    "loadMs": 26135,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Financial Sandbox & Scenario Studio",
+    "bodyLen": 4094,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/shares",
+    "status": 200,
+    "finalUrl": "/nidhi/app/shares",
+    "title": "NidhiCore Finance",
+    "loadMs": 5498,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Shares & Dividends",
+    "bodyLen": 1802,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/staff",
+    "status": 200,
+    "finalUrl": "/nidhi/app/staff",
+    "title": "NidhiCore Finance",
+    "loadMs": 7495,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Staff & Authority",
+    "bodyLen": 1102,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/app/teller",
+    "status": 200,
+    "finalUrl": "/nidhi/app/teller",
+    "title": "NidhiCore Finance",
+    "loadMs": 5150,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Teller & Day-End",
+    "bodyLen": 1804,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/collections",
+    "status": 404,
+    "finalUrl": "/nidhi/collections",
+    "title": "",
+    "loadMs": 863,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/collections",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/dividends",
+    "status": 404,
+    "finalUrl": "/nidhi/dividends",
+    "title": "",
+    "loadMs": 832,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/dividends",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/forgot-password",
+    "status": 200,
+    "finalUrl": "/nidhi/forgot-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 3244,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 184,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/loans",
+    "status": 404,
+    "finalUrl": "/nidhi/loans",
+    "title": "",
+    "loadMs": 837,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/loans",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/login",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 5953,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 2493,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/member",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 5992,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/member/login",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 1433,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/operations",
+    "status": 404,
+    "finalUrl": "/nidhi/operations",
+    "title": "",
+    "loadMs": 835,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/operations",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/policy",
+    "status": 404,
+    "finalUrl": "/nidhi/policy",
+    "title": "",
+    "loadMs": 839,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/policy",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/reset-password",
+    "status": 200,
+    "finalUrl": "/nidhi/reset-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 3800,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 239,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/staff",
+    "status": 404,
+    "finalUrl": "/nidhi/staff",
+    "title": "",
+    "loadMs": 843,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/staff",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "maker",
+    "route": "/nidhi/teller",
+    "status": 404,
+    "finalUrl": "/nidhi/teller",
+    "title": "",
+    "loadMs": 846,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/teller",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi",
+    "status": 404,
+    "finalUrl": "/nidhi",
+    "title": "",
+    "loadMs": 845,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/activation",
+    "status": 404,
+    "finalUrl": "/nidhi/activation",
+    "title": "",
+    "loadMs": 3077,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/activation",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 4841,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 2558,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/accounting",
+    "status": 200,
+    "finalUrl": "/nidhi/app/accounting",
+    "title": "NidhiCore Finance",
+    "loadMs": 8585,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Accounting & Tally",
+    "bodyLen": 2894,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 1,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/approvals",
+    "status": 200,
+    "finalUrl": "/nidhi/app/approvals",
+    "title": "NidhiCore Finance",
+    "loadMs": 7003,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Approvals & Exceptions",
+    "bodyLen": 1776,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/collections",
+    "status": 200,
+    "finalUrl": "/nidhi/app/collections",
+    "title": "NidhiCore Finance",
+    "loadMs": 11963,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Unified Collections",
+    "bodyLen": 1617,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/company",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company",
+    "title": "NidhiCore Finance",
+    "loadMs": 9147,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Company & Branches",
+    "bodyLen": 1631,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/company/setup",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company/setup",
+    "title": "NidhiCore Finance",
+    "loadMs": 10381,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "",
+    "bodyLen": 3491,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/compliance",
+    "status": 200,
+    "finalUrl": "/nidhi/app/compliance",
+    "title": "NidhiCore Finance",
+    "loadMs": 10354,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Compliance & Reports",
+    "bodyLen": 3435,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/deposits",
+    "status": 200,
+    "finalUrl": "/nidhi/app/deposits",
+    "title": "NidhiCore Finance",
+    "loadMs": 15827,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Deposits & Maturity",
+    "bodyLen": 2130,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/lending",
+    "status": 200,
+    "finalUrl": "/nidhi/app/lending",
+    "title": "NidhiCore Finance",
+    "loadMs": 9957,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Secured Lending",
+    "bodyLen": 1913,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/members",
+    "status": 200,
+    "finalUrl": "/nidhi/app/members",
+    "title": "NidhiCore Finance",
+    "loadMs": 10805,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Members & KYC",
+    "bodyLen": 2028,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/profile",
+    "status": 200,
+    "finalUrl": "/nidhi/app/profile",
+    "title": "NidhiCore Finance",
+    "loadMs": 9242,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Profile & Security",
+    "bodyLen": 1921,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/sandbox",
+    "status": 200,
+    "finalUrl": "/nidhi/app/sandbox",
+    "title": "NidhiCore Finance",
+    "loadMs": 20701,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Financial Sandbox & Scenario Studio",
+    "bodyLen": 4159,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/shares",
+    "status": 200,
+    "finalUrl": "/nidhi/app/shares",
+    "title": "NidhiCore Finance",
+    "loadMs": 13812,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Shares & Dividends",
+    "bodyLen": 1829,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/staff",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25023,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/staff\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/app/teller",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25018,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/teller\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/collections",
+    "status": 404,
+    "finalUrl": "/nidhi/collections",
+    "title": "",
+    "loadMs": 25118,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/collections",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/dividends",
+    "status": 404,
+    "finalUrl": "/nidhi/dividends",
+    "title": "",
+    "loadMs": 23945,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/dividends",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/forgot-password",
+    "status": 200,
+    "finalUrl": "/nidhi/forgot-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 11358,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 184,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/loans",
+    "status": 404,
+    "finalUrl": "/nidhi/loans",
+    "title": "",
+    "loadMs": 858,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/loans",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/login",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 13523,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 2558,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/member",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 13464,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/member/login",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 1034,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/operations",
+    "status": 404,
+    "finalUrl": "/nidhi/operations",
+    "title": "",
+    "loadMs": 1378,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/operations",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/policy",
+    "status": 404,
+    "finalUrl": "/nidhi/policy",
+    "title": "",
+    "loadMs": 865,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/policy",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/reset-password",
+    "status": 200,
+    "finalUrl": "/nidhi/reset-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 5559,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 239,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/staff",
+    "status": 404,
+    "finalUrl": "/nidhi/staff",
+    "title": "",
+    "loadMs": 839,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/staff",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "checker",
+    "route": "/nidhi/teller",
+    "status": 404,
+    "finalUrl": "/nidhi/teller",
+    "title": "",
+    "loadMs": 844,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/teller",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi",
+    "status": 404,
+    "finalUrl": "/nidhi",
+    "title": "",
+    "loadMs": 845,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/activation",
+    "status": 404,
+    "finalUrl": "/nidhi/activation",
+    "title": "",
+    "loadMs": 843,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/activation",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 3310,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 1094,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/accounting",
+    "status": 200,
+    "finalUrl": "/nidhi/app/accounting",
+    "title": "NidhiCore Finance",
+    "loadMs": 6473,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Accounting & Tally",
+    "bodyLen": 2622,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 1,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/approvals",
+    "status": 200,
+    "finalUrl": "/nidhi/app/approvals",
+    "title": "NidhiCore Finance",
+    "loadMs": 7104,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Approvals & Exceptions",
+    "bodyLen": 1526,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/collections",
+    "status": 200,
+    "finalUrl": "/nidhi/app/collections",
+    "title": "NidhiCore Finance",
+    "loadMs": 9561,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Unified Collections",
+    "bodyLen": 1325,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/company",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company",
+    "title": "NidhiCore Finance",
+    "loadMs": 5667,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Company & Branches",
+    "bodyLen": 919,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/company/setup",
+    "status": 200,
+    "finalUrl": "/nidhi/app/company/setup",
+    "title": "NidhiCore Finance",
+    "loadMs": 9797,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "",
+    "bodyLen": 3241,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/compliance",
+    "status": 200,
+    "finalUrl": "/nidhi/app/compliance",
+    "title": "NidhiCore Finance",
+    "loadMs": 7041,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Compliance & Reports",
+    "bodyLen": 1884,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/deposits",
+    "status": 200,
+    "finalUrl": "/nidhi/app/deposits",
+    "title": "NidhiCore Finance",
+    "loadMs": 8213,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Deposits & Maturity",
+    "bodyLen": 1880,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/lending",
+    "status": 200,
+    "finalUrl": "/nidhi/app/lending",
+    "title": "NidhiCore Finance",
+    "loadMs": 17132,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Secured Lending",
+    "bodyLen": 1622,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/members",
+    "status": 200,
+    "finalUrl": "/nidhi/app/members",
+    "title": "NidhiCore Finance",
+    "loadMs": 18199,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Members & KYC",
+    "bodyLen": 1661,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/profile",
+    "status": 200,
+    "finalUrl": "/nidhi/app/profile",
+    "title": "NidhiCore Finance",
+    "loadMs": 10531,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Profile & Security",
+    "bodyLen": 1407,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/sandbox",
+    "status": null,
+    "finalUrl": "",
+    "title": "",
+    "loadMs": 25018,
+    "error": "page.goto: Timeout 25000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:3100/nidhi/app/sandbox\", waiting until \"domcontentloaded\"\u001b[22m\n",
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": []
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/shares",
+    "status": 200,
+    "finalUrl": "/nidhi/app/shares",
+    "title": "NidhiCore Finance",
+    "loadMs": 16105,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Shares & Dividends",
+    "bodyLen": 1579,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/staff",
+    "status": 200,
+    "finalUrl": "/nidhi/app/staff",
+    "title": "NidhiCore Finance",
+    "loadMs": 10938,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Staff & Authority",
+    "bodyLen": 917,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/app/teller",
+    "status": 200,
+    "finalUrl": "/nidhi/app/teller",
+    "title": "NidhiCore Finance",
+    "loadMs": 10249,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Teller & Day-End",
+    "bodyLen": 1556,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/collections",
+    "status": 404,
+    "finalUrl": "/nidhi/collections",
+    "title": "",
+    "loadMs": 879,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/collections",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/dividends",
+    "status": 404,
+    "finalUrl": "/nidhi/dividends",
+    "title": "",
+    "loadMs": 845,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/dividends",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/forgot-password",
+    "status": 200,
+    "finalUrl": "/nidhi/forgot-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 14333,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 184,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/loans",
+    "status": 404,
+    "finalUrl": "/nidhi/loans",
+    "title": "",
+    "loadMs": 983,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/loans",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/login",
+    "status": 200,
+    "finalUrl": "/nidhi/app",
+    "title": "NidhiCore Finance",
+    "loadMs": 20542,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Dashboard",
+    "bodyLen": 1094,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/member",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 11086,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/member/login",
+    "status": 200,
+    "finalUrl": "/nidhi/member/login",
+    "title": "NidhiCore Finance",
+    "loadMs": 2883,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "Member Self-Service Portal",
+    "bodyLen": 150,
+    "overflowX": 0,
+    "inlineStyleCount": 1,
+    "inlineSamples": [
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/operations",
+    "status": 404,
+    "finalUrl": "/nidhi/operations",
+    "title": "",
+    "loadMs": 888,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/operations",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/policy",
+    "status": 404,
+    "finalUrl": "/nidhi/policy",
+    "title": "",
+    "loadMs": 846,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/policy",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/reset-password",
+    "status": 200,
+    "finalUrl": "/nidhi/reset-password",
+    "title": "NidhiCore Finance",
+    "loadMs": 12433,
+    "error": null,
+    "consoleErrorsCount": 0,
+    "consoleErrors": [],
+    "failedRequestsCount": 0,
+    "failedRequests": [],
+    "h1": "NidhiCore Finance",
+    "bodyLen": 239,
+    "overflowX": 0,
+    "inlineStyleCount": 5,
+    "inlineSamples": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "style": "position:relative"
+      },
+      {
+        "tag": "INPUT",
+        "cls": "form-control",
+        "style": "padding-right:44px"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "",
+        "style": "position:absolute;right:12px;top:50%;transform:translateY(-50%);border:none;back"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "material-icons-outlined",
+        "style": "font-size:20px"
+      },
+      {
+        "tag": "SCRIPT",
+        "cls": "",
+        "style": "display: block; position: absolute;"
+      }
+    ],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/staff",
+    "status": 404,
+    "finalUrl": "/nidhi/staff",
+    "title": "",
+    "loadMs": 886,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/staff",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  },
+  {
+    "role": "teller",
+    "route": "/nidhi/teller",
+    "status": 404,
+    "finalUrl": "/nidhi/teller",
+    "title": "",
+    "loadMs": 845,
+    "error": null,
+    "consoleErrorsCount": 1,
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "failedRequestsCount": 1,
+    "failedRequests": [
+      {
+        "url": "/nidhi/teller",
+        "status": 404
+      }
+    ],
+    "h1": "",
+    "bodyLen": 0,
+    "overflowX": 0,
+    "inlineStyleCount": 0,
+    "inlineSamples": [],
+    "leftAccentBorderCount": 0,
+    "leftAccentBorderSamples": [],
+    "rawCuids": [],
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "hasPlaceholderText": false
+  }
+]

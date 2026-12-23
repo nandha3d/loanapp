@@ -17,7 +17,7 @@ import {
   storeEncryptedEvidenceInTx,
   type NidhiEvidenceCategory,
 } from './evidenceStorage';
-import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from './policyStore';
+import { assertSandboxPolicyAuthority, computeCanonicalPolicyDigest, type NidhiPolicyActor } from './policyStore';
 import {
   evaluateStatutoryCompliance,
   evaluateStatutoryComplianceInTx,
@@ -925,11 +925,14 @@ async function assertDecisionValidAndAllow(
   const evaluation = (decision.evaluation ?? {}) as {
     status?: string;
     policyVersionId?: string | null;
+    policyDigest?: string | null;
+    operationalEligibility?: string | null;
     facts?: { validUntil?: string };
   };
   if (evaluation.status !== 'ALLOW') throw new Error('NIDHI_WORKFLOW_POLICY_DENIED');
+  const now = new Date();
   const validUntil = evaluation.facts?.validUntil;
-  if (validUntil && new Date(validUntil) <= new Date()) {
+  if (validUntil && new Date(validUntil) <= now) {
     throw new Error('NIDHI_CUSTOMER_EVIDENCE_STALE');
   }
   if (expectedCommand && decision.command !== expectedCommand) {
@@ -941,17 +944,58 @@ async function assertDecisionValidAndAllow(
   if (expectedPolicyVersionId && evaluation.policyVersionId !== expectedPolicyVersionId) {
     throw new Error('NIDHI_POLICY_VERSION_MISMATCH');
   }
-  if (evaluation.policyVersionId && !allowConsumedFinancialEvent) {
-    const revoked = await prisma.auditLog.findFirst({
-      where: {
-        tenantId: scope.tenantId,
-        entityType: 'nidhi_policy_version',
-        entityId: evaluation.policyVersionId,
-        action: 'nidhi_policy_version_revoked',
-      },
-      select: { id: true },
+  // P0-05: Prevent stale, expired, unapproved, digest-drifted, or ineligible policy decision reuse.
+  if (!allowConsumedFinancialEvent) {
+    if (
+      evaluation.operationalEligibility &&
+      ['BLOCKED', 'STALE', 'SOURCE_UNVERIFIED', 'NEEDS_PROFESSIONAL_REVIEW'].includes(
+        evaluation.operationalEligibility,
+      )
+    ) {
+      throw new Error('NIDHI_POLICY_NOT_ELIGIBLE');
+    }
+    const latestSnapshot = await prisma.nidhiComplianceEvaluationSnapshot.findFirst({
+      where: { ...scope, policyDecisionId: decision.id },
+      orderBy: [{ evaluatedAt: 'desc' }, { createdAt: 'desc' }],
+      select: { overallDisposition: true },
     });
-    if (revoked) throw new Error('NIDHI_POLICY_REVOKED');
+    if (latestSnapshot && latestSnapshot.overallDisposition !== 'ALLOW') {
+      throw new Error('NIDHI_WORKFLOW_POLICY_DENIED');
+    }
+    if (evaluation.policyVersionId) {
+      const [policyVersion, terminalLog] = await Promise.all([
+        prisma.nidhiPolicyVersion.findUnique({
+          where: {
+            tenantId_appType_id: {
+              tenantId: scope.tenantId,
+              appType: scope.appType,
+              id: evaluation.policyVersionId,
+            },
+          },
+          include: { approval: { select: { approvedAt: true } } },
+        }),
+        prisma.auditLog.findFirst({
+          where: {
+            tenantId: scope.tenantId,
+            entityType: 'nidhi_policy_version',
+            entityId: evaluation.policyVersionId,
+            action: { in: ['nidhi_policy_version_revoked', 'nidhi_policy_version_rejected'] },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (terminalLog) throw new Error('NIDHI_POLICY_REVOKED');
+      if (!policyVersion) throw new Error('NIDHI_POLICY_VERSION_NOT_FOUND');
+      if (!policyVersion.approval) throw new Error('NIDHI_POLICY_NOT_APPROVED');
+      if (policyVersion.appliesUntil <= now) throw new Error('NIDHI_POLICY_EXPIRED');
+      if (policyVersion.appliesFrom > now) throw new Error('NIDHI_POLICY_EFFECTIVE_FUTURE');
+      if (evaluation.policyDigest) {
+        const currentDigest = computeCanonicalPolicyDigest(policyVersion);
+        if (currentDigest !== evaluation.policyDigest.trim().toLowerCase()) {
+          throw new Error('NIDHI_POLICY_DIGEST_MISMATCH');
+        }
+      }
+    }
   }
   return decision;
 }

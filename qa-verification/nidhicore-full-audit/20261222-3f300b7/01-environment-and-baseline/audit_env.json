@@ -1,0 +1,20 @@
+{
+  "databaseName": "nidhi_sandbox_audit_20261222",
+  "tenantId": "nidhi-sandbox-audit",
+  "branchId": "cmxyksesj00089r1dh92acbps",
+  "branchCode": "HO",
+  "enabledModule": "microlending",
+  "policyVersionId": "cmxyksgbj001s9r1dgksjgbqv",
+  "accounting": { "coaCount": 18, "periodKey": "2026-12" },
+  "productionExecutionDisabled": true,
+  "origin": "http://127.0.0.1:3100",
+  "NIDHI_POLICY_MAKER_ID": "cmxyksfs0000c9r1d8nolj9vt",
+  "NIDHI_POLICY_CHECKER_ID": "cmxyksfc0000a9r1dssc7v1iz",
+  "NIDHI_SANDBOX_LEDGER_MATRIX_SHA256": "8734f5ad45812bf70ad9d9e0a4948b590d1dfc2b2b0e0f415535263299a88d67",
+  "users": {
+    "superadmin": { "id": "cmxyksesc00069r1dfyprqy1y", "username": "nidhi_superadmin" },
+    "checker": { "id": "cmxyksfc0000a9r1dssc7v1iz", "username": "nidhi_checker" },
+    "maker": { "id": "cmxyksfs0000c9r1d8nolj9vt", "username": "nidhi_maker" },
+    "teller": { "id": "cmxyksg5x000e9r1djqaosp4z", "username": "nidhi_teller" }
+  }
+}

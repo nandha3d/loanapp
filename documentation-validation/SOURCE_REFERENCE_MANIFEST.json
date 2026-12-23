@@ -1,0 +1,30 @@
+{
+  "generatedAt": "2026-12-22T15:19:13.608Z",
+  "documentationVersion": "1.0.0",
+  "appVersion": "1.0.0",
+  "gitBranch": "integration/nidhi-v4-customer-product",
+  "commitSha": "3f300b75bebdadf8862e38b042a2ce5ae3e19956",
+  "productionFinancialExecution": false,
+  "primarySources": [
+    "ENGINEERING_REFERENCE.md",
+    "lib/nidhi/edition.ts",
+    "lib/nidhi/customerWorkspace.ts",
+    "lib/nidhi/customerNavigation.ts",
+    "qa-verification/nidhicore-full-audit/20261222-3f300b7/02-requirements-traceability/MERGED_RTM.csv",
+    "qa-verification/nidhicore-full-audit/20261222-3f300b7/09-financial-verification/independent_calculations.json",
+    "qa-verification/nidhicore-full-audit/20261222-3f300b7/09-financial-verification/financial_results.json",
+    "qa-verification/nidhicore-full-audit/20261222-3f300b7/11-ui-ux-audit/app_routes.txt"
+  ],
+  "counts": {
+    "rtmAcceptanceCriteria": 536,
+    "routesTotal": 29,
+    "curatedScreenshots": 64,
+    "walkthroughs": 16,
+    "diagrams": 13,
+    "financialExamples": 15,
+    "docStatusBreakdown": {
+      "DOCUMENTED AND VERIFIED": 388,
+      "DOCUMENTED WITH LIMITATIONS": 148
+    }
+  }
+}

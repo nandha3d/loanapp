@@ -1,7 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+
+const subscribeNoop = () => () => {};
 import {
+  ActionButton,
+  DashboardIllustration,
   InlineNotice,
   MetricStrip,
   PageHeader,
@@ -51,6 +55,14 @@ const OUTCOME_OPTIONS: PaymentOutcomeType[] = [
   'CRASH_AFTER_CONFIRM',
 ];
 
+function formatEnumLabel(raw: string): string {
+  return raw
+    .toLowerCase()
+    .split('_')
+    .map((part) => (part ? `${part[0].toUpperCase()}${part.slice(1)}` : ''))
+    .join(' ');
+}
+
 export default function ScenarioStudioClient({
   copy,
   activeBranchId,
@@ -60,14 +72,14 @@ export default function ScenarioStudioClient({
   activeBranchId: string;
   initialData: StudioOverview;
 }) {
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
   const [data, setData] = useState<StudioOverview>(initialData);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'info' | 'success' | 'warning' | 'danger'; text: string } | null>(null);
 
   const [selectedGroup, setSelectedGroup] = useState<'ALL' | ScenarioGroup>('ALL');
   const [selectedCode, setSelectedCode] = useState<string>(initialData.catalog[0]?.code ?? '');
-  const [activeTab, setActiveTab] = useState<'studio' | 'timeline' | 'readiness' | 'gateway'>('studio');
+  const [activeTab, setActiveTab] = useState<'studio' | 'timeline' | 'gateway' | 'readiness'>('studio');
 
   const [clockReason, setClockReason] = useState('Synthetic period progression check');
   const [customDate, setCustomDate] = useState(initialData.clockDate);
@@ -85,10 +97,6 @@ export default function ScenarioStudioClient({
     seed: 'STUDIO-SEED-001',
   });
   const [exportedEvidence, setExportedEvidence] = useState<string | null>(null);
-
-  useEffect(() => {
-    setHydrated(true);
-  }, []);
 
   const filteredCatalog = useMemo(
     () =>
@@ -108,28 +116,32 @@ export default function ScenarioStudioClient({
         label: copy.sbxCurrentBusinessDate,
         value: data.clockDate,
         icon: 'event',
-        helper: 'SANDBOX_CLOCK',
+        tone: 'primary',
+        onClick: () => setActiveTab('studio'),
       },
       {
         id: 'sbx-catalog',
-        label: copy.sbxScenarioCatalogueTitle,
+        label: `${copy.sbxScenarioCatalogueTitle}`,
         value: String(data.catalog.length),
         icon: 'science',
-        helper: `${data.recentRuns.length} runs logged`,
+        tone: 'info',
+        onClick: () => setActiveTab('studio'),
       },
       {
         id: 'sbx-prod-gate',
         label: copy.sbxProdReadinessTitle,
         value: data.readinessReport.status,
         icon: 'verified_user',
-        helper: data.productionFinancialExecution ? 'Live mode' : 'Sandbox simulation',
+        tone: data.productionFinancialExecution ? 'success' : 'warning',
+        onClick: () => setActiveTab('readiness'),
       },
       {
         id: 'sbx-gateway',
-        label: 'Virtual Intents / Webhooks',
+        label: 'Intents / Webhooks',
         value: `${data.recentIntents.length} / ${data.recentWebhooks.length}`,
         icon: 'hub',
-        helper: `${data.recentBankLines.length} bank lines`,
+        tone: 'neutral',
+        onClick: () => setActiveTab('gateway'),
       },
     ],
     [copy, data],
@@ -174,416 +186,436 @@ export default function ScenarioStudioClient({
   }
 
   return (
-    <div
-      className="nidhi-workspace"
-      data-sandbox-hydrated={hydrated ? '1' : '0'}
-      style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
-    >
+    <div className="workspace-stack" data-sandbox-hydrated={hydrated ? '1' : '0'}>
       <PageHeader
+        as="h1"
+        variant="banner"
+        size="sm"
         title={copy.sbxWorkspaceTitle}
         subtitle={copy.sbxWorkspaceSubtitle}
+        leading={<DashboardIllustration variant="ledger-pulse" size="sm" />}
         actions={(
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <StatusBadge status="SANDBOX" label="SANDBOX" tone="warning" />
-            <StatusBadge status="SANDBOX" label="Sandbox Simulation" tone="info" />
+          <div className="workspace-row-actions">
+            <StatusBadge status="SANDBOX" label="SANDBOX" tone="warning" size="sm" />
+            <ActionButton
+              variant="primary-pill"
+              size="md"
+              icon="play_arrow"
+              disabled={busy || !selectedCode}
+              onClick={() =>
+                void postAction('runScenario', { scenarioCode: selectedCode, config }).then(
+                  (res) => res && setNotice({ tone: res.status === 'PASS' ? 'success' : 'warning', text: `${res.scenarioCode}: ${res.status}` }),
+                )
+              }
+            >
+              {copy.sbxRunScenarioBtn}
+            </ActionButton>
           </div>
         )}
       />
 
       <InlineNotice tone="info" message={copy.sbxWatermarkBanner} />
-
       {notice && <InlineNotice tone={notice.tone} message={notice.text} />}
 
-      <MetricStrip items={metrics} ariaLabel={copy.sbxWorkspaceTitle} />
+      <MetricStrip variant="wave-compact" size="sm" items={metrics} ariaLabel={copy.sbxWorkspaceTitle} />
 
       <SectionTabs
         ariaLabel={copy.sbxWorkspaceTitle}
         activeTab={activeTab}
         onChange={setActiveTab}
         tabs={[
-          { id: 'studio', label: copy.sbxScenarioCatalogueTitle, count: data.catalog.length },
-          { id: 'timeline', label: copy.sbxTimelineTitle, count: selectedRun?.steps.length ?? 0 },
-          { id: 'gateway', label: 'Gateway · Webhooks · Virtual Bank', count: data.recentIntents.length },
-          { id: 'readiness', label: copy.sbxProdReadinessTitle, count: data.readinessReport.missingPrerequisites.length },
+          { id: 'studio', label: 'Scenarios', count: data.catalog.length, icon: 'science' },
+          { id: 'timeline', label: 'Timeline', count: selectedRun?.steps.length ?? 0, icon: 'timeline' },
+          { id: 'gateway', label: 'Gateway & Bank', count: data.recentIntents.length, icon: 'hub' },
+          { id: 'readiness', label: 'Release Gates', count: data.readinessReport.missingPrerequisites.length, icon: 'verified_user' },
         ]}
       />
 
       {activeTab === 'studio' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
-          {/* Controlled Business Clock Card */}
-          <section
-            style={{
-              background: 'var(--surface)',
-              border: '1px solid var(--border)',
-              borderRadius: '12px',
-              padding: '1.1rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.75rem',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '1rem', color: 'var(--text)' }}>{copy.sbxClockTitle}</h2>
-            <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-              {copy.sbxCurrentBusinessDate}: <strong style={{ color: 'var(--primary)' }}>{data.clockDate}</strong>
-            </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.85rem' }}>
-              <span>{copy.sbxClockAdvanceReason}</span>
-              <input
-                type="text"
-                value={clockReason}
-                onChange={(e) => setClockReason(e.target.value)}
-                style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-              />
-            </label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('advanceClock', { preset: 'DAY', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid var(--primary-border)', background: 'var(--primary-tint)', color: 'var(--primary)', cursor: 'pointer', fontWeight: 600 }}
-              >
-                {copy.sbxAdvanceDayBtn}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('advanceClock', { preset: 'WEEK', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
-              >
-                {copy.sbxAdvanceWeekBtn}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('advanceClock', { preset: 'MONTH', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
-              >
-                {copy.sbxAdvanceMonthBtn}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('advanceClock', { preset: 'MONTH_END', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
-              >
-                {copy.sbxAdvanceMonthEndBtn}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('advanceClock', { preset: 'FY_END', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
-              >
-                {copy.sbxAdvanceFyEndBtn}
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <input
-                type="date"
-                value={customDate}
-                onChange={(e) => setCustomDate(e.target.value)}
-                style={{ padding: '0.4rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-              />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('advanceClock', { preset: 'CUSTOM', customDate, reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
-                style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
-              >
-                Set Forward Date
-              </button>
-            </div>
-          </section>
+        <div className="workspace-stack">
+          <div className="workspace-grid-2">
+            {/* Controlled Business Clock Card */}
+            <section className="card workspace-panel" aria-labelledby="sbx-clock-heading">
+              <div className="card-header">
+                <h2 id="sbx-clock-heading">{copy.sbxClockTitle}</h2>
+                <StatusBadge status="ACTIVE" label={data.clockDate} tone="primary" size="sm" />
+              </div>
+              <div className="workspace-form-grid">
+                <label className="workspace-field workspace-field--full">
+                  <span>{copy.sbxClockAdvanceReason}</span>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={clockReason}
+                    onChange={(e) => setClockReason(e.target.value)}
+                  />
+                </label>
+                <div className="workspace-field workspace-field--full">
+                  <span>Quick Advance</span>
+                  <div className="workspace-row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={() => void postAction('advanceClock', { preset: 'DAY', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
+                    >
+                      {copy.sbxAdvanceDayBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busy}
+                      onClick={() => void postAction('advanceClock', { preset: 'WEEK', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
+                    >
+                      {copy.sbxAdvanceWeekBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busy}
+                      onClick={() => void postAction('advanceClock', { preset: 'MONTH', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
+                    >
+                      {copy.sbxAdvanceMonthBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busy}
+                      onClick={() => void postAction('advanceClock', { preset: 'MONTH_END', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
+                    >
+                      {copy.sbxAdvanceMonthEndBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busy}
+                      onClick={() => void postAction('advanceClock', { preset: 'FY_END', reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
+                    >
+                      {copy.sbxAdvanceFyEndBtn}
+                    </button>
+                  </div>
+                </div>
+                <label className="workspace-field">
+                  <span>Forward Date</span>
+                  <input
+                    type="date"
+                    className="form-control"
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                  />
+                </label>
+                <div className="workspace-form-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={busy}
+                    onClick={() => void postAction('advanceClock', { preset: 'CUSTOM', customDate, reason: clockReason }).then((res) => res && setNotice({ tone: 'success', text: `Business clock -> ${res.currentDate}` }))}
+                  >
+                    Set Forward Date
+                  </button>
+                </div>
+              </div>
+            </section>
 
-          {/* Scenario Configuration Card */}
-          <section
-            style={{
-              background: 'var(--surface)',
-              border: '1px solid var(--border)',
-              borderRadius: '12px',
-              padding: '1.1rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.75rem',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '1rem', color: 'var(--text)' }}>{copy.sbxScenarioConfigTitle}</h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '0.6rem', fontSize: '0.85rem' }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
-                <span>Domain Group</span>
-                <select
-                  value={selectedGroup}
-                  onChange={(e) => setSelectedGroup(e.target.value as 'ALL' | ScenarioGroup)}
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.45rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-                >
-                  {SCENARIO_GROUPS.map((g) => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
-                <span>Scenario</span>
-                <select
-                  value={selectedCode}
-                  onChange={(e) => setSelectedCode(e.target.value)}
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.45rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-                >
-                  {filteredCatalog.map((sc) => (
-                    <option key={sc.code} value={sc.code}>{sc.title}</option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
-                <span>Amount (INR)</span>
-                <input
-                  type="text"
-                  value={config.amount ?? ''}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, amount: e.target.value }))}
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.45rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
-                <span>Payment Outcome</span>
-                <select
-                  value={config.paymentOutcome ?? 'TIMEOUT'}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, paymentOutcome: e.target.value as PaymentOutcomeType }))}
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.45rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-                >
-                  {OUTCOME_OPTIONS.map((o) => (
-                    <option key={o} value={o}>{o}</option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
-                <span>Duplicate Callbacks</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={5}
-                  value={config.duplicateCallbackCount ?? 2}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, duplicateCallbackCount: Number(e.target.value) }))}
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.45rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
-                <span>Seed</span>
-                <input
-                  type="text"
-                  value={config.seed ?? ''}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, seed: e.target.value }))}
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '0.45rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
-                />
-              </label>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <button
-                type="button"
-                disabled={busy || !selectedCode}
-                onClick={() => postAction('runScenario', { scenarioCode: selectedCode, config }).then((res) => res && setNotice({ tone: res.status === 'PASS' ? 'success' : 'warning', text: `${res.scenarioCode}: ${res.status}` }))}
-                style={{ padding: '0.5rem 0.9rem', borderRadius: '8px', border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
-              >
-                {copy.sbxRunScenarioBtn}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('runGroup', { group: selectedGroup === 'ALL' ? '' : selectedGroup, config }).then((res) => res && setNotice({ tone: 'success', text: `Executed ${res.count} scenarios` }))}
-                style={{ padding: '0.5rem 0.8rem', borderRadius: '8px', border: '1px solid var(--primary-border)', background: 'var(--primary-tint)', color: 'var(--primary)', fontWeight: 600, cursor: 'pointer' }}
-              >
-                {copy.sbxRunGroupBtn}
-              </button>
-              {selectedRun?.status === 'PAUSED' && (
+            {/* Scenario Configuration Card */}
+            <section className="card workspace-panel" aria-labelledby="sbx-config-heading">
+              <div className="card-header">
+                <h2 id="sbx-config-heading">{copy.sbxScenarioConfigTitle}</h2>
+                <span className="workspace-muted">{filteredCatalog.length} available</span>
+              </div>
+              <div className="workspace-form-grid">
+                <label className="workspace-field">
+                  <span>Domain Group</span>
+                  <select
+                    className="form-control"
+                    value={selectedGroup}
+                    onChange={(e) => {
+                      const nextGroup = e.target.value as 'ALL' | ScenarioGroup;
+                      setSelectedGroup(nextGroup);
+                      const nextList = nextGroup === 'ALL' ? data.catalog : data.catalog.filter((c) => c.group === nextGroup);
+                      if (nextList.length > 0 && !nextList.some((c) => c.code === selectedCode)) {
+                        setSelectedCode(nextList[0].code);
+                      }
+                    }}
+                  >
+                    {SCENARIO_GROUPS.map((g) => (
+                      <option key={g} value={g}>{formatEnumLabel(g)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>Scenario</span>
+                  <select
+                    className="form-control"
+                    value={selectedCode}
+                    onChange={(e) => setSelectedCode(e.target.value)}
+                  >
+                    {filteredCatalog.map((sc) => (
+                      <option key={sc.code} value={sc.code}>{sc.title}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>Amount (INR)</span>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={config.amount ?? ''}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, amount: e.target.value }))}
+                  />
+                </label>
+                <label className="workspace-field">
+                  <span>Payment Outcome</span>
+                  <select
+                    className="form-control"
+                    value={config.paymentOutcome ?? 'TIMEOUT'}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, paymentOutcome: e.target.value as PaymentOutcomeType }))}
+                  >
+                    {OUTCOME_OPTIONS.map((o) => (
+                      <option key={o} value={o}>{formatEnumLabel(o)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="workspace-field">
+                  <span>Duplicate Callbacks</span>
+                  <input
+                    type="number"
+                    className="form-control"
+                    min={0}
+                    max={5}
+                    value={config.duplicateCallbackCount ?? 2}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, duplicateCallbackCount: Number(e.target.value) }))}
+                  />
+                </label>
+                <label className="workspace-field">
+                  <span>Seed</span>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={config.seed ?? ''}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, seed: e.target.value }))}
+                  />
+                </label>
+              </div>
+              <div className="workspace-row-actions">
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => postAction('resumeRun', { runId: selectedRun.id }).then((res) => res && setNotice({ tone: 'success', text: `Resumed ${res.id} -> ${res.status}` }))}
-                  style={{ padding: '0.5rem 0.8rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
+                  className="btn btn-primary btn-sm"
+                  disabled={busy || !selectedCode}
+                  onClick={() => void postAction('runScenario', { scenarioCode: selectedCode, config }).then((res) => res && setNotice({ tone: res.status === 'PASS' ? 'success' : 'warning', text: `${res.scenarioCode}: ${res.status}` }))}
                 >
-                  {copy.sbxResumeBtn}
+                  {copy.sbxRunScenarioBtn}
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleExportEvidence}
-                style={{ padding: '0.5rem 0.8rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
-              >
-                {copy.sbxExportEvidenceBtn}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => postAction('resetScenario').then((res) => res && setNotice({ tone: 'info', text: `Archived ${res.archivedCount} runs` }))}
-                style={{ padding: '0.5rem 0.8rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
-              >
-                {copy.sbxResetBtn}
-              </button>
-            </div>
-          </section>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy}
+                  onClick={() => void postAction('runGroup', { group: selectedGroup === 'ALL' ? '' : selectedGroup, config }).then((res) => res && setNotice({ tone: 'success', text: `Executed ${res.count} scenarios` }))}
+                >
+                  {copy.sbxRunGroupBtn}
+                </button>
+                {selectedRun?.status === 'PAUSED' && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={busy}
+                    onClick={() => void postAction('resumeRun', { runId: selectedRun.id }).then((res) => res && setNotice({ tone: 'success', text: `Resumed ${res.id} -> ${res.status}` }))}
+                  >
+                    {copy.sbxResumeBtn}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={busy}
+                  onClick={() => void handleExportEvidence()}
+                >
+                  {copy.sbxExportEvidenceBtn}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => void postAction('resetScenario').then((res) => res && setNotice({ tone: 'info', text: `Archived ${res.archivedCount} runs` }))}
+                >
+                  {copy.sbxResetBtn}
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {runEvidence && (
+            <section className="card workspace-panel" aria-labelledby="sbx-evidence-heading">
+              <div className="card-header">
+                <h2 id="sbx-evidence-heading">{copy.sbxFinancialEvidenceTitle}</h2>
+                <StatusBadge
+                  status={runEvidence.reconciliationDiff === '0.00' ? 'RECONCILED' : 'DIFF'}
+                  label={`Recon Diff: ${runEvidence.reconciliationDiff}`}
+                  tone={runEvidence.reconciliationDiff === '0.00' ? 'success' : 'warning'}
+                  size="sm"
+                />
+              </div>
+              <dl className="workspace-kv-list">
+                <div><dt>Opening</dt><dd>{runEvidence.openingBalance}</dd></div>
+                <div><dt>Tx Amount</dt><dd>{runEvidence.transactionAmount}</dd></div>
+                <div><dt>Accrued Int</dt><dd>{runEvidence.accruedInterest}</dd></div>
+                <div><dt>Paid Int</dt><dd>{runEvidence.paidInterest}</dd></div>
+                <div><dt>Principal Out</dt><dd>{runEvidence.principalOutstanding}</dd></div>
+                <div><dt>Tax / Penalty</dt><dd>{runEvidence.applicableTax} / {runEvidence.applicablePenalty}</dd></div>
+                <div><dt>Settlement</dt><dd>{runEvidence.settlementAmount}</dd></div>
+                <div><dt>Closing</dt><dd>{runEvidence.closingBalance}</dd></div>
+                <div><dt>Debit Total</dt><dd>{runEvidence.debitTotal}</dd></div>
+                <div><dt>Credit Total</dt><dd>{runEvidence.creditTotal}</dd></div>
+              </dl>
+            </section>
+          )}
         </div>
       )}
 
-      {/* Financial Evidence Summary of Latest Run */}
-      {runEvidence && (
-        <section
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            borderRadius: '12px',
-            padding: '1rem',
-          }}
-        >
-          <h2 style={{ margin: '0 0 0.6rem', fontSize: '0.95rem', color: 'var(--text)' }}>{copy.sbxFinancialEvidenceTitle}</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.6rem', fontSize: '0.82rem' }}>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Opening:</span> <strong>{runEvidence.openingBalance}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Tx Amount:</span> <strong>{runEvidence.transactionAmount}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Accrued Int:</span> <strong>{runEvidence.accruedInterest}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Paid Int:</span> <strong>{runEvidence.paidInterest}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Principal Out:</span> <strong>{runEvidence.principalOutstanding}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Tax / Penalty:</span> <strong>{runEvidence.applicableTax} / {runEvidence.applicablePenalty}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Settlement:</span> <strong>{runEvidence.settlementAmount}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Closing:</span> <strong>{runEvidence.closingBalance}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>DR / CR:</span> <strong>{runEvidence.debitTotal} / {runEvidence.creditTotal}</strong></div>
-            <div><span style={{ color: 'var(--text-secondary)' }}>Recon Diff:</span> <strong style={{ color: 'var(--success)' }}>{runEvidence.reconciliationDiff}</strong></div>
-          </div>
-        </section>
-      )}
-
       {activeTab === 'timeline' && (
-        <section
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            borderRadius: '12px',
-            padding: '1rem',
-            overflowX: 'auto',
-          }}
-        >
-          <h2 style={{ margin: '0 0 0.75rem', fontSize: '1rem' }}>
-            {copy.sbxTimelineTitle} {selectedRun ? `· ${selectedRun.scenarioCode} (${selectedRun.status})` : ''}
-          </h2>
+        <section className="card workspace-panel" aria-labelledby="sbx-timeline-heading">
+          <div className="card-header">
+            <h2 id="sbx-timeline-heading">
+              {copy.sbxTimelineTitle} {selectedRun ? `· ${selectedRun.scenarioCode}` : ''}
+            </h2>
+            {selectedRun && (
+              <StatusBadge
+                status={selectedRun.status}
+                label={selectedRun.status}
+                tone={selectedRun.status === 'PASS' ? 'success' : selectedRun.status === 'PAUSED' ? 'warning' : 'danger'}
+                size="sm"
+              />
+            )}
+          </div>
           {selectedRun ? (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-              <thead>
-                <tr>
-                  <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>#</th>
-                  <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Step</th>
-                  <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Expected</th>
-                  <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Actual</th>
-                  <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>State</th>
-                  <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Provider / Ledger Ref</th>
-                  <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedRun.steps.map((st) => (
-                  <tr key={st.id}>
-                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{st.stepIndex}</td>
-                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}><code>{st.stepCode}</code></td>
-                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{st.expectedOutcome}</td>
-                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{st.actualOutcome}</td>
-                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{st.transactionState}</td>
-                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{st.providerRef ?? '-'} / {st.ledgerRef ?? '-'}</td>
-                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>
-                      <StatusBadge status={st.status} label={st.status} tone={st.status === 'PASS' ? 'success' : st.status === 'BLOCKED' ? 'warning' : 'danger'} />
-                    </td>
+            <div className="table-container">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Step</th>
+                    <th>Expected</th>
+                    <th>Actual</th>
+                    <th>State</th>
+                    <th>Provider / Ledger Ref</th>
+                    <th>Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {selectedRun.steps.map((st) => (
+                    <tr key={st.id}>
+                      <td>{st.stepIndex}</td>
+                      <td><code>{st.stepCode}</code></td>
+                      <td>{st.expectedOutcome}</td>
+                      <td>{st.actualOutcome}</td>
+                      <td>{st.transactionState}</td>
+                      <td>{st.providerRef ?? '-'} / {st.ledgerRef ?? '-'}</td>
+                      <td>
+                        <StatusBadge
+                          status={st.status}
+                          label={st.status}
+                          tone={st.status === 'PASS' ? 'success' : st.status === 'BLOCKED' ? 'warning' : 'danger'}
+                          size="sm"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>No scenario runs recorded yet. Select a scenario and click Run.</p>
+            <p className="workspace-muted">No scenario runs recorded yet. Select a scenario and click Run.</p>
           )}
         </section>
       )}
 
       {activeTab === 'gateway' && (
-        <section
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            borderRadius: '12px',
-            padding: '1rem',
-            overflowX: 'auto',
-          }}
-        >
-          <h2 style={{ margin: '0 0 0.75rem', fontSize: '1rem' }}>Virtual Payment Intents & Webhooks</h2>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Mode</th>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Provider Ref</th>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Operation</th>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Amount</th>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Status</th>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Settlement Ref</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.recentIntents.map((intent) => (
-                <tr key={intent.id}>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{intent.executionMode}</td>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}><code>{intent.providerIntentRef}</code></td>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{intent.operationType}</td>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{intent.amount}</td>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{intent.status}</td>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{intent.settlementRef ?? '-'}</td>
+        <section className="card workspace-panel" aria-labelledby="sbx-gateway-heading">
+          <div className="card-header">
+            <h2 id="sbx-gateway-heading">Virtual Payment Intents & Webhooks</h2>
+            <span className="workspace-muted">{data.recentBankLines.length} bank lines</span>
+          </div>
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Mode</th>
+                  <th>Provider Ref</th>
+                  <th>Operation</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Settlement Ref</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.recentIntents.length === 0 ? (
+                  <tr><td colSpan={6} className="workspace-muted">No virtual payment intents yet.</td></tr>
+                ) : data.recentIntents.map((intent) => (
+                  <tr key={intent.id}>
+                    <td>{intent.executionMode}</td>
+                    <td><code>{intent.providerIntentRef}</code></td>
+                    <td>{intent.operationType}</td>
+                    <td>{intent.amount}</td>
+                    <td><StatusBadge status={intent.status} label={intent.status} tone="info" size="sm" /></td>
+                    <td>{intent.settlementRef ?? '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
       {activeTab === 'readiness' && (
-        <section
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            borderRadius: '12px',
-            padding: '1rem',
-            overflowX: 'auto',
-          }}
-        >
-          <h2 style={{ margin: '0 0 0.75rem', fontSize: '1rem' }}>
-            {copy.sbxProdReadinessTitle} · {data.readinessReport.status}
-          </h2>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Prerequisite</th>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Satisfied</th>
-                <th style={{ textAlign: 'left', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>Blocking Reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.readinessReport.prerequisites.map((p) => (
-                <tr key={p.key}>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{p.label}</td>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>
-                    <StatusBadge status={p.satisfied ? 'READY' : 'BLOCKED'} label={p.satisfied ? 'READY' : 'BLOCKED'} tone={p.satisfied ? 'success' : 'warning'} />
-                  </td>
-                  <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>{p.blockingReason ?? '-'}</td>
+        <section className="card workspace-panel" aria-labelledby="sbx-readiness-heading">
+          <div className="card-header">
+            <h2 id="sbx-readiness-heading">{copy.sbxProdReadinessTitle}</h2>
+            <StatusBadge
+              status={data.readinessReport.status}
+              label={data.readinessReport.status}
+              tone={data.productionFinancialExecution ? 'success' : 'warning'}
+              size="sm"
+            />
+          </div>
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Prerequisite</th>
+                  <th>Satisfied</th>
+                  <th>Blocking Reason</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.readinessReport.prerequisites.map((p) => (
+                  <tr key={p.key}>
+                    <td>{p.label}</td>
+                    <td>
+                      <StatusBadge
+                        status={p.satisfied ? 'READY' : 'BLOCKED'}
+                        label={p.satisfied ? 'READY' : 'BLOCKED'}
+                        tone={p.satisfied ? 'success' : 'warning'}
+                        size="sm"
+                      />
+                    </td>
+                    <td>{p.blockingReason ?? '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
       {exportedEvidence && (
-        <section
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            borderRadius: '12px',
-            padding: '1rem',
-          }}
-        >
-          <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.9rem' }}>Exported Sandbox Evidence (JSON)</h3>
-          <pre style={{ maxHeight: '220px', overflow: 'auto', fontSize: '0.78rem', background: 'var(--bg)', padding: '0.75rem', borderRadius: '8px' }}>
-            {exportedEvidence}
-          </pre>
+        <section className="card workspace-panel" aria-labelledby="sbx-export-heading">
+          <div className="card-header">
+            <h3 id="sbx-export-heading">Exported Sandbox Evidence (JSON)</h3>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExportedEvidence(null)}>
+              Close
+            </button>
+          </div>
+          <pre className="workspace-muted">{exportedEvidence}</pre>
         </section>
       )}
     </div>

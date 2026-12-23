@@ -708,7 +708,7 @@ export async function openSavingsAccount(
       throw new Error('NIDHI_SAVINGS_PRODUCT_NOT_APPLICABLE');
     }
 
-    let scheme = parsed.schemeVersionId
+    const scheme = parsed.schemeVersionId
       ? await tx.nidhiSavingsSchemeVersion.findFirst({
           where: {
             id: parsed.schemeVersionId,

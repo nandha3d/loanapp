@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
 import { headers } from 'next/headers';
 import Script from 'next/script';
 import MonitorBanner from '@/components/MonitorBanner';
@@ -8,14 +7,8 @@ import { withBasePath } from '@/lib/public-path';
 import { getNidhiEdition } from '@/lib/nidhi/edition';
 import './globals.css';
 
-// Self-hosted at build time by next/font — removes the render-blocking
-// fonts.googleapis.com CSS chain (2 external round-trips before first paint)
-// and serves the woff2 from our own origin with immutable caching.
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-inter',
-});
+// Font families are defined via CSS custom properties in app/globals.css so
+// offline/isolated production builds never depend on fonts.googleapis.com.
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://zolofunds.com'),
@@ -183,7 +176,7 @@ export default async function RootLayout({
   ];
 
   return (
-    <html lang={lang} className={inter.variable} data-theme={theme} suppressHydrationWarning>
+    <html lang={lang} data-theme={theme} suppressHydrationWarning>
       <head>
         {!nidhi && <script
           type="application/ld+json"

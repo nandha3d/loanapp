@@ -1,0 +1,37 @@
+ M ENGINEERING_REFERENCE.md
+ M SESSION_MEMORY.md
+ M app/api/nidhi/customer/governance/route.ts
+ M app/api/nidhi/policy/approve/route.ts
+ M app/nidhi/app/CustomerGuidedTour.tsx
+ M app/nidhi/app/collections/CustomerCollectionsClient.tsx
+ M app/nidhi/app/compliance/CustomerComplianceClient.tsx
+ M app/nidhi/app/deposits/OpenDepositWizard.tsx
+ M app/nidhi/app/members/OnboardingDirectory.tsx
+ M app/nidhi/app/sandbox/ScenarioStudioClient.tsx
+ M app/nidhi/policy/ApprovePolicyForm.tsx
+ M app/nidhi/policy/page.tsx
+ M components/nidhi/ui/GuidedTour.tsx
+ M lib/nidhi/customerGovernance.ts
+ M lib/nidhi/deposits/policyRevisions.ts
+ M lib/nidhi/phase5Setup.ts
+ M lib/nidhi/policyStore.ts
+ M lib/nidhi/regulatory/evaluator.ts
+ M lib/nidhi/regulatory/sourceLibrary.ts
+ M lib/nidhi/setupTour.ts
+ M lib/nidhi/setupTourCatalog.ts
+ M lib/nidhi/workflowOrchestrator.ts
+ M tests/e2e-business/nidhiDeveloper2.test.ts
+ M tests/e2e-business/nidhiLedger.test.ts
+ M tests/e2e-business/nidhiMembershipJourney.ts
+ M tests/e2e-business/nidhiPolicy.test.ts
+ M tests/e2e-business/nidhiWp15Ledger.test.ts
+ M tests/e2e-business/nidhiWp16OrgSecMem.test.ts
+ M tests/e2e-business/nidhiWp17SharesClaims.test.ts
+ M tests/e2e-business/nidhiWp18PrdFdRd.test.ts
+ M tests/e2e-business/nidhiWp19LonCol.test.ts
+ M tests/e2e-business/nidhiWp22RegDocAudPlt.test.ts
+ M tests/e2e-business/nidhiWp28CorrectiveBrowser.test.ts
+ M tests/security.test.ts
+?? qa-verification/
+?? tests/e2e-business/.codex-membership-resume.test.ts
+?? tests/e2e-business/helpers/policyFixtures.ts

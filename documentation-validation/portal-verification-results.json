@@ -1,0 +1,102 @@
+{
+  "testedAt": "2026-12-22T15:31:06.450Z",
+  "htmlFiles": 41,
+  "passed": 18,
+  "total": 18,
+  "checks": [
+    {
+      "name": "Static crawl — all internal links",
+      "pass": true,
+      "detail": "41 HTML files scanned, 0 broken links"
+    },
+    {
+      "name": "Static crawl — all local CSS/JS/img/PDF assets",
+      "pass": true,
+      "detail": "0 missing assets"
+    },
+    {
+      "name": "Offline file:// homepage load",
+      "pass": true,
+      "detail": "Documentation Home — NidhiCore Finance User Manual"
+    },
+    {
+      "name": "Global offline search",
+      "pass": true,
+      "detail": "4 hits for \"premature closure\""
+    },
+    {
+      "name": "Role filter (Teller)",
+      "pass": true,
+      "detail": "8 nav items dimmed, banner shown"
+    },
+    {
+      "name": "Light / Dark theme toggle",
+      "pass": true,
+      "detail": "toggled dark -> light"
+    },
+    {
+      "name": "Guide screenshot loading (FD)",
+      "pass": true,
+      "detail": "0 broken images"
+    },
+    {
+      "name": "Original vs Annotated toggle",
+      "pass": true,
+      "detail": "../../screenshots/annotated/35-deposit-scheme-catalogue.png -> ../../screenshots/original/35-deposit-scheme-catalogue.png"
+    },
+    {
+      "name": "Lightbox modal & zoom",
+      "pass": true,
+      "detail": "open=1, zoom=125%"
+    },
+    {
+      "name": "Walkthrough player (Next/Restart)",
+      "pass": true,
+      "detail": "Step 1 of 4 -> Step 2 of 4 -> Step 1 of 4"
+    },
+    {
+      "name": "Inline SVG diagrams rendered",
+      "pass": true,
+      "detail": "13/13 diagrams"
+    },
+    {
+      "name": "Training quiz scoring (8/8)",
+      "pass": true,
+      "detail": "Score: 8 / 8 (100%) — PASSED"
+    },
+    {
+      "name": "Multilingual pages (TA / HI)",
+      "pass": true,
+      "detail": "ta=ta, hi=hi"
+    },
+    {
+      "name": "Bookmark & completion tracking",
+      "pass": true,
+      "detail": "Bookmarked, Completed"
+    },
+    {
+      "name": "Role-Based Playbooks (tabs, checklist, images)",
+      "pass": true,
+      "detail": "tellerActive=1, done=1, brokenImgs=0"
+    },
+    {
+      "name": "Responsive layout (4 viewports × 4 pages)",
+      "pass": true,
+      "detail": "0 overflow issues"
+    },
+    {
+      "name": "Print layout hides chrome/sidebar",
+      "pass": true,
+      "detail": "sidebarHidden=true"
+    },
+    {
+      "name": "Zero browser console/page errors",
+      "pass": true,
+      "detail": "0 errors"
+    }
+  ],
+  "brokenLinks": [],
+  "missingAssets": [],
+  "overflowIssues": [],
+  "consoleErrors": []
+}

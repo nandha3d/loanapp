@@ -13,6 +13,10 @@
 }
 
 :root {
+  --font-inter: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --mk-font: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: "Outfit", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --primary: #7D287E;
   --primary-dark: #5A195B;
   --primary-light: #F9F1FA;
@@ -514,4 +518,43 @@ textarea.form-control { resize: vertical; min-height: 80px; }
 
 @media (min-width: 400px) and (max-width: 768px) {
   .app-layout--microlending .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* PasswordInput semantic classes (UI-4 compliance) */
+.password-input-wrap {
+  position: relative;
+}
+.password-input-prefix {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 20px;
+  color: var(--text-light);
+}
+.password-input-field {
+  padding-right: 44px;
+}
+.password-input-field--with-prefix {
+  padding-left: 44px;
+}
+.password-input-toggle {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.password-input-toggle:disabled {
+  cursor: default;
+}
+.password-input-toggle-icon {
+  font-size: 20px;
 }

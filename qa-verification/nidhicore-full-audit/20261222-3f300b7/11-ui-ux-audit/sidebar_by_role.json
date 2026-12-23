@@ -1,0 +1,310 @@
+{
+  "superadmin": [
+    {
+      "text": "account_balanceNidhiCore Finance",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "dashboardDashboard",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "groupsMembers & KYC",
+      "href": "/nidhi/app/members?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "pie_chartShares & Dividends",
+      "href": "/nidhi/app/shares?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "savingsDeposits & Maturity",
+      "href": "/nidhi/app/deposits?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balance_walletSecured Lending",
+      "href": "/nidhi/app/lending?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "receipt_longCollections & Receipts",
+      "href": "/nidhi/app/collections?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "point_of_saleTeller & Day-End",
+      "href": "/nidhi/app/teller?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balanceAccounting & Tally",
+      "href": "/nidhi/app/accounting?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "fact_checkApprovals & Exceptions",
+      "href": "/nidhi/app/approvals?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "gavelCompliance & Reports",
+      "href": "/nidhi/app/compliance?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "domainCompany & Branches",
+      "href": "/nidhi/app/company?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "gavelLegal & Statutory",
+      "href": "/nidhi/app/company/setup?phase=1&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_treeOperational Setup",
+      "href": "/nidhi/app/company/setup?phase=2&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "policyFinancial Policies",
+      "href": "/nidhi/app/company/setup?phase=3&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "inventory_2Products & Lifecycle",
+      "href": "/nidhi/app/company/setup?phase=4&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "fact_checkReadiness & Release",
+      "href": "/nidhi/app/company/setup?phase=5&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "scienceScenario Studio (Sandbox)",
+      "href": "/nidhi/app/sandbox?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "badgeStaff & Authority",
+      "href": "/nidhi/app/staff?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "manage_accountsProfile & Security",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "NSNidhi Sandbox SuperadminSuper Admin",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    }
+  ],
+  "maker": [
+    {
+      "text": "account_balanceNidhiCore Finance",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "dashboardDashboard",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "groupsMembers & KYC",
+      "href": "/nidhi/app/members?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "pie_chartShares & Dividends",
+      "href": "/nidhi/app/shares?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "savingsDeposits & Maturity",
+      "href": "/nidhi/app/deposits?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balance_walletSecured Lending",
+      "href": "/nidhi/app/lending?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "receipt_longCollections & Receipts",
+      "href": "/nidhi/app/collections?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "point_of_saleTeller & Day-End",
+      "href": "/nidhi/app/teller?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balanceAccounting & Tally",
+      "href": "/nidhi/app/accounting?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "fact_checkApprovals & Exceptions",
+      "href": "/nidhi/app/approvals?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "gavelCompliance & Reports",
+      "href": "/nidhi/app/compliance?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "gavelLegal & Statutory",
+      "href": "/nidhi/app/company/setup?phase=1&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_treeOperational Setup",
+      "href": "/nidhi/app/company/setup?phase=2&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "policyFinancial Policies",
+      "href": "/nidhi/app/company/setup?phase=3&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "inventory_2Products & Lifecycle",
+      "href": "/nidhi/app/company/setup?phase=4&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "fact_checkReadiness & Release",
+      "href": "/nidhi/app/company/setup?phase=5&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "scienceScenario Studio (Sandbox)",
+      "href": "/nidhi/app/sandbox?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "manage_accountsProfile & Security",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "NSNidhi Sandbox MakerAdministrator",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    }
+  ],
+  "checker": [
+    {
+      "text": "account_balanceNidhiCore Finance",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "dashboardDashboard",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "groupsMembers & KYC",
+      "href": "/nidhi/app/members?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "pie_chartShares & Dividends",
+      "href": "/nidhi/app/shares?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "savingsDeposits & Maturity",
+      "href": "/nidhi/app/deposits?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balance_walletSecured Lending",
+      "href": "/nidhi/app/lending?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "receipt_longCollections & Receipts",
+      "href": "/nidhi/app/collections?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "point_of_saleTeller & Day-End",
+      "href": "/nidhi/app/teller?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balanceAccounting & Tally",
+      "href": "/nidhi/app/accounting?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "fact_checkApprovals & Exceptions",
+      "href": "/nidhi/app/approvals?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "gavelCompliance & Reports",
+      "href": "/nidhi/app/compliance?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "domainCompany & Branches",
+      "href": "/nidhi/app/company?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "gavelLegal & Statutory",
+      "href": "/nidhi/app/company/setup?phase=1&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_treeOperational Setup",
+      "href": "/nidhi/app/company/setup?phase=2&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "policyFinancial Policies",
+      "href": "/nidhi/app/company/setup?phase=3&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "inventory_2Products & Lifecycle",
+      "href": "/nidhi/app/company/setup?phase=4&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "fact_checkReadiness & Release",
+      "href": "/nidhi/app/company/setup?phase=5&branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "scienceScenario Studio (Sandbox)",
+      "href": "/nidhi/app/sandbox?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "badgeStaff & Authority",
+      "href": "/nidhi/app/staff?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "manage_accountsProfile & Security",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "NSNidhi Sandbox CheckerSuper Admin",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    }
+  ],
+  "teller": [
+    {
+      "text": "account_balanceNidhiCore Finance",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "dashboardDashboard",
+      "href": "/nidhi/app?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "groupsMembers & KYC",
+      "href": "/nidhi/app/members?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "pie_chartShares & Dividends",
+      "href": "/nidhi/app/shares?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "savingsDeposits & Maturity",
+      "href": "/nidhi/app/deposits?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balance_walletSecured Lending",
+      "href": "/nidhi/app/lending?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "receipt_longCollections & Receipts",
+      "href": "/nidhi/app/collections?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "point_of_saleTeller & Day-End",
+      "href": "/nidhi/app/teller?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "account_balanceAccounting & Tally",
+      "href": "/nidhi/app/accounting?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "fact_checkApprovals & Exceptions",
+      "href": "/nidhi/app/approvals?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "gavelCompliance & Reports",
+      "href": "/nidhi/app/compliance?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "scienceScenario Studio (Sandbox)",
+      "href": "/nidhi/app/sandbox?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "manage_accountsProfile & Security",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    },
+    {
+      "text": "NSNidhi Sandbox TellerField Agent",
+      "href": "/nidhi/app/profile?branch=cmxyksesj00089r1dh92acbps&lang=en&theme=default"
+    }
+  ]
+}

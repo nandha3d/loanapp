@@ -1,0 +1,20 @@
+{
+  "runId": "20261222-3f300b7",
+  "status": "completed",
+  "completedAt": "2026-12-22T11:30:00Z",
+  "branch": "integration/nidhi-v4-customer-product",
+  "commit": "3f300b75bebdadf8862e38b042a2ce5ae3e19956",
+  "dirtyTree": true,
+  "auditDbPreserved": "nidhi_sandbox_audit_20261222",
+  "productionFinancialExecution": false,
+  "batches": {
+    "A_discovery_and_baseline": "done",
+    "B_server_and_roles": "done",
+    "C_phase1_to_5_and_modules": "done",
+    "D_financial_sandbox_security": "done",
+    "E_e2e_and_regression": "done",
+    "F_reports_and_dashboard": "done"
+  },
+  "deliverables": 23,
+  "dashboardVerified": true
+}

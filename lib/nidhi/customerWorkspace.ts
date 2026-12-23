@@ -70,6 +70,11 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
 
   const isReadOnlyViewer =
     viewerAssigned || (profile.workspace === 'hosted_demo' && profile.demoMode === 'read_only');
+  const isPureTeller =
+    !isReadOnlyViewer &&
+    staff.role === 'agent' &&
+    !authority.reviewerRole &&
+    professional.designations.length === 0;
 
   return {
     status: 'ready' as const,
@@ -108,7 +113,7 @@ export async function getNidhiCustomerWorkspace(branchId?: string) {
         viewCollections: true as const,
         viewTeller: true as const,
         viewFinance: true as const,
-        viewGovernance: true as const,
+        viewGovernance: !isPureTeller,
         manageProfile: !isReadOnlyViewer,
         adminStaff: !isReadOnlyViewer && staff.role === 'superadmin',
         adminCompany: !isReadOnlyViewer && staff.role === 'superadmin',

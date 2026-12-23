@@ -297,3 +297,34 @@ test('Phase 2 readiness separates bank channel, closed cash channel, and locks p
   assert.equal(readyBankClosedCash.productionFinancialExecution, false);
   assert.equal(readyBankClosedCash.productionAuthorizationStatus, 'NOT_AUTHORIZED');
 });
+
+test('grantNidhiFinancialAuthority rejects missing or invalid authorityRole before touching DB (D-002)', async () => {
+  const { grantNidhiFinancialAuthority } = await import('../lib/nidhi/authority');
+  const prevEnv = {
+    DEPLOYMENT_EDITION: process.env.DEPLOYMENT_EDITION,
+    NIDHI_ENVIRONMENT: process.env.NIDHI_ENVIRONMENT,
+    NIDHI_TENANT_ID: process.env.NIDHI_TENANT_ID,
+    NIDHI_ORIGIN: process.env.NIDHI_ORIGIN,
+    DATABASE_URL: process.env.DATABASE_URL,
+  };
+  process.env.DEPLOYMENT_EDITION = 'NIDHI_CORE';
+  process.env.NIDHI_ENVIRONMENT = 'sandbox';
+  process.env.NIDHI_TENANT_ID = 'unit-test-tenant';
+  process.env.NIDHI_ORIGIN = 'http://127.0.0.1:3100';
+  process.env.DATABASE_URL = 'mysql://root:pass@127.0.0.1:3307/nidhi_sandbox_unit';
+  try {
+    await assert.rejects(
+      () =>
+        grantNidhiFinancialAuthority(
+          { tenantId: 'unit-test-tenant', appType: 'microlending', role: 'superadmin', userId: 'u-admin' },
+          { targetUserId: 'u-target', branchId: 'b-ho', reason: 'missing role test' } as unknown as Parameters<typeof grantNidhiFinancialAuthority>[1],
+        ),
+      /NIDHI_GRANT_ROLE_INVALID/,
+    );
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

@@ -1,0 +1,323 @@
+{
+  "status": 200,
+  "ms": 207,
+  "headers": {
+    "cache-control": "private, no-store",
+    "connection": "keep-alive",
+    "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://checkout.razorpay.com https://apis.google.com; frame-src 'self' blob: https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com; object-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com https://*.razorpay.com; media-src 'self' blob: data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://yrendecirkkcrgwvozbo.supabase.co wss://yrendecirkkcrgwvozbo.supabase.co https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://lumberjack.razorpay.com https://api.razorpay.com; frame-ancestors 'none'",
+    "content-type": "application/json",
+    "date": "Tue, 22 Dec 2026 11:53:46 GMT",
+    "keep-alive": "timeout=5",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=(self)",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "strict-transport-security": "max-age=31536000",
+    "transfer-encoding": "chunked",
+    "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+  },
+  "json": {
+    "data": {
+      "businessDate": "2026-12-22",
+      "branchId": "cmxyksesj00089r1dh92acbps",
+      "sandboxOnly": true,
+      "productionFinancialExecution": false,
+      "upstreamSummary": {
+        "phase1Ready": false,
+        "phase2Ready": false,
+        "phase3Ready": false,
+        "depositConfigReady": false,
+        "statutoryReady": false
+      },
+      "products": [
+        {
+          "product": "FD",
+          "enabled": true,
+          "publicationReady": false,
+          "originationReady": false,
+          "servicingReady": false,
+          "activeVersionCount": 0,
+          "scheduledFutureCount": 0,
+          "activeAccountCount": 0,
+          "blockers": [
+            {
+              "code": "FD_SCHEME:MISSING",
+              "reason": "FD_SCHEME:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "STATUTORY_APPLICABILITY:MISSING",
+              "reason": "STATUTORY_APPLICABILITY:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            }
+          ],
+          "productionFinancialExecution": false
+        },
+        {
+          "product": "RD",
+          "enabled": true,
+          "publicationReady": false,
+          "originationReady": false,
+          "servicingReady": false,
+          "activeVersionCount": 0,
+          "scheduledFutureCount": 0,
+          "activeAccountCount": 0,
+          "blockers": [
+            {
+              "code": "RD_SCHEME:MISSING",
+              "reason": "RD_SCHEME:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "STATUTORY_APPLICABILITY:MISSING",
+              "reason": "STATUTORY_APPLICABILITY:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            }
+          ],
+          "productionFinancialExecution": false
+        },
+        {
+          "product": "SAVINGS",
+          "enabled": true,
+          "publicationReady": false,
+          "originationReady": false,
+          "servicingReady": false,
+          "activeVersionCount": 0,
+          "scheduledFutureCount": 0,
+          "activeAccountCount": 0,
+          "blockers": [
+            {
+              "code": "STATUTORY_COMPLIANCE_INCOMPLETE",
+              "reason": "Phase 1-3 statutory, Rule 14, or limits prerequisites incomplete",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/company/setup?phase=1"
+            },
+            {
+              "code": "SAVINGS_SCHEME_MISSING",
+              "reason": "No approved active savings scheme version for business date",
+              "ownerRole": "MAKER",
+              "route": "/nidhi/app/deposits?tab=savings"
+            }
+          ],
+          "productionFinancialExecution": false
+        },
+        {
+          "product": "LENDING",
+          "enabled": true,
+          "publicationReady": false,
+          "originationReady": false,
+          "servicingReady": true,
+          "activeVersionCount": 0,
+          "scheduledFutureCount": 0,
+          "activeAccountCount": 0,
+          "blockers": [
+            {
+              "code": "LOAN_SCHEME_MISSING",
+              "reason": "No approved active secured loan scheme version for business date",
+              "ownerRole": "MAKER",
+              "route": "/nidhi/app/lending?tab=schemes"
+            },
+            {
+              "code": "BANK_SETTLEMENT_NOT_READY",
+              "reason": "Bank account or accounting period not ready for loan disbursement/collections",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/company/setup?phase=2"
+            }
+          ],
+          "productionFinancialExecution": false
+        }
+      ],
+      "schemeCatalogue": [],
+      "counts": {
+        "fdAccounts": 0,
+        "rdAccounts": 0,
+        "savingsAccounts": 0,
+        "loans": 0,
+        "collateralCustody": 0,
+        "collateralValuations": 0
+      },
+      "phase5Manifest": {
+        "generatedAt": "2026-12-22T11:53:46.601Z",
+        "businessDate": "2026-12-22",
+        "branchId": "cmxyksesj00089r1dh92acbps",
+        "productionFinancialExecution": false,
+        "enabledProducts": [
+          "FD",
+          "RD",
+          "SAVINGS",
+          "LENDING"
+        ],
+        "readyForSandboxOrigination": [],
+        "openBlockers": [
+          {
+            "product": "FD",
+            "code": "FD_SCHEME:MISSING",
+            "reason": "FD_SCHEME:MISSING",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "FD",
+            "code": "STATUTORY_APPLICABILITY:MISSING",
+            "reason": "STATUTORY_APPLICABILITY:MISSING",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "FD",
+            "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+            "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "FD",
+            "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+            "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "FD",
+            "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+            "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "FD",
+            "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+            "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "RD",
+            "code": "RD_SCHEME:MISSING",
+            "reason": "RD_SCHEME:MISSING",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "RD",
+            "code": "STATUTORY_APPLICABILITY:MISSING",
+            "reason": "STATUTORY_APPLICABILITY:MISSING",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "RD",
+            "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+            "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "RD",
+            "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+            "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "RD",
+            "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+            "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "RD",
+            "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+            "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/deposits?tab=schemes"
+          },
+          {
+            "product": "SAVINGS",
+            "code": "STATUTORY_COMPLIANCE_INCOMPLETE",
+            "reason": "Phase 1-3 statutory, Rule 14, or limits prerequisites incomplete",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/company/setup?phase=1"
+          },
+          {
+            "product": "SAVINGS",
+            "code": "SAVINGS_SCHEME_MISSING",
+            "reason": "No approved active savings scheme version for business date",
+            "ownerRole": "MAKER",
+            "route": "/nidhi/app/deposits?tab=savings"
+          },
+          {
+            "product": "LENDING",
+            "code": "LOAN_SCHEME_MISSING",
+            "reason": "No approved active secured loan scheme version for business date",
+            "ownerRole": "MAKER",
+            "route": "/nidhi/app/lending?tab=schemes"
+          },
+          {
+            "product": "LENDING",
+            "code": "BANK_SETTLEMENT_NOT_READY",
+            "reason": "Bank account or accounting period not ready for loan disbursement/collections",
+            "ownerRole": "FINANCE",
+            "route": "/nidhi/app/company/setup?phase=2"
+          }
+        ]
+      }
+    },
+    "error": null,
+    "pagination": null
+  },
+  "textSnippet": "{\"data\":{\"businessDate\":\"2026-12-22\",\"branchId\":\"cmxyksesj00089r1dh92acbps\",\"sandboxOnly\":true,\"productionFinancialExecution\":false,\"upstreamSummary\":{\"phase1Ready\":false,\"phase2Ready\":false,\"phase3Ready\":false,\"depositConfigReady\":false,\"statutoryReady\":false},\"products\":[{\"product\":\"FD\",\"enabled\":true,\"publicationReady\":false,\"originationReady\":false,\"servicingReady\":false,\"activeVersionCount\":0"
+}

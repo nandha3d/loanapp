@@ -1,0 +1,21 @@
+{
+  "sourceFiles": ["lib/roles.ts", "lib/nidhi/authority.ts"],
+  "roles": [
+    { "role": "Super Admin", "layer": "appRole", "key": "superadmin", "status": "provisioned", "username": "nidhi_superadmin", "notes": "Branch HO, rank 40" },
+    { "role": "Organisation Admin / Primary Admin", "layer": "appRole", "key": "admin + isPrimaryAdmin", "status": "creatable via UI", "username": null, "notes": "Rank 30 (not a separate role string per ROLE-1)" },
+    { "role": "Branch Manager / Admin", "layer": "appRole", "key": "admin", "status": "provisioned (maker)", "username": "nidhi_maker", "notes": "Rank 20" },
+    { "role": "Maker", "layer": "authorityGrant", "key": "maker", "status": "provisioned", "username": "nidhi_maker", "notes": "HO grant" },
+    { "role": "Checker", "layer": "authorityGrant", "key": "checker", "status": "provisioned", "username": "nidhi_checker", "notes": "HO grant; NOTE overlaps role=superadmin (defect #5)" },
+    { "role": "Teller / Cashier", "layer": "authorityGrant", "key": "teller", "status": "provisioned", "username": "nidhi_teller", "notes": "agent role + HO teller grant" },
+    { "role": "Collection Agent", "layer": "appRole", "key": "agent", "status": "provisioned (teller)", "username": "nidhi_teller", "notes": "Shares agent role with teller" },
+    { "role": "Accountant / Finance Officer", "layer": "professionalDesignation", "key": "finance_officer", "status": "creatable via UI", "username": null, "notes": "Professional designation on AppSetting" },
+    { "role": "Chartered Accountant (CA)", "layer": "professionalDesignation", "key": "chartered_accountant", "status": "creatable via UI", "username": null, "notes": "ICAI designation" },
+    { "role": "Company Secretary (CS)", "layer": "professionalDesignation", "key": "company_secretary", "status": "creatable via UI", "username": null, "notes": "ICSI designation" },
+    { "role": "Legal Reviewer", "layer": "professionalDesignation", "key": "legal_reviewer", "status": "creatable via UI", "username": null, "notes": "BAR_COUNCIL designation" },
+    { "role": "Compliance Officer", "layer": "professionalDesignation", "key": "compliance_officer", "status": "creatable via UI", "username": null, "notes": "Professional designation" },
+    { "role": "Auditor", "layer": "professionalDesignation", "key": "auditor", "status": "creatable via UI", "username": null, "notes": "Professional designation" },
+    { "role": "Demo Viewer / Read-only User", "layer": "appSetting", "key": "nidhi_demo_viewer_users", "status": "creatable via UI", "username": null, "notes": "Enforces NIDHI_DEMO_READ_ONLY" },
+    { "role": "Member / Customer", "layer": "portalAuth", "key": "nidhi_member_portal", "status": "creatable via UI", "username": null, "notes": "Requires approved member + operator-issued access code" },
+    { "role": "Developer (Control Plane)", "layer": "appRole", "key": "developer", "status": "not implemented in sandbox", "username": null, "notes": "Control-plane only (NIDHI-26); hidden from tenant roles (ROLE-6)" }
+  ]
+}

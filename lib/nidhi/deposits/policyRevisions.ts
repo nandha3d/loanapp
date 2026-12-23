@@ -1223,7 +1223,7 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
       matrix,
     );
     return { currentDeposits, referenceDeposits, ledgerCheck };
-  });
+  }, { maxWait: 10_000, timeout: 20_000 });
 
   const govRecords = (applicability?.governanceRecordsJson && typeof applicability.governanceRecordsJson === 'object'
     ? applicability.governanceRecordsJson

@@ -46,6 +46,9 @@ export async function GET(request: Request) {
   const ready = await getNidhiCustomerWorkspace(branchHeader);
   if (ready.status === 'unavailable') return withNoStore(fail('NIDHI_ROUTE_DISABLED', 404));
   if (ready.status === 'denied') return withNoStore(fail('NIDHI_SCOPE_DENIED', 403));
+  if (!ready.workspace.capabilities.viewGovernance && !ready.workspace.capabilities.adminCompany) {
+    return withNoStore(fail('NIDHI_GOVERNANCE_READ_FORBIDDEN', 403));
+  }
 
   try {
     const asOfDate = url.searchParams.get('asOfDate') ?? undefined;

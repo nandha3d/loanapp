@@ -1412,7 +1412,22 @@ export async function dispatchPhase2Action(actor: NidhiPolicyActor, rawBody: Rec
   }
   if (action === 'grantAuthority') {
     await assertPhase2Actor(prisma, actor, 'admin');
-    return grantNidhiFinancialAuthority({ ...actor, role: 'superadmin' }, body as Parameters<typeof grantNidhiFinancialAuthority>[1]);
+    const parsedGrant = z
+      .object({
+        action: z.literal('grantAuthority').optional(),
+        targetUserId: z.string().trim().min(1),
+        authorityRole: z.enum(['maker', 'checker', 'teller']),
+        branchId: z.string().trim().min(1),
+        reason: z.string().trim().min(1),
+        expiresAt: z.string().trim().optional(),
+        isDelegation: z.boolean().optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsedGrant.success) {
+      throw new Error('NIDHI_GRANT_INPUT_INVALID');
+    }
+    return grantNidhiFinancialAuthority({ ...actor, role: 'superadmin' }, parsedGrant.data);
   }
   if (action === 'revokeAuthority') {
     await assertPhase2Actor(prisma, actor, 'admin');

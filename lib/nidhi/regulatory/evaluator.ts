@@ -1063,13 +1063,68 @@ export async function evaluateStatutoryComplianceInTx(
     });
   }
 
+  // P0-03: Enforce regulatory operational eligibility failures (fail closed).
+  const eligibility = effectiveContext.operationalEligibility;
+  const isRestrictedServicingViolation = eligibility === 'RESTRICTED_SERVICING_ONLY' && !existingObligation;
+  const eligibilityBlocks =
+    eligibility === 'BLOCKED' ||
+    eligibility === 'STALE' ||
+    eligibility === 'SOURCE_UNVERIFIED' ||
+    eligibility === 'NEEDS_PROFESSIONAL_REVIEW' ||
+    isRestrictedServicingViolation;
+  if (eligibilityBlocks && !effectiveContext.ambiguousPolicyConflict) {
+    const blockedStatus: WP29ClauseStatus =
+      eligibility === 'SOURCE_UNVERIFIED'
+        ? 'MISSING_EVIDENCE'
+        : eligibility === 'NEEDS_PROFESSIONAL_REVIEW'
+          ? 'NEEDS_REVIEW'
+          : eligibility === 'STALE'
+            ? 'STALE'
+            : 'FAIL';
+    clauseResults.push({
+      clauseCode: 'POLICY_OPERATIONAL_ELIGIBILITY_BLOCK',
+      legacyGroup: 'N01',
+      controlClass: 'STATUTORY_RULE',
+      citation: 'P1-R02 operational eligibility guard',
+      title: 'Effective policy is not operationally eligible for this transaction',
+      applicable: true,
+      applicabilityReason: `operationalEligibility=${eligibility}; reasons=${effectiveContext.reasonCodes.join(',') || 'none'}`,
+      status: blockedStatus,
+      severity: 'HARD',
+      sourceCode: activePolicy?.versionCode ?? 'UNVERIFIED',
+      sourcePage: 'N/A',
+      expected: isRestrictedServicingViolation
+        ? 'Existing obligation servicing command only'
+        : 'ELIGIBLE_PROFESSIONAL or ELIGIBLE_SANDBOX_SIMULATION',
+      observed: eligibility,
+      unit: 'policy',
+      formulaTrace: `valueDate=${valueDate}; effectiveStatus=${effectiveContext.effectiveStatus}`,
+      evidenceIds: [],
+      remediationPath: '/nidhi/app/compliance',
+      factTimestamps: { businessDate, valueDate, auditedStatementDate: facts.company.auditedStatementDate },
+      reviewRequired: true,
+      messageKey: blockedStatus === 'MISSING_EVIDENCE' ? 'wp28CheckMissingEvidence' : 'wp28CheckNeedsReview',
+    });
+  }
+
   // Fail-closed disposition synthesis from clause results (never infer PASS from ALLOW)
   let overallDisposition: OverallComplianceDisposition = 'ALLOW';
-  if (clauseResults.some((r) => r.status === 'FAIL' || r.status === 'STALE')) {
+  if (
+    clauseResults.some((r) => r.status === 'FAIL' || r.status === 'STALE') ||
+    eligibility === 'BLOCKED' ||
+    eligibility === 'STALE' ||
+    isRestrictedServicingViolation
+  ) {
     overallDisposition = 'FAIL';
-  } else if (clauseResults.some((r) => r.status === 'MISSING_EVIDENCE')) {
+  } else if (
+    clauseResults.some((r) => r.status === 'MISSING_EVIDENCE') ||
+    eligibility === 'SOURCE_UNVERIFIED'
+  ) {
     overallDisposition = 'MISSING_EVIDENCE';
-  } else if (clauseResults.some((r) => r.status === 'NEEDS_REVIEW' || r.status === 'UNKNOWN_HISTORICAL')) {
+  } else if (
+    clauseResults.some((r) => r.status === 'NEEDS_REVIEW' || r.status === 'UNKNOWN_HISTORICAL') ||
+    eligibility === 'NEEDS_PROFESSIONAL_REVIEW'
+  ) {
     overallDisposition = 'NEEDS_REVIEW';
   }
 
@@ -1153,7 +1208,22 @@ export async function persistEvaluationSnapshotInTx(
       overallDisposition: evaluation.overallDisposition,
       isHistoricalLegacy: false,
       factsDigest: evaluation.factsDigest,
-      factsJson: evaluation.facts as unknown as Prisma.InputJsonValue,
+      // P0-04: Persist complete policy and bundle digests inside the immutable snapshot record.
+      factsJson: {
+        ...evaluation.facts,
+        _governanceBinding: {
+          policyVersionId: evaluation.policyVersionId,
+          policyVersionCode: evaluation.policyVersionCode,
+          policyDigest: evaluation.policyDigest ?? null,
+          bundleId: evaluation.bundleId,
+          bundleCode: evaluation.bundleCode,
+          bundleDigest: evaluation.bundleDigest ?? null,
+          bundleStatus: evaluation.bundleStatus,
+          effectiveStatus: evaluation.effectiveStatus ?? null,
+          operationalEligibility: evaluation.operationalEligibility ?? null,
+          eligibilityReasons: evaluation.eligibilityReasons ?? [],
+        },
+      } as unknown as Prisma.InputJsonValue,
       clauseResultsJson: evaluation.clauseResults as unknown as Prisma.InputJsonValue,
       makerId: params.makerId ?? null,
       checkerId: params.checkerId ?? null,
@@ -1190,6 +1260,8 @@ export async function getSnapshotDetail(
     const clauseResults = Array.isArray(snapshot.clauseResultsJson)
       ? (snapshot.clauseResultsJson as unknown as WP29ClauseResult[])
       : [];
+    const factsObj = (snapshot.factsJson as Record<string, unknown> | null) ?? {};
+    const binding = (factsObj._governanceBinding as Record<string, unknown> | undefined) ?? null;
     return {
       found: true as const,
       isHistoricalLegacy: snapshot.isHistoricalLegacy,
@@ -1204,8 +1276,16 @@ export async function getSnapshotDetail(
       valueDate: asIsoDate(snapshot.valueDate),
       evaluatedAt: snapshot.evaluatedAt.toISOString(),
       overallDisposition: snapshot.overallDisposition,
+      policyVersionId: snapshot.policyVersionId,
+      policyVersionCode: (binding?.policyVersionCode as string | null | undefined) ?? null,
+      policyDigest: (binding?.policyDigest as string | null | undefined) ?? null,
+      bundleId: snapshot.bundleId,
+      bundleCode: (binding?.bundleCode as string | null | undefined) ?? null,
+      bundleDigest: (binding?.bundleDigest as string | null | undefined) ?? null,
+      effectiveStatus: (binding?.effectiveStatus as string | null | undefined) ?? null,
+      operationalEligibility: (binding?.operationalEligibility as string | null | undefined) ?? null,
       factsDigest: snapshot.factsDigest,
-      facts: snapshot.factsJson as Record<string, unknown>,
+      facts: factsObj,
       clauseResults,
       sourceCompleteness,
       historicalMessage: null,

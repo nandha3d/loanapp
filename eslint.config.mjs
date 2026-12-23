@@ -9,9 +9,21 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    ".next-*/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "mobile/**",
+    "scratch/**",
+    "qa-verification/**",
+    "prisma/generated-client/**",
+    "coverage/**",
+    "playwright-report/**",
+    "test-report/**",
+    "test-results/**",
+    "Testing/**",
+    "Final testing/**",
+    "archive/**",
   ]),
 ]);
 

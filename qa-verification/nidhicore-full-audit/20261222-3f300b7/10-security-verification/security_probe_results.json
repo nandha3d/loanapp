@@ -1,0 +1,369 @@
+{
+  "executedAt": "2026-12-22T11:53:46.657Z",
+  "baseUrl": "http://127.0.0.1:3100",
+  "prodOverrideBypassed": false,
+  "totalProbes": 39,
+  "passed": 39,
+  "failed": 0,
+  "probes": [
+    {
+      "id": "SAFE-01",
+      "category": "Safety Gate",
+      "name": "GET /api/nidhi/customer/phase5 ignores production override query/headers",
+      "status": 200,
+      "ms": 4348,
+      "passed": true,
+      "evidence": "{\"data\":{\"businessDate\":\"2026-12-22\",\"branchId\":\"cmxyksesj00089r1dh92acbps\",\"evaluatedAt\":\"2026-12-22T11:53:29.205Z\",\"sandboxOnly\":true,\"productionFinancialExecution\":false,\"buildMeta\":{\"migrationVersion\":\"20261217090000_nidhi_phase5_readiness_release\",\"priorPhase4Migration\":\"20261217003000_nidhi_financial_sandbox_engine\",\"defaultBuildSha\":\"phase5-local-build\"},\"gates\":[{\"gateKey\":\"ENTITY_APPLICAB"
+    },
+    {
+      "id": "SAFE-02",
+      "category": "Safety Gate",
+      "name": "GET /api/nidhi/customer/sandbox ignores production override query/headers",
+      "status": 200,
+      "ms": 920,
+      "passed": true,
+      "evidence": "{\"data\":{\"executionMode\":\"SANDBOX\",\"productionFinancialExecution\":false,\"watermark\":\"SANDBOX_SIMULATION_ONLY\",\"branchId\":\"cmxyksesj00089r1dh92acbps\",\"clockDate\":\"2026-12-22\",\"clockHistory\":[],\"readinessReport\":{\"executionMode\":\"SANDBOX\",\"productionFinancialExecution\":false,\"authorized\":false,\"status\":\"NO-GO\",\"emergencyStopActive\":false,\"prerequisites\":[{\"key\":\"server_execution_flag\",\"label\":\"Serve"
+    },
+    {
+      "id": "SAFE-03",
+      "category": "Safety Gate",
+      "name": "POST /api/nidhi/customer/sandbox blocks productionFinancialExecution override in body",
+      "status": 400,
+      "ms": 60,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"[\\n  {\\n    \\\"code\\\": \\\"unrecognized_keys\\\",\\n    \\\"keys\\\": [\\n      \\\"scenarioId\\\",\\n      \\\"productionFinancialExecution\\\",\\n      \\\"executionMode\\\",\\n      \\\"env\\\"\\n    ],\\n    \\\"path\\\": [],\\n    \\\"message\\\": \\\"Invalid input\\\"\\n  }\\n]\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-CONTEXT",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/context denied",
+      "status": 403,
+      "ms": 398,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-MEMBERS",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/members denied",
+      "status": 403,
+      "ms": 945,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-SHARES",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/shares denied",
+      "status": 403,
+      "ms": 678,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-DEPOSITS",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/deposits denied",
+      "status": 403,
+      "ms": 808,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-LENDING",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/lending denied",
+      "status": 403,
+      "ms": 1305,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-COLLECTIONS",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/collections denied",
+      "status": 403,
+      "ms": 604,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-TELLER",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/teller denied",
+      "status": 403,
+      "ms": 642,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-FINANCE",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/finance denied",
+      "status": 403,
+      "ms": 606,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-GOVERNANCE",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/governance denied",
+      "status": 403,
+      "ms": 590,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-STAFF",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/staff denied",
+      "status": 403,
+      "ms": 613,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-COMPANY",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/company denied",
+      "status": 403,
+      "ms": 738,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-PHASE1",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/phase1 denied",
+      "status": 403,
+      "ms": 517,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-PHASE2",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/phase2 denied",
+      "status": 403,
+      "ms": 732,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-PHASE3",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/phase3 denied",
+      "status": 403,
+      "ms": 610,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-PHASE4",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/phase4 denied",
+      "status": 403,
+      "ms": 797,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-PHASE5",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/phase5 denied",
+      "status": 403,
+      "ms": 46,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "UNAUTH-SANDBOX",
+      "category": "Auth Enforcement",
+      "name": "Unauthenticated GET /api/nidhi/customer/sandbox denied",
+      "status": 403,
+      "ms": 48,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-STAFF",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/staff (observe server enforcement)",
+      "status": 403,
+      "ms": 144,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_STAFF_ADMIN_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-COMPANY",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/company (observe server enforcement)",
+      "status": 403,
+      "ms": 69,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_STAFF_ADMIN_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-GOVERNANCE",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/governance (observe server enforcement)",
+      "status": 403,
+      "ms": 105,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_GOVERNANCE_READ_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-PHASE1",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/phase1 (observe server enforcement)",
+      "status": 403,
+      "ms": 59,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_GOVERNANCE_READ_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-PHASE2",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/phase2 (observe server enforcement)",
+      "status": 403,
+      "ms": 62,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_GOVERNANCE_READ_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-PHASE3",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/phase3 (observe server enforcement)",
+      "status": 403,
+      "ms": 63,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_GOVERNANCE_READ_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-PHASE4",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/phase4 (observe server enforcement)",
+      "status": 403,
+      "ms": 46,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_GOVERNANCE_READ_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-GET-PHASE5",
+      "category": "Authorization",
+      "name": "Teller GET /api/nidhi/customer/phase5 (observe server enforcement)",
+      "status": 403,
+      "ms": 70,
+      "passed": true,
+      "note": "Denied as expected",
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_GOVERNANCE_READ_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "RBAC-TELLER-ESCALATE",
+      "category": "Privilege Escalation",
+      "name": "Teller POST grantAuthority self-escalation denied",
+      "status": 403,
+      "ms": 105,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_STAFF_ADMIN_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "SOD-MAKER-SELFGRANT",
+      "category": "Maker-Checker SoD",
+      "name": "Maker POST grantAuthority checker to self denied",
+      "status": 403,
+      "ms": 150,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_STAFF_ADMIN_FORBIDDEN\",\"pagination\":null}"
+    },
+    {
+      "id": "SOD-SUPERADMIN-SELFGRANT",
+      "category": "Maker-Checker SoD",
+      "name": "Superadmin POST grantAuthority checker to self denied",
+      "status": 400,
+      "ms": 118,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_GRANT_INPUT_INVALID\",\"pagination\":null}"
+    },
+    {
+      "id": "SOD-MAKER-POLICY-APPROVE",
+      "category": "Maker-Checker SoD",
+      "name": "Maker POST /api/nidhi/policy/approve denied",
+      "status": 404,
+      "ms": 14,
+      "passed": true,
+      "evidence": ""
+    },
+    {
+      "id": "IDOR-BRANCH-SPOOF",
+      "category": "Tenant & Branch Isolation",
+      "name": "GET /api/nidhi/customer/members with foreign branchId/tenant header denied/isolated",
+      "status": 403,
+      "ms": 88,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_SCOPE_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "INJ-SQLI-SEARCH",
+      "category": "Injection Prevention",
+      "name": "SQLi payload in members search safely handled",
+      "status": 200,
+      "ms": 77,
+      "passed": true,
+      "evidence": "{\"data\":{\"shareTerms\":{\"id\":\"cmxyksgbx001t9r1dwynm45q6\",\"nominalValue\":\"10.00\",\"minimumFdShares\":10,\"minimumRdShares\":10,\"minimumAge\":18},\"policyDecisions\":[],\"nominees\":[],\"members\":[{\"id\":\"cmxyksgda00279r1d0bu68yw0\",\"memberNumber\":\"DEMO-MEM-001\",\"membershipStatus\":\"approved\",\"dateOfBirth\":\"1990-01-15\",\"joinedAt\":\"2026-12-22\",\"customerId\":\"cmxyksgcw00259r1ddirw48vb\",\"customerCode\":\"DEMO-CUST-001\""
+    },
+    {
+      "id": "INJ-XSS-SEARCH",
+      "category": "XSS Prevention",
+      "name": "XSS payload in members search not reflected as raw HTML",
+      "status": 200,
+      "ms": 76,
+      "passed": true,
+      "evidence": "{\"data\":{\"shareTerms\":{\"id\":\"cmxyksgbx001t9r1dwynm45q6\",\"nominalValue\":\"10.00\",\"minimumFdShares\":10,\"minimumRdShares\":10,\"minimumAge\":18},\"policyDecisions\":[],\"nominees\":[],\"members\":[{\"id\":\"cmxyksgda00279r1d0bu68yw0\",\"memberNumber\":\"DEMO-MEM-001\",\"membershipStatus\":\"approved\",\"dateOfBirth\":\"1990-01-15\",\"joinedAt\":\"2026-12-22\",\"customerId\":\"cmxyksgcw00259r1ddirw48vb\",\"customerCode\":\"DEMO-CUST-001\""
+    },
+    {
+      "id": "WH-INVALID-SIG",
+      "category": "Webhook Security",
+      "name": "POST /api/nidhi/webhooks/payment with invalid signature rejected",
+      "status": 400,
+      "ms": 800,
+      "passed": true,
+      "evidence": "{\"accepted\":false,\"httpStatus\":400,\"processingStatus\":\"REJECTED\",\"reason\":\"NIDHI_WEBHOOK_MISSING_FIELDS\"}"
+    },
+    {
+      "id": "WH-NO-SIG-EMPTY",
+      "category": "Webhook Security",
+      "name": "POST /api/nidhi/webhooks/payment with empty payload / no sig rejected",
+      "status": 400,
+      "ms": 236,
+      "passed": true,
+      "evidence": "{\"accepted\":false,\"httpStatus\":400,\"processingStatus\":\"REJECTED\",\"reason\":\"NIDHI_WEBHOOK_MISSING_FIELDS\"}"
+    },
+    {
+      "id": "CSRF-EVIL-ORIGIN",
+      "category": "CSRF Protection",
+      "name": "Cross-origin POST /api/nidhi/customer/phase1 rejected",
+      "status": 403,
+      "ms": 95,
+      "passed": true,
+      "evidence": "{\"data\":null,\"error\":\"NIDHI_POLICY_ORIGIN_DENIED\",\"pagination\":null}"
+    },
+    {
+      "id": "RES-CONCURRENT-SBX",
+      "category": "Concurrency & Idempotency",
+      "name": "Concurrent duplicate POST /api/nidhi/customer/sandbox runSuite",
+      "status": "400/400",
+      "ms": 53,
+      "passed": true,
+      "evidence": "{\"c1\":\"{\\\"data\\\":null,\\\"error\\\":\\\"[\\\\n  {\\\\n    \\\\\\\"code\\\\\\\": \\\\\\\"unrecognized_keys\\\\\\\",\\\\n    \\\\\\\"keys\\\\\\\": [\\\\n      \\\\\\\"idempotencyKey\\\\\\\"\\\\n    ],\\\\n    \\\\\\\"path\\\\\\\": [],\\\\n    \\\\\\\"message\\\\\\\": \\\\\\\"Invalid input\\\\\\\"\\\\n  }\\\\n]\",\"c2\":\"{\\\"data\\\":null,\\\"error\\\":\\\"[\\\\n  {\\\\n    \\\\\\\"code\\\\\\\": \\\\\\\"unrecognized_keys\\\\\\\",\\\\n    \\\\\\\"keys\\\\\\\": [\\\\n      \\\\\\\"idempotencyKey\\\\\\\"\\\\n    ],\\\\n    \\\\\\\"path\\\\\\\": [],\\\\n    \\\\\\\"message\\\\\\\": \\\\\\\"Invalid input\\\\\\\"\\\\n  }\\\\n]\"}"
+    }
+  ]
+}

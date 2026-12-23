@@ -353,11 +353,22 @@ export async function grantNidhiFinancialAuthority(
   if (!edition || !isNidhiSandboxRuntimeAllowed() || !isNidhiStaffScope(edition, actor) || actor.role !== 'superadmin') {
     throw new Error('NIDHI_STAFF_ADMIN_FORBIDDEN');
   }
+  if (typeof input?.targetUserId !== 'string' || !input.targetUserId.trim()) {
+    throw new Error('NIDHI_GRANT_TARGET_INVALID');
+  }
+  if (!['maker', 'checker', 'teller'].includes(input?.authorityRole)) {
+    throw new Error('NIDHI_GRANT_ROLE_INVALID');
+  }
+  if (typeof input?.branchId !== 'string' || !input.branchId.trim()) {
+    throw new Error('NIDHI_GRANT_BRANCH_INVALID');
+  }
+  if (typeof input?.reason !== 'string' || !input.reason.trim()) {
+    throw new Error('NIDHI_AUTHORITY_REASON_REQUIRED');
+  }
   if (input.targetUserId === actor.userId) {
     throw new Error('NIDHI_SELF_GRANT_FORBIDDEN');
   }
   const cleanReason = input.reason.trim();
-  if (!cleanReason) throw new Error('NIDHI_AUTHORITY_REASON_REQUIRED');
 
   let expiresIso: string | null = null;
   if (input.expiresAt?.trim()) {

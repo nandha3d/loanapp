@@ -1,0 +1,205 @@
+[
+  {
+    "route": "/nidhi",
+    "status": 404,
+    "loadMs": 1029,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/activation",
+    "status": 404,
+    "loadMs": 2515,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/app",
+    "status": 200,
+    "loadMs": 23882,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/accounting",
+    "status": 200,
+    "loadMs": 11302,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/approvals",
+    "status": 200,
+    "loadMs": 9904,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/collections",
+    "status": 200,
+    "loadMs": 8745,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/company",
+    "status": 200,
+    "loadMs": 10767,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/company/setup",
+    "status": 200,
+    "loadMs": 15747,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/compliance",
+    "status": 200,
+    "loadMs": 13095,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/deposits",
+    "status": 200,
+    "loadMs": 15142,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/lending",
+    "status": 200,
+    "loadMs": 17472,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/members",
+    "status": 200,
+    "loadMs": 12072,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/profile",
+    "status": null,
+    "loadMs": 25071,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/sandbox",
+    "status": null,
+    "loadMs": 25021,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/shares",
+    "status": null,
+    "loadMs": 25007,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/staff",
+    "status": 200,
+    "loadMs": 15871,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/app/teller",
+    "status": 200,
+    "loadMs": 22971,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/collections",
+    "status": 404,
+    "loadMs": 903,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/dividends",
+    "status": 404,
+    "loadMs": 5562,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/forgot-password",
+    "status": 200,
+    "loadMs": 14844,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/loans",
+    "status": 404,
+    "loadMs": 840,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/login",
+    "status": 200,
+    "loadMs": 5334,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/member",
+    "status": 200,
+    "loadMs": 15671,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/member/login",
+    "status": 200,
+    "loadMs": 5077,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/operations",
+    "status": 404,
+    "loadMs": 2529,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/policy",
+    "status": 404,
+    "loadMs": 7851,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/reset-password",
+    "status": 200,
+    "loadMs": 10683,
+    "consoleErrorsCount": 0,
+    "failedRequestsCount": 0
+  },
+  {
+    "route": "/nidhi/staff",
+    "status": 404,
+    "loadMs": 1008,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  },
+  {
+    "route": "/nidhi/teller",
+    "status": 404,
+    "loadMs": 970,
+    "consoleErrorsCount": 1,
+    "failedRequestsCount": 1
+  }
+]

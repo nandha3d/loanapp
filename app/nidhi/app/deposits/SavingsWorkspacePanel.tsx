@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { StatusBadge } from '@/components/nidhi/ui';
 import {
   formatDepositInr,
@@ -8,6 +8,8 @@ import {
   type DepositCopy,
   type DepositsWorkspaceData,
 } from './depositTypes';
+
+const noopSubscribe = () => () => {};
 
 export default function SavingsWorkspacePanel({
   copy,
@@ -26,10 +28,7 @@ export default function SavingsWorkspacePanel({
   busy: boolean;
   runCommand: DepositCommandRunner;
 }) {
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => {
-    setHydrated(true);
-  }, []);
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const d = copy.dep;
   const activeScheme = data.savingsSchemes.find((s) => s.enabled && s.status === 'ACTIVE') ?? data.savingsSchemes[0] ?? null;
 

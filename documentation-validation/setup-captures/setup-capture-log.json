@@ -1,0 +1,116 @@
+[
+  {
+    "filename": "09-company-setup-phase1.png",
+    "label": "Phase 1 Overview (Maker)",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=1&lang=en&theme=default",
+    "h1": "Company Foundation & Statutory Configuration"
+  },
+  {
+    "filename": "10-p1-legal-wizard.png",
+    "label": "Phase 1 Legal Identity",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=1&lang=en&theme=default&section=legal&screen=P1-S02",
+    "h1": "Company Foundation & Statutory Configuration"
+  },
+  {
+    "filename": "11-p1-financials-nof.png",
+    "label": "Phase 1 Financials & NOF",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=1&lang=en&theme=default&section=financials&screen=P1-S08",
+    "h1": "Company Foundation & Statutory Configuration"
+  },
+  {
+    "filename": "13-company-setup-phase2.png",
+    "label": "Phase 2 Operational Setup Overview (Maker)",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=2&lang=en&theme=default",
+    "h1": "Operational Infrastructure Setup"
+  },
+  {
+    "filename": "14-p2-branch-register.png",
+    "label": "Phase 2 Branches & Staff",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=2&lang=en&theme=default&tab=sec05&screen=P2-S03",
+    "h1": "Operational Infrastructure Setup"
+  },
+  {
+    "filename": "15-p2-branch-limits.png",
+    "label": "Phase 2 Branch Approval Limits",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=2&lang=en&theme=default&tab=sec05&screen=P2-S03",
+    "h1": "Operational Infrastructure Setup"
+  },
+  {
+    "filename": "18-p2-bank-reconciliation.png",
+    "label": "Phase 2 Bank & Accounting",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=2&lang=en&theme=default&tab=sec06&screen=P2-S08",
+    "h1": "Operational Infrastructure Setup"
+  },
+  {
+    "filename": "20-p2-share-holdings.png",
+    "label": "Phase 2 Membership & Shares",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=2&lang=en&theme=default&tab=sec07&screen=P2-S14",
+    "h1": "Operational Infrastructure Setup"
+  },
+  {
+    "filename": "21-company-setup-phase3.png",
+    "label": "Phase 3 Financial Policies (Maker)",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=3&lang=en&theme=default",
+    "h1": "Financial Policies & Configuration"
+  },
+  {
+    "filename": "22-company-setup-phase4.png",
+    "label": "Phase 4 Products & Lifecycle Overview (Maker)",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=4&lang=en&theme=default",
+    "h1": "Financial Products & Account Lifecycle"
+  },
+  {
+    "filename": "23-p4-lending-scheme.png",
+    "label": "Phase 4 Lending Scheme View",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=4&lang=en&theme=default",
+    "h1": "Financial Products & Account Lifecycle"
+  },
+  {
+    "filename": "25-company-setup-phase5.png",
+    "label": "Phase 5 Readiness & Release (Maker)",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=5&lang=en&theme=default",
+    "h1": "Operational Readiness & Release Handoff"
+  },
+  {
+    "filename": "12-p1-checker-review.png",
+    "label": "Phase 1 Checker Review",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=1&lang=en&theme=default",
+    "h1": "Company Foundation & Statutory Configuration"
+  },
+  {
+    "filename": "19-p2-checker-limits.png",
+    "label": "Phase 2 Task Review & Handoff (Checker)",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=2&lang=en&theme=default&tab=tasks&screen=P2-S02",
+    "h1": "Operational Infrastructure Setup"
+  },
+  {
+    "filename": "24-p4-checker-approved.png",
+    "label": "Phase 4 Products Overview (Checker)",
+    "url": "http://localhost:3000/nidhi/app/company/setup?phase=4&lang=en&theme=default",
+    "h1": "Financial Products & Account Lifecycle"
+  },
+  {
+    "filename": "07-company-profile.png",
+    "label": "Company & Branches (Superadmin)",
+    "url": "http://localhost:3000/nidhi/app/company?lang=en&theme=default",
+    "h1": "Company & Branches"
+  },
+  {
+    "filename": "08-staff-directory.png",
+    "label": "Staff & Authority Directory (Superadmin)",
+    "url": "http://localhost:3000/nidhi/app/staff?lang=en&theme=default",
+    "h1": "Staff & Authority"
+  },
+  {
+    "filename": "16-p2-staff-invite.png",
+    "label": "Create & Invite Staff Modal (Superadmin)",
+    "url": "http://localhost:3000/nidhi/app/staff?lang=en&theme=default",
+    "h1": "Staff & Authority"
+  },
+  {
+    "filename": "17-p2-authority-handover.png",
+    "label": "Financial Authority Grants (Superadmin)",
+    "url": "http://localhost:3000/nidhi/app/staff?lang=en&theme=default",
+    "h1": "Staff & Authority"
+  }
+]

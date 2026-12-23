@@ -1,17 +1,10 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
 import Navbar from './_components/Navbar';
 import Footer from './_components/Footer';
 import AiChatWidget from '@/components/zolofunds/AiChatWidget';
 import { SiteJsonLd } from './_components/JsonLd';
 import { siteConfig, baseKeywords, OG_IMAGE } from './_components/seo';
 import './marketing.css';
-
-const inter = Inter({
-  subsets: ['latin'],
-  variable: '--mk-font',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
@@ -49,7 +42,7 @@ export default function MarketingLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className={`mk-root ${inter.variable}`}>
+    <div className="mk-root">
       <SiteJsonLd />
       <Navbar />
       <main>{children}</main>

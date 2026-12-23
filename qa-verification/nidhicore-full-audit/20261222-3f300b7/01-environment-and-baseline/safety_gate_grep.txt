@@ -1,0 +1,80 @@
+lib\nidhi\execution\adapters.ts:378: productionFinancialExecution: false,
+lib\nidhi\execution\adapters.ts:399: productionFinancialExecution: true,
+lib\nidhi\execution\router.ts:49: export function isProductionFinancialExecutionEnabled(
+lib\nidhi\execution\router.ts:58: if (isProductionFinancialExecutionEnabled(env)) {
+lib\nidhi\execution\router.ts:87: const prodFlag = isProductionFinancialExecutionEnabled(env);
+lib\nidhi\execution\router.ts:125: const prodFlag = isProductionFinancialExecutionEnabled(env);
+lib\nidhi\execution\router.ts:131: label: 'Server-side productionFinancialExecution configured',
+lib\nidhi\execution\router.ts:212: productionFinancialExecution: authorized,
+lib\nidhi\execution\scenarioRunner.ts:444: expectedOutcome: 'Report keeps productionFinancialExecution=false and status=NO-GO',
+lib\nidhi\execution\scenarioStudio.ts:102: productionFinancialExecution: false as const,
+lib\nidhi\execution\scenarioStudio.ts:222: productionFinancialExecution: false,
+lib\nidhi\execution\types.ts:215: productionFinancialExecution: boolean;
+lib\nidhi\execution\types.ts:225: readonly productionFinancialExecution: boolean;
+lib\nidhi\regulatory\bundleService.ts:6: import { isProductionFinancialExecutionEnabled } from '../execution/router';
+lib\nidhi\regulatory\bundleService.ts:382: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\regulatory\bundleService.ts:506: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\regulatory\sourceLibrary.ts:13: import { isProductionFinancialExecutionEnabled } from '../execution/router';
+lib\nidhi\regulatory\sourceLibrary.ts:285: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\regulatory\sourceLibrary.ts:441: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\regulatory\sourceWorkflow.ts:6: import { isProductionFinancialExecutionEnabled } from '../execution/router';
+lib\nidhi\regulatory\sourceWorkflow.ts:652: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\regulatory\sourceWorkflow.ts:726: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\activation.ts:234: productionExecutionDisabled: true as const,
+lib\nidhi\customerAdmin.ts:110: productionFinancialExecution: false as const,
+lib\nidhi\customerNavigation.ts:19: import { isProductionFinancialExecutionEnabled } from './execution/router';
+lib\nidhi\customerNavigation.ts:118: if ((capabilities.viewGovernance || capabilities.adminCompany) && !isProductionFinancialExecutionEnabled()) {
+lib\nidhi\customerWorkspace.ts:116: productionFinancialExecution: false as const,
+lib\nidhi\demoBootstrap.ts:151: return { requestId: request.id, tenantId, state: NIDHI_DEMO_RESOURCES_PREPARED, productionFinancialExecution: false };
+lib\nidhi\edition.ts:78: productionExecutionDisabled: true;
+lib\nidhi\edition.ts:165: productionExecutionDisabled: true,
+lib\nidhi\phase1Calculators.ts:575: productionFinancialExecution: false;
+lib\nidhi\phase1Calculators.ts:829: productionFinancialExecution: false,
+lib\nidhi\phase1Setup.ts:13: import { isProductionFinancialExecutionEnabled } from './execution/router';
+lib\nidhi\phase1Setup.ts:695: productionFinancialExecution: false as const,
+lib\nidhi\phase1Setup.ts:1629: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\phase1Setup.ts:2024: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\phase1Setup.ts:2086: const isProd = isProductionFinancialExecutionEnabled();
+lib\nidhi\phase2Calculators.ts:400: productionFinancialExecution: false;
+lib\nidhi\phase2Calculators.ts:497: productionFinancialExecution: false,
+lib\nidhi\phase3Setup.ts:764: productionFinancialExecution: false as const,
+lib\nidhi\phase3Setup.ts:822: productionFinancialExecution: false as const,
+lib\nidhi\phase4Calculators.ts:263: productionFinancialExecution: false;
+lib\nidhi\phase4Setup.ts:210: productionFinancialExecution: false,
+lib\nidhi\phase4Setup.ts:222: productionFinancialExecution: false,
+lib\nidhi\phase4Setup.ts:234: productionFinancialExecution: false,
+lib\nidhi\phase4Setup.ts:246: productionFinancialExecution: false,
+lib\nidhi\phase4Setup.ts:293: productionFinancialExecution: false as const,
+lib\nidhi\phase4Setup.ts:315: productionFinancialExecution: false as const,
+lib\nidhi\phase5Setup.ts:12: import { evaluateProductionReadinessReport, isProductionFinancialExecutionEnabled } from './execution/router';
+lib\nidhi\phase5Setup.ts:563: productionFinancialExecution: isProductionFinancialExecutionEnabled(),
+lib\nidhi\phase5Setup.ts:1161: productionFinancialExecution: evalOut.productionFinancialExecution,
+lib\nidhi\setupTour.ts:7: import { isProductionFinancialExecutionEnabled } from './execution/router';
+lib\nidhi\setupTour.ts:177: const productionFinancialExecution = isProductionFinancialExecutionEnabled();
+lib\nidhi\setupTour.ts:178: const steps = getTourStepsForRole(productionFinancialExecution, roleProfiles, scope);
+lib\nidhi\setupTour.ts:184: productionFinancialExecution,
+lib\nidhi\setupTour.ts:202: const productionFinancialExecution = isProductionFinancialExecutionEnabled();
+lib\nidhi\setupTour.ts:203: const steps = getTourStepsForRole(productionFinancialExecution, roleProfiles, scope);
+lib\nidhi\setupTour.ts:610: productionFinancialExecution,
+lib\nidhi\setupTour.ts:628: const productionFinancialExecution = isProductionFinancialExecutionEnabled();
+lib\nidhi\setupTour.ts:629: const steps = getTourStepsForRole(productionFinancialExecution, roleProfiles, 'all');
+lib\nidhi\setupTourCatalog.ts:94: productionFinancialExecution: boolean;
+lib\nidhi\setupTourCatalog.ts:107: productionFinancialExecution: boolean;
+lib\nidhi\setupTourCatalog.ts:711: export function getTourStepsForEnvironment(productionFinancialExecution: boolean): TourStepDef[] {
+lib\nidhi\setupTourCatalog.ts:712: return NIDHI_SETUP_TOUR_STEPS.filter((step) => !(productionFinancialExecution && step.sandboxOnly));
+lib\nidhi\setupTourCatalog.ts:748: productionFinancialExecution: boolean,
+lib\nidhi\setupTourCatalog.ts:756: if (productionFinancialExecution && step.sandboxOnly) return false;
+app\api\nidhi\customer\regulatory\route.ts:20: import { isProductionFinancialExecutionEnabled } from '@/lib/nidhi/execution/router';
+app\api\nidhi\customer\regulatory\route.ts:326: isProductionMode: isProductionFinancialExecutionEnabled(),
+app\api\nidhi\customer\shares\route.ts:364: isSandbox: !result.workspace.productionFinancialExecution,
+app\nidhi\app\company\setup\Phase4CompanySetupClient.tsx:460: { id: 'prod', icon: 'shield', label: copy.ph4ProductionExec, value: data.phase5Manifest.productionFinancialExecution ? 'LIVE' : 'SANDBOX', tone: data.phase5Manifest.productionFinancialExecution ? 'success' : 'info' },
+app\nidhi\app\company\setup\Phase5CompanySetupClient.tsx:200: value: data.productionFinancialExecution ? 'LIVE' : 'SANDBOX',
+app\nidhi\app\company\setup\Phase5CompanySetupClient.tsx:201: tone: data.productionFinancialExecution ? 'success' : 'info',
+app\nidhi\app\company\CustomerCompanyClient.tsx:38: productionExecutionDisabled: true;
+app\nidhi\app\sandbox\page.tsx:2: import { isProductionFinancialExecutionEnabled } from '@/lib/nidhi/execution/router';
+app\nidhi\app\sandbox\page.tsx:25: if (isProductionFinancialExecutionEnabled()) {
+app\nidhi\app\sandbox\ScenarioStudioClient.tsx:135: tone: data.productionFinancialExecution ? 'success' : 'warning',
+app\nidhi\app\sandbox\ScenarioStudioClient.tsx:576: tone={data.productionFinancialExecution ? 'success' : 'warning'}
+app\nidhi\app\CustomerGuidedTour.tsx:100: productionFinancialExecution,
+app\nidhi\app\CustomerGuidedTour.tsx:109: productionFinancialExecution: boolean;
+app\nidhi\app\CustomerGuidedTour.tsx:128: () => getTourStepsForRole(productionFinancialExecution, roleProfiles, roleScope),

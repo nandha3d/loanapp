@@ -1,0 +1,110 @@
+[
+  {
+    "locale": "en",
+    "route": "/nidhi/app",
+    "h1": "Dashboard",
+    "hasNonAscii": true,
+    "nonAsciiCount": 42,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P00_DASHBOARD_I18N_EN_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "en",
+    "route": "/nidhi/app/company/setup?phase=1",
+    "h1": "",
+    "hasNonAscii": true,
+    "nonAsciiCount": 30,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P01_SETUP_I18N_EN_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "ta",
+    "route": "/nidhi/app",
+    "h1": "Dashboard",
+    "hasNonAscii": true,
+    "nonAsciiCount": 42,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P00_DASHBOARD_I18N_TA_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "ta",
+    "route": "/nidhi/app/company/setup?phase=1",
+    "h1": "",
+    "hasNonAscii": true,
+    "nonAsciiCount": 30,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P01_SETUP_I18N_TA_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "hi",
+    "route": "/nidhi/app",
+    "h1": "Dashboard",
+    "hasNonAscii": true,
+    "nonAsciiCount": 42,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P00_DASHBOARD_I18N_HI_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "hi",
+    "route": "/nidhi/app/company/setup?phase=1",
+    "h1": "",
+    "hasNonAscii": true,
+    "nonAsciiCount": 30,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P01_SETUP_I18N_HI_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "te",
+    "route": "/nidhi/app",
+    "h1": "Dashboard",
+    "hasNonAscii": true,
+    "nonAsciiCount": 42,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P00_DASHBOARD_I18N_TE_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "te",
+    "route": "/nidhi/app/company/setup?phase=1",
+    "h1": "",
+    "hasNonAscii": true,
+    "nonAsciiCount": 30,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P01_SETUP_I18N_TE_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "kn",
+    "route": "/nidhi/app",
+    "h1": "Dashboard",
+    "hasNonAscii": true,
+    "nonAsciiCount": 42,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P00_DASHBOARD_I18N_KN_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "kn",
+    "route": "/nidhi/app/company/setup?phase=1",
+    "h1": "",
+    "hasNonAscii": true,
+    "nonAsciiCount": 30,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P01_SETUP_I18N_KN_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "ml",
+    "route": "/nidhi/app",
+    "h1": "Dashboard",
+    "hasNonAscii": true,
+    "nonAsciiCount": 42,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P00_DASHBOARD_I18N_ML_01_SUPERADMIN_DESKTOP_PASS.png"
+  },
+  {
+    "locale": "ml",
+    "route": "/nidhi/app/company/setup?phase=1",
+    "h1": "",
+    "hasNonAscii": true,
+    "nonAsciiCount": 30,
+    "snippet": "account_balance NidhiCore Finance MAIN dashboard Dashboard groups Members & KYC pie_chart Shares & Dividends savings Deposits & Maturity account_balance_wallet Secured Lending receipt_long Collections & Receipts point_of_sale Teller & Day-End INSIGHTS account_",
+    "screenshot": "P01_SETUP_I18N_ML_01_SUPERADMIN_DESKTOP_PASS.png"
+  }
+]

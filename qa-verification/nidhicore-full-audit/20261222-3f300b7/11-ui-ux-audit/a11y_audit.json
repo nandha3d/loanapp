@@ -1,0 +1,176 @@
+[
+  {
+    "route": "/nidhi",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/activation",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/app",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Dashboard"
+  },
+  {
+    "route": "/nidhi/app/accounting",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 1,
+    "h1": "Accounting & Tally"
+  },
+  {
+    "route": "/nidhi/app/approvals",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Approvals & Exceptions"
+  },
+  {
+    "route": "/nidhi/app/collections",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Unified Collections"
+  },
+  {
+    "route": "/nidhi/app/company",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Company & Branches"
+  },
+  {
+    "route": "/nidhi/app/company/setup",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/app/compliance",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Compliance & Reports"
+  },
+  {
+    "route": "/nidhi/app/deposits",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Deposits & Maturity"
+  },
+  {
+    "route": "/nidhi/app/lending",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Secured Lending"
+  },
+  {
+    "route": "/nidhi/app/members",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Members & KYC"
+  },
+  {
+    "route": "/nidhi/app/profile",
+    "unlabeledIconBtns": null,
+    "unlabeledInputs": null,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/app/sandbox",
+    "unlabeledIconBtns": null,
+    "unlabeledInputs": null,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/app/shares",
+    "unlabeledIconBtns": null,
+    "unlabeledInputs": null,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/app/staff",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Staff & Authority"
+  },
+  {
+    "route": "/nidhi/app/teller",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Teller & Day-End"
+  },
+  {
+    "route": "/nidhi/collections",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/dividends",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/forgot-password",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "NidhiCore Finance"
+  },
+  {
+    "route": "/nidhi/loans",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/login",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Dashboard"
+  },
+  {
+    "route": "/nidhi/member",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Member Self-Service Portal"
+  },
+  {
+    "route": "/nidhi/member/login",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "Member Self-Service Portal"
+  },
+  {
+    "route": "/nidhi/operations",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/policy",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/reset-password",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": "NidhiCore Finance"
+  },
+  {
+    "route": "/nidhi/staff",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  },
+  {
+    "route": "/nidhi/teller",
+    "unlabeledIconBtns": 0,
+    "unlabeledInputs": 0,
+    "h1": ""
+  }
+]

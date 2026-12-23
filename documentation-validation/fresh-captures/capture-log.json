@@ -1,0 +1,152 @@
+[
+  {
+    "filename": "fresh-member-portal-login.png",
+    "role": "unauth",
+    "targetPath": "/nidhi/member/login",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/member/login",
+    "status": 200,
+    "bodyLen": 150,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-staff-login.png",
+    "role": "unauth",
+    "targetPath": "/nidhi/login",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-shares-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/shares",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-profile-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/profile",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-setup-p2-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/company/setup?phase=2",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-setup-p3-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/company/setup?phase=3",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-setup-p4-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/company/setup?phase=4",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-setup-p5-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/company/setup?phase=5",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-deposits-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/deposits",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-lending-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/lending",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-approvals-maker-1440.png",
+    "role": "maker",
+    "targetPath": "/nidhi/app/approvals",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-approvals-checker-1440.png",
+    "role": "checker",
+    "targetPath": "/nidhi/app/approvals",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-compliance-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/compliance",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-teller-1440.png",
+    "role": "teller",
+    "targetPath": "/nidhi/app/teller",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  },
+  {
+    "filename": "fresh-sandbox-1440.png",
+    "role": "superadmin",
+    "targetPath": "/nidhi/app/sandbox",
+    "finalUrl": "http://127.0.0.1:3105/nidhi/login",
+    "status": 200,
+    "bodyLen": 161,
+    "title": "NidhiCore Finance",
+    "captured": true
+  }
+]

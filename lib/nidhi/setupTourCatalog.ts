@@ -79,6 +79,7 @@ export type TourStepProgress = {
   status: TourStepStatus;
   visited: boolean;
   observedSummary: string | null;
+  issues?: string[];
 };
 
 export type TourStageProgress = {

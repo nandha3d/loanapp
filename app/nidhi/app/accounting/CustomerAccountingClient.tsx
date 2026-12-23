@@ -486,7 +486,7 @@ export default function CustomerAccountingClient({
                 <input type="hidden" name="branch" value={activeBranchId} />
                 <input type="hidden" name="lang" value={language} />
                 <input type="hidden" name="theme" value={themeKey} />
-                <input type="date" name="asOf" className="form-control" defaultValue={data.asOf ?? businessDate} max={businessDate} required />
+                <input type="date" name="asOf" aria-label={copy.customerLoadComplianceReport} className="form-control" defaultValue={data.asOf ?? businessDate} max={businessDate} required />
                 <button type="submit" className="btn btn-secondary btn-sm">{copy.customerLoadComplianceReport}</button>
               </form>
               <StatusBadge

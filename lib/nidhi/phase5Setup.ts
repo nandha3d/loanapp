@@ -922,49 +922,50 @@ export async function reviewReleaseManifest(
     throw new Error('NIDHI_CHECKER_AUTHORITY_REQUIRED');
   }
 
-  const manifest = await prisma.nidhiReleaseManifest.findFirst({
-    where: { id: input.manifestId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
-  });
-  if (!manifest) throw new Error('NIDHI_RELEASE_MANIFEST_NOT_FOUND');
-  if (manifest.status !== 'SUBMITTED') {
-    throw new Error('NIDHI_RELEASE_MANIFEST_STATE_INVALID');
-  }
-  if (manifest.submittedById === actor.userId) {
-    throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
-  }
-
-  if (input.decision === 'APPROVE_SCOPED') {
-    if (manifest.hostedParityStatus === 'HOSTED_MISMATCHED') {
-      throw new Error('NIDHI_HOSTED_BUILD_MISMATCH_BLOCKS_RELEASE');
-    }
-    const qa = manifest.qaSummaryJson as { gatesHeld?: number };
-    const recon = manifest.reconciliationSummaryJson as { trialBalanced?: boolean; pendingIntentsCount?: number };
-    if ((qa?.gatesHeld ?? 1) > 0 || !recon?.trialBalanced || (recon?.pendingIntentsCount ?? 0) > 0) {
-      throw new Error('NIDHI_RELEASE_MANDATORY_PREREQUISITES_INCOMPLETE');
-    }
-    // Live readiness recomputation at approval time (P1-R02 / R02-10 / P1-R02-AC15).
-    const liveReadiness = await evaluateOperationalReadiness(actor, undefined, manifest.branchId);
-    const liveOpenBlockers = await prisma.nidhiOperationalBlocker.count({
-      where: {
-        tenantId: actor.tenantId,
-        appType: NIDHI_APP_TYPE,
-        branchId: manifest.branchId,
-        status: 'OPEN',
-      },
-    });
-    if (
-      liveReadiness.metrics.heldOrMissingGates > 0 ||
-      liveOpenBlockers > 0 ||
-      !liveReadiness.metrics.trialBalanced ||
-      liveReadiness.metrics.pendingIntentsCount > 0
-    ) {
-      throw new Error('NIDHI_RELEASE_PREREQUISITES_DRIFTED');
-    }
-  }
-
+  // P0-06: Lock tenant row, re-read manifest, recompute live readiness & blockers, CAS transition,
+  // and write AuditLog atomically inside a single transaction.
   const now = new Date();
   const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${actor.tenantId} FOR UPDATE`;
+    const manifest = await tx.nidhiReleaseManifest.findFirst({
+      where: { id: input.manifestId, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+    if (!manifest) throw new Error('NIDHI_RELEASE_MANIFEST_NOT_FOUND');
+    if (manifest.status !== 'SUBMITTED') {
+      throw new Error('NIDHI_RELEASE_MANIFEST_STATE_INVALID');
+    }
+    if (manifest.submittedById === actor.userId) {
+      throw new Error('NIDHI_SELF_APPROVAL_PROHIBITED');
+    }
+
     if (input.decision === 'APPROVE_SCOPED') {
+      if (manifest.hostedParityStatus === 'HOSTED_MISMATCHED') {
+        throw new Error('NIDHI_HOSTED_BUILD_MISMATCH_BLOCKS_RELEASE');
+      }
+      const qa = manifest.qaSummaryJson as { gatesHeld?: number };
+      const recon = manifest.reconciliationSummaryJson as { trialBalanced?: boolean; pendingIntentsCount?: number };
+      if ((qa?.gatesHeld ?? 1) > 0 || !recon?.trialBalanced || (recon?.pendingIntentsCount ?? 0) > 0) {
+        throw new Error('NIDHI_RELEASE_MANDATORY_PREREQUISITES_INCOMPLETE');
+      }
+      // Live readiness recomputation at approval time inside the locked transaction (P1-R02 / R02-10 / P1-R02-AC15).
+      const liveReadiness = await evaluateOperationalReadiness(actor, undefined, manifest.branchId);
+      const liveOpenBlockers = await tx.nidhiOperationalBlocker.count({
+        where: {
+          tenantId: actor.tenantId,
+          appType: NIDHI_APP_TYPE,
+          branchId: manifest.branchId,
+          status: 'OPEN',
+        },
+      });
+      if (
+        liveReadiness.metrics.heldOrMissingGates > 0 ||
+        liveOpenBlockers > 0 ||
+        !liveReadiness.metrics.trialBalanced ||
+        liveReadiness.metrics.pendingIntentsCount > 0
+      ) {
+        throw new Error('NIDHI_RELEASE_PREREQUISITES_DRIFTED');
+      }
+
       await tx.nidhiReleaseManifest.updateMany({
         where: {
           tenantId: actor.tenantId,
@@ -978,8 +979,13 @@ export async function reviewReleaseManifest(
       });
     }
 
-    return tx.nidhiReleaseManifest.update({
-      where: { id: manifest.id },
+    const cas = await tx.nidhiReleaseManifest.updateMany({
+      where: {
+        id: manifest.id,
+        tenantId: actor.tenantId,
+        appType: NIDHI_APP_TYPE,
+        status: 'SUBMITTED',
+      },
       data: {
         status: input.decision === 'APPROVE_SCOPED' ? 'APPROVED_SCOPED' : 'HOLD',
         approvedById: actor.userId,
@@ -991,22 +997,31 @@ export async function reviewReleaseManifest(
             : null,
       },
     });
-  });
+    if (cas.count !== 1) {
+      throw new Error('NIDHI_RELEASE_MANIFEST_STATE_INVALID');
+    }
 
-  await prisma.auditLog.create({
-    data: {
-      tenantId: actor.tenantId,
-      userId: actor.userId,
-      action: input.decision === 'APPROVE_SCOPED' ? 'nidhi_release_manifest_approved' : 'nidhi_release_manifest_held',
-      entityType: 'NidhiReleaseManifest',
-      entityId: updated.id,
-      newValue: JSON.stringify({
-        manifestCode: updated.manifestCode,
-        revision: updated.revision,
-        status: updated.status,
-        productionAuthorized: false,
-      }),
-    },
+    const nextManifest = await tx.nidhiReleaseManifest.findFirstOrThrow({
+      where: { id: manifest.id, tenantId: actor.tenantId, appType: NIDHI_APP_TYPE },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: input.decision === 'APPROVE_SCOPED' ? 'nidhi_release_manifest_approved' : 'nidhi_release_manifest_held',
+        entityType: 'NidhiReleaseManifest',
+        entityId: nextManifest.id,
+        newValue: JSON.stringify({
+          manifestCode: nextManifest.manifestCode,
+          revision: nextManifest.revision,
+          status: nextManifest.status,
+          productionAuthorized: false,
+        }),
+      },
+    });
+
+    return nextManifest;
   });
 
   return updated;

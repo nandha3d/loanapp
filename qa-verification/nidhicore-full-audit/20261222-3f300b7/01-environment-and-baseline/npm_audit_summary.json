@@ -1,0 +1,298 @@
+[
+  {
+    "name": "cross-spawn",
+    "severity": "critical",
+    "isDirect": false,
+    "range": "7.0.0 - 7.1.0",
+    "fixAvailable": true,
+    "via": [
+      "cross-spawn: Command injection on Windows when spawning batch files",
+      "cross-spawn: Argument injection on Windows via backslashes before a double quote"
+    ]
+  },
+  {
+    "name": "next",
+    "severity": "critical",
+    "isDirect": true,
+    "range": "16.0.0 - 16.4.4",
+    "fixAvailable": "next@16.5.3",
+    "via": [
+      "Next.js: Unauthenticated Remote Code Execution on windows-hosted servers",
+      "Next.js: Unauthenticated Remote Code Execution in Image Optimization API when AVIF files are used"
+    ]
+  },
+  {
+    "name": "websocket-driver",
+    "severity": "critical",
+    "isDirect": false,
+    "range": "<=0.8.2",
+    "fixAvailable": true,
+    "via": [
+      "websocket-driver: Denial of service triggered by malformed Sec-WebSocket-Key1 header",
+      "websocket-driver: Message corruption and denial of service triggered by crafted client message"
+    ]
+  },
+  {
+    "name": "@fastify/busboy",
+    "severity": "high",
+    "isDirect": false,
+    "range": "<=3.2.1",
+    "fixAvailable": true,
+    "via": [
+      "@fastify/busboy vulnerable to Denial of Service via oversized multipart boundary",
+      "@fastify/busboy vulnerable to Denial of Service via prototype-named multipart part header"
+    ]
+  },
+  {
+    "name": "@firebase/firestore",
+    "severity": "high",
+    "isDirect": false,
+    "range": "1.3.1-0 - 1.3.1-canary.df1b588 || 1.3.2-0 - 1.3.3-canary.bc4a844 || 1.13.1-0 - 1.13.1-canary.ce3addba || 1.14.0-0 - 1.15.1 || 3.7.3-20221108184443 - 3.7.3-canary.fde5adf63 || 3.8.0-20221206221533 - 4.20.0",
+    "fixAvailable": true,
+    "via": [
+      "@grpc/grpc-js"
+    ]
+  },
+  {
+    "name": "@firebase/firestore-compat",
+    "severity": "high",
+    "isDirect": false,
+    "range": "<=0.0.900-exp.520ca39d0 || 0.2.3-20221108184443 - 0.2.3-canary.fde5adf63 || 0.3.0-20221206221533 - 0.4.18",
+    "fixAvailable": true,
+    "via": [
+      "@firebase/firestore"
+    ]
+  },
+  {
+    "name": "@grpc/grpc-js",
+    "severity": "high",
+    "isDirect": false,
+    "range": "<=1.13.5 || 1.14.0 - 1.14.4",
+    "fixAvailable": true,
+    "via": [
+      "@grpc/grpc-js: In certain configurations, getAuthContext can return unauthorized certificates as though they were authorized",
+      "@grpc/grpc-js: In certain configurations, getAuthContext can return unauthorized certificates as though they were authorized"
+    ]
+  },
+  {
+    "name": "brace-expansion",
+    "severity": "high",
+    "isDirect": false,
+    "range": "<=1.1.20 || 2.0.0 - 2.1.6",
+    "fixAvailable": true,
+    "via": [
+      "brace-expansion: Quadratic-time expansion of the `{a},b}` rewrite causes CPU denial of service",
+      "brace-expansion: Quadratic-time expansion of the `{a},b}` rewrite causes CPU denial of service"
+    ]
+  },
+  {
+    "name": "exceljs",
+    "severity": "high",
+    "isDirect": true,
+    "range": ">=1.8.0",
+    "fixAvailable": "exceljs@1.7.0",
+    "via": [
+      "unzipper"
+    ]
+  },
+  {
+    "name": "firebase",
+    "severity": "high",
+    "isDirect": true,
+    "range": "0.900.22 || 6.0.2-0 - 6.0.2-canary.42eae23 || 6.0.3-0 - 6.0.4-canary.bc4a844 || 7.9.1-0 - 7.9.1-canary.0396117e || 7.13.2-0 - 7.13.2-canary.ce3addba || 7.14.0-0 - 7.15.1 || 8.10.0-20217172214 - 8.10.0-canary.f40c0db53 || 9.0.0-20217250818 - 9.0.0-canary.d0d3acb10 || 9.0.1-2021727231341 - 9.0.1-canary.e039e1472 || 9.0.2-2021891633 - 9.0.2-canary.ff9baf70c || 9.0.3-202181503543 - 9.1.0-canary.f7d8324a1 || 9.1.1-2021830195733 - 9.1.1-canary.e70de6201 || 9.1.2-20219523556 - 9.1.2-canary.fc1d36497 || 9.13.1-20221108184443 - 9.14.0-canary.fde5adf63 || 9.15.0-20221206221533 - 13.4.0",
+    "fixAvailable": true,
+    "via": [
+      "@firebase/firestore",
+      "@firebase/firestore-compat"
+    ]
+  },
+  {
+    "name": "mysql2",
+    "severity": "high",
+    "isDirect": true,
+    "range": "<=3.24.6",
+    "fixAvailable": true,
+    "via": [
+      "MySQL2: Unbounded zlib inflate in compressed MySQL protocol handler allows decompression-bomb DoS",
+      "mysql2: SQL injection under the server's NO_BACKSLASH_ESCAPES SQL mode"
+    ]
+  },
+  {
+    "name": "nodemailer",
+    "severity": "high",
+    "isDirect": true,
+    "range": "<=10.1.3",
+    "fixAvailable": "next-auth@1.12.1",
+    "via": [
+      "Nodemailer: resolveContent() on a MailMessage bypasses disableFileAccess/disableUrlAccess when called with the legacy signature",
+      "Nodemailer: IDN/Punycode domain allow-list bypass leads to email delivery to an attacker-controlled domain"
+    ]
+  },
+  {
+    "name": "sharp",
+    "severity": "high",
+    "isDirect": true,
+    "range": "<=0.35.5-rc.1",
+    "fixAvailable": "sharp@0.35.6",
+    "via": [
+      "sharp: Vulnerabilities in libheif: GHSA-g89c-p67h-r497 and GHSA-2jg2-4ch7-h545",
+      "sharp : Vulnerability in librsvg dependency CVE-2026-96889"
+    ]
+  },
+  {
+    "name": "source-map-js",
+    "severity": "high",
+    "isDirect": false,
+    "range": "1.0.0 - 1.2.1",
+    "fixAvailable": true,
+    "via": [
+      "source-map-js allows event-loop denial of service through indexed source-map section offsets"
+    ]
+  },
+  {
+    "name": "unzipper",
+    "severity": "high",
+    "isDirect": false,
+    "range": "<=0.12.4",
+    "fixAvailable": "exceljs@1.7.0",
+    "via": [
+      "unzipper: Zip Slip Arbitrary File Write via Sibling-Prefix Path Validation Bypass"
+    ]
+  },
+  {
+    "name": "zod",
+    "severity": "high",
+    "isDirect": true,
+    "range": "<4.6.6",
+    "fixAvailable": true,
+    "via": [
+      "Zod can exhaust memory while validating oversized constrained collections"
+    ]
+  },
+  {
+    "name": "@auth/core",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "*",
+    "fixAvailable": "next-auth@1.12.1",
+    "via": [
+      "nodemailer"
+    ]
+  },
+  {
+    "name": "baseline-browser-mapping",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": ">=2.0.0 <2.11.0",
+    "fixAvailable": true,
+    "via": [
+      "baseline-browser-mapping process termination on invalid input causes denial of service"
+    ]
+  },
+  {
+    "name": "fast-xml-parser",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "<=5.12.0",
+    "fixAvailable": true,
+    "via": [
+      "fast-xml-parser: Quadratic CPU consumption scanning unterminated stop-node tags",
+      "fast-xml-parser: Quadratic-time (ReDoS-class) denial of service in XMLValidator attribute scanner, default options"
+    ]
+  },
+  {
+    "name": "fflate",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "0.8.0 - 0.8.2",
+    "fixAvailable": true,
+    "via": [
+      "fflate unzipSync can enter an infinite loop when parsing malformed ZIP64 archives"
+    ]
+  },
+  {
+    "name": "glob",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "9.0.0 - 13.0.7",
+    "fixAvailable": true,
+    "via": [
+      "Glob: AbortSignal cancellation bypass allows post-timeout filesystem traversal",
+      "minimatch"
+    ]
+  },
+  {
+    "name": "google-gax",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "5.0.5 - 5.0.8",
+    "fixAvailable": true,
+    "via": [
+      "rimraf"
+    ]
+  },
+  {
+    "name": "ip-address",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "<=10.7.3",
+    "fixAvailable": true,
+    "via": [
+      "ip-address: Address6.isLinkLocal() recognizes fe80::/64 rather than fe80::/10, allowing SSRF and trust-boundary bypass to on-link hosts",
+      "ip-address: no classifier recognizes the NAT64 local-use range 64:ff9b:1::/48, allowing SSRF and trust-boundary bypass"
+    ]
+  },
+  {
+    "name": "minimatch",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "7.0.0 - 11.0.7",
+    "fixAvailable": true,
+    "via": [
+      "minimatch has potential denial of service via globparts amplification",
+      "minimatch: minimatch.escape() output matches more or less than the literal input"
+    ]
+  },
+  {
+    "name": "next-auth",
+    "severity": "moderate",
+    "isDirect": true,
+    "range": "<=0.0.0-semantically-released || 1.1.0 - 1.5.0 || >=2.0.0-beta.0",
+    "fixAvailable": "next-auth@1.12.1",
+    "via": [
+      "@auth/core",
+      "nodemailer"
+    ]
+  },
+  {
+    "name": "protobufjs",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "<=7.6.5",
+    "fixAvailable": true,
+    "via": [
+      "protobufjs: Unbounded recursion in Any.fromObject conversion",
+      "protobufjs: Malformed protobuf input can be decoded across field and message boundaries"
+    ]
+  },
+  {
+    "name": "rimraf",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "4.2.0 - 6.1.1",
+    "fixAvailable": true,
+    "via": [
+      "glob"
+    ]
+  },
+  {
+    "name": "semver",
+    "severity": "moderate",
+    "isDirect": false,
+    "range": "7.0.0 - 7.8.5",
+    "fixAvailable": true,
+    "via": [
+      "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing"
+    ]
+  }
+]

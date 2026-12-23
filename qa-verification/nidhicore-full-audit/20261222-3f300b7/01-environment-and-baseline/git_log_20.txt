@@ -1,0 +1,20 @@
+3f300b75 (HEAD -> integration/nidhi-v4-customer-product, origin/integration/nidhi-v4-customer-product) feat(nidhi): align authority matrix, close WP01-WP05 evidence package & fix browser verification defects
+57d4a6f7 feat(nidhi): implement P1-R01 and P1-R02 regulatory governance, effective-date policy lifecycle, and fail-closed enforcement
+ee19dd3d Merge branch 'integration/nidhi-v4-customer-product' of https://github.com/nandha3d/loanapp into integration/nidhi-v4-customer-product
+bd057637 feat(nidhi): add reproducible 102-screen onboarding capture workflow
+f2ebe116 feat(nidhi): add portable contributor trial data migration script (nidhi:db:migrate-trial)
+248648d5 feat(nidhi): compact member KYC module toggles, pending shares, and superadmin dashboard insights
+1f08201c feat(nidhi): auto-regen stale Prisma client, unify deposit wizards, compact members & deposits headers
+6b11f3ac feat(nidhi): guided setup wizards, full-theme timelines and tab bars, single headers, and sidebar active fix
+2d060629 Merge remote-tracking branch 'origin/integration/nidhi-v4-customer-product' into integration/nidhi-v4-customer-product
+cdd21dec feat(nidhi): global multi-variant UI templates, dashboard & members redesign, and TOTP tolerance
+8d87e4cb docs(nidhi): record PR #33 and PR #34 merges in SESSION_MEMORY.md
+d5940bf3 Merge pull request #34 from nandha3d/feature/nidhi-phase5-operational-readiness
+f6b03821 (origin/feature/nidhi-phase5-operational-readiness, feature/nidhi-phase5-operational-readiness) Merge branch 'integration/nidhi-v4-customer-product' into feature/nidhi-phase5-operational-readiness
+c995e3d5 Merge pull request #33 from nandha3d/feature/nidhi-phase4-products
+5f0f401f (origin/feature/nidhi-phase4-products, feature/nidhi-phase4-products) fix(nidhi): avoid extending refined loanSchemeInputSchema in Zod v4
+36ed4ab9 chore(nidhi): merge integration/nidhi-v4-customer-product into feature/nidhi-phase4-products
+5e632b52 docs(nidhi-phase5): add deliverables, 144/144 & 140/140 registers, HTML report & release manifest
+02cc8569 feat(nidhi-phase5): add migrated lifecycle DB + responsive browser E2E verification and evidence
+f3ce7a69 feat(nidhi): implement Phase 5 readiness, release gate, SB-01..15 & day-end hold
+9e8dcb3f feat(nidhi): add Scenario Studio UI, 140/140 register, HTML report & handoff guides

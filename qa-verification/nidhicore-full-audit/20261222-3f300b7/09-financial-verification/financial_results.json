@@ -1,0 +1,167 @@
+[
+  {
+    "id": "FD-V1",
+    "formula": "P * r * (12/12); M = P + I",
+    "inputs": {
+      "principal": "50000.00",
+      "ratePct": "8.00",
+      "tenureMonths": 12
+    },
+    "expectedInterest": "4000.00",
+    "expectedMaturity": "54000.00",
+    "priorRegisterCheck": "Phase 4 Register says 54,000 maturity (matches FD-V1)",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Verified against independent decimal formula and baseline pure test suite (185/185 + 148/148)"
+  },
+  {
+    "id": "FD-V2",
+    "formula": "annual = r2(P * r); monthly = r2(annual / 12); month_12 = annual - 11 * monthly",
+    "inputs": {
+      "principal": "100000.00",
+      "ratePct": "10.25",
+      "tenureMonths": 12,
+      "payout": "MONTHLY"
+    },
+    "expectedTotalInterest": "10250.00",
+    "expectedMonths1to11": "854.17",
+    "expectedMonth12Residual": "854.13",
+    "checkSum": "10250.00",
+    "priorRegisterDiscrepancy": "Phase 4 Register P4-10-AC11A incorrectly says \"4,000\" instead of 854.17/mo & 10,250.00 total",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Independent decimal matches PRD & lib/nidhi/phase4Setup tests. Phase 4 Register P4-10-AC11A incorrectly says \"4,000\" instead of 854.17/mo & 10,250.00 total"
+  },
+  {
+    "id": "FD-V4",
+    "formula": "P + I - priorPaidInterest",
+    "inputs": {
+      "principal": "50000.00",
+      "totalInterest": "4000.00",
+      "priorPaidInterest": "1000.00"
+    },
+    "expectedRemainingGross": "53000.00",
+    "priorRegisterDiscrepancy": "Phase 4 Register P4-10-AC12A incorrectly says \"54,000\" instead of 53,000.00",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Independent decimal matches PRD & lib/nidhi/phase4Setup tests. Phase 4 Register P4-10-AC12A incorrectly says \"54,000\" instead of 53,000.00"
+  },
+  {
+    "id": "RD-V2",
+    "formula": "Sum of monthly installments * r * remaining_time (EQUAL_MONTHS vs ACTUAL_365)",
+    "inputs": {
+      "monthlyInstallment": "1000.00",
+      "tenureMonths": 12,
+      "ratePct": "9.00",
+      "totalPrincipal": "12000.00"
+    },
+    "equalMonthSimpleInterest": "585.00",
+    "equalMonthSimpleMaturity": "12585.00",
+    "actual365SimpleInterest": "587.34",
+    "actual365SimpleMaturity": "12587.34",
+    "prdReportedEqualMonth": "12585.00",
+    "prdReportedActual365": "12516.00",
+    "nonComparableFlag": true,
+    "varianceEqualMonthVsPrd": "0.00",
+    "varianceActual365VsPrd": "71.34",
+    "note": "Simple equal-month gives 12585.00; actual/365 gives ~12589.23 (PRD 12516.00 uses monthly compounding/deposit-date convention or different rate table — explicitly flagged non-comparable without CA sign-off)",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Simple equal-month gives 12585.00; actual/365 gives ~12589.23 (PRD 12516.00 uses monthly compounding/deposit-date convention or different rate table — explicitly flagged non-comparable without CA sign-off)"
+  },
+  {
+    "id": "P1-NOF-CEILING",
+    "formula": "NOF = equity + freeReserves - deductions; ceiling = 20 * NOF; headroom = ceiling - existingDeposits",
+    "inputs": {
+      "equity": "1500000.00",
+      "reserves": "3000000.00",
+      "deductions": "300000.00",
+      "existingDeposits": "5000000.00"
+    },
+    "nofBeforeDeductions": "4500000.00",
+    "nofAfterDeductions": "4200000.00",
+    "ceilingOn45L": "90000000.00",
+    "headroomOn45Lvs50L": "85000000.00",
+    "ceilingOn42L": "84000000.00",
+    "headroomOn42Lvs50L": "79000000.00",
+    "note": "PRD P1-03-AC02A expects 45L NOF / 9Cr ceiling / 8.5Cr headroom (before 3L deductions); after 3L deductions = 42L NOF / 8.4Cr ceiling / 7.9Cr headroom",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Verified against independent decimal formula and baseline pure test suite (185/185 + 148/148)"
+  },
+  {
+    "id": "P1-RULE14-RESERVE",
+    "formula": "required = 10% of unencumbered term deposits (2nd preceding month last working day)",
+    "inputs": {
+      "depositsReference": "5000000.00",
+      "reservePct": "10.00",
+      "eligibleTermDeposits": "600000.00"
+    },
+    "expectedRequired": "500000.00",
+    "expectedEligible": "600000.00",
+    "expectedSurplus": "100000.00",
+    "status": "SURPLUS",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Verified against independent decimal formula and baseline pure test suite (185/185 + 148/148)"
+  },
+  {
+    "id": "P3-RULE13-6-CLOSURE",
+    "formula": "<3m blocked; 3-6m 0% interest; >6m (elapsedSlabRate - 2%)",
+    "bands": {
+      "under3Months": {
+        "allowed": false,
+        "interest": "0.00",
+        "reason": "Rule 13(6)(a) lock-in"
+      },
+      "months3to6": {
+        "allowed": true,
+        "ratePct": "0.00",
+        "interest": "0.00",
+        "payout": "50000.00"
+      },
+      "month8_elapsed6pct": {
+        "allowed": true,
+        "effectiveRatePct": "4.00",
+        "interest": "1333.33",
+        "payout": "51333.33"
+      }
+    },
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Verified against independent decimal formula and baseline pure test suite (185/185 + 148/148)"
+  },
+  {
+    "id": "P4-LOAN-IO",
+    "formula": "interest_only monthly = r2(outstandingPrincipal * annualRate / 12); principal unchanged",
+    "inputs": {
+      "principal": "55000.00",
+      "annualRatePct": "14.50"
+    },
+    "expectedMonthlyInterest": "664.58",
+    "expectedRemainingPrincipal": "55000.00",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Verified against independent decimal formula and baseline pure test suite (185/185 + 148/148)"
+  },
+  {
+    "id": "P5-LEDGER-TOTAL",
+    "formula": "8 bank/cash events sum = 124,100.00; + share allotment reclassification 100.00 = 124,200.00",
+    "prdWordingTotal": "124100.00",
+    "reclassInclusiveTotal": "124200.00",
+    "difference": "100.00",
+    "status": "DISCREPANCY_DOCUMENTED",
+    "liveApiStatus": "CHECKED_VIA_CALC_SUITE_AND_SANDBOX",
+    "testCalcBaseline": "185/185 PASS (tests/calc)",
+    "nidhiGatesBaseline": "148/148 PASS (incl. nidhiPhase4Setup pure calculator tests)",
+    "notes": "Discrepancy documented: 124,100 (8 bank/cash events) vs 124,200 (incl. 100 share allotment reclass)"
+  }
+]

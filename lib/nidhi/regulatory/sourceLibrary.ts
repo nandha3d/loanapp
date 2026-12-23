@@ -292,6 +292,11 @@ export async function reviewRegulatorySourceArtifact(
       resolveNidhiProfessionalDesignationsInTx(tx, actor, { requireVerifiedCredential: isProd }),
     ]);
     const effectiveDesignations = isProd ? prof.verifiedDesignations : prof.designations;
+    // P0-01: Genuine professional certification ALWAYS requires verified external credentials,
+    // even in sandbox/non-prod mode. Synthetic credentials may never record PROFESSIONALLY_REVIEWED.
+    const verifiedCa = prof.verifiedDesignations.includes('chartered_accountant');
+    const verifiedCs = prof.verifiedDesignations.includes('company_secretary');
+    const verifiedLegal = prof.verifiedDesignations.includes('legal_reviewer');
     const hasCa = effectiveDesignations.includes('chartered_accountant');
     const hasCs = effectiveDesignations.includes('company_secretary');
     const hasLegal = effectiveDesignations.includes('legal_reviewer');
@@ -301,20 +306,20 @@ export async function reviewRegulatorySourceArtifact(
     const category = resolveSourceCategory(existing.sourceCode, existing.sourceClass);
 
     // Exact authority matrix routing:
-    // - FINANCIAL verification: CA ONLY
-    // - STATUTORY_VERIFICATION (default for LEGAL sources): CS ONLY
-    // - LEGAL_INTERPRETATION (when explicitly requested): Legal Counsel ONLY
-    // - Never allow Super Admin or generic Checker automatic professional authority.
+    // - FINANCIAL verification: verified CA ONLY
+    // - STATUTORY_VERIFICATION (default for LEGAL sources): verified CS ONLY
+    // - LEGAL_INTERPRETATION (when explicitly requested): verified Legal Counsel ONLY
+    // - Never allow Super Admin, generic Checker, or synthetic credentials automatic professional authority.
     let verifiedReviewerRole: string;
     if (input.reviewState === 'PROFESSIONALLY_REVIEWED') {
       if (input.reviewDomain === 'LEGAL_INTERPRETATION') {
-        if (!hasLegal) throw new Error('NIDHI_LEGAL_AUTHORITY_REQUIRED');
+        if (!verifiedLegal) throw new Error('NIDHI_LEGAL_AUTHORITY_REQUIRED');
         verifiedReviewerRole = 'LEGAL_COUNSEL';
       } else if (category === 'FINANCIAL' || input.reviewDomain === 'FINANCIAL_VERIFICATION') {
-        if (!hasCa) throw new Error('NIDHI_CA_AUTHORITY_REQUIRED');
+        if (!verifiedCa) throw new Error('NIDHI_CA_AUTHORITY_REQUIRED');
         verifiedReviewerRole = 'CHARTERED_ACCOUNTANT';
       } else if (category === 'LEGAL') {
-        if (!hasCs) throw new Error('NIDHI_CS_AUTHORITY_REQUIRED');
+        if (!verifiedCs) throw new Error('NIDHI_CS_AUTHORITY_REQUIRED');
         verifiedReviewerRole = 'COMPANY_SECRETARY';
       } else {
         throw new Error('NIDHI_NON_AUTHORITATIVE_SOURCE_CANNOT_CERTIFY');

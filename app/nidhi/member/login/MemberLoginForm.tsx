@@ -1,18 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { InlineNotice } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
 import { NIDHI_MEMBER_PORTAL_API_PATH, NIDHI_MEMBER_PORTAL_PATH } from '@/lib/nidhi/edition';
 
+const noopSubscribe = () => () => {};
+
 export default function MemberLoginForm({ copy }: { copy: typeof en.nidhi }) {
   const router = useRouter();
   const accessCode = useRef<HTMLInputElement>(null);
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setHydrated(true), []);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

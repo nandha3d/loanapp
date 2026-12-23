@@ -354,7 +354,7 @@ export async function seedPhase2TenantWithCompletedPhase1(opts?: {
     caReviewerId: 'CA-MNO-4455',
     csReviewerId: 'CS-7788',
     evidenceArtifactId: evCa.id,
-    professionalReviewStatus: 'CA_PROFESSIONALLY_SIGNED',
+    professionalReviewStatus: 'UNVERIFIED_SYNTHETIC',
     approvedReserveReferenceDate: lastWorkingDay,
     reserveInvestments: [
       {

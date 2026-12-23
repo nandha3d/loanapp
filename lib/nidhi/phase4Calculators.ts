@@ -34,7 +34,7 @@ export function computeFdVectorSummary(input: {
   if (rate.lt(0)) throw new Error('NIDHI_FD_RATE_NEGATIVE');
 
   let grossInterest: Prisma.Decimal;
-  let periodicInstallments: string[] = [];
+  const periodicInstallments: string[] = [];
 
   if (input.method === 'SIMPLE_EQUAL_MONTHS') {
     const months = Number(input.tenureMonths ?? 0);

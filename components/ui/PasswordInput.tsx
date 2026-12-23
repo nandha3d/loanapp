@@ -23,27 +23,20 @@ export default function PasswordInput({
   ...props
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
-  const inputStyle: CSSProperties = {
-    ...(prefixIcon ? { paddingLeft: '44px' } : {}),
-    paddingRight: '44px',
-    ...style,
-  };
+  const hasPrefix = Boolean(prefixIcon);
+  const inputClasses = [
+    className,
+    'password-input-field',
+    hasPrefix ? 'password-input-field--with-prefix' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const wrapClasses = ['password-input-wrap', wrapperClassName].filter(Boolean).join(' ');
 
   return (
-    <div className={wrapperClassName} style={{ position: 'relative', ...wrapperStyle }}>
+    <div className={wrapClasses} style={wrapperStyle}>
       {prefixIcon && (
-        <span
-          className="material-icons-outlined"
-          style={{
-            position: 'absolute',
-            left: '14px',
-            top: '50%',
-            transform: 'translateY(-50%)',
-            fontSize: '20px',
-            color: 'var(--text-light)',
-            ...prefixStyle,
-          }}
-        >
+        <span className="material-icons-outlined password-input-prefix" style={prefixStyle}>
           {prefixIcon}
         </span>
       )}
@@ -51,8 +44,8 @@ export default function PasswordInput({
         {...props}
         disabled={disabled}
         type={visible ? 'text' : 'password'}
-        className={className}
-        style={inputStyle}
+        className={inputClasses}
+        style={style}
       />
       <button
         type="button"
@@ -60,23 +53,10 @@ export default function PasswordInput({
         disabled={disabled}
         aria-label={visible ? 'Hide password' : 'Show password'}
         title={visible ? 'Hide password' : 'Show password'}
-        style={{
-          position: 'absolute',
-          right: '12px',
-          top: '50%',
-          transform: 'translateY(-50%)',
-          border: 'none',
-          background: 'transparent',
-          color: 'var(--text-secondary)',
-          cursor: disabled ? 'default' : 'pointer',
-          padding: '2px',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          ...toggleStyle,
-        }}
+        className="password-input-toggle"
+        style={toggleStyle}
       >
-        <span className="material-icons-outlined" style={{ fontSize: '20px' }}>
+        <span className="material-icons-outlined password-input-toggle-icon">
           {visible ? 'visibility_off' : 'visibility'}
         </span>
       </button>

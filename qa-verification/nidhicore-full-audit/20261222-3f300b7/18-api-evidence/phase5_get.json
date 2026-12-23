@@ -1,0 +1,741 @@
+{
+  "status": 200,
+  "ms": 326,
+  "headers": {
+    "cache-control": "private, no-store",
+    "connection": "keep-alive",
+    "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://checkout.razorpay.com https://apis.google.com; frame-src 'self' blob: https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com; object-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com https://*.razorpay.com; media-src 'self' blob: data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://yrendecirkkcrgwvozbo.supabase.co wss://yrendecirkkcrgwvozbo.supabase.co https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://lumberjack.razorpay.com https://api.razorpay.com; frame-ancestors 'none'",
+    "content-type": "application/json",
+    "date": "Tue, 22 Dec 2026 11:53:46 GMT",
+    "keep-alive": "timeout=5",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=(self)",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "strict-transport-security": "max-age=31536000",
+    "transfer-encoding": "chunked",
+    "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+  },
+  "json": {
+    "data": {
+      "businessDate": "2026-12-22",
+      "branchId": "cmxyksesj00089r1dh92acbps",
+      "evaluatedAt": "2026-12-22T11:53:45.802Z",
+      "sandboxOnly": true,
+      "productionFinancialExecution": false,
+      "buildMeta": {
+        "migrationVersion": "20261217090000_nidhi_phase5_readiness_release",
+        "priorPhase4Migration": "20261217003000_nidhi_financial_sandbox_engine",
+        "defaultBuildSha": "phase5-local-build"
+      },
+      "gates": [
+        {
+          "gateKey": "ENTITY_APPLICABILITY",
+          "title": "Legal Entity & Statutory Applicability Bundle",
+          "chapter": "Ch 01–02",
+          "screenId": "P1-S01",
+          "applicability": "REQUIRED",
+          "state": "MISSING",
+          "observedValue": "NidhiCore Sandbox (Unregistered) · Cohort & statutory applicability not submitted",
+          "requiredValue": "Approved active legal revision & applicability profile for business date",
+          "sourceRef": "Rev 0 / App 0",
+          "revision": "0",
+          "ownerRole": "COMPLIANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=1",
+          "reasonCode": "ENTITY_APPLICABILITY_INCOMPLETE",
+          "effectiveWindow": null,
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "AUDITED_FINANCIAL_NOF",
+          "title": "Audited Financial Inputs & Net Owned Funds (NOF)",
+          "chapter": "Ch 03",
+          "screenId": "P1-S03",
+          "applicability": "REQUIRED",
+          "state": "MISSING",
+          "observedValue": "Financial snapshot missing",
+          "requiredValue": "Approved audited NOF & 20x statutory ceiling non-exceeded",
+          "sourceRef": "StatInput Rev 0",
+          "revision": "0",
+          "ownerRole": "FINANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=1&tab=sec03",
+          "reasonCode": "AUDITED_NOF_INCOMPLETE",
+          "effectiveWindow": null,
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "STATUTORY_RESERVE",
+          "title": "Rule 14 Statutory Liquid Reserve Evaluation",
+          "chapter": "Ch 04",
+          "screenId": "P1-S04",
+          "applicability": "REQUIRED",
+          "state": "MISSING",
+          "observedValue": "Reserve reference calendar unresolved",
+          "requiredValue": "Unencumbered qualifying reserve >= required threshold on Rule 14 reference date",
+          "sourceRef": "Rule14Calendar",
+          "revision": "0",
+          "ownerRole": "FINANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=1&tab=sec04",
+          "reasonCode": "RULE14_RESERVE_DEFICIENCY",
+          "effectiveWindow": "2026-12-22",
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "BRANCH_STAFF_AUTHORITY",
+          "title": "Branch Governance & Maker-Checker Separation",
+          "chapter": "Ch 05",
+          "screenId": "P2-S05",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "Branches OK=false, Makers=1, Checkers=1",
+          "requiredValue": "Active approved branch + distinct Maker and Checker grants",
+          "sourceRef": "Branch cmxyksesj00089r1dh92acbps",
+          "revision": "1",
+          "ownerRole": "ADMIN",
+          "owningRoute": "/nidhi/app/company/setup?phase=2&tab=sec05",
+          "reasonCode": "BRANCH_OR_AUTHORITY_MISSING",
+          "effectiveWindow": "2026-12-22",
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "BANK_COA_PERIOD_TELLER",
+          "title": "Bank Route, COA Role Mappings, Open Period & Teller",
+          "chapter": "Ch 06",
+          "screenId": "P2-S09",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "Banks=1, OpenPeriod=true, COA=false",
+          "requiredValue": "Verified house bank, complete COA mapping & open accounting period",
+          "sourceRef": "OpeningSnapshot/CoA",
+          "revision": "0",
+          "ownerRole": "FINANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=2&tab=sec06",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "effectiveWindow": "2026-12-22",
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "MEMBER_SHARE_POLICY",
+          "title": "Membership & Share Allotment Policy",
+          "chapter": "Ch 07",
+          "screenId": "P2-S12",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "SharePolicyId=cmxyksgbx001t9r1dwynm45q6",
+          "requiredValue": "Approved effective share terms & admission rules",
+          "sourceRef": "cmxyksgbx001t9r1dwynm45q6",
+          "revision": "1",
+          "ownerRole": "MEMBERSHIP",
+          "owningRoute": "/nidhi/app/company/setup?phase=2&tab=sec07",
+          "reasonCode": "SHARE_POLICY_INCOMPLETE",
+          "effectiveWindow": "2026-12-22",
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "DEPOSIT_LIMITS_CAPACITY",
+          "title": "Company & Branch Deposit Limits / Headroom",
+          "chapter": "Ch 08",
+          "screenId": "P3-S03",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "No approved company limits revision",
+          "requiredValue": "Approved company limits <= 20x NOF, reviewed rate source & verified Rule 14 reserve",
+          "sourceRef": "None",
+          "revision": "0",
+          "ownerRole": "FINANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=3&tab=limits",
+          "reasonCode": "Missing approved profile",
+          "effectiveWindow": null,
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "TAX_COVERAGE",
+          "title": "Withholding Tax Policy Coverage",
+          "chapter": "Ch 09A",
+          "screenId": "P3-S07",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "No effective approved withholding tax rule",
+          "requiredValue": "Approved tax matrix covering ITA_2025 (Sec 393) with CA review evidence",
+          "sourceRef": "None",
+          "revision": "0",
+          "ownerRole": "FINANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=3&tab=tax",
+          "reasonCode": "TAX_COVERAGE_INCOMPLETE",
+          "effectiveWindow": null,
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "CLOSURE_MATURITY",
+          "title": "Premature Closure & Maturity Rules (FD & RD)",
+          "chapter": "Ch 09B",
+          "screenId": "P3-S11",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "FD: Missing · RD: Missing",
+          "requiredValue": "Approved Rule 13(6) closure policies for both FD and RD with exact calendar months",
+          "sourceRef": "-/-",
+          "revision": "0",
+          "ownerRole": "COMPLIANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=3&tab=closure",
+          "reasonCode": "Both FD and RD closure policies missing",
+          "effectiveWindow": null,
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "DISCLOSURES",
+          "title": "Customer Disclosure & Acceptance Templates",
+          "chapter": "Ch 09C",
+          "screenId": "P3-S15",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "0/5 required categories covered (0 active templates)",
+          "requiredValue": "Approved templates for APPLICATION, TERMS, DISCLOSURES, RECEIPT, CERTIFICATE",
+          "sourceRef": "0 templates",
+          "revision": "0",
+          "ownerRole": "COMPLIANCE",
+          "owningRoute": "/nidhi/app/company/setup?phase=3&tab=disclosures",
+          "reasonCode": "Missing approved templates for: APPLICATION, TERMS, DISCLOSURES, RECEIPT, CERTIFICATE",
+          "effectiveWindow": null,
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "PRODUCT_FD_RD_SAVINGS_LENDING",
+          "title": "Product Catalogue (FD, RD, Savings, Lending)",
+          "chapter": "Ch 10–13",
+          "screenId": "P4-S01",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "FD=false, RD=false, SAV=false, LON=false",
+          "requiredValue": "Active approved effective product versions or reviewed N/A per product",
+          "sourceRef": "0 revisions",
+          "revision": "0",
+          "ownerRole": "PRODUCT",
+          "owningRoute": "/nidhi/app/company/setup?phase=4",
+          "reasonCode": "FD_SCHEME:MISSING",
+          "effectiveWindow": "2026-12-22",
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "LENDING_CUSTODY",
+          "title": "Secured Lending Collateral Valuation & Custody",
+          "chapter": "Ch 13",
+          "screenId": "P5-S15",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "Valuations=0, CustodyEvents=0, LoanSchemes=0",
+          "requiredValue": "Approved lending policy terms, active scheme & active valuation/custody controls",
+          "sourceRef": "CollateralCustody",
+          "revision": "0",
+          "ownerRole": "LENDING",
+          "owningRoute": "/nidhi/app/lending",
+          "reasonCode": "LOAN_SCHEME_MISSING",
+          "effectiveWindow": "2026-12-22",
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        },
+        {
+          "gateKey": "OPERATIONS_RELEASE",
+          "title": "Operations Reconciliation, UAT Evidence & Release Gate",
+          "chapter": "Ch 14–15",
+          "screenId": "P5-S04",
+          "applicability": "REQUIRED",
+          "state": "HELD",
+          "observedValue": "TrialBalanced=true (Dr=0.00 Cr=0.00), UnknownIntents=0, WebhookAlerts=0, UatRows=0",
+          "requiredValue": "Balanced GL, 0 unresolved payment unknowns, 0 open CRITICAL blockers",
+          "sourceRef": "20261217090000_nidhi_phase5_readiness_release",
+          "revision": "0",
+          "ownerRole": "RELEASE_OWNER",
+          "owningRoute": "/nidhi/app/company/setup?phase=5&tab=release",
+          "reasonCode": "OPERATIONAL_RELEASE_HELD",
+          "effectiveWindow": "2026-12-22",
+          "evaluatedAt": "2026-12-22T11:53:45.802Z"
+        }
+      ],
+      "operationMatrix": [
+        {
+          "product": "FD",
+          "operation": "ORIGINATION",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "FD_SCHEME:MISSING",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "FD",
+          "operation": "FUNDING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "FD_SCHEME:MISSING",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "FD",
+          "operation": "SERVICING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "FD",
+          "operation": "PAYOUT",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "FD",
+          "operation": "CLOSURE",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "FD",
+          "operation": "RECOVERY",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "FD",
+          "operation": "REPORTING",
+          "allowed": true,
+          "state": "ALLOWED",
+          "reasonCode": null,
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "RD",
+          "operation": "ORIGINATION",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "RD_SCHEME:MISSING",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "RD",
+          "operation": "FUNDING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "RD_SCHEME:MISSING",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "RD",
+          "operation": "SERVICING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "RD",
+          "operation": "PAYOUT",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "RD",
+          "operation": "CLOSURE",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "RD",
+          "operation": "RECOVERY",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "RD",
+          "operation": "REPORTING",
+          "allowed": true,
+          "state": "ALLOWED",
+          "reasonCode": null,
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/deposits?tab=schemes"
+        },
+        {
+          "product": "SAVINGS",
+          "operation": "ORIGINATION",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "STATUTORY_COMPLIANCE_INCOMPLETE",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/company/setup?phase=1"
+        },
+        {
+          "product": "SAVINGS",
+          "operation": "FUNDING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "STATUTORY_COMPLIANCE_INCOMPLETE",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/company/setup?phase=1"
+        },
+        {
+          "product": "SAVINGS",
+          "operation": "SERVICING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/company/setup?phase=1"
+        },
+        {
+          "product": "SAVINGS",
+          "operation": "PAYOUT",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/company/setup?phase=1"
+        },
+        {
+          "product": "SAVINGS",
+          "operation": "CLOSURE",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/company/setup?phase=1"
+        },
+        {
+          "product": "SAVINGS",
+          "operation": "RECOVERY",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/company/setup?phase=1"
+        },
+        {
+          "product": "SAVINGS",
+          "operation": "REPORTING",
+          "allowed": true,
+          "state": "ALLOWED",
+          "reasonCode": null,
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/company/setup?phase=1"
+        },
+        {
+          "product": "LENDING",
+          "operation": "ORIGINATION",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "LOAN_SCHEME_MISSING",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/lending?tab=schemes"
+        },
+        {
+          "product": "LENDING",
+          "operation": "FUNDING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "LOAN_SCHEME_MISSING",
+          "historicServicingUnaffected": false,
+          "owningRoute": "/nidhi/app/lending?tab=schemes"
+        },
+        {
+          "product": "LENDING",
+          "operation": "SERVICING",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": true,
+          "owningRoute": "/nidhi/app/lending?tab=schemes"
+        },
+        {
+          "product": "LENDING",
+          "operation": "PAYOUT",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": true,
+          "owningRoute": "/nidhi/app/lending?tab=schemes"
+        },
+        {
+          "product": "LENDING",
+          "operation": "CLOSURE",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": true,
+          "owningRoute": "/nidhi/app/lending?tab=schemes"
+        },
+        {
+          "product": "LENDING",
+          "operation": "RECOVERY",
+          "allowed": false,
+          "state": "HELD",
+          "reasonCode": "BANK_COA_OR_PERIOD_NOT_READY",
+          "historicServicingUnaffected": true,
+          "owningRoute": "/nidhi/app/lending?tab=schemes"
+        },
+        {
+          "product": "LENDING",
+          "operation": "REPORTING",
+          "allowed": true,
+          "state": "ALLOWED",
+          "reasonCode": null,
+          "historicServicingUnaffected": true,
+          "owningRoute": "/nidhi/app/lending?tab=schemes"
+        }
+      ],
+      "metrics": {
+        "totalGates": 13,
+        "effectiveGates": 0,
+        "heldOrMissingGates": 13,
+        "pendingIntentsCount": 0,
+        "rejectedWebhooksCount": 0,
+        "trialBalanced": true
+      },
+      "rdComparatorParity": {
+        "comparable": false,
+        "summaryNote": "Conditional equal-month figures (12,585/26,500/42,105 -> +15/+140/+635 variance) use SIMPLE_EQUAL_MONTH formula and are NOT interchangeable with RD-V2 actual/365 maturity (12,516.00).",
+        "equalMonthVectors": [
+          {
+            "months": 12,
+            "monthlyInstallment": "1000.00",
+            "annualRatePct": "9.00",
+            "method": "EQUAL_MONTH_CONDITIONAL",
+            "sourceMaturity": "12600.00",
+            "engineCalculatedMaturity": "12585.00",
+            "varianceSourceMinusEngine": "15.00",
+            "matchesConditionalVariance": true
+          },
+          {
+            "months": 24,
+            "monthlyInstallment": "1000.00",
+            "annualRatePct": "10.00",
+            "method": "EQUAL_MONTH_CONDITIONAL",
+            "sourceMaturity": "26640.00",
+            "engineCalculatedMaturity": "26500.00",
+            "varianceSourceMinusEngine": "140.00",
+            "matchesConditionalVariance": true
+          },
+          {
+            "months": 36,
+            "monthlyInstallment": "1000.00",
+            "annualRatePct": "11.00",
+            "method": "EQUAL_MONTH_CONDITIONAL",
+            "sourceMaturity": "42740.00",
+            "engineCalculatedMaturity": "42105.00",
+            "varianceSourceMinusEngine": "635.00",
+            "matchesConditionalVariance": true
+          }
+        ],
+        "actual365ReferenceVector": {
+          "vectorId": "RD-V2",
+          "method": "ACTUAL_365_DAILY_CASHFLOW",
+          "maturityAmount": "12516.00"
+        }
+      },
+      "blockers": [],
+      "manifests": [],
+      "uatRecords": [],
+      "supportTriage": {
+        "heldIntents": [],
+        "webhookAlerts": [],
+        "recentAudits": [
+          {
+            "id": "cmxyn9h4a0007zrc28rg4g1mj",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksg5x000e9r1djqaosp4z",
+            "createdAt": "2026-12-22T11:52:30.442Z"
+          },
+          {
+            "id": "cmxyn9fmc0005zrc2uitvhv0u",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksfc0000a9r1dssc7v1iz",
+            "createdAt": "2026-12-22T11:52:28.501Z"
+          },
+          {
+            "id": "cmxyn9c620003zrc2xtfyo94u",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksfs0000c9r1d8nolj9vt",
+            "createdAt": "2026-12-22T11:52:24.026Z"
+          },
+          {
+            "id": "cmxyn93ue0001zrc2zp2xm9cj",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksesc00069r1dfyprqy1y",
+            "createdAt": "2026-12-22T11:52:13.234Z"
+          },
+          {
+            "id": "cmxymcgvw0014zrhl38bz7rsm",
+            "action": "nidhi_authority_granted",
+            "entityType": "user",
+            "entityId": "cmxyksfc0000a9r1dssc7v1iz",
+            "createdAt": "2026-12-22T11:26:50.492Z"
+          },
+          {
+            "id": "cmxylh89i000sa2tf0d4dhocz",
+            "action": "nidhi_authority_granted",
+            "entityType": "user",
+            "entityId": "cmxyksfc0000a9r1dssc7v1iz",
+            "createdAt": "2026-12-22T11:02:32.982Z"
+          },
+          {
+            "id": "cmxyl3i6g0007a2tftrqowukv",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksg5x000e9r1djqaosp4z",
+            "createdAt": "2026-12-22T10:51:52.648Z"
+          },
+          {
+            "id": "cmxyl2g390005a2tf5l3xzmld",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksfc0000a9r1dssc7v1iz",
+            "createdAt": "2026-12-22T10:51:03.285Z"
+          },
+          {
+            "id": "cmxyl1gpz0003a2tflg1ymt9h",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksfs0000c9r1d8nolj9vt",
+            "createdAt": "2026-12-22T10:50:17.447Z"
+          },
+          {
+            "id": "cmxyl07b70001a2tfgp13e679",
+            "action": "login",
+            "entityType": "auth",
+            "entityId": "cmxyksesc00069r1dfyprqy1y",
+            "createdAt": "2026-12-22T10:49:18.593Z"
+          },
+          {
+            "id": "cmxyksgem002c9r1d6a997xn5",
+            "action": "nidhi_encrypted_evidence_stored",
+            "entityType": "nidhi_evidence_kyc",
+            "entityId": "cmxyksgdt00299r1dn8az5vys",
+            "createdAt": "2026-12-22T10:43:17.134Z"
+          }
+        ]
+      },
+      "prodReadiness": {
+        "executionMode": "SANDBOX",
+        "productionFinancialExecution": false,
+        "authorized": false,
+        "status": "NO-GO",
+        "emergencyStopActive": false,
+        "prerequisites": [
+          {
+            "key": "server_execution_flag",
+            "label": "Server-side productionFinancialExecution configured",
+            "satisfied": false,
+            "blockingReason": "NIDHI_PRODUCTION_FINANCIAL_EXECUTION is false (sandbox mode)"
+          },
+          {
+            "key": "approved_prod_env",
+            "label": "Approved production runtime environment",
+            "satisfied": false,
+            "blockingReason": "NIDHI_ENVIRONMENT != production"
+          },
+          {
+            "key": "release_authorization",
+            "label": "Authorized release approval token present",
+            "satisfied": false,
+            "blockingReason": "NIDHI_RELEASE_AUTHORIZATION_TOKEN / NIDHI_RELEASE_APPROVED missing"
+          },
+          {
+            "key": "provider_credentials",
+            "label": "Live payment gateway & bank settlement credentials",
+            "satisfied": false,
+            "blockingReason": "Live payment/bank provider integration not provisioned"
+          },
+          {
+            "key": "webhook_signing",
+            "label": "Isolated live webhook signing secret",
+            "satisfied": false,
+            "blockingReason": "NIDHI_LIVE_WEBHOOK_SIGNING_SECRET missing or shares sandbox key"
+          },
+          {
+            "key": "product_readiness",
+            "label": "Phase 4 FD/RD/Savings/Lending readiness checks",
+            "satisfied": false,
+            "blockingReason": "Per-product readiness checks incomplete"
+          },
+          {
+            "key": "approved_policies",
+            "label": "Approved financial, withholding, closure & lending policies",
+            "satisfied": false,
+            "blockingReason": "Approved policies required"
+          },
+          {
+            "key": "accounting_config",
+            "label": "CoA role mappings & opening balance snapshot approved",
+            "satisfied": false,
+            "blockingReason": "Accounting & Section 06 bank config required"
+          },
+          {
+            "key": "mandatory_acceptance",
+            "label": "All mandatory Phase 4 P0 acceptance criteria passed",
+            "satisfied": false,
+            "blockingReason": "Mandatory acceptance verification incomplete"
+          },
+          {
+            "key": "critical_defects",
+            "label": "Zero unresolved critical defects",
+            "satisfied": true,
+            "blockingReason": null
+          },
+          {
+            "key": "reconciliation_capability",
+            "label": "Operational bank & ledger reconciliation verified",
+            "satisfied": false,
+            "blockingReason": "Reconciliation check pending"
+          },
+          {
+            "key": "emergency_stop_clear",
+            "label": "Emergency financial stop inactive",
+            "satisfied": true,
+            "blockingReason": null
+          }
+        ],
+        "missingPrerequisites": [
+          "server_execution_flag",
+          "approved_prod_env",
+          "release_authorization",
+          "provider_credentials",
+          "webhook_signing",
+          "product_readiness",
+          "approved_policies",
+          "accounting_config",
+          "mandatory_acceptance",
+          "reconciliation_capability"
+        ]
+      }
+    },
+    "error": null,
+    "pagination": null
+  },
+  "textSnippet": "{\"data\":{\"businessDate\":\"2026-12-22\",\"branchId\":\"cmxyksesj00089r1dh92acbps\",\"evaluatedAt\":\"2026-12-22T11:53:45.802Z\",\"sandboxOnly\":true,\"productionFinancialExecution\":false,\"buildMeta\":{\"migrationVersion\":\"20261217090000_nidhi_phase5_readiness_release\",\"priorPhase4Migration\":\"20261217003000_nidhi_financial_sandbox_engine\",\"defaultBuildSha\":\"phase5-local-build\"},\"gates\":[{\"gateKey\":\"ENTITY_APPLICAB"
+}

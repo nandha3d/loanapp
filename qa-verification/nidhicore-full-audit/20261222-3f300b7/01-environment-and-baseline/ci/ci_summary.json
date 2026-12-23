@@ -1,0 +1,51 @@
+[
+    {
+        "suite":  "test:ci:nidhi-wp29",
+        "exitCode":  0,
+        "durationSec":  206,
+        "status":  "PASS",
+        "log":  "01-environment-and-baseline/ci/nidhi-wp29.log"
+    },
+    {
+        "suite":  "test:ci:nidhi-phase1",
+        "exitCode":  1,
+        "durationSec":  223.5,
+        "status":  "FAIL",
+        "log":  "01-environment-and-baseline/ci/nidhi-phase1.log"
+    },
+    {
+        "suite":  "test:ci:nidhi-phase2",
+        "exitCode":  1,
+        "durationSec":  183.9,
+        "status":  "FAIL",
+        "log":  "01-environment-and-baseline/ci/nidhi-phase2.log"
+    },
+    {
+        "suite":  "test:ci:nidhi-phase3",
+        "exitCode":  1,
+        "durationSec":  244,
+        "status":  "FAIL",
+        "log":  "01-environment-and-baseline/ci/nidhi-phase3.log"
+    },
+    {
+        "suite":  "test:ci:nidhi-phase4",
+        "exitCode":  1,
+        "durationSec":  209.6,
+        "status":  "FAIL",
+        "log":  "01-environment-and-baseline/ci/nidhi-phase4.log"
+    },
+    {
+        "suite":  "test:ci:nidhi-phase4-delta63",
+        "exitCode":  1,
+        "durationSec":  6.6,
+        "status":  "FAIL",
+        "log":  "01-environment-and-baseline/ci/nidhi-phase4-delta63.log"
+    },
+    {
+        "suite":  "test:ci:nidhi-sandbox",
+        "exitCode":  1,
+        "durationSec":  5.3,
+        "status":  "FAIL",
+        "log":  "01-environment-and-baseline/ci/nidhi-sandbox.log"
+    }
+]

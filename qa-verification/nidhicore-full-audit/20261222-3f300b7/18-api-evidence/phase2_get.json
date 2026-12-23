@@ -1,0 +1,703 @@
+{
+  "status": 200,
+  "ms": 143,
+  "headers": {
+    "cache-control": "private, no-store",
+    "connection": "keep-alive",
+    "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://checkout.razorpay.com https://apis.google.com; frame-src 'self' blob: https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com; object-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com https://*.razorpay.com; media-src 'self' blob: data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://yrendecirkkcrgwvozbo.supabase.co wss://yrendecirkkcrgwvozbo.supabase.co https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://lumberjack.razorpay.com https://api.razorpay.com; frame-ancestors 'none'",
+    "content-type": "application/json",
+    "date": "Tue, 22 Dec 2026 11:53:46 GMT",
+    "keep-alive": "timeout=5",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=(self)",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "strict-transport-security": "max-age=31536000",
+    "transfer-encoding": "chunked",
+    "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+  },
+  "json": {
+    "data": {
+      "actor": {
+        "userId": "cmxyksesc00069r1dfyprqy1y",
+        "name": "Nidhi Sandbox Superadmin",
+        "username": "nidhi_superadmin",
+        "role": "superadmin",
+        "reviewerRole": null,
+        "isTeller": false,
+        "isAdmin": true,
+        "isReadOnlyViewer": false,
+        "branchId": "cmxyksesj00089r1dh92acbps"
+      },
+      "businessDateIso": "2026-12-22",
+      "activePolicyVersion": {
+        "id": "cmxyksgbj001s9r1dgksjgbqv",
+        "versionCode": "NIDHI-SANDBOX-V1"
+      },
+      "operatingStatus": "SANDBOX",
+      "phase1Ref": {
+        "overallReadiness": "NOT_STARTED",
+        "legalEntityName": "NidhiCore Sandbox (Unregistered)",
+        "cohort": null,
+        "nofFormatted": null,
+        "registeredOfficeState": "",
+        "registeredOfficeDistrict": ""
+      },
+      "readiness": {
+        "businessDateIso": "2026-12-22",
+        "phase1DependencyStatus": "NOT_STARTED",
+        "registeredOfficeReady": false,
+        "optionalBranchesSummary": {
+          "planned": 0,
+          "active": 1,
+          "held": 0,
+          "servicingOnly": 0,
+          "closed": 0
+        },
+        "section05Status": "ACTION_REQUIRED",
+        "section06BankChannelReady": false,
+        "section06CashChannelReady": false,
+        "section06Status": "ACTION_REQUIRED",
+        "section07PolicyReady": true,
+        "section07CapitalReady": false,
+        "section07Status": "ACTION_REQUIRED",
+        "overallReadiness": "ACTION_REQUIRED",
+        "blockers": [
+          "PHASE1_PREREQUISITE_NOT_READY",
+          "REGISTERED_OFFICE_GOVERNANCE_REQUIRED",
+          "BRANCH_AUTHORITY_LIMITS_REQUIRED",
+          "COA_ROLE_MAPPINGS_INCOMPLETE",
+          "OPENING_BALANCE_SNAPSHOT_REQUIRED",
+          "OPTIONAL_CASH_TELLER_SESSION_CLOSED",
+          "AUTHORIZED_CAPITAL_CEILING_REQUIRED"
+        ],
+        "productionFinancialExecution": false,
+        "productionAuthorizationStatus": "NOT_AUTHORIZED"
+      },
+      "tasks": [
+        {
+          "id": "share-terms:cmxyksgbx001t9r1dwynm45q6",
+          "section": "07",
+          "entityType": "share_terms",
+          "entityId": "cmxyksgbx001t9r1dwynm45q6",
+          "screenId": "P2-S16",
+          "title": "Membership & Share Policy Rev 1",
+          "revisionLabel": "Rev 1",
+          "status": "EFFECTIVE",
+          "requesterId": "cmxyksfs0000c9r1d8nolj9vt",
+          "assigneeId": "cmxyksfc0000a9r1dssc7v1iz",
+          "reviewerId": "cmxyksfc0000a9r1dssc7v1iz",
+          "effectiveAt": null,
+          "summary": "Nominal ₹10.00 · Adm 0 · FD 10 · RD 10"
+        }
+      ],
+      "sec05": {
+        "branches": [
+          {
+            "id": "cmxyksesj00089r1dh92acbps",
+            "name": "Head Office (Sandbox)",
+            "code": "HO",
+            "address": null,
+            "status": "active",
+            "isRegisteredOffice": false,
+            "operationalState": "ACTIVE",
+            "district": null,
+            "state": null,
+            "pincode": null,
+            "effectiveFrom": null,
+            "latestRevision": null
+          }
+        ],
+        "limits": [],
+        "staff": [
+          {
+            "id": "cmxyksesc00069r1dfyprqy1y",
+            "name": "Nidhi Sandbox Superadmin",
+            "username": "nidhi_superadmin",
+            "phone": "9000000900",
+            "email": "nidhi-superadmin@sandbox.local",
+            "role": "superadmin",
+            "status": "active",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "branchLabel": "Head Office (Sandbox) (HO)",
+            "hasPassword": true,
+            "reviewerTag": null,
+            "designations": []
+          },
+          {
+            "id": "cmxyksfc0000a9r1dssc7v1iz",
+            "name": "Nidhi Sandbox Checker",
+            "username": "nidhi_checker",
+            "phone": "9000000902",
+            "email": "nidhi-checker@sandbox.local",
+            "role": "superadmin",
+            "status": "active",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "branchLabel": "Head Office (Sandbox) (HO)",
+            "hasPassword": true,
+            "reviewerTag": "checker",
+            "designations": []
+          },
+          {
+            "id": "cmxyksfs0000c9r1d8nolj9vt",
+            "name": "Nidhi Sandbox Maker",
+            "username": "nidhi_maker",
+            "phone": "9000000901",
+            "email": "nidhi-maker@sandbox.local",
+            "role": "admin",
+            "status": "active",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "branchLabel": "Head Office (Sandbox) (HO)",
+            "hasPassword": true,
+            "reviewerTag": "maker",
+            "designations": []
+          },
+          {
+            "id": "cmxyksg5x000e9r1djqaosp4z",
+            "name": "Nidhi Sandbox Teller",
+            "username": "nidhi_teller",
+            "phone": "9000000903",
+            "email": "nidhi-teller@sandbox.local",
+            "role": "agent",
+            "status": "active",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "branchLabel": "Head Office (Sandbox) (HO)",
+            "hasPassword": true,
+            "reviewerTag": "teller",
+            "designations": []
+          }
+        ],
+        "grants": [
+          {
+            "id": "auth-73b9e8f8-f40e-46da-b7b0-0b88477470cb",
+            "userId": "cmxyksfc0000a9r1dssc7v1iz",
+            "role": "checker",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "grantedById": "cmxyksesc00069r1dfyprqy1y",
+            "grantedAt": "2026-12-22T10:43:16.864Z",
+            "expiresAt": null,
+            "revokedAt": null,
+            "revokedById": null,
+            "reason": "Sandbox initial checker appointment",
+            "isDelegation": false
+          },
+          {
+            "id": "auth-b644692f-bf4d-4de3-91aa-3c8215a3f26c",
+            "userId": "cmxyksfs0000c9r1d8nolj9vt",
+            "role": "maker",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "grantedById": "cmxyksesc00069r1dfyprqy1y",
+            "grantedAt": "2026-12-22T10:43:16.873Z",
+            "expiresAt": null,
+            "revokedAt": null,
+            "revokedById": null,
+            "reason": "Sandbox initial maker appointment",
+            "isDelegation": false
+          },
+          {
+            "id": "auth-65c398c4-14b0-4f34-ae75-4e91aefb11ce",
+            "userId": "cmxyksg5x000e9r1djqaosp4z",
+            "role": "teller",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "grantedById": "cmxyksesc00069r1dfyprqy1y",
+            "grantedAt": "2026-12-22T10:43:16.873Z",
+            "expiresAt": null,
+            "revokedAt": null,
+            "revokedById": null,
+            "reason": "Sandbox initial teller appointment",
+            "isDelegation": false
+          }
+        ],
+        "auditLogs": [
+          {
+            "id": "cmxymcgvw0014zrhl38bz7rsm",
+            "action": "nidhi_authority_granted",
+            "entityType": "user",
+            "entityId": "cmxyksfc0000a9r1dssc7v1iz",
+            "actorUsername": "nidhi_superadmin",
+            "createdAt": "2026-12-22T11:26:50.492Z"
+          },
+          {
+            "id": "cmxylh89i000sa2tf0d4dhocz",
+            "action": "nidhi_authority_granted",
+            "entityType": "user",
+            "entityId": "cmxyksfc0000a9r1dssc7v1iz",
+            "actorUsername": "nidhi_superadmin",
+            "createdAt": "2026-12-22T11:02:32.982Z"
+          }
+        ]
+      },
+      "sec06": {
+        "proposedBanks": [],
+        "canonicalBanks": [
+          {
+            "id": "cmxyksgfz002k9r1dwqg47re3",
+            "name": "Nidhi Sandbox Settlement Bank",
+            "bankName": "Synthetic Bank",
+            "accountNoMasked": "1201",
+            "ifsc": "SYNT0001201",
+            "ledgerAccount": {
+              "id": "cmxyksg84000u9r1dc7zb6m0o",
+              "code": "1201",
+              "name": "Nidhi Settlement Bank Account",
+              "classType": "asset"
+            },
+            "isActive": true,
+            "openingAsOf": "2026-12-01"
+          }
+        ],
+        "reconciliations": [],
+        "coaAccounts": [
+          {
+            "id": "cmxyksg7m000q9r1dwnhbl31x",
+            "code": "1101",
+            "name": "Nidhi Branch Cash",
+            "classType": "asset",
+            "subType": "cash",
+            "normalSide": "debit",
+            "isCash": true,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg80000s9r1d82q154gv",
+            "code": "1102",
+            "name": "Nidhi Agent Field Cash",
+            "classType": "asset",
+            "subType": "cash",
+            "normalSide": "debit",
+            "isCash": true,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg84000u9r1dc7zb6m0o",
+            "code": "1201",
+            "name": "Nidhi Settlement Bank Account",
+            "classType": "asset",
+            "subType": "bank",
+            "normalSide": "debit",
+            "isCash": true,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg88000w9r1dr6rxwo9z",
+            "code": "1310",
+            "name": "Nidhi Secured Loan Principal Receivable",
+            "classType": "asset",
+            "subType": "receivable",
+            "normalSide": "debit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg8c000y9r1dip85z7f5",
+            "code": "1320",
+            "name": "Nidhi Secured Loan Interest Receivable",
+            "classType": "asset",
+            "subType": "receivable",
+            "normalSide": "debit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg8g00109r1dn3bmp44v",
+            "code": "1390",
+            "name": "Nidhi Interbranch Clearing",
+            "classType": "asset",
+            "subType": "clearing",
+            "normalSide": "debit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg8k00129r1dewogaoiq",
+            "code": "2110",
+            "name": "Member Fixed Deposit Liability",
+            "classType": "liability",
+            "subType": "deposit",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg8o00149r1dcvi0z0x0",
+            "code": "2120",
+            "name": "Member Recurring Deposit Liability",
+            "classType": "liability",
+            "subType": "deposit",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg8s00169r1diy7sxe6x",
+            "code": "2125",
+            "name": "Member Savings Deposit Liability",
+            "classType": "liability",
+            "subType": "deposit",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg8y00189r1dz1ijrz78",
+            "code": "2130",
+            "name": "Deposit Interest Payable",
+            "classType": "liability",
+            "subType": "payable",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg92001a9r1dz140arha",
+            "code": "2140",
+            "name": "Matured Deposit Payable",
+            "classType": "liability",
+            "subType": "payable",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg96001c9r1dgqt8ragu",
+            "code": "2150",
+            "name": "Unclaimed Matured Deposit Payable",
+            "classType": "liability",
+            "subType": "payable",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg9b001e9r1dpw5edd6t",
+            "code": "2160",
+            "name": "Member Dividend Payable",
+            "classType": "liability",
+            "subType": "payable",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg9f001g9r1d3kihw31q",
+            "code": "2170",
+            "name": "Share Subscription Pending Allotment",
+            "classType": "liability",
+            "subType": "capital_pending",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg9j001i9r1d1uywi0qu",
+            "code": "2210",
+            "name": "TDS Withholding Payable",
+            "classType": "liability",
+            "subType": "tax",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg9n001k9r1dxnb43twr",
+            "code": "3110",
+            "name": "Member Paid-Up Share Capital",
+            "classType": "equity",
+            "subType": "capital",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg9r001m9r1dj4a1pwj8",
+            "code": "3200",
+            "name": "Nidhi Retained Earnings",
+            "classType": "equity",
+            "subType": "reserves",
+            "normalSide": "credit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          },
+          {
+            "id": "cmxyksg9v001o9r1dhe9pkyso",
+            "code": "5110",
+            "name": "Member Deposit Interest Expense",
+            "classType": "expense",
+            "subType": "interest_expense",
+            "normalSide": "debit",
+            "isCash": false,
+            "isSystem": true,
+            "isActive": true,
+            "postedLineCount": 0,
+            "isRestrictedControl": true
+          }
+        ],
+        "coaRoleCatalogue": [
+          {
+            "roleKey": "bank_account",
+            "label": "Operating House Bank Account",
+            "expectedClassType": "asset"
+          },
+          {
+            "roleKey": "branch_cash",
+            "label": "Branch Teller Cash Control",
+            "expectedClassType": "asset"
+          },
+          {
+            "roleKey": "agent_cash",
+            "label": "Field Agent Cash in Transit",
+            "expectedClassType": "asset"
+          },
+          {
+            "roleKey": "loan_receivable",
+            "label": "Secured Loan Principal Receivable",
+            "expectedClassType": "asset"
+          },
+          {
+            "roleKey": "loan_interest_receivable",
+            "label": "Loan Interest Receivable",
+            "expectedClassType": "asset"
+          },
+          {
+            "roleKey": "share_subscription_pending",
+            "label": "Share Application Money Pending Allotment",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "share_capital",
+            "label": "Paid-Up Equity Share Capital",
+            "expectedClassType": "equity"
+          },
+          {
+            "roleKey": "fd_liability",
+            "label": "Fixed Deposit Principal Liability",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "rd_liability",
+            "label": "Recurring Deposit Liability",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "savings_liability",
+            "label": "Savings Deposit Liability",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "interest_payable",
+            "label": "Accrued Deposit Interest Payable",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "matured_payable",
+            "label": "Matured Deposits Payable",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "unclaimed_payable",
+            "label": "Unclaimed Matured Deposits Payable",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "tds_payable",
+            "label": "TDS Payable on Deposit Interest",
+            "expectedClassType": "liability"
+          },
+          {
+            "roleKey": "interbranch_clearing",
+            "label": "Inter-Branch Fund Clearing",
+            "expectedClassType": "asset"
+          },
+          {
+            "roleKey": "interest_expense",
+            "label": "Deposit Interest Expense",
+            "expectedClassType": "expense"
+          },
+          {
+            "roleKey": "penalty_income",
+            "label": "Loan Penalty & Premature Charge Income",
+            "expectedClassType": "income"
+          }
+        ],
+        "coaMappings": [],
+        "coaCheck": {
+          "totalRequired": 17,
+          "validMappedCount": 0,
+          "complete": false,
+          "missingRoles": [
+            "bank_account",
+            "branch_cash",
+            "agent_cash",
+            "loan_receivable",
+            "loan_interest_receivable",
+            "share_subscription_pending",
+            "share_capital",
+            "fd_liability",
+            "rd_liability",
+            "savings_liability",
+            "interest_payable",
+            "matured_payable",
+            "unclaimed_payable",
+            "tds_payable",
+            "interbranch_clearing",
+            "interest_expense",
+            "penalty_income"
+          ],
+          "mismatchedRoles": []
+        },
+        "openingSnapshots": [],
+        "periods": [
+          {
+            "id": "cmxyksga0001q9r1dtntjfxlk",
+            "tenantId": "nidhi-sandbox-audit",
+            "appType": "microlending",
+            "periodKey": "2026-12",
+            "periodFrom": "2026-12-01",
+            "periodTo": "2026-12-31",
+            "fiscalYear": "FY2026-27",
+            "status": "open",
+            "closingJEId": null,
+            "lockedById": null,
+            "lockedAt": null,
+            "closedById": null,
+            "closedAt": null,
+            "notes": null,
+            "createdAt": "2026-12-22T10:43:16.968Z",
+            "updatedAt": "2026-12-22T10:43:16.968Z"
+          }
+        ],
+        "periodLocks": [],
+        "statements": [
+          {
+            "id": "cmxyksgfz002k9r1dwqg47re3",
+            "name": "Nidhi Sandbox Settlement Bank",
+            "statements": []
+          }
+        ],
+        "teller": {
+          "sessions": [],
+          "custody": {
+            "cashTransfers": [],
+            "offlineExceptions": []
+          }
+        },
+        "trialBalance": {
+          "totalDebit": "0.00",
+          "totalCredit": "0.00"
+        }
+      },
+      "sec07": {
+        "shareTerms": [
+          {
+            "id": "cmxyksgbx001t9r1dwynm45q6",
+            "policyVersionId": "cmxyksgbj001s9r1dgksjgbqv",
+            "revisionNumber": 1,
+            "nominalValue": "10.00",
+            "issueFeePerShare": "0.00",
+            "minimumAdmissionShares": 0,
+            "minimumFdShares": 10,
+            "minimumRdShares": 10,
+            "minimumSavingsShares": 1,
+            "minimumAge": 18,
+            "sharePaymentCondition": "NONE_AT_ADMISSION",
+            "effectiveFrom": null,
+            "effectiveTo": null,
+            "aoaReference": null,
+            "makerId": "cmxyksfs0000c9r1d8nolj9vt",
+            "checkerId": "cmxyksfc0000a9r1dssc7v1iz",
+            "approvedAt": "2026-12-22T09:43:17.036Z",
+            "lastEventAction": null,
+            "lastEventRemarks": null
+          }
+        ],
+        "effectiveShareTermsId": "cmxyksgbx001t9r1dwynm45q6",
+        "capital": {
+          "authorizedShares": null,
+          "issuedShares": 0,
+          "reservedShares": 0,
+          "headroomShares": null,
+          "approvals": []
+        },
+        "members": [
+          {
+            "id": "cmxyksgda00279r1d0bu68yw0",
+            "branchId": "cmxyksesj00089r1dh92acbps",
+            "memberNumber": "DEMO-MEM-001",
+            "name": "Demo Nidhi Member",
+            "customerCode": "DEMO-CUST-001",
+            "membershipStatus": "approved",
+            "kycStatus": "verified",
+            "verifiedNomineeCount": 0,
+            "totalNominees": 0,
+            "shareCount": 0,
+            "certificates": []
+          }
+        ],
+        "shareApplications": [],
+        "onboardingCases": [
+          {
+            "id": "cmxyksgdt00299r1dn8az5vys",
+            "kind": "ADMISSION",
+            "stage": "ADMITTED",
+            "customerId": "cmxyksgcw00259r1ddirw48vb",
+            "memberId": "cmxyksgda00279r1d0bu68yw0"
+          }
+        ]
+      }
+    },
+    "error": null,
+    "pagination": null
+  },
+  "textSnippet": "{\"data\":{\"actor\":{\"userId\":\"cmxyksesc00069r1dfyprqy1y\",\"name\":\"Nidhi Sandbox Superadmin\",\"username\":\"nidhi_superadmin\",\"role\":\"superadmin\",\"reviewerRole\":null,\"isTeller\":false,\"isAdmin\":true,\"isReadOnlyViewer\":false,\"branchId\":\"cmxyksesj00089r1dh92acbps\"},\"businessDateIso\":\"2026-12-22\",\"activePolicyVersion\":{\"id\":\"cmxyksgbj001s9r1dgksjgbqv\",\"versionCode\":\"NIDHI-SANDBOX-V1\"},\"operatingStatus\":\"SAND"
+}

@@ -1,0 +1,47 @@
+{
+  "runId": "20261222-3f300b7",
+  "generatedAt": "2026-12-22T11:28:49.464Z",
+  "repository": "nandha3d/loanapp",
+  "branch": "integration/nidhi-v4-customer-product",
+  "commitSha": "3f300b75bebdadf8862e38b042a2ce5ae3e19956",
+  "dirtyWorkingTree": true,
+  "gitDiffSha256": "0570fe125b78c06a430ac4a01d21651ce75a1561a10b30ed5bba533e18262125",
+  "auditDatabase": "nidhi_sandbox_audit_20261222",
+  "productionFinancialExecution": false,
+  "prodOverrideBypassed": false,
+  "totals": {
+    "epics": 23,
+    "stories": 268,
+    "acceptanceCriteria": 536,
+    "appRoutes": 29,
+    "apiRoutes": 32,
+    "routeRoleChecks": 145,
+    "routeRoleCompleted": 135,
+    "securityProbesTotal": 39,
+    "securityProbesPassed": 32,
+    "regressionSpecsTotal": 10,
+    "regressionSpecsPassed": 7,
+    "screenshots": 80,
+    "traces": 3,
+    "videos": 1,
+    "defectsTotal": 14,
+    "defectsBySeverity": {
+      "P0": 0,
+      "P1": 3,
+      "P2": 8,
+      "P3": 3
+    },
+    "ciSuitesExecuted": 7,
+    "ciSuitesRegistered": 17,
+    "ciSuitesPassed": 1
+  },
+  "gates": {
+    "Gate A — Technical Readiness": "NO-GO",
+    "Gate B — Functional Readiness": "CONDITIONAL GO",
+    "Gate C — Financial Readiness": "CONDITIONAL GO",
+    "Gate D — Security Readiness": "NO-GO",
+    "Gate E — Customer UAT Readiness": "CONDITIONAL GO",
+    "Gate F — Production Readiness": "NO-GO"
+  },
+  "deliverablesCount": 23
+}

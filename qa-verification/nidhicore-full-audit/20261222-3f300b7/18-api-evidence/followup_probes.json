@@ -1,0 +1,1068 @@
+{
+  "sodSuperadminSelfGrantExact": {
+    "status": 403,
+    "json": {
+      "data": null,
+      "error": "NIDHI_SELF_GRANT_FORBIDDEN",
+      "pagination": null
+    },
+    "text": "{\"data\":null,\"error\":\"NIDHI_SELF_GRANT_FORBIDDEN\",\"pagination\":null}"
+  },
+  "sandboxScenarioCount": 0,
+  "sandboxScenarioIds": [],
+  "sandboxRunSb01": {
+    "status": 404,
+    "json": {
+      "data": null,
+      "error": "NIDHI_SCENARIO_NOT_FOUND",
+      "pagination": null
+    },
+    "text": "{\"data\":null,\"error\":\"NIDHI_SCENARIO_NOT_FOUND\",\"pagination\":null}"
+  },
+  "sandboxRunSb01Super": {
+    "status": 404,
+    "json": {
+      "data": null,
+      "error": "NIDHI_SCENARIO_NOT_FOUND",
+      "pagination": null
+    },
+    "text": "{\"data\":null,\"error\":\"NIDHI_SCENARIO_NOT_FOUND\",\"pagination\":null}"
+  },
+  "calcTraceFdV1": {
+    "status": 400,
+    "json": {
+      "data": null,
+      "error": "NIDHI_FINANCE_COMMAND_INVALID",
+      "pagination": null
+    },
+    "text": "{\"data\":null,\"error\":\"NIDHI_FINANCE_COMMAND_INVALID\",\"pagination\":null}"
+  },
+  "phase4Get": {
+    "status": 200,
+    "json": {
+      "data": {
+        "businessDate": "2026-12-22",
+        "branchId": "cmxyksesj00089r1dh92acbps",
+        "sandboxOnly": true,
+        "productionFinancialExecution": false,
+        "upstreamSummary": {
+          "phase1Ready": false,
+          "phase2Ready": false,
+          "phase3Ready": false,
+          "depositConfigReady": false,
+          "statutoryReady": false
+        },
+        "products": [
+          {
+            "product": "FD",
+            "enabled": true,
+            "publicationReady": false,
+            "originationReady": false,
+            "servicingReady": false,
+            "activeVersionCount": 0,
+            "scheduledFutureCount": 0,
+            "activeAccountCount": 0,
+            "blockers": [
+              {
+                "code": "FD_SCHEME:MISSING",
+                "reason": "FD_SCHEME:MISSING",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "STATUTORY_APPLICABILITY:MISSING",
+                "reason": "STATUTORY_APPLICABILITY:MISSING",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+                "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+                "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+                "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+                "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              }
+            ],
+            "productionFinancialExecution": false
+          },
+          {
+            "product": "RD",
+            "enabled": true,
+            "publicationReady": false,
+            "originationReady": false,
+            "servicingReady": false,
+            "activeVersionCount": 0,
+            "scheduledFutureCount": 0,
+            "activeAccountCount": 0,
+            "blockers": [
+              {
+                "code": "RD_SCHEME:MISSING",
+                "reason": "RD_SCHEME:MISSING",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "STATUTORY_APPLICABILITY:MISSING",
+                "reason": "STATUTORY_APPLICABILITY:MISSING",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+                "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+                "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+                "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              },
+              {
+                "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+                "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/deposits?tab=schemes"
+              }
+            ],
+            "productionFinancialExecution": false
+          },
+          {
+            "product": "SAVINGS",
+            "enabled": true,
+            "publicationReady": false,
+            "originationReady": false,
+            "servicingReady": false,
+            "activeVersionCount": 0,
+            "scheduledFutureCount": 0,
+            "activeAccountCount": 0,
+            "blockers": [
+              {
+                "code": "STATUTORY_COMPLIANCE_INCOMPLETE",
+                "reason": "Phase 1-3 statutory, Rule 14, or limits prerequisites incomplete",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/company/setup?phase=1"
+              },
+              {
+                "code": "SAVINGS_SCHEME_MISSING",
+                "reason": "No approved active savings scheme version for business date",
+                "ownerRole": "MAKER",
+                "route": "/nidhi/app/deposits?tab=savings"
+              }
+            ],
+            "productionFinancialExecution": false
+          },
+          {
+            "product": "LENDING",
+            "enabled": true,
+            "publicationReady": false,
+            "originationReady": false,
+            "servicingReady": true,
+            "activeVersionCount": 0,
+            "scheduledFutureCount": 0,
+            "activeAccountCount": 0,
+            "blockers": [
+              {
+                "code": "LOAN_SCHEME_MISSING",
+                "reason": "No approved active secured loan scheme version for business date",
+                "ownerRole": "MAKER",
+                "route": "/nidhi/app/lending?tab=schemes"
+              },
+              {
+                "code": "BANK_SETTLEMENT_NOT_READY",
+                "reason": "Bank account or accounting period not ready for loan disbursement/collections",
+                "ownerRole": "FINANCE",
+                "route": "/nidhi/app/company/setup?phase=2"
+              }
+            ],
+            "productionFinancialExecution": false
+          }
+        ],
+        "schemeCatalogue": [],
+        "counts": {
+          "fdAccounts": 0,
+          "rdAccounts": 0,
+          "savingsAccounts": 0,
+          "loans": 0,
+          "collateralCustody": 0,
+          "collateralValuations": 0
+        },
+        "phase5Manifest": {
+          "generatedAt": "2026-12-22T11:07:16.027Z",
+          "businessDate": "2026-12-22",
+          "branchId": "cmxyksesj00089r1dh92acbps",
+          "productionFinancialExecution": false,
+          "enabledProducts": [
+            "FD",
+            "RD",
+            "SAVINGS",
+            "LENDING"
+          ],
+          "readyForSandboxOrigination": [],
+          "openBlockers": [
+            {
+              "product": "FD",
+              "code": "FD_SCHEME:MISSING",
+              "reason": "FD_SCHEME:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "FD",
+              "code": "STATUTORY_APPLICABILITY:MISSING",
+              "reason": "STATUTORY_APPLICABILITY:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "FD",
+              "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "FD",
+              "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "FD",
+              "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "FD",
+              "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "RD",
+              "code": "RD_SCHEME:MISSING",
+              "reason": "RD_SCHEME:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "RD",
+              "code": "STATUTORY_APPLICABILITY:MISSING",
+              "reason": "STATUTORY_APPLICABILITY:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "RD",
+              "code": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "reason": "RULE_14_RESERVE:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "RD",
+              "code": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "reason": "DEPOSIT_POLICY_LIMITS:MISSING",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "RD",
+              "code": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "reason": "PREMATURE_CLOSURE_POLICY:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "RD",
+              "code": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "reason": "CUSTOMER_DISCLOSURE_TEMPLATES:NEEDS_RECONCILIATION",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/deposits?tab=schemes"
+            },
+            {
+              "product": "SAVINGS",
+              "code": "STATUTORY_COMPLIANCE_INCOMPLETE",
+              "reason": "Phase 1-3 statutory, Rule 14, or limits prerequisites incomplete",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/company/setup?phase=1"
+            },
+            {
+              "product": "SAVINGS",
+              "code": "SAVINGS_SCHEME_MISSING",
+              "reason": "No approved active savings scheme version for business date",
+              "ownerRole": "MAKER",
+              "route": "/nidhi/app/deposits?tab=savings"
+            },
+            {
+              "product": "LENDING",
+              "code": "LOAN_SCHEME_MISSING",
+              "reason": "No approved active secured loan scheme version for business date",
+              "ownerRole": "MAKER",
+              "route": "/nidhi/app/lending?tab=schemes"
+            },
+            {
+              "product": "LENDING",
+              "code": "BANK_SETTLEMENT_NOT_READY",
+              "reason": "Bank account or accounting period not ready for loan disbursement/collections",
+              "ownerRole": "FINANCE",
+              "route": "/nidhi/app/company/setup?phase=2"
+            }
+          ]
+        }
+      },
+      "error": null,
+      "pagination": null
+    },
+    "text": "{\"data\":{\"businessDate\":\"2026-12-22\",\"branchId\":\"cmxyksesj00089r1dh92acbps\",\"sandboxOnly\":true,\"productionFinancialExecution\":false,\"upstreamSummary\":{\"phase1Ready\":false,\"phase2Ready\":false,\"phase3Ready\":false,\"depositConfigReady\":false,\"statutoryReady\":false},\"products\":[{\"product\":\"FD\",\"enabled\":true,\"publicationReady\":false,\"originationReady\":false,\"servicingReady\":false,\"activeVersionCount\":0,\"scheduledFutureCount\":0,\"activeAccountCount\":0,\"blockers\":[{\"code\":\"FD_SCHEME:MISSING\",\"reason\":\"FD_SCHEME:MISSING\",\"ownerRole\":\"FINANCE\",\"route\":\"/nidhi/app/deposits?tab=schemes\"},{\"code\":\"STATUTORY_APPLICABILITY:MISSING\",\"reason\":\"STATUTORY_APPLICABILITY:MISSING\",\"ownerRole\":\"FINANCE\",\"route\":\"/nidhi/app/deposits?tab=schemes\"},{\"code\":\"RULE_14_RESERVE:NEEDS_RECONCILIATION\",\"reason\":\"RULE_14_RE"
+  },
+  "phase1Summary": {
+    "status": 200,
+    "json": {
+      "data": {
+        "tenant": {
+          "id": "nidhi-sandbox-audit",
+          "name": "NidhiCore Sandbox",
+          "slug": "nidhi-sandbox-audit"
+        },
+        "businessDate": "2026-12-22",
+        "asOfDate": "2026-12-22",
+        "actor": {
+          "userId": "cmxyksesc00069r1dfyprqy1y",
+          "username": "nidhi_superadmin",
+          "name": "Nidhi Sandbox Superadmin",
+          "role": "superadmin",
+          "reviewerRole": null,
+          "isReadOnlyViewer": false,
+          "canMake": false,
+          "canCheck": false,
+          "isAdmin": true
+        },
+        "operatingStatus": {
+          "status": "SANDBOX",
+          "effectiveDate": null,
+          "evidenceHash": null
+        },
+        "readiness": {
+          "overallReadiness": "NOT_STARTED",
+          "passedSections": 0,
+          "totalSections": 4,
+          "cards": [
+            {
+              "section": "01_LEGAL_IDENTITY",
+              "titleKey": "ph1Sec01Title",
+              "approvalStatus": "NOT_STARTED",
+              "evaluationStatus": "UNRESOLVED",
+              "effectiveAt": null,
+              "sourceRevision": null,
+              "observed": "NidhiCore Sandbox (Unregistered)",
+              "required": "Independently reviewed CIN, office, directors & supporting documents",
+              "blockers": [
+                "LEGAL_IDENTITY_NOT_STARTED",
+                "MISSING_INCORPORATION_OR_AUTHORITY_EVIDENCE",
+                "MISSING_DIRECTOR_OR_SIGNATORY"
+              ],
+              "responsibleRole": "CS_LEGAL",
+              "nextAction": {
+                "screenId": "P1-S02",
+                "sectionTab": "legal",
+                "labelKey": "ph1ActContinueIdentity",
+                "canAct": true
+              },
+              "evaluatedAt": "2026-12-22T11:07:21.434Z",
+              "environment": "SANDBOX",
+              "dependencyIds": []
+            },
+            {
+              "section": "02_STATUTORY_APPLICABILITY",
+              "titleKey": "ph1Sec02Title",
+              "approvalStatus": "NOT_STARTED",
+              "evaluationStatus": "UNRESOLVED",
+              "effectiveAt": null,
+              "sourceRevision": null,
+              "observed": "Cohort & statutory applicability not submitted",
+              "required": "Reviewed source bundle, cohort declaration, evidence-backed conditions & active external rate cap",
+              "blockers": [
+                "DEPENDS_ON_APPROVED_LEGAL_IDENTITY",
+                "APPLICABILITY_NOT_STARTED",
+                "REGULATORY_SOURCE_ARCHIVE_UNVERIFIED",
+                "DECLARATION_UNRESOLVED",
+                "COMMENCEMENT_UNVERIFIED",
+                "FIT_AND_PROPER_UNVERIFIED",
+                "EXTERNAL_RATE_SOURCE_MISSING"
+              ],
+              "responsibleRole": "CS_LEGAL",
+              "nextAction": {
+                "screenId": "P1-S05",
+                "sectionTab": "applicability",
+                "labelKey": "ph1ActContinueApplicability",
+                "canAct": false
+              },
+              "evaluatedAt": "2026-12-22T11:07:21.434Z",
+              "environment": "SANDBOX",
+              "dependencyIds": [
+                "01_LEGAL_IDENTITY"
+              ]
+            },
+            {
+              "section": "03_FINANCIAL_NOF",
+              "titleKey": "ph1Sec03Title",
+              "approvalStatus": "NOT_STARTED",
+              "evaluationStatus": "UNRESOLVED",
+              "effectiveAt": null,
+              "sourceRevision": null,
+              "observed": "Financial snapshot missing",
+              "required": "Independently reviewed NOF >= ₹20,00,000, signed CA evidence, matching profile & positive deposit headroom",
+              "blockers": [
+                "FINANCIAL_INPUTS_NOT_STARTED",
+                "MISSING_SIGNED_CA_EVIDENCE",
+                "NPA_INPUTS_UNRESOLVED"
+              ],
+              "responsibleRole": "FINANCE",
+              "nextAction": {
+                "screenId": "P1-S08",
+                "sectionTab": "financials",
+                "labelKey": "ph1ActResolveFinancials",
+                "canAct": false
+              },
+              "evaluatedAt": "2026-12-22T11:07:21.434Z",
+              "environment": "SANDBOX",
+              "dependencyIds": [
+                "01_LEGAL_IDENTITY",
+                "02_STATUTORY_APPLICABILITY"
+              ]
+            },
+            {
+              "section": "04_RULE14_RESERVE",
+              "titleKey": "ph1Sec04Title",
+              "approvalStatus": "NOT_STARTED",
+              "evaluationStatus": "UNRESOLVED",
+              "effectiveAt": null,
+              "sourceRevision": null,
+              "observed": "Reserve reference calendar unresolved",
+              "required": "Approved working-day calendar, complete company-wide ledger & >= 10% unencumbered reserve",
+              "blockers": [
+                "MISSING_APPROVED_CALENDAR",
+                "MISSING_APPROVED_WORKING_DAY",
+                "INCOMPLETE_HISTORICAL_DEPOSIT_LEDGER",
+                "RESERVE_EVIDENCE_NOT_APPROVED"
+              ],
+              "responsibleRole": "FINANCE",
+              "nextAction": {
+                "screenId": "P1-S11",
+                "sectionTab": "reserve",
+                "labelKey": "ph1ActResolveReserve",
+                "canAct": false
+              },
+              "evaluatedAt": "2026-12-22T11:07:21.434Z",
+              "environment": "SANDBOX",
+              "dependencyIds": [
+                "02_STATUTORY_APPLICABILITY",
+                "03_FINANCIAL_NOF"
+              ]
+            }
+          ],
+          "phase2Dependencies": [
+            "CA / CS / Legal statutory professional sign-off remains an external gate",
+            "Phase 2 Bank Accounts, Teller Cash & Opening Balances configuration",
+            "Live financial execution remains DISABLED (Sandbox only)"
+          ],
+          "productionFinancialExecution": false,
+          "productionAuthorizationStatus": "NOT_AUTHORIZED"
+        },
+        "legalRevisions": [],
+        "legacyProfile": null,
+        "sourceCompleteness": {
+          "asOf": "2026-12-22",
+          "totalCatalogued": 13,
+          "archivedCount": 0,
+          "simulationReviewedCount": 0,
+          "professionallyReviewedCount": 0,
+          "missingOrPendingCodes": [
+            "SRC-ACT",
+            "SRC-2014",
+            "SRC-2019",
+            "SRC-2020A",
+            "SRC-2022",
+            "SRC-2023",
+            "SRC-2024",
+            "SRC-RBI"
+          ],
+          "artifacts": [
+            {
+              "id": "catalog-SRC-ACT",
+              "sourceCode": "SRC-ACT",
+              "revision": 0,
+              "title": "Companies Act, 2013 — Section 406 and applicable provisions",
+              "issuer": "Ministry of Law & Justice / India Code",
+              "notificationNumber": "Act 18 of 2013",
+              "language": "en",
+              "sourceClass": "PRIMARY_ACT",
+              "sourceCategory": "LEGAL",
+              "liveAuditStatus": "REDIRECTED_HOMEPAGE: https://indiacode.gov.in/ (2026-12-21)",
+              "notificationDate": "2013-08-29",
+              "publicationDate": null,
+              "commencementDate": "2014-04-01",
+              "originalUrl": "https://www.indiacode.nic.in/handle/123456789/2114",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_ARCHIVE",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Official India Code landing record; archive exact historical & current section text.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-2014",
+              "sourceCode": "SRC-2014",
+              "revision": 0,
+              "title": "Nidhi Rules, 2014 (Principal Rules)",
+              "issuer": "Ministry of Corporate Affairs",
+              "notificationNumber": "G.S.R. 258(E)",
+              "language": "en",
+              "sourceClass": "PRINCIPAL_RULES",
+              "sourceCategory": "LEGAL",
+              "liveAuditStatus": "OK_PDF_200: 5.29 MB application/pdf (2026-12-21)",
+              "notificationDate": "2014-03-31",
+              "publicationDate": null,
+              "commencementDate": "2014-04-01",
+              "originalUrl": "https://thc.nic.in/Central%20Governmental%20Rules/Nidhi%20Rules%2C2014.pdf",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_PAGE_VERIFICATION",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Government-hosted collection; isolate principal notification and verify exact page citations.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-2019",
+              "sourceCode": "SRC-2019",
+              "revision": 0,
+              "title": "Nidhi (Amendment) Rules, 2019",
+              "issuer": "Ministry of Corporate Affairs",
+              "notificationNumber": "G.S.R. 467(E)",
+              "language": "en",
+              "sourceClass": "AMENDMENT",
+              "sourceCategory": "LEGAL",
+              "liveAuditStatus": "HTTP_403_WAF_BLOCK: manual official upload required (2026-12-21)",
+              "notificationDate": "2019-07-01",
+              "publicationDate": null,
+              "commencementDate": "2019-08-15",
+              "originalUrl": "https://www.mca.gov.in/Ministry/pdf/NidhiRules_01072019.pdf",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_ARCHIVE",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Official indexed PDF; retrieve and verify exact bytes and page citations.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-2020A",
+              "sourceCode": "SRC-2020A",
+              "revision": 0,
+              "title": "Nidhi (Amendment) Rules, 2020 (Forms)",
+              "issuer": "Ministry of Corporate Affairs",
+              "notificationNumber": "G.S.R. 81(E)",
+              "language": "en",
+              "sourceClass": "AMENDMENT",
+              "sourceCategory": "LEGAL",
+              "liveAuditStatus": "HTTP_403_WAF_BLOCK: manual official upload required (2026-12-21)",
+              "notificationDate": "2020-02-03",
+              "publicationDate": null,
+              "commencementDate": "2020-02-10",
+              "originalUrl": "https://www.mca.gov.in/Ministry/pdf/Rules2_04022020.pdf",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_ARCHIVE",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Official indexed form amendment; reconcile with subsequent Gazette amendment notes.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-2020B",
+              "sourceCode": "SRC-2020B",
+              "revision": 0,
+              "title": "Nidhi (Second Amendment) Rules, 2020",
+              "issuer": "Ministry of Corporate Affairs",
+              "notificationNumber": "G.S.R. 114(E)",
+              "language": "en",
+              "sourceClass": "DISCOVERY_PORTAL",
+              "sourceCategory": "ADVISORY_OR_SECONDARY",
+              "liveAuditStatus": "TLS_UNABLE_TO_VERIFY_LEAF_SIGNATURE + PORTAL_HOMEPAGE_ONLY (2026-12-21)",
+              "notificationDate": "2020-02-14",
+              "publicationDate": null,
+              "commencementDate": null,
+              "originalUrl": "https://egazette.gov.in/",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "MISSING_EXACT_ARTIFACT",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Discovery portal link only; exact notification PDF missing — cannot auto-activate.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": false
+            },
+            {
+              "id": "catalog-SRC-2022",
+              "sourceCode": "SRC-2022",
+              "revision": 0,
+              "title": "Nidhi (Amendment) Rules, 2022",
+              "issuer": "Ministry of Corporate Affairs",
+              "notificationNumber": "G.S.R. 301(E); Gazette 235215",
+              "language": "en",
+              "sourceClass": "AMENDMENT",
+              "sourceCategory": "LEGAL",
+              "liveAuditStatus": "HTTP_403_WAF_BLOCK: manual official upload required (2026-12-21)",
+              "notificationDate": "2022-04-19",
+              "publicationDate": null,
+              "commencementDate": "2022-04-19",
+              "originalUrl": "https://www.mca.gov.in/bin/dms/getdocument?mds=LTZyclKMNK0LX6JwM%252BaPeA%253D%253D&type=open",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_PAGE_VERIFICATION",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Official PDF text retrieved; English pages start page 7 (1-based); full archive upload pending.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-2023",
+              "sourceCode": "SRC-2023",
+              "revision": 0,
+              "title": "Nidhi (Amendment) Rules, 2023 (Forms)",
+              "issuer": "Ministry of Corporate Affairs",
+              "notificationNumber": "G.S.R. 35(E)",
+              "language": "en",
+              "sourceClass": "AMENDMENT",
+              "sourceCategory": "LEGAL",
+              "liveAuditStatus": "TLS_UNABLE_TO_VERIFY_LEAF_SIGNATURE: manual official upload required (2026-12-21)",
+              "notificationDate": "2023-01-20",
+              "publicationDate": null,
+              "commencementDate": "2023-01-23",
+              "originalUrl": "https://egazette.gov.in/WriteReadData/2023/242165.pdf",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_PAGE_VERIFICATION",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Official eGazette path indexed via ICSI supplement; direct byte archival required.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-2024",
+              "sourceCode": "SRC-2024",
+              "revision": 0,
+              "title": "Nidhi (Amendment) Rules, 2024",
+              "issuer": "Ministry of Corporate Affairs",
+              "notificationNumber": "G.S.R. 413(E); Gazette 255487",
+              "language": "en",
+              "sourceClass": "AMENDMENT",
+              "sourceCategory": "LEGAL",
+              "liveAuditStatus": "TLS_UNABLE_TO_VERIFY_LEAF_SIGNATURE: manual official upload required (2026-12-21)",
+              "notificationDate": "2024-07-16",
+              "publicationDate": null,
+              "commencementDate": "2024-07-17",
+              "originalUrl": "https://egazette.gov.in/WriteReadData/2024/255487.pdf",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_PAGE_VERIFICATION",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Official PDF English page 2 visually checked; amends Rule 4(5). Archive upload pending.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-RBI",
+              "sourceCode": "SRC-RBI",
+              "revision": 0,
+              "title": "RBI Master Direction — NBFC Acceptance of Public Deposits (Reserve Bank) Directions",
+              "issuer": "Reserve Bank of India",
+              "notificationNumber": "RBI Master Direction (id=12958)",
+              "language": "en",
+              "sourceClass": "EXTERNAL_DIRECTIVE",
+              "sourceCategory": "FINANCIAL",
+              "liveAuditStatus": "OK_HTML_200 (2026-12-21)",
+              "notificationDate": "2025-11-28",
+              "publicationDate": null,
+              "commencementDate": "2025-11-28",
+              "originalUrl": "https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12958",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "PENDING_ARCHIVE",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Operative reference for NBFC public deposit interest ceiling; verify latest amendment before activation.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": true
+            },
+            {
+              "id": "catalog-SRC-RBI-FAQ",
+              "sourceCode": "SRC-RBI-FAQ",
+              "revision": 0,
+              "title": "RBI FAQs on Non-Banking Financial Companies (Explanatory)",
+              "issuer": "Reserve Bank of India",
+              "notificationNumber": "RBI FAQ Id=92",
+              "language": "en",
+              "sourceClass": "SECONDARY_LOCATOR",
+              "sourceCategory": "ADVISORY_OR_SECONDARY",
+              "liveAuditStatus": "OK_HTML_200 (2026-12-21)",
+              "notificationDate": null,
+              "publicationDate": null,
+              "commencementDate": null,
+              "originalUrl": "https://www.rbi.org.in/scripts/FAQView.aspx?Id=92",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "SECONDARY_ONLY",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Secondary research lead only; never activate a literal cap solely from FAQ.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": false
+            },
+            {
+              "id": "catalog-SRC-2026-ADV",
+              "sourceCode": "SRC-2026-ADV",
+              "revision": 0,
+              "title": "MCA Public Advisory on Nidhi Companies",
+              "issuer": "Press Information Bureau / MCA",
+              "notificationNumber": "PIB PRID 2314436",
+              "language": "en",
+              "sourceClass": "ADVISORY",
+              "sourceCategory": "ADVISORY_OR_SECONDARY",
+              "liveAuditStatus": "OK_HTML_200: 33.7 KB (2026-12-21)",
+              "notificationDate": "2026-09-24",
+              "publicationDate": null,
+              "commencementDate": null,
+              "originalUrl": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2314436&lang=1&reg=48",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "ADVISORY_ONLY",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Advisory communication only; not a statutory amendment.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": false
+            },
+            {
+              "id": "catalog-SRC-READ",
+              "sourceCode": "SRC-READ",
+              "revision": 0,
+              "title": "Consolidated Nidhi Rules through 2022 (Secondary Reading Aid)",
+              "issuer": "Secondary legal compiler",
+              "notificationNumber": "Secondary consolidated text",
+              "language": "en",
+              "sourceClass": "SECONDARY_LOCATOR",
+              "sourceCategory": "ADVISORY_OR_SECONDARY",
+              "liveAuditStatus": "OK_HTML_200 (2026-12-21)",
+              "notificationDate": null,
+              "publicationDate": null,
+              "commencementDate": null,
+              "originalUrl": "https://www.legitquest.com/act/nidhi-rules-2014/9bbb",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "SECONDARY_ONLY",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "Secondary aid; do not publish as sole legal authority.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": false
+            },
+            {
+              "id": "catalog-SRC-2023-LEAD",
+              "sourceCode": "SRC-2023-LEAD",
+              "revision": 0,
+              "title": "ICSI Executive/SBILL Syllabus Supplement (Locator)",
+              "issuer": "ICSI",
+              "notificationNumber": "SBILL_Supplement_Dec_2025",
+              "language": "en",
+              "sourceClass": "SECONDARY_LOCATOR",
+              "sourceCategory": "ADVISORY_OR_SECONDARY",
+              "liveAuditStatus": "BROKEN_LINK_404 (2026-12-21)",
+              "notificationDate": null,
+              "publicationDate": null,
+              "commencementDate": null,
+              "originalUrl": "https://www.icsi.edu/media/webmodules/Academics/SBILL_Supplement_Dec_2025.pdf",
+              "finalUrl": null,
+              "httpStatus": null,
+              "retrievedAt": null,
+              "contentType": null,
+              "byteLength": null,
+              "checksumSha256": null,
+              "pageCount": null,
+              "verifiedPages": [],
+              "verificationState": "BROKEN_LINK",
+              "reviewState": "PENDING_REVIEW",
+              "curatorId": "SYSTEM_CATALOGUE",
+              "curatorName": null,
+              "reviewerId": null,
+              "reviewerName": null,
+              "reviewerRole": null,
+              "reviewedAt": null,
+              "reviewNotes": "HTTP 404 detected on 2026-12-21. Replace via statutory source correction workflow.",
+              "hasArchivedBytes": false,
+              "isAuthoritativeSource": false
+            }
+          ]
+        },
+        "sourceArtifacts": [],
+        "applicabilityProfiles": [],
+        "policyVersions": [
+          {
+            "id": "cmxyksgbj001s9r1dgksjgbqv",
+            "versionCode": "NIDHI-SANDBOX-V1",
+            "legalEntityRef": "nidhicore-sandbox-entity",
+            "legalRegime": "NIDHI_RULES_2014",
+            "appliesFrom": "2026-12-21",
+            "appliesUntil": "2027-12-22",
+            "approved": true,
+            "approvedAt": "2026-12-22T09:43:17.020Z"
+          }
+        ],
+        "statutoryInputs": [],
+        "calendars": [],
+        "calendarResolution": {
+          "status": "UNRESOLVED",
+          "targetYearMonth": "2026-10",
+          "referenceDateIso": null,
+          "calendarId": null,
+          "calendarVersion": null,
+          "rationale": "No approved working-day calendar covers 2026-10 on 2026-12-22.",
+          "reasonCode": "MISSING_APPROVED_CALENDAR"
+        },
+        "reconciliation": {
+          "currentCompanyDeposits": {
+            "asOfDate": "2026-12-22",
+            "totalDepositsFormatted": "0.00",
+            "complete": true,
+            "incompleteReason": null,
+            "branchBreakdown": [
+              {
+                "branchId": "cmxyksesj00089r1dh92acbps",
+                "branchCode": "HO",
+                "branchName": "Head Office (Sandbox)",
+                "principalFormatted": "0.00",
+                "accountCount": 0
+              }
+            ]
+          },
+          "referenceCompanyDeposits": null,
+          "profileNofFormatted": null,
+          "statutoryNofFormatted": null,
+          "nofMismatchWithProfile": false,
+          "statutoryCeilingFormatted": null,
+          "companyInternalCapFormatted": null,
+          "effectiveCeilingFormatted": null,
+          "remainingCapacityFormatted": null,
+          "capacityExceeded": false
+        },
+        "reserveEvaluation": {
+          "outcome": "UNRESOLVED",
+          "requiredReserveFormatted": "0.00",
+          "eligibleReserveFormatted": "0.00",
+          "shortfallFormatted": "0.00",
+          "surplusFormatted": "0.00",
+          "reasons": [
+            "MISSING_APPROVED_WORKING_DAY",
+            "INCOMPLETE_HISTORICAL_DEPOSIT_LEDGER"
+          ],
+          "evaluatedItems": []
+        },
+        "evaluationSnapshots": [],
+        "evidenceArtifacts": []
+      },
+      "error": null,
+      "pagination": null
+    },
+    "text": "{\"data\":{\"tenant\":{\"id\":\"nidhi-sandbox-audit\",\"name\":\"NidhiCore Sandbox\",\"slug\":\"nidhi-sandbox-audit\"},\"businessDate\":\"2026-12-22\",\"asOfDate\":\"2026-12-22\",\"actor\":{\"userId\":\"cmxyksesc00069r1dfyprqy1y\",\"username\":\"nidhi_superadmin\",\"name\":\"Nidhi Sandbox Superadmin\",\"role\":\"superadmin\",\"reviewerRole\":null,\"isReadOnlyViewer\":false,\"canMake\":false,\"canCheck\":false,\"isAdmin\":true},\"operatingStatus\":{\"status\":\"SANDBOX\",\"effectiveDate\":null,\"evidenceHash\":null},\"readiness\":{\"overallReadiness\":\"NOT_STARTED\",\"passedSections\":0,\"totalSections\":4,\"cards\":[{\"section\":\"01_LEGAL_IDENTITY\",\"titleKey\":\"ph1Sec01Title\",\"approvalStatus\":\"NOT_STARTED\",\"evaluationStatus\":\"UNRESOLVED\",\"effectiveAt\":null,\"sourceRevision\":null,\"observed\":\"NidhiCore Sandbox (Unregistered)\",\"required\":\"Independently reviewed CIN, o"
+  },
+  "webhookReplay1": {
+    "status": 400,
+    "json": {
+      "accepted": false,
+      "httpStatus": 400,
+      "processingStatus": "REJECTED",
+      "reason": "NIDHI_WEBHOOK_MISSING_FIELDS"
+    },
+    "text": "{\"accepted\":false,\"httpStatus\":400,\"processingStatus\":\"REJECTED\",\"reason\":\"NIDHI_WEBHOOK_MISSING_FIELDS\"}"
+  },
+  "webhookReplay2": {
+    "status": 400,
+    "json": {
+      "accepted": false,
+      "httpStatus": 400,
+      "processingStatus": "REJECTED",
+      "reason": "NIDHI_WEBHOOK_MISSING_FIELDS"
+    },
+    "text": "{\"accepted\":false,\"httpStatus\":400,\"processingStatus\":\"REJECTED\",\"reason\":\"NIDHI_WEBHOOK_MISSING_FIELDS\"}"
+  }
+}

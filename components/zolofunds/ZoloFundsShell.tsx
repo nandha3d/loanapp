@@ -1,17 +1,4 @@
 import type { Metadata } from 'next';
-import { Outfit, Plus_Jakarta_Sans } from 'next/font/google';
-
-const outfit = Outfit({
-  subsets: ['latin'],
-  variable: '--font-heading',
-  display: 'swap',
-});
-
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  variable: '--font-body',
-  display: 'swap',
-});
 
 // Shared by app/zolofunds/layout.tsx and app/page.tsx (which renders the
 // landing for the zolofunds.com host directly — see proxy.ts marketing block).
@@ -35,9 +22,5 @@ export default function ZoloFundsShell({
 }: {
   children: React.ReactNode;
 }) {
-  return (
-    <div className={`${outfit.variable} ${plusJakarta.variable}`}>
-      {children}
-    </div>
-  );
+  return <div>{children}</div>;
 }

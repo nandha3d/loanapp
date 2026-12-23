@@ -121,8 +121,22 @@ export default function CustomerCollectionsClient({
   const ready = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [activeTab, setActiveTab] = useState<CollectionsTab>(normalizeCollectionsTab(initialTab));
   const [collectDrawerOpen, setCollectDrawerOpen] = useState(false);
-  const [selectedCustomerId, setSelectedCustomerId] = useState(data.approvedMembers[0]?.customerId ?? '');
+  const allActiveTargetCustomerIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const l of data.loanTargets) ids.add(l.customerId);
+    for (const r of data.rdTargets) ids.add(r.customerId);
+    return ids;
+  }, [data.loanTargets, data.rdTargets]);
+
+  const initialCustomerId =
+    data.approvedMembers.find((m) => allActiveTargetCustomerIds.has(m.customerId))?.customerId ??
+    data.approvedMembers[0]?.customerId ??
+    '';
+
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomerId);
   const [targetType, setTargetType] = useState<'loan' | 'rd_installment'>('loan');
+  const [quoteTargetId, setQuoteTargetId] = useState('');
+  const [quoteAmount, setQuoteAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const [quote, setQuote] = useState<QuoteSummary | null>(null);
@@ -139,10 +153,25 @@ export default function CustomerCollectionsClient({
 
   const numbers = new Intl.NumberFormat(language);
 
+  const memberTargetCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    const list = targetType === 'loan' ? data.loanTargets : data.rdTargets;
+    for (const t of list) {
+      counts.set(t.customerId, (counts.get(t.customerId) ?? 0) + 1);
+    }
+    return counts;
+  }, [targetType, data.loanTargets, data.rdTargets]);
+
   const targets = useMemo(() => {
     const list = targetType === 'loan' ? data.loanTargets : data.rdTargets;
     return list.filter((t) => !selectedCustomerId || t.customerId === selectedCustomerId);
   }, [targetType, data.loanTargets, data.rdTargets, selectedCustomerId]);
+
+  const resolvedQuoteTargetId = targets.some((t) => t.id === quoteTargetId)
+    ? quoteTargetId
+    : (targets[0]?.id ?? '');
+  const resolvedQuoteAmount =
+    quoteAmount || targets.find((t) => t.id === resolvedQuoteTargetId)?.suggestedAmount || '1000.00';
 
   const creditBankLines = useMemo(
     () => data.bankLines.filter((l) => l.direction === 'CREDIT'),
@@ -285,11 +314,20 @@ export default function CustomerCollectionsClient({
                     name="customerId"
                     className="form-control"
                     value={selectedCustomerId}
-                    onChange={(e) => setSelectedCustomerId(e.target.value)}
+                    onChange={(e) => {
+                      const nextCustId = e.target.value;
+                      setSelectedCustomerId(nextCustId);
+                      const list = targetType === 'loan' ? data.loanTargets : data.rdTargets;
+                      const first = list.find((t) => t.customerId === nextCustId);
+                      setQuoteTargetId(first?.id ?? '');
+                      setQuoteAmount(first?.suggestedAmount ?? '');
+                    }}
                     required
                   >
                     {data.approvedMembers.map((m) => (
-                      <option key={m.id} value={m.customerId}>{m.memberNumber} &middot; {m.name}</option>
+                      <option key={m.id} value={m.customerId}>
+                        {m.memberNumber} &middot; {m.name} ({memberTargetCounts.get(m.customerId) ?? 0})
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -300,7 +338,14 @@ export default function CustomerCollectionsClient({
                     name="targetType"
                     className="form-control"
                     value={targetType}
-                    onChange={(e) => setTargetType(e.target.value as 'loan' | 'rd_installment')}
+                    onChange={(e) => {
+                      const nextType = e.target.value as 'loan' | 'rd_installment';
+                      setTargetType(nextType);
+                      const list = nextType === 'loan' ? data.loanTargets : data.rdTargets;
+                      const first = list.find((t) => !selectedCustomerId || t.customerId === selectedCustomerId);
+                      setQuoteTargetId(first?.id ?? '');
+                      setQuoteAmount(first?.suggestedAmount ?? '');
+                    }}
                   >
                     <option value="loan">{copy.securedLoansWorkbench}</option>
                     <option value="rd_installment">{copy.recurringDeposit}</option>
@@ -308,8 +353,22 @@ export default function CustomerCollectionsClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerTargetAccountLabel}</span>
-                  <select id="collections-target-id" name="targetId" className="form-control" required defaultValue={targets[0]?.id ?? ''}>
-                    {targets.map((t) => (
+                  <select
+                    id="collections-target-id"
+                    name="targetId"
+                    className="form-control"
+                    required
+                    value={resolvedQuoteTargetId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setQuoteTargetId(nextId);
+                      const match = targets.find((t) => t.id === nextId);
+                      if (match) setQuoteAmount(match.suggestedAmount);
+                    }}
+                  >
+                    {targets.length === 0 ? (
+                      <option value="">{copy.customerNone}</option>
+                    ) : targets.map((t) => (
                       <option key={t.id} value={t.id}>{t.code} ({t.suggestedAmount})</option>
                     ))}
                   </select>
@@ -325,7 +384,14 @@ export default function CustomerCollectionsClient({
                 </label>
                 <label className="workspace-field">
                   <span>{copy.customerCollectionAmountLabel}</span>
-                  <input id="collections-amount" name="amount" className="form-control" defaultValue={targets[0]?.suggestedAmount ?? '1000.00'} required />
+                  <input
+                    id="collections-amount"
+                    name="amount"
+                    className="form-control"
+                    value={resolvedQuoteAmount}
+                    onChange={(e) => setQuoteAmount(e.target.value)}
+                    required
+                  />
                 </label>
                 <label className="workspace-field">
                   <span>{copy.opsValueDate}</span>
@@ -387,7 +453,7 @@ export default function CustomerCollectionsClient({
                     <select name="dTargetId" className="form-control" value={dTargetId} onChange={(e) => setDTargetId(e.target.value)}>
                       <option value="">{copy.customerNone}</option>
                       {(submitMode === 'collectionLoanRepayment' ? data.loanTargets : data.rdTargets).map((t) => (
-                        <option key={t.id} value={t.id}>{t.code} ({t.suggestedAmount})</option>
+                        <option key={t.id} value={t.id}>{t.code} &middot; {t.customerName} ({t.suggestedAmount})</option>
                       ))}
                     </select>
                   </label>

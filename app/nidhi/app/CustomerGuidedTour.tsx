@@ -408,6 +408,7 @@ export function CustomerGuidedTourProvider({
           stepLines,
           onError: lookupCopy(copy, detailKeys.errorKey),
           howToFinish: lookupCopy(copy, detailKeys.finishKey),
+          issues: p?.issues ?? [],
         };
       }),
     [steps, progressById, copy, visitedSet, currentStepDef?.id],
