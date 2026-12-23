@@ -57,6 +57,8 @@ import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
 import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 import { CUSTOMER_POLICY_TARGET_RULES, type CustomerDecisionTargetKind } from '../../lib/nidhi/customerPolicyDecision';
+import { formatBusinessDate } from '../../lib/businessTime';
+import { buildNidhiReportFilename } from '../../lib/nidhi/reportFilename';
 
 async function gotoStable(page: import('@playwright/test').Page, url: string) {
   try {
@@ -2238,7 +2240,15 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       customerPage.waitForEvent('download'),
       customerPage.getByRole('link', { name: getDictionarySync('en').nidhi.customerDownloadTallyFile }).first().click(),
     ]);
-    assert.equal(tallyDownload.suggestedFilename(), 'nidhi-tally-sandbox.xml');
+    const expectedTallyFilename = buildNidhiReportFilename({
+      reportKey: 'tally-vouchers',
+      entityRef: String(tally.manifestId).slice(-8),
+      branchCode: branch.code ?? branch.name,
+      asOf: formatBusinessDate(new Date()),
+      ext: 'xml',
+    });
+    assert.equal(download.headers()['content-disposition'], `attachment; filename="${expectedTallyFilename}"`);
+    assert.equal(tallyDownload.suggestedFilename(), expectedTallyFilename);
 
     const wp05Username = 'wp05_customer_staff';
     const syntheticInbox = `wp05-${randomUUID().slice(0, 8)}@synthetic.test`;
