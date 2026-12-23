@@ -1385,3 +1385,8 @@ rs active professional designation badges alongside operational grants.
 - Extended `MetricStrip` (`components/nidhi/ui/MetricStrip.tsx`) with optional `action` slot; updated `MemberWorkspace.tsx`, `MemberExitModal.tsx`, and `app/nidhi/app/members/page.tsx` to replace generic `No accounts` with `No deposits` + `Deposit now`, `No loans` + `Apply for loan`, `No shares held` + `Purchase Shares`, and total share value in Overview card.
 - Updated all 6 locales (`en`, `ta`, `hi`, `te`, `kn`, `ml`), updated `tests/e2e-business/nidhiMembershipJourney.ts`, and added `tests/nidhiShareholdingLedger.test.ts` (registered in `test:nidhi-gates`).
 - Restored `"nodemailer": "^11.0.1"` in `package.json` `overrides` to resolve the pre-existing `next-auth@5.0.0-beta.32` peer conflict breaking `npm ci` in GitHub Actions and VPS Docker builds.
+
+### 2026-12-23 — Stale Prisma HMR Cache Fix (`lib/db.ts`)
+- Fixed `Runtime TypeError: Cannot read properties of undefined (reading 'findMany')` at `lib/nidhi/customerMembers.ts:759` (`prisma.nidhiCorporateAction.findMany`) on `/nidhi/app/shares`.
+- Cause: `lib/db.ts` only checked `'nidhiNomineeEvidenceLink' in globalForPrisma.prisma` before reusing the HMR-cached `PrismaClient` instance, so newer generated models (`nidhiCorporateAction`, `nidhiCorporateMeeting`, `nidhiFilingObligation`, `nidhiShareJointHolder`, `nidhiUatEvidenceRecord`) were missing from the stale dev server singleton even though `node_modules/.prisma/client` already contained them.
+- Updated `lib/db.ts` to validate `REQUIRED_CACHED_DELEGATES` before reusing `globalForPrisma.prisma`.
