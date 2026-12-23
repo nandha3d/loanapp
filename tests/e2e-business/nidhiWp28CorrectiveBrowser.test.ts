@@ -1080,7 +1080,8 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       assert.deepEqual(http500s, [], `HTTP 500s detected: ${http500s.join('; ')}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const formatted = `${msg}\nurl=${makerSession.page.url()}\nhttp500s=${JSON.stringify(http500s)}\nconsoleErrors=${JSON.stringify(consoleErrors)}\nserverLogs=\n${serverLogs.slice(-2500)}`;
+      const stack = err instanceof Error ? (err.stack ?? '') : '';
+      const formatted = `${msg}\nstack=${stack}\nurl=${makerSession.page.url()}\ncheckerUrl=${checker1Session.page.url()}\nhttp500s=${JSON.stringify(http500s)}\nconsoleErrors=${JSON.stringify(consoleErrors)}\nserverLogs=\n${serverLogs.slice(-4000)}`;
       console.error(formatted);
       throw new Error(formatted, { cause: err });
     } finally {

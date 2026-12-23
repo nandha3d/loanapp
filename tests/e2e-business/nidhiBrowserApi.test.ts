@@ -2399,17 +2399,21 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     ) => {
       const headers = { origin: customerOrigin, 'content-type': 'application/json', 'x-branch-id': branchId };
       let res;
-      try {
-        res = await ctx.request.post(customerOrigin + apiPath, { headers, data, timeout: 60_000 });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!/socket hang up|ECONNRESET/i.test(msg)) throw err;
-        res = await ctx.request.post(customerOrigin + apiPath, {
-          headers: { ...headers, connection: 'close' },
-          data,
-          timeout: 60_000,
-        });
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          res = await ctx.request.post(customerOrigin + apiPath, {
+            headers: attempt === 0 ? headers : { ...headers, connection: 'close' },
+            data,
+            timeout: 60_000,
+          });
+          break;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (attempt === 2 || !/socket hang up|ECONNRESET/i.test(msg)) throw err;
+          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        }
       }
+      if (!res) throw new Error(`postCustomer failed without response for ${apiPath}`);
       return { status: res.status(), body: await res.json().catch(() => ({})) };
     };
     const recordDecision = async (
