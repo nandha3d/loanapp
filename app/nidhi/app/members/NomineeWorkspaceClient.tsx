@@ -480,26 +480,37 @@ export default function NomineeWorkspaceClient({
   return (
     <div className="workspace-stack">
       <PageHeader
-        variant="hero-tint"
+        variant="hero"
         size="md"
-        eyebrow={`${copy.customerNavMembers} / ${data.member.name} (${data.member.memberNumber})`}
+        breadcrumbs={[
+          { label: copy.customerNavMembers, href: membersHref(scope) },
+          { label: `${data.member.name} (${data.member.memberNumber})`, href: membersHref(scope, { view: 'profile', memberId: data.member.id }) },
+          { label: copy.customerNomineesTitle },
+        ]}
         title={nw.workspaceTitle}
         subtitle={`${data.member.name} · ${data.member.memberNumber} · ${data.member.customerCode}`}
-        icon="family_restroom"
-        badges={[
-          {
-            label: access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox,
-            tone: 'info',
-          },
-          {
-            label: stageLabel(copy, data.member.membershipStatus),
-            tone: data.member.membershipStatus === 'approved' ? 'success' : 'warning',
-          },
-          {
-            label: data.member.kycStatus === 'verified' ? m.kycComplete : copy.wp28CheckKycRequired,
-            tone: data.member.kycStatus === 'verified' ? 'success' : 'warning',
-          },
-        ]}
+        scope={(
+          <>
+            <StatusBadge
+              status={access === 'maker' ? 'ACTIVE' : 'PENDING'}
+              label={access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox}
+              tone="info"
+              size="sm"
+            />
+            <StatusBadge
+              status={data.member.membershipStatus}
+              label={stageLabel(copy, data.member.membershipStatus)}
+              tone={data.member.membershipStatus === 'approved' ? 'success' : 'warning'}
+              size="sm"
+            />
+            <StatusBadge
+              status={data.member.kycStatus === 'verified' ? 'APPROVED' : 'PENDING'}
+              label={data.member.kycStatus === 'verified' ? m.kycComplete : copy.wp28CheckKycRequired}
+              tone={data.member.kycStatus === 'verified' ? 'success' : 'warning'}
+              size="sm"
+            />
+          </>
+        )}
         actions={(
           <ActionLink
             href={membersHref(scope, { view: 'profile', memberId: data.member.id })}

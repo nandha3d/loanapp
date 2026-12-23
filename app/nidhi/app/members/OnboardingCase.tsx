@@ -780,7 +780,9 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
   const action = useOnboardingAction(copy, branch);
   const [confirmedStage, setConfirmedStage] = useState<string | null>(null);
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
-  const [wizardOpen, setWizardOpen] = useState<boolean>(false);
+  const [wizardOpen, setWizardOpen] = useState<boolean>(
+    () => Boolean(value.editor && !value.data.personal?.name && !requestedStep),
+  );
   const m = copy.memberOnboarding;
   const dates = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   const found = onboardingSteps.find((step) => step === requestedStep);

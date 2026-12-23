@@ -12,9 +12,10 @@ RUN apk add --no-cache libc6-compat openssl
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ARG SKIP_NEXT_TYPECHECK=1
+ARG NODE_MAX_OLD_SPACE_SIZE=3072
 ENV SKIP_NEXT_TYPECHECK=${SKIP_NEXT_TYPECHECK}
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV NODE_OPTIONS=--max-old-space-size=1536
+ENV NODE_OPTIONS=--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}
 RUN npm run build
 
 FROM node:22-alpine AS ops
