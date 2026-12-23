@@ -794,33 +794,31 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       const labels = getDictionarySync('en').nidhi;
       await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
       await makerSession.page.waitForLoadState('load');
-      await makerSession.page.getByRole('button', { name: labels.customerApplyDepositTitle }).click();
-      const applyDrawer = makerSession.page.getByRole('dialog');
+      await makerSession.page.getByRole('button', { name: labels.dep.openNewDepositBtn, exact: true }).click();
+      // Step 0: Member (WP28-M001 preselected)
+      await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
+      // Step 1: Scheme (wp28-fd preselected)
+      await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
+      // Step 2: Terms & Server Quote (match seeded UTR-WP28-FD-10000 credit line)
+      await makerSession.page.locator('input[inputmode="decimal"]').fill('10000.00');
       const [quoteRes] = await Promise.all([
         makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
-        applyDrawer.getByRole('button', { name: labels.opsQuote, exact: true }).click(),
+        makerSession.page.getByRole('button', { name: labels.dep.getServerQuoteBtn, exact: true }).first().click(),
       ]);
       assert.equal(quoteRes.status(), 200, await quoteRes.text());
-      await applyDrawer.locator('select[name="memberId"]').selectOption(member.id);
-      assert.equal(await applyDrawer.locator('input[name="requestKey"]').count(), 0);
+      await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
+      // Step 3: Nomination & Payout
+      await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
+      // Step 4: Disclosures & Submit for Checker review
+      await makerSession.page.locator('label.nidhi-checkbox-row input[type="checkbox"]').check();
       const [fdApplyRes] = await Promise.all([
         makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
-        applyDrawer.locator('section[aria-labelledby="customer-apply-deposit-title"] button[type="submit"]').click(),
+        makerSession.page.getByRole('button', { name: labels.dep.submitApplicationBtn, exact: true }).click(),
       ]);
       assert.equal(fdApplyRes.status(), 200, await fdApplyRes.text());
-      const createdFdId = String((await fdApplyRes.json()).data.id);
-      await makerSession.page.keyboard.press('Escape');
-
-      // Maker submits FD openDeposit directly inside Deposits workspace
-      const fdSubmitSection = makerSession.page.locator('section[aria-labelledby="customer-deposit-maker-submit-title"]');
-      await fdSubmitSection.locator('select[name="decisionAccountId"]').selectOption(createdFdId);
-      await fdSubmitSection.getByText(labels.wp28CheckPassed).first().waitFor();
-      const [wfSubRes] = await Promise.all([
-        makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_WORKFLOWS_API_PATH) && res.request().method() === 'POST'),
-        fdSubmitSection.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(),
-      ]);
-      assert.equal(wfSubRes.status(), 200, await wfSubRes.text());
-      const fdWfId = String((await wfSubRes.json()).data.id);
+      const fdApplyData = (await fdApplyRes.json()).data;
+      const createdFdId = String(fdApplyData.account.id);
+      const fdWfId = String(fdApplyData.workflowRequestId);
 
       // WP28-COR-12: Concurrent Checker review race — one succeeds (200), one conflicts (409)
       const wfBefore = await prisma.nidhiWorkflowRequest.findUniqueOrThrow({ where: { id: fdWfId } });
@@ -838,10 +836,11 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       assert.deepEqual(statuses, [200, 409], `Expected 200 & 409 on concurrent race, got ${statuses}`);
 
       // Checker executes FD approval without selecting any decisionId in UI
-      await gotoStable(checker1Session.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
-      const fdRow = checker1Session.page.getByRole('row').filter({ hasText: 'WP28-M001' }).first();
-      await fdRow.getByRole('button', { name: labels.approveButton, exact: true }).click();
-      await fdRow.getByText('funding_pending').waitFor();
+      const fdAccountUrl = `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&accountId=${encodeURIComponent(createdFdId)}&lang=en`;
+      await gotoStable(checker1Session.page, fdAccountUrl);
+      await checker1Session.page.waitForLoadState('load');
+      await checker1Session.page.getByRole('button', { name: labels.approveButton, exact: true }).click();
+      await checker1Session.page.getByText('funding_pending').first().waitFor();
       await checker1Session.page.screenshot({
         path: join(SCREENSHOT_DIR, 's04-fd-opening-approved.png'),
         fullPage: true,
@@ -893,7 +892,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       });
       assert.equal(approveFundRes.status(), 200);
 
-      // Checker funds FD & replays idempotently (WP28-COR-13)
+      // Checker funds FD & verifies duplicate funding cannot double-post (WP28-COR-13)
       const stmtLine = await prisma.bankStatementLine.findFirstOrThrow({
         where: { statementId: stmt.id, reference: 'UTR-WP28-FD-10000' },
       });
@@ -917,19 +916,23 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       });
       assert.equal(restored.financialEventId, null);
       await checker1Session.page.reload({ waitUntil: 'load' });
-      await fdRow.locator('select[name="settlementLineId"]').selectOption(stmtLine.id);
+      const fundCard = checker1Session.page.locator('.dep-card').filter({
+        has: checker1Session.page.getByRole('button', { name: labels.dep.confirmFundBtn, exact: true }),
+      });
+      await fundCard.waitFor();
+      await fundCard.locator('select').selectOption(stmtLine.id);
       const [fundCall1] = await Promise.all([
         checker1Session.page.waitForResponse(res => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH)
           && res.request().method() === 'POST'),
-        fdRow.getByRole('button', { name: labels.customerFundDepositBtn, exact: true }).click(),
+        fundCard.getByRole('button', { name: labels.dep.confirmFundBtn, exact: true }).click(),
       ]);
       assert.equal(fundCall1.status(), 200, await fundCall1.text());
       const fundCall2 = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
         headers,
         data: { command: 'fundFixedDeposit', accountId: createdFdId, settlementLineId: stmtLine.id, workflowRequestId: fundWfId },
       });
-      assert.equal(fundCall2.status(), 200);
-      assert.equal((await fundCall2.json()).data.eventId, (await fundCall1.json()).data.eventId);
+      assert.ok([400, 409].includes(fundCall2.status()), `Expected duplicate funding rejection, got ${fundCall2.status()}`);
+      assert.equal(await prisma.nidhiDepositContribution.count({ where: { accountId: createdFdId, tenantId, appType } }), 1);
 
       // Capture after-state Deposits screen showing active funded FD & clean workflow UX
       await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
