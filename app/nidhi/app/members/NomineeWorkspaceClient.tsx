@@ -512,7 +512,7 @@ export default function NomineeWorkspaceClient({
         scope={(
           <div className="workspace-row-actions">
             <StatusBadge
-              status={access ?? 'readonly'}
+              status={access === 'maker' ? 'ACTIVE' : 'PENDING'}
               label={access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox}
               tone="info"
               size="sm"
@@ -524,7 +524,7 @@ export default function NomineeWorkspaceClient({
               size="sm"
             />
             <StatusBadge
-              status={data.member.kycStatus}
+              status={data.member.kycStatus === 'verified' ? 'APPROVED' : 'PENDING'}
               label={data.member.kycStatus === 'verified' ? m.kycComplete : copy.wp28CheckKycRequired}
               tone={data.member.kycStatus === 'verified' ? 'success' : 'warning'}
               size="sm"

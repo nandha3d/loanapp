@@ -29,15 +29,10 @@ export type DepositCommandRunner = (
   options?: { successMessage?: string; silent?: boolean },
 ) => Promise<Record<string, unknown> | null>;
 
-export function formatDepositInr(language: string, value: string | number | null | undefined): string {
-  if (value == null || value === '') return '—';
-  const num = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(num)) return String(value);
-  return new Intl.NumberFormat(language, {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 2,
-  }).format(num);
+import { formatIndianInr } from '@/lib/nidhi/indianFormat';
+
+export function formatDepositInr(_language: string, value: string | number | null | undefined): string {
+  return formatIndianInr(value);
 }
 
 export function normalizeDepositTab(raw?: string): DepositTabId {

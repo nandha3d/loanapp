@@ -440,7 +440,7 @@ export default function CustomerSharesClient({
   const divCapPct = dividendFacts?.cap ?? '';
   const divFaceValue = dividendFacts?.faceValue ?? '';
 
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = new Intl.NumberFormat('en-IN');
   const creditBankLines = useMemo(
     () => data.bankLines.filter((l) => l.direction === 'CREDIT'),
     [data.bankLines],
@@ -554,7 +554,7 @@ export default function CustomerSharesClient({
 
   const summary = data.metricsSummary;
   const inr = (val: string | number) =>
-    new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(val || 0));
+    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(val || 0));
   const metrics: MetricItem[] = summary
     ? [
         { id: 'allotted-shares', label: copy.memberOnboarding.allottedSharesMetric, value: numbers.format(summary.allottedShares), icon: 'pie_chart', onClick: () => setActiveTab('holdings') },

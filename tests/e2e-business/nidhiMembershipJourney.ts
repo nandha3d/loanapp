@@ -261,7 +261,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await expect(button(makerPage, 'Open Recurring Deposit')).toBeDisabled();
   await expect(button(makerPage, 'Apply for a loan')).toBeDisabled();
   await expect(makerPage.getByText('Requires minimum shares allotted: 10', { exact: false }).first()).toBeVisible();
-  await expect(makerPage.getByRole('link', { name: 'Purchase Shares', exact: true })).toBeVisible();
+  await expect(makerPage.getByLabel('Member services').getByRole('link', { name: 'Purchase Shares', exact: true })).toBeVisible();
   await capture(makerPage, 'membership-12-profile');
   await makerPage.setViewportSize({ width: 390, height: 844 });
   await capture(makerPage, 'membership-12-profile-mobile');
@@ -351,7 +351,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await expect(onboardNomSection.getByText('VERIFIED', { exact: true }).first()).toBeVisible();
 
   await makerPage.goto(home + '&view=profile&memberId=' + member.id);
-  await makerPage.getByRole('link', { name: 'Purchase Shares', exact: true }).click();
+  await makerPage.getByLabel('Member services').getByRole('link', { name: 'Purchase Shares', exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const shareForm = makerPage.getByRole('dialog');
   await expect(shareForm.locator('[name="memberId"]')).toHaveValue(member.id);
@@ -546,7 +546,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await expect(makerPage.getByRole('link', { name: en.nidhi.memberOnboarding.purchaseShares, exact: true })).toHaveCount(0);
   await capture(makerPage, 'membership-legacy-review');
   await makerPage.goto(home + '&view=profile&memberId=' + legacyMember.id + '&memberTab=deposits');
-  await expect(makerPage.getByText('No accounts', { exact: true })).toBeVisible();
+  await expect(makerPage.getByText('No deposits', { exact: true })).toBeVisible();
 
   // 5. KYC Renewal / Profile Change request comparison (MEM-AC-45) & Active Deposit Exit Block (MEM-AC-47)
   await makerPage.goto(home + '&view=profile&memberId=' + member.id + '&memberTab=personal');
@@ -829,7 +829,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   // 10. Redesigned Purchase Shares Wizard, 6-Stage Lifecycle, Synthetic Payment Simulation, Checker Review & Negative Security Tests
   await makerPage.goto(home + '&view=profile&memberId=' + polMember.id);
-  await makerPage.getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
+  await makerPage.getByLabel(labels.memberOnboarding.services).getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const wizDialog = makerPage.getByRole('dialog');
   await expect(wizDialog.locator('[name="memberId"]')).toHaveValue(polMember.id);
@@ -975,7 +975,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   // First purchase: 15 shares (Rs.150.00) via rendered Purchase Shares wizard
   await makerPage.goto(home + '&view=profile&memberId=' + multiMember.id);
-  await makerPage.getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
+  await makerPage.getByLabel(labels.memberOnboarding.services).getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const multiWiz1 = makerPage.getByRole('dialog');
   await expect(multiWiz1.locator('[name="memberId"]')).toHaveValue(multiMember.id);
@@ -1166,7 +1166,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   // Second purchase by SAME member: 10 shares (Rs.100.00) -> complete full lifecycle via rendered UI
   await makerPage.goto(home + '&view=profile&memberId=' + multiMember.id);
-  await makerPage.getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
+  await makerPage.getByLabel(labels.memberOnboarding.services).getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const multiWiz2 = makerPage.getByRole('dialog');
   await multiWiz2.locator('[name="shareCount"]').fill('10');

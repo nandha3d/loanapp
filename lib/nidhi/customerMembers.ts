@@ -10,7 +10,9 @@ import 'server-only';
 
 import prisma from '@/lib/db';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
+import { createHash } from 'node:crypto';
 import { effectiveAccrualsByCutoff } from '@/lib/nidhi/deposits/accrual';
+import { buildMemberShareholdingLedger } from '@/lib/nidhi/membership/shareholdingLedger';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { findMemberDuplicateCandidates } from '@/lib/nidhi/membership/duplicateMatch';
 import { isLegacyKycMissingEvidence, validateKycDocumentFormat } from '@/lib/nidhi/membership/kycRules';
@@ -362,7 +364,20 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
   });
   if (!member) throw new Error('NIDHI_MEMBER_NOT_FOUND');
 
-  const [nominees, proofs, allotments, shareTxSum, trIn, trOut, deposits, loans] = await Promise.all([
+  const [
+    nominees,
+    proofs,
+    allotments,
+    shareCertificates,
+    shareTransactions,
+    shareTxSum,
+    trInRows,
+    trOutRows,
+    dividendDeclarations,
+    dividendObligations,
+    deposits,
+    loans,
+  ] = await Promise.all([
     prisma.nidhiMemberNominee.findMany({
       where: { ...scope, memberProfileId: member.id },
       orderBy: [{ effectiveFrom: 'desc' }, { nomineeNumber: 'asc' }],
@@ -375,17 +390,52 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
       where: { ...scope, memberProfileId: member.id },
       orderBy: { allotmentDate: 'desc' },
     }),
+    prisma.nidhiShareCertificate.findMany({
+      where: { ...scope, memberProfileId: member.id, status: 'ACTIVE' },
+      select: { allotmentId: true, serialNumber: true },
+    }),
+    prisma.nidhiShareTransaction.findMany({
+      where: { ...scope, memberProfileId: member.id, event: { ...scope, reversal: { is: null } } },
+      select: {
+        id: true,
+        eventId: true,
+        txnType: true,
+        shareCount: true,
+        amount: true,
+        event: { select: { businessDate: true, sourceRef: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
     prisma.nidhiShareTransaction.aggregate({
       where: { ...scope, memberProfileId: member.id, event: { ...scope, reversal: { is: null } } },
       _sum: { shareCount: true },
     }),
-    prisma.nidhiShareTransfer.aggregate({
+    prisma.nidhiShareTransfer.findMany({
       where: { ...scope, toMemberId: member.id, status: 'EXECUTED' },
-      _sum: { shares: true },
+      select: { id: true, fromMemberId: true, shares: true, reason: true, requestKey: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
     }),
-    prisma.nidhiShareTransfer.aggregate({
+    prisma.nidhiShareTransfer.findMany({
       where: { ...scope, fromMemberId: member.id, status: 'EXECUTED' },
-      _sum: { shares: true },
+      select: { id: true, toMemberId: true, shares: true, reason: true, requestKey: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+    prisma.nidhiDividendDeclaration.findMany({
+      where: { ...scope, status: 'DECLARED' },
+      orderBy: { recordDate: 'asc' },
+      select: {
+        id: true,
+        fyCode: true,
+        resolutionRef: true,
+        recordDate: true,
+        dividendRatePct: true,
+        faceValue: true,
+        entitlements: true,
+      },
+    }),
+    prisma.nidhiPayoutObligation.findMany({
+      where: { ...scope, memberProfileId: member.id, sourceType: 'DIVIDEND' },
+      select: { sourceId: true, taxAmount: true, netAmount: true, status: true },
     }),
     prisma.nidhiDepositAccount.findMany({
       where: { ...scope, memberProfileId: member.id },
@@ -399,6 +449,99 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
     }),
   ]);
   const proofDigests = new Map(proofs.map(({ revision, checksumSha256 }) => [revision, checksumSha256]));
+  const certSerialByAllotment = new Map(shareCertificates.map((c) => [c.allotmentId, c.serialNumber]));
+
+  const counterpartyIds = Array.from(new Set([
+    ...trInRows.map((r) => r.fromMemberId),
+    ...trOutRows.map((r) => r.toMemberId),
+  ]));
+  const counterparties = counterpartyIds.length > 0
+    ? await prisma.nidhiMemberProfile.findMany({
+        where: { ...scope, id: { in: counterpartyIds } },
+        select: { id: true, memberNumber: true, customer: { select: { name: true } } },
+      })
+    : [];
+  const cpById = new Map(counterparties.map((c) => [c.id, c]));
+
+  const trInSum = trInRows.reduce((s, r) => s + r.shares, 0);
+  const trOutSum = trOutRows.reduce((s, r) => s + r.shares, 0);
+
+  const obligationByRef = new Map(dividendObligations.map((o) => [o.sourceId, o]));
+  const memberDividends = dividendDeclarations.flatMap((decl) => {
+    const ents = Array.isArray(decl.entitlements)
+      ? (decl.entitlements as Array<{ memberProfileId?: string; shares?: number; grossAmount?: string }>)
+      : [];
+    const hit = ents.find((e) => e?.memberProfileId === member.id);
+    if (!hit || !hit.grossAmount) return [];
+    const refHash = createHash('sha256').update(JSON.stringify([decl.id, member.id])).digest('hex');
+    const ob = obligationByRef.get(refHash);
+    return [{
+      id: decl.id,
+      fyCode: decl.fyCode,
+      resolutionRef: decl.resolutionRef,
+      recordDate: decl.recordDate.toISOString().slice(0, 10),
+      dividendRatePct: decl.dividendRatePct.toFixed(6),
+      faceValue: decl.faceValue.toFixed(2),
+      shares: Number(hit.shares ?? 0),
+      grossAmount: String(hit.grossAmount),
+      taxAmount: ob ? ob.taxAmount.toFixed(2) : null,
+      netAmount: ob ? ob.netAmount.toFixed(2) : null,
+      payoutStatus: ob ? ob.status : 'DECLARED',
+    }];
+  });
+
+  const shareholdingLedger = buildMemberShareholdingLedger({
+    allotments: allotments.map((a) => ({
+      id: a.id,
+      certificateNo: a.certificateNo,
+      serialNumber: certSerialByAllotment.get(a.id) ?? null,
+      distinctiveFrom: a.distinctiveFrom,
+      distinctiveTo: a.distinctiveTo,
+      shareCount: a.shareCount,
+      nominalValue: a.nominalValue.toFixed(2),
+      paidAmount: a.paidAmount.toFixed(2),
+      allotmentDate: a.allotmentDate.toISOString().slice(0, 10),
+      eventId: a.eventId,
+    })),
+    transfers: [
+      ...trInRows.map((r) => {
+        const cp = cpById.get(r.fromMemberId);
+        return {
+          id: r.id,
+          direction: 'IN' as const,
+          date: r.createdAt.toISOString().slice(0, 10),
+          shares: r.shares,
+          reason: r.reason,
+          requestKey: r.requestKey,
+          counterpartyName: cp?.customer.name ?? null,
+          counterpartyMemberNo: cp?.memberNumber ?? null,
+        };
+      }),
+      ...trOutRows.map((r) => {
+        const cp = cpById.get(r.toMemberId);
+        return {
+          id: r.id,
+          direction: 'OUT' as const,
+          date: r.createdAt.toISOString().slice(0, 10),
+          shares: r.shares,
+          reason: r.reason,
+          requestKey: r.requestKey,
+          counterpartyName: cp?.customer.name ?? null,
+          counterpartyMemberNo: cp?.memberNumber ?? null,
+        };
+      }),
+    ],
+    extraTransactions: shareTransactions.map((t) => ({
+      id: t.id,
+      eventId: t.eventId,
+      txnType: t.txnType,
+      shareCount: t.shareCount,
+      amount: t.amount.toFixed(2),
+      businessDate: t.event.businessDate.toISOString().slice(0, 10),
+      sourceRef: t.event.sourceRef,
+    })),
+    dividends: memberDividends,
+  });
 
   const depositIds = deposits.map((d) => d.id);
   const contributionSums = depositIds.length > 0
@@ -431,7 +574,7 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
     },
   });
 
-  const netShareCount = (shareTxSum._sum.shareCount ?? 0) + (trIn._sum.shares ?? 0) - (trOut._sum.shares ?? 0);
+  const netShareCount = (shareTxSum._sum.shareCount ?? 0) + trInSum - trOutSum;
 
   return {
     id: member.id,
@@ -444,6 +587,9 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
     maskedPhone: maskTail(member.customer.phone, 4),
     kycStatus: member.customer.kycStatus,
     netShareCount,
+    totalShareValue: shareholdingLedger.summary.currentShareValue,
+    totalDividendNet: shareholdingLedger.summary.totalDividendNet,
+    shareholdingLedger,
     nominees: nominees.map((n) => ({
       id: n.id,
       revision: n.revision,
@@ -458,6 +604,10 @@ export async function getNidhiCustomerMemberDetail(actor: CustomerScopeActor, me
     allotments: allotments.map((a) => ({
       id: a.id,
       certificateNo: a.certificateNo,
+      serialNumber: certSerialByAllotment.get(a.id) ?? null,
+      distinctiveFrom: a.distinctiveFrom,
+      distinctiveTo: a.distinctiveTo,
+      nominalValue: a.nominalValue.toFixed(2),
       shareCount: a.shareCount,
       paidAmount: a.paidAmount.toFixed(2),
       allotmentDate: a.allotmentDate.toISOString().slice(0, 10),

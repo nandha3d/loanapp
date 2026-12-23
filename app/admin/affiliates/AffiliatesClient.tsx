@@ -297,7 +297,7 @@ export default function AffiliatesClient({
         </div>
         <div className="card" style={{ padding: '20px' }}>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Pending Payouts Value</div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, marginTop: '6px', color: 'var(--accent)' }}>₹{pendingPayoutsAmount.toLocaleString()}</div>
+          <div style={{ fontSize: '2rem', fontWeight: 800, marginTop: '6px', color: 'var(--accent)' }}>₹{pendingPayoutsAmount.toLocaleString('en-IN')}</div>
         </div>
       </div>
 
@@ -638,7 +638,7 @@ export default function AffiliatesClient({
                       </div>
                       
                       <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--accent)' }}>
-                        ₹{reward.amount.toLocaleString()}
+                        ₹{reward.amount.toLocaleString('en-IN')}
                       </div>
 
                       {reward.status === 'pending' && (

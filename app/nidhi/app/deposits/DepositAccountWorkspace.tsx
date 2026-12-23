@@ -13,6 +13,7 @@ import {
   type MetricItem,
   type StepTimelineItem,
 } from '@/components/nidhi/ui';
+import DepositCertificateTemplate from '@/components/nidhi/DepositCertificateTemplate';
 import { NIDHI_CUSTOMER_DEPOSITS_API_PATH, NIDHI_CUSTOMER_MEMBERS_PATH } from '@/lib/nidhi/edition';
 import type { AccountTimelineRow, DepositAsOfMetrics } from '@/lib/nidhi/timeline';
 import {
@@ -47,11 +48,33 @@ type AccountDetailPayload = {
     makerId: string;
     checkerId: string | null;
   };
+  issuer?: {
+    companyName: string;
+    companyCin: string | null;
+    companyAddress: string | null;
+    branchName: string | null;
+    branchCode: string | null;
+    branchAddress: string | null;
+    branchPhone: string | null;
+  };
+  signatories?: {
+    makerName: string | null;
+    checkerName: string | null;
+  };
+  jointHolders?: Array<{
+    holderOrder: number;
+    isPrimary: boolean;
+    memberNumber: string;
+    name: string;
+  }>;
   member: {
     id: string;
     memberNumber: string;
     customerCode: string;
     name: string;
+    address?: string | null;
+    dateOfBirth?: string | null;
+    isMinor?: boolean;
     kycStatus: string;
     eligibleShareCount: number;
   };
@@ -75,6 +98,9 @@ type AccountDetailPayload = {
     interestAlreadyPaid: string;
     contractualGrossInterest: string;
     actualProjectedInterest: string;
+    contractualMaturityValue?: string;
+    projectedMaturityValue?: string;
+    displayMaturityValue?: string;
     overdueAmount: string;
     paidInstallmentCount: number;
     totalInstallmentCount: number;
@@ -130,6 +156,7 @@ export default function DepositAccountWorkspace({
   copy,
   language,
   activeBranchId,
+  activeBranchName,
   businessDate,
   companyName,
   reviewerRole,
@@ -144,6 +171,7 @@ export default function DepositAccountWorkspace({
   copy: DepositCopy;
   language: string;
   activeBranchId: string;
+  activeBranchName?: string;
   businessDate: string;
   companyName: string;
   reviewerRole: 'maker' | 'checker' | null;
@@ -616,27 +644,64 @@ export default function DepositAccountWorkspace({
           )}
 
           {detail.activeCertificate && (
-            <div className="share-certificate-frame">
-              <div className="share-certificate-watermark">
-                SANDBOX · NON-TRANSFERABLE NIDHI DEPOSIT CONTRACT
-              </div>
-              <div className="share-certificate-header">
-                <p className="share-certificate-company">{companyName}</p>
-                <h3 className="share-certificate-title">
-                  {isFd ? 'FIXED DEPOSIT CERTIFICATE' : 'RECURRING DEPOSIT PASSBOOK'}
-                </h3>
-                <p className="share-certificate-meta">
-                  Serial: {detail.certificateHistory[0]?.serialNumber} · Reprint #{detail.certificateHistory[0]?.reprintCount ?? 0}
-                </p>
-              </div>
-              <div className="dep-kv-rows">
-                <div className="dep-kv-row"><span>{d.depositAccountColLabel}</span><strong>{acc.accountNumber}</strong></div>
-                <div className="dep-kv-row"><span>{d.memberColLabel}</span><strong>{detail.member.name} ({detail.member.memberNumber})</strong></div>
-                <div className="dep-kv-row"><span>{d.amountLabel}</span><strong>{formatDepositInr(language, acc.contractedAmount)} @ {acc.annualRate}% p.a.</strong></div>
-                <div className="dep-kv-row"><span>{d.maturityDateLabel}</span><strong>{acc.maturityDate}</strong></div>
-                <div className="dep-kv-row"><span>{copy.customerNomineesTitle}</span><strong>{detail.nominee.nomineeName ?? 'Verified'}</strong></div>
-              </div>
-            </div>
+            <DepositCertificateTemplate
+              copy={copy}
+              data={{
+                kind: acc.kind,
+                status: detail.certificateHistory[0]?.status ?? 'ACTIVE',
+                accountNumber: acc.accountNumber,
+                serialNumber: detail.certificateHistory[0]?.serialNumber ?? String(detail.activeCertificate.serialNumber ?? acc.accountNumber),
+                versionNo: detail.certificateHistory[0]?.versionNo ?? 1,
+                reprintCount: detail.certificateHistory[0]?.reprintCount ?? 0,
+                amendedFromSerial: typeof detail.activeCertificate.amendedFromSerial === 'string'
+                  ? detail.activeCertificate.amendedFromSerial
+                  : null,
+                amendmentReason: detail.certificateHistory[0]?.amendmentReason ?? null,
+                issuedAt: detail.certificateHistory[0]?.issuedAt ?? null,
+                renderedBytesChecksum: detail.certificateHistory[0]?.renderedBytesChecksum ?? null,
+                isSandbox: true,
+                companyName: detail.issuer?.companyName || companyName,
+                companyCin: detail.issuer?.companyCin ?? null,
+                companyAddress: detail.issuer?.companyAddress ?? null,
+                branchName: detail.issuer?.branchName || activeBranchName || null,
+                branchCode: detail.issuer?.branchCode ?? null,
+                branchAddress: detail.issuer?.branchAddress ?? null,
+                branchPhone: detail.issuer?.branchPhone ?? null,
+                productName: detail.product.name,
+                productCode: detail.product.code,
+                versionCode: detail.product.versionCode,
+                memberName: detail.member.name,
+                memberNumber: detail.member.memberNumber,
+                customerCode: detail.member.customerCode,
+                memberAddress: detail.member.address ?? null,
+                memberDateOfBirth: detail.member.dateOfBirth ?? null,
+                isMinor: detail.member.isMinor ?? false,
+                jointHolders: detail.jointHolders ?? [],
+                contractedAmount: acc.contractedAmount,
+                postedPrincipal: detail.metrics.postedPrincipal,
+                scheduledTotal: detail.metrics.scheduledTotal,
+                annualRate: acc.annualRate,
+                tenureMonths: acc.tenureMonths,
+                openedOn: acc.openedOn,
+                maturityDate: acc.maturityDate,
+                maturityPayoutDate: acc.maturityPayoutDate,
+                calculation: acc.calculation,
+                payoutFrequency: acc.payoutFrequency,
+                maturityInstruction: acc.maturityInstruction,
+                maturityValue: detail.metrics.displayMaturityValue
+                  ?? detail.metrics.contractualMaturityValue
+                  ?? detail.metrics.scheduledTotal,
+                nominationRef: detail.nominee.nominationRef,
+                nomineeName: detail.nominee.nomineeName,
+                nomineeRelationship: detail.nominee.relationship,
+                nomineeSharePct: detail.nominee.sharePct,
+                makerName: detail.signatories?.makerName ?? null,
+                checkerName: detail.signatories?.checkerName ?? null,
+                paidInstallmentCount: detail.metrics.paidInstallmentCount,
+                totalInstallmentCount: detail.metrics.totalInstallmentCount,
+                installments: detail.installments,
+              }}
+            />
           )}
         </div>
       )}

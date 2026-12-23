@@ -1552,11 +1552,11 @@ export default function SettingsClient({
               {[...packages].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))).map(p => (
                 <tr key={p.id}>
                   <td><strong>{p.name}</strong></td>
-                  <td>{currencySymbol}{Number(p.principal).toLocaleString()}</td>
-                  <td>{currencySymbol}{Number(p.deduction).toLocaleString()}</td>
+                  <td>{currencySymbol}{Number(p.principal).toLocaleString('en-IN')}</td>
+                  <td>{currencySymbol}{Number(p.deduction).toLocaleString('en-IN')}</td>
                   <td style={{textTransform:'capitalize'}}>{p.frequency}</td>
                   <td>{p.tenure} {p.frequency === 'daily' ? d.daysSuffix : p.frequency === 'weekly' ? d.weeksSuffix : d.monthsSuffix}</td>
-                  <td>{currencySymbol}{Number(p.perInstalment).toLocaleString()}</td>
+                  <td>{currencySymbol}{Number(p.perInstalment).toLocaleString('en-IN')}</td>
                   <td><span className={`badge ${p.status === 'inactive' ? 'badge-pending' : 'badge-active'}`}>{p.status === 'inactive' ? d.inactiveStatus : d.activeStatus}</span></td>
                   <td>
                     <button className="btn btn-ghost btn-sm" onClick={() => { setEditingPackage(p); setPackageDeductionType(p.deductionType === 'percentage' ? 'percentage' : 'fixed'); setIsPackageModalOpen(true); }}>{d.edit}</button>

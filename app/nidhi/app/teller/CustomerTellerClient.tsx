@@ -211,7 +211,7 @@ export default function CustomerTellerClient({
   // Compliance modal source ref
   const [modalSourceRef, setModalSourceRef] = useState('');
 
-  const numbers = useMemo(() => new Intl.NumberFormat(language), [language]);
+  const numbers = useMemo(() => new Intl.NumberFormat('en-IN'), []);
   const activeSession = useMemo(
     () => data.sessions.find((s) => s.businessDate === businessDate) ?? data.sessions[0] ?? null,
     [data.sessions, businessDate],

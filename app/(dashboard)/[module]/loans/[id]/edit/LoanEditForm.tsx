@@ -510,7 +510,7 @@ export default function LoanEditForm({
           </div>
           <div className="form-group">
             <label className="form-label">{dict.loans.netDisbursed}</label>
-            <div className="form-computed" style={{ color: 'var(--primary)', fontWeight: 800 }}>{currencySymbol}{(calculatedData.disbursedAmount || 0).toLocaleString()}</div>
+            <div className="form-computed" style={{ color: 'var(--primary)', fontWeight: 800 }}>{currencySymbol}{(calculatedData.disbursedAmount || 0).toLocaleString('en-IN')}</div>
           </div>
         </div>
 
@@ -568,7 +568,7 @@ export default function LoanEditForm({
         <div className="form-row">
           <div className="form-group">
             <label className="form-label">{dict.loans.perInstalment}</label>
-            <div className="form-computed" style={{ fontWeight: 800 }}>{currencySymbol}{calculatedData.perInstalment.toLocaleString()}</div>
+            <div className="form-computed" style={{ fontWeight: 800 }}>{currencySymbol}{calculatedData.perInstalment.toLocaleString('en-IN')}</div>
           </div>
           <div className="form-group">
             <label className="form-label">{dict.loans.penaltyMissed} ({currencySymbol})</label>

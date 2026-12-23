@@ -1599,7 +1599,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     // Verify /nidhi/activation onboarding & branch provisioning while production execution remains disabled
     await checkerPage.goto(`${origin}/nidhi/activation`, { waitUntil: 'networkidle' });
     const activationText = await checkerPage.textContent('main');
-    assert.ok(activationText?.includes('disabled in NIDHI_CORE sandbox mode'), 'Expected production disabled banner');
+    assert.ok(activationText?.includes('Sandbox Demo Mode'), 'Expected sandbox mode banner');
     const branchRes = await checkerPage.evaluate(async () => {
       const r = await fetch('/api/nidhi/activation', {
         method: 'POST',

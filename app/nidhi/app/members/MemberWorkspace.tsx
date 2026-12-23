@@ -32,6 +32,8 @@ import {
 } from '@/lib/nidhi/edition';
 import MemberLifecyclePanel from './MemberLifecyclePanel';
 import MemberProfileQuickActions from './MemberProfileQuickActions';
+import MemberShareholdingTable from '@/components/nidhi/MemberShareholdingTable';
+import { formatIndianDate, formatIndianInr, formatIndianNumber } from '@/lib/nidhi/indianFormat';
 import MemberApplicationModal from './MemberApplicationModal';
 import DepositTimelineModal from '../deposits/DepositTimelineModal';
 import LoanTimelineModal from '../lending/LoanTimelineModal';
@@ -115,7 +117,7 @@ export default function MemberWorkspace({
   const [accountStatusFilter, setAccountStatusFilter] = useState('ALL');
   const m = copy.memberOnboarding;
   const normalizedTab = tab === 'kyc' ? 'documents' : tab;
-  const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' });
+  const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
   const tabDefs: [string, string, string][] = [
     ['overview', m.overview, 'dashboard'],
     ['personal', m.contact, 'person'],
@@ -137,9 +139,9 @@ export default function MemberWorkspace({
     for (const [key, value] of Object.entries(extra ?? {})) params.set(key, value);
     return path + '?' + params.toString();
   };
-    const statement = (kind: string, accountId: string, format: 'csv' | 'pdf' = 'csv') => NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' +
+  const statement = (kind: string, accountId: string, format: 'csv' | 'pdf' = 'csv') => NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' +
     new URLSearchParams({ branch, statement: kind, accountId, memberId: data.id, format }).toString();
-  const amount = (value: string | null) => value == null ? m.noAccounts : money.format(value as `${number}`);
+  const amount = (value: string | null, fallback = m.noAccounts) => value == null ? fallback : money.format(value as `${number}`);
   const canManage = data.membershipStatus === 'approved' && access === 'maker';
   const overview = selected === 'overview';
   const nomineesWorkspaceHref = membersHref(scope, { view: 'nominees', memberId: data.id });
@@ -213,33 +215,79 @@ export default function MemberWorkspace({
         : null
     : null;
 
+  const sharesService = data.eligibility.services.find((s) => s.key === 'shares');
+  const fdService = data.eligibility.services.find((s) => s.key === 'fd');
+  const rdService = data.eligibility.services.find((s) => s.key === 'rd');
+  const lendingService = data.eligibility.services.find((s) => s.key === 'lending');
+  const sharesHref = serviceActionMap.shares;
+  const depositHref = serviceActionMap.fd ?? serviceActionMap.rd;
+  const loanHref = serviceActionMap.lending;
+  const canOpenShare = Boolean(canManage && sharesHref && sharesService?.eligible);
+  const canOpenDeposit = Boolean(canManage && depositHref && (fdService?.eligible || rdService?.eligible));
+  const canOpenLoan = Boolean(canManage && loanHref && (lendingService?.eligible || lendingService?.initiationAllowed));
+
+  const shareSummaryLine = [
+    `${formatIndianInr(data.totalShareValue)}`,
+    data.pendingShareTotal > 0 ? `+${formatIndianNumber(data.pendingShareTotal)} ${copy.policyPending}` : null,
+  ].filter(Boolean).join(' · ');
+
   const metrics: MetricItem[] = [
     {
       id: 'member-shares',
       label: m.shares,
-      value: data.netShareCount,
-      asOf: data.pendingShareTotal > 0 ? `+${data.pendingShareTotal} ${copy.policyPending}` : data.asOf,
+      value: formatIndianNumber(data.netShareCount),
+      asOf: shareSummaryLine,
       icon: 'pie_chart',
       watermarkIcon: 'pie_chart',
       tone: 'primary',
+      action: (
+        <div className="nidhi-metric-card__actions">
+          <ActionLink href={href('shares')} variant="outline-pill" size="sm">
+            {m.viewHoldings}
+          </ActionLink>
+          {canOpenShare && sharesHref && (
+            <ActionLink href={sharesHref} variant="primary-pill" size="sm" icon="add">
+              {m.purchaseShares}
+            </ActionLink>
+          )}
+        </div>
+      ),
     },
     {
       id: 'member-deposits',
       label: m.deposits,
-      value: amount(data.totals.depositPrincipal),
-      asOf: data.asOf,
+      value: amount(data.totals.depositPrincipal, m.noDeposits),
+      asOf: formatIndianDate(data.asOf),
       icon: 'savings',
       watermarkIcon: 'savings',
       tone: 'success',
+      action: data.totals.depositPrincipal == null && canOpenDeposit && depositHref ? (
+        <ActionLink href={depositHref} variant="primary-pill" size="sm" icon="savings">
+          {m.depositNow}
+        </ActionLink>
+      ) : data.totals.depositPrincipal != null ? (
+        <ActionLink href={href('deposits')} variant="outline-pill" size="sm">
+          {m.deposits}
+        </ActionLink>
+      ) : undefined,
     },
     {
       id: 'member-loans',
       label: m.loans,
-      value: amount(data.totals.loanOutstanding),
-      asOf: data.asOf,
+      value: amount(data.totals.loanOutstanding, m.noLoans),
+      asOf: formatIndianDate(data.asOf),
       icon: 'account_balance_wallet',
       watermarkIcon: 'account_balance_wallet',
       tone: 'info',
+      action: data.totals.loanOutstanding == null && canOpenLoan && loanHref ? (
+        <ActionLink href={loanHref} variant="primary-pill" size="sm" icon="account_balance_wallet">
+          {m.applyLoanNow}
+        </ActionLink>
+      ) : data.totals.loanOutstanding != null ? (
+        <ActionLink href={href('loans')} variant="outline-pill" size="sm">
+          {m.loans}
+        </ActionLink>
+      ) : undefined,
     },
   ];
 
@@ -603,56 +651,29 @@ export default function MemberWorkspace({
           iconTone="primary"
           title={m.shares}
           headerAction={
-            <StatusBadge
-              status="ACTIVE"
-              tone="primary"
-              label={data.pendingShareTotal > 0 ? `${data.netShareCount} (+${data.pendingShareTotal})` : String(data.netShareCount)}
-              size="sm"
-            />
+            <div className="workspace-row-actions">
+              <StatusBadge
+                status="ACTIVE"
+                tone="primary"
+                label={`${formatIndianNumber(data.netShareCount)} · ${formatIndianInr(data.totalShareValue)}`}
+                size="sm"
+              />
+              {canOpenShare && sharesHref && (
+                <ActionLink href={sharesHref} variant="primary-pill" size="sm" icon="shopping_cart">
+                  {m.purchaseShares}
+                </ActionLink>
+              )}
+            </div>
           }
         >
-          <div className="workspace-stack">
-            {data.pendingShareApplications.length > 0 && (
-              <InlineNotice
-                tone="warning"
-                message={`${m.shares}: ${data.pendingShareTotal} (${copy.wp28CheckKycRequired})`}
-              />
-            )}
-            {(data.allotments.length > 0 || data.pendingShareApplications.length > 0) ? (
-              <RecordList
-                variant="directory-cards"
-                size="md"
-                listClassName="member-records"
-                items={[
-                  ...data.allotments.map((item): RecordListItem => ({
-                    id: item.id,
-                    title: item.certificateNo,
-                    subtitle: `${item.shareCount} · ${money.format(item.paidAmount as `${number}`)}`,
-                    meta: item.allotmentDate,
-                    avatarIcon: 'workspace_premium',
-                    avatarTone: 'success',
-                  })),
-                  ...data.pendingShareApplications.map((item): RecordListItem => ({
-                    id: `app-${item.id}`,
-                    title: `${item.shareClass} (${item.shareCount})`,
-                    subtitle: `${money.format(item.nominalValue as `${number}`)} × ${item.shareCount} = ${money.format(item.totalAmount as `${number}`)}`,
-                    meta: item.createdAt,
-                    avatarIcon: 'pie_chart',
-                    avatarTone: 'warning',
-                    badges: [
-                      {
-                        status: 'PENDING',
-                        label: copy.policyPending,
-                        tone: 'warning',
-                      },
-                    ],
-                  })),
-                ]}
-              />
-            ) : (
-              <EmptyState icon="pie_chart" title={m.noAccounts} />
-            )}
-          </div>
+          <MemberShareholdingTable
+            ledger={data.shareholdingLedger}
+            pendingApplications={data.pendingShareApplications}
+            pendingShareTotal={data.pendingShareTotal}
+            pendingShareValue={data.pendingShareValue}
+            copy={copy}
+            purchaseHref={canOpenShare ? sharesHref : null}
+          />
         </PanelCard>
       )}
 
@@ -661,9 +682,20 @@ export default function MemberWorkspace({
           id="member-accounts-heading"
           variant="elevated"
           size="md"
-          icon="account_balance"
+          icon={selected === 'deposits' ? 'savings' : selected === 'loans' ? 'account_balance_wallet' : 'account_balance'}
           iconTone="primary"
           title={tabDefs.find(([key]) => key === selected)?.[1] ?? m.deposits}
+          headerAction={
+            selected === 'deposits' && canOpenDeposit && depositHref ? (
+              <ActionLink href={depositHref} variant="primary-pill" size="sm" icon="savings">
+                {m.depositNow}
+              </ActionLink>
+            ) : selected === 'loans' && canOpenLoan && loanHref ? (
+              <ActionLink href={loanHref} variant="primary-pill" size="sm" icon="account_balance_wallet">
+                {m.applyLoanNow}
+              </ActionLink>
+            ) : undefined
+          }
         >
           {(() => {
             const depositKinds = Array.from(new Set(data.deposits.map((item) => item.kind))).sort();
@@ -824,8 +856,28 @@ export default function MemberWorkspace({
                 )}
                 {accountItems.length > 0 ? (
                   <RecordList variant="directory-cards" size="md" listClassName="member-records" items={accountItems} />
+                ) : selected === 'deposits' ? (
+                  <EmptyState
+                    icon="savings"
+                    title={m.noDeposits}
+                    action={canOpenDeposit && depositHref ? (
+                      <ActionLink href={depositHref} variant="primary-pill" size="sm" icon="savings">
+                        {m.depositNow}
+                      </ActionLink>
+                    ) : undefined}
+                  />
+                ) : selected === 'loans' ? (
+                  <EmptyState
+                    icon="account_balance_wallet"
+                    title={m.noLoans}
+                    action={canOpenLoan && loanHref ? (
+                      <ActionLink href={loanHref} variant="primary-pill" size="sm" icon="account_balance_wallet">
+                        {m.applyLoanNow}
+                      </ActionLink>
+                    ) : undefined}
+                  />
                 ) : (
-                  <EmptyState icon="account_balance" title={m.noAccounts} />
+                  <EmptyState icon="description" title={m.noStatements} />
                 )}
               </div>
             );
