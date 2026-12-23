@@ -49,10 +49,11 @@ export default async function NidhiCustomerDashboard({
   const dashboard = await getNidhiCustomerDashboard(ctx.result);
   const { dict, language, workspace, session, formattedDate, scopeQuery } = ctx;
   const label = dict.nidhi;
-  const numbers = new Intl.NumberFormat(language);
-  const inr = new Intl.NumberFormat(language, {
+  const numbers = new Intl.NumberFormat('en-IN');
+  const inr = new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
   const dateFmt = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });

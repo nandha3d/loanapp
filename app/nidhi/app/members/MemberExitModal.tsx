@@ -111,7 +111,7 @@ export default function MemberExitModal({
   }
 
   const m = copy.memberOnboarding;
-  const nums = new Intl.NumberFormat(language);
+  const nums = new Intl.NumberFormat('en-IN');
 
   return (
     <ModalDialog

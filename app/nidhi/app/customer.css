@@ -7648,4 +7648,662 @@
   }
 }
 
+/* Formal Indian Bank-Format FD & RD Certificate / Passbook */
+.dep-cert {
+  display: grid;
+  gap: var(--space-md);
+  color: var(--text);
+}
+
+.dep-cert__sandbox {
+  text-align: center;
+  padding: 6px 14px;
+  border: 1px dashed var(--danger);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 6%, var(--surface));
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dep-cert__outer {
+  position: relative;
+  border: 2px solid var(--primary-dark);
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--primary) 2.5%, transparent) 0px,
+      color-mix(in srgb, var(--primary) 2.5%, transparent) 2px,
+      transparent 2px,
+      transparent 10px
+    ),
+    linear-gradient(
+      105deg,
+      color-mix(in srgb, var(--primary-tint) 65%, var(--surface)) 0%,
+      var(--surface) 28%,
+      var(--surface) 72%,
+      color-mix(in srgb, var(--primary-light) 70%, var(--surface)) 100%
+    );
+  box-shadow:
+    inset 0 0 0 3px var(--surface),
+    inset 0 0 0 4px var(--primary-border),
+    0 6px 24px color-mix(in srgb, var(--primary-dark) 10%, transparent);
+  overflow: hidden;
+}
+
+.dep-cert__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(220px, 0.9fr);
+  gap: var(--space-md);
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1.5px solid var(--primary-dark);
+  background: color-mix(in srgb, var(--primary-tint) 42%, var(--surface));
+}
+
+.dep-cert__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dep-cert__emblem {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  color: var(--primary-dark);
+}
+
+.dep-cert__brand-text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.dep-cert__company {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--primary-dark);
+  line-height: 1.2;
+}
+
+.dep-cert__company-meta {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.dep-cert__header-right {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  text-align: right;
+  padding-left: 12px;
+  border-left: 1px solid var(--primary-border);
+}
+
+.dep-cert__serial-row,
+.dep-cert__branch-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.dep-cert__tiny-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.dep-cert__serial-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: 0.04em;
+}
+
+.dep-cert__branch-value {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.dep-cert__branch-phone {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.dep-cert__body-shell {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.dep-cert__vertical-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid var(--primary-border);
+  background: color-mix(in srgb, var(--primary-tint) 38%, var(--surface));
+  padding: 12px 0;
+}
+
+.dep-cert__vertical-strip span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--primary-dark);
+  white-space: nowrap;
+}
+
+.dep-cert__body {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.dep-cert__bg-emblem {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.dep-cert__bg-emblem svg {
+  width: 210px;
+  height: 210px;
+  color: var(--primary);
+  opacity: 0.055;
+}
+
+.dep-cert__scheme-band,
+.dep-cert__row,
+.dep-cert__table-wrap,
+.dep-cert__repayable-grid,
+.dep-cert__bottom-grid {
+  position: relative;
+  z-index: 1;
+}
+
+.dep-cert__scheme-band {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--primary-border);
+  background: color-mix(in srgb, var(--primary-light) 35%, transparent);
+}
+
+.dep-cert__title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary-dark);
+}
+
+.dep-cert__scheme-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dep-cert__account-pill {
+  padding: 2px 8px;
+  border: 1px solid var(--primary-border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.dep-cert__row {
+  display: grid;
+  grid-template-columns: 145px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--primary-border);
+}
+
+.dep-cert__row--amount,
+.dep-cert__row--maturity {
+  background: color-mix(in srgb, var(--primary-tint) 18%, transparent);
+}
+
+.dep-cert__field-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dep-cert__received-content {
+  display: grid;
+  gap: 2px;
+}
+
+.dep-cert__holder-name {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: 0.015em;
+}
+
+.dep-cert__holder-sub {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.dep-cert__amount-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+
+.dep-cert__amount-num {
+  font-size: 1.08rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  letter-spacing: 0.01em;
+}
+
+.dep-cert__amount-num--maturity {
+  color: var(--primary-dark);
+  font-size: 1.14rem;
+}
+
+.dep-cert__amount-words {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dep-cert__rd-contract-total {
+  width: 100%;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.dep-cert__table-wrap {
+  overflow-x: auto;
+  border-bottom: 1px solid var(--primary-border);
+}
+
+.dep-cert__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  table-layout: auto;
+}
+
+.dep-cert__table th {
+  padding: 7px 8px;
+  border-right: 1px solid var(--primary-border);
+  border-bottom: 1px solid var(--primary-border);
+  background: color-mix(in srgb, var(--primary-tint) 48%, var(--surface));
+  color: var(--primary-dark);
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.dep-cert__table th:last-child,
+.dep-cert__table td:last-child {
+  border-right: none;
+}
+
+.dep-cert__table td {
+  padding: 10px 8px;
+  border-right: 1px solid var(--primary-border);
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.dep-cert__cell-center {
+  text-align: center;
+}
+
+.dep-cert__cell-stack {
+  display: grid;
+  gap: 2px;
+}
+
+.dep-cert__cell-sub {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.dep-cert__cell-period {
+  display: grid;
+  gap: 2px;
+  font-size: 0.72rem;
+  min-width: 82px;
+}
+
+.dep-cert__cell-period div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dep-cert__rate {
+  display: block;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+
+.dep-cert__mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.dep-cert__repayable-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(170px, 0.75fr);
+  border-bottom: 1px solid var(--primary-border);
+}
+
+.dep-cert__repayable-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+}
+
+.dep-cert__repayable-cell--minor {
+  border-left: 1px solid var(--primary-border);
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+
+.dep-cert__repayable-value {
+  display: grid;
+  gap: 1px;
+  font-size: 0.85rem;
+}
+
+.dep-cert__bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 1fr);
+  gap: 0;
+}
+
+.dep-cert__terms {
+  padding: 12px 16px;
+  border-right: 1px solid var(--primary-border);
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.dep-cert__terms p {
+  margin: 0;
+}
+
+.dep-cert__terms-head {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.dep-cert__signatories {
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.dep-cert__signbox {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+}
+
+.dep-cert__sign-line {
+  height: 30px;
+  border-bottom: 1px solid var(--primary-border);
+  margin-bottom: 2px;
+}
+
+.dep-cert__sign-name {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.dep-cert__sign-label {
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+.dep-cert__seal-box {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.dep-cert__seal-ring {
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  border: 1.5px dashed var(--primary-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  font-size: 0.56rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary-dark);
+  background: color-mix(in srgb, var(--primary-tint) 30%, var(--surface));
+}
+
+.dep-cert__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--primary-border);
+  background: color-mix(in srgb, var(--primary-tint) 34%, var(--surface));
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+
+/* RD Passbook Instalment Ledger */
+.dep-cert__passbook {
+  border: 1.5px solid var(--primary-border);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.dep-cert__passbook-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--primary-tint) 42%, var(--surface));
+  border-bottom: 1px solid var(--primary-border);
+}
+
+.dep-cert__passbook-head h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+
+.dep-cert__passbook-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.dep-cert__passbook-scroll {
+  overflow-x: auto;
+}
+
+.dep-cert__passbook-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.dep-cert__passbook-table th,
+.dep-cert__passbook-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dep-cert__passbook-table th {
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.dep-cert__num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.dep-cert__status {
+  display: inline-flex;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+}
+
+.dep-cert__status--paid {
+  border-color: color-mix(in srgb, var(--success) 40%, var(--surface));
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  color: var(--success);
+}
+
+.dep-cert__status--overdue {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--surface));
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--danger);
+}
+
+.dep-cert__status--due {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--surface));
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  color: var(--warning);
+}
+
+@media (max-width: 860px) {
+  .dep-cert__header,
+  .dep-cert__repayable-grid,
+  .dep-cert__bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dep-cert__header-right {
+    justify-items: start;
+    text-align: left;
+    padding-left: 0;
+    border-left: none;
+    border-top: 1px solid var(--primary-border);
+    padding-top: 8px;
+  }
+
+  .dep-cert__serial-row,
+  .dep-cert__branch-row {
+    justify-content: flex-start;
+  }
+
+  .dep-cert__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .dep-cert__repayable-cell--minor,
+  .dep-cert__terms {
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid var(--primary-border);
+  }
+
+  .dep-cert__signatories {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media print {
+  .dep-cert__outer {
+    box-shadow: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .dep-cert__passbook {
+    break-before: auto;
+    page-break-inside: auto;
+  }
+
+  .dep-cert__passbook-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
 

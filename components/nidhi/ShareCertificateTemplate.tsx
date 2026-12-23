@@ -49,7 +49,7 @@ export default function ShareCertificateTemplate({
 }) {
   const sc = copy.shareCertificate;
   const inr = (amount: string) =>
-    new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(amount || 0));
+    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(amount || 0));
 
   const handlePrint = () => {
     if (onPrint) {

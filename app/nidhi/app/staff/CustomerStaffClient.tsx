@@ -215,7 +215,7 @@ export default function CustomerStaffClient({
   const eligibleAuthorityStaff = staff.filter((s) => s.status === 'active' && s.id !== currentUserId);
   const handoverRecipients = staff.filter((s) =>
     s.id !== selectedStaff?.id && s.branchId === activeBranchId && s.status === 'active' && s.reviewerTag === 'maker');
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = new Intl.NumberFormat('en-IN');
   const dateFmt = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   const activeStaffCount = staff.filter((s) => s.status === 'active').length;
   const activeGrantsCount = authorityGrants.filter((g) => g.active).length;

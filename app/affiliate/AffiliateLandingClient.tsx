@@ -237,7 +237,7 @@ export default function AffiliateLandingClient({ config }: { config: AffiliateCo
               <div style={{ marginBottom: '24px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '8px' }}>
                   <span style={{ color: 'rgba(255,255,255,0.6)' }}>Average Monthly Subscription Cost</span>
-                  <span style={{ color: '#E94560', fontWeight: 700 }}>₹{calcAvgMonthlyPrice.toLocaleString()}/mo</span>
+                  <span style={{ color: '#E94560', fontWeight: 700 }}>₹{calcAvgMonthlyPrice.toLocaleString('en-IN')}/mo</span>
                 </div>
                 <input
                   type="range"
@@ -262,7 +262,7 @@ export default function AffiliateLandingClient({ config }: { config: AffiliateCo
                   Estimated Recurring Commission
                 </div>
                 <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#fff', marginTop: '6px' }}>
-                  ₹{calculatedCommission.toLocaleString()}
+                  ₹{calculatedCommission.toLocaleString('en-IN')}
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.4)', marginTop: '4px' }}>
                   Based on {config.monthlyCommissionRate * 100}% × {config.monthlyCommissionMonths} months referred revenue (Threshold Met)

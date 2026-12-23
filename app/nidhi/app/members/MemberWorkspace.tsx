@@ -102,7 +102,7 @@ export default function MemberWorkspace({
 }) {
   const m = copy.memberOnboarding;
   const normalizedTab = tab === 'kyc' ? 'documents' : tab;
-  const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' });
+  const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
   const tabDefs: [string, string, string][] = [
     ['overview', m.overview, 'dashboard'],
     ['personal', m.contact, 'person'],

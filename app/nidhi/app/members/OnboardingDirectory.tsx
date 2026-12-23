@@ -51,7 +51,7 @@ export default function OnboardingDirectory({
 }) {
   const m = copy.memberOnboarding;
   const scopeParams = [...new URLSearchParams(scope)];
-  const nums = new Intl.NumberFormat(language);
+  const nums = new Intl.NumberFormat('en-IN');
   const isStart = tab === 'start';
   const isUnified = !isStart && tab !== 'review' && tab !== 'renewals';
   const activeNavTab = isUnified ? 'directory' : tab;

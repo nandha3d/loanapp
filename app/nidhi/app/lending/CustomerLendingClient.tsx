@@ -234,7 +234,7 @@ export default function CustomerLendingClient({
     data.loans.find((l) => l.status === 'active' || l.status === 'overdue')?.loanId ?? data.loans[0]?.loanId ?? '',
   );
 
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = new Intl.NumberFormat('en-IN');
 
   const memberFds = useMemo(
     () => data.unencumberedFds.filter((fd) => !selectedCustomerId || fd.customerId === selectedCustomerId),

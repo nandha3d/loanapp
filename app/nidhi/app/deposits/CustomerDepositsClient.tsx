@@ -304,6 +304,7 @@ export default function CustomerDepositsClient({
                 copy={copy}
                 language={language}
                 activeBranchId={activeBranchId}
+                activeBranchName={activeBranchName}
                 businessDate={businessDate}
                 companyName={companyName ?? ''}
                 reviewerRole={reviewerRole}

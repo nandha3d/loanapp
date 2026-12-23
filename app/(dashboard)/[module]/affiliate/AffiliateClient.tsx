@@ -242,7 +242,7 @@ export default function AffiliateClient({
             </div>
             <div>
               <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text)' }}>
-                ₹{rewards.comparison.yearlyReward.affiliateValue.toLocaleString()}
+                ₹{rewards.comparison.yearlyReward.affiliateValue.toLocaleString('en-IN')}
               </div>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
                 {d.yearlyDesc.replace('{n}', String(config.yearlyRewardFreeMonths))}
@@ -269,7 +269,7 @@ export default function AffiliateClient({
             </div>
             <div>
               <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text)' }}>
-                ₹{rewards.comparison.monthlyReward.affiliateValue.toLocaleString()}
+                ₹{rewards.comparison.monthlyReward.affiliateValue.toLocaleString('en-IN')}
               </div>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
                 {d.monthlyDesc.replace('{rate}', String(config.monthlyCommissionRate * 100)).replace('{months}', String(config.monthlyCommissionMonths))}
@@ -345,7 +345,7 @@ export default function AffiliateClient({
                         </span>
                       </td>
                       <td style={{ textTransform: 'capitalize' }}>{ref.planTerm}</td>
-                      <td>₹{ref.monthlyPrice ? ref.monthlyPrice.toLocaleString() : '0'}</td>
+                      <td>₹{ref.monthlyPrice ? ref.monthlyPrice.toLocaleString('en-IN') : '0'}</td>
                       <td style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                         {ref.subscribedAt ? new Date(ref.subscribedAt).toLocaleDateString() : '—'}
                       </td>
@@ -396,7 +396,7 @@ export default function AffiliateClient({
                     </span>
                   </div>
                   <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--accent)' }}>
-                    ₹{reward.amount.toLocaleString()}
+                    ₹{reward.amount.toLocaleString('en-IN')}
                   </div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
                     {d.generatedOn} {new Date(reward.createdAt).toLocaleDateString()}

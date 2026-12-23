@@ -151,7 +151,7 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
   send: Send; busy: boolean; navigate: Navigate;
 }) {
   const m = copy.memberOnboarding;
-  const inr = (amount: string) => new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(amount));
+  const inr = (amount: string) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(amount));
   const summary = value.membershipSummary;
   const ageBlocked = step === 'membership' && value.kind === 'ADMISSION' && !summary.ageEligible;
   const { personal, contact, membership } = value.data;
@@ -425,7 +425,7 @@ function AdmissionShareTracker({ value, copy, branch, language, send, busy, revi
   const m = copy.memberOnboarding;
   const s = value.membershipSummary;
   const app = value.admissionShare;
-  const inr = (amount: string) => new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(amount));
+  const inr = (amount: string) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(amount));
   const sharesLink = `${NIDHI_CUSTOMER_SHARES_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}`;
   const approvalsLink = `${NIDHI_CUSTOMER_APPROVALS_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}`;
 

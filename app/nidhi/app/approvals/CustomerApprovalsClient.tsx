@@ -205,7 +205,7 @@ export default function CustomerApprovalsClient({
   const [selectedDetail, setSelectedDetail] = useState<WorkflowDetail | null>(null);
   const [clauseDrawerReqId, setClauseDrawerReqId] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState('');
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = new Intl.NumberFormat('en-IN');
 
   const filteredWorkflows = unifiedInbox.items;
   function navigate(nextTab: string, page: number) {
