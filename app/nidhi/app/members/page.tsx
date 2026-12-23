@@ -124,8 +124,8 @@ export default async function NidhiCustomerMembersPage({ searchParams }: { searc
         <h2>{exit.name} · {exit.memberNumber}</h2>
         <dl className="workspace-kv-list">
           <div><dt>{label.memberOnboarding.shares}</dt><dd>{exit.netShareCount}</dd></div>
-          <div><dt>{label.memberOnboarding.deposits}</dt><dd>{exit.totals.depositPrincipal ?? label.memberOnboarding.noAccounts}</dd></div>
-          <div><dt>{label.memberOnboarding.loans}</dt><dd>{exit.totals.loanOutstanding ?? label.memberOnboarding.noAccounts}</dd></div>
+          <div><dt>{label.memberOnboarding.deposits}</dt><dd>{exit.totals.depositPrincipal ?? label.memberOnboarding.noDeposits}</dd></div>
+          <div><dt>{label.memberOnboarding.loans}</dt><dd>{exit.totals.loanOutstanding ?? label.memberOnboarding.noLoans}</dd></div>
           <div><dt>{label.customerLienLabel}</dt><dd>{exit.liens}</dd></div>
         </dl>
         {exit.exits.length > 0 && <ul className="member-records">{exit.exits.map((entry) => <li key={entry.id}>
