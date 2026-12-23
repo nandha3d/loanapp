@@ -4,6 +4,14 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
+import {
+  ActionButton,
+  ActionLink,
+  InlineNotice,
+  PageHeader,
+  PanelCard,
+  StatusBadge,
+} from '@/components/nidhi/ui';
 import { NIDHI_CUSTOMER_MEMBERS_API_PATH } from '@/lib/nidhi/edition';
 import type { OnboardingAccess } from '@/lib/nidhi/membership/onboarding';
 import type {
@@ -470,69 +478,78 @@ export default function NomineeWorkspaceClient({
         : 'badge badge-pending';
 
   return (
-    <div className="nominee-workspace">
-      <nav className="member-breadcrumb" aria-label={copy.customerNavMembers}>
-        <Link href={membersHref(scope)}>{copy.customerNavMembers}</Link>
-        <span aria-hidden="true"> / </span>
-        <Link href={membersHref(scope, { view: 'profile', memberId: data.member.id })}>
-          {data.member.name} ({data.member.memberNumber})
-        </Link>
-        <span aria-hidden="true"> / </span>
-        <span>{copy.customerNomineesTitle}</span>
-      </nav>
+    <div className="workspace-stack">
+      <PageHeader
+        variant="hero-tint"
+        size="md"
+        eyebrow={`${copy.customerNavMembers} / ${data.member.name} (${data.member.memberNumber})`}
+        title={nw.workspaceTitle}
+        subtitle={`${data.member.name} · ${data.member.memberNumber} · ${data.member.customerCode}`}
+        icon="family_restroom"
+        badges={[
+          {
+            label: access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox,
+            tone: 'info',
+          },
+          {
+            label: stageLabel(copy, data.member.membershipStatus),
+            tone: data.member.membershipStatus === 'approved' ? 'success' : 'warning',
+          },
+          {
+            label: data.member.kycStatus === 'verified' ? m.kycComplete : copy.wp28CheckKycRequired,
+            tone: data.member.kycStatus === 'verified' ? 'success' : 'warning',
+          },
+        ]}
+        actions={(
+          <ActionLink
+            href={membersHref(scope, { view: 'profile', memberId: data.member.id })}
+            variant="outline-pill"
+            size="sm"
+            icon="arrow_back"
+          >
+            {data.member.name}
+          </ActionLink>
+        )}
+      />
 
-      <header className="workspace-dashboard-heading member-heading">
-        <div>
-          <h1>{nw.workspaceTitle}</h1>
-          <p>
-            {data.member.name} · {data.member.memberNumber} · {data.member.customerCode}
-          </p>
-        </div>
-        <div className="workspace-row-actions">
-          <span className="badge badge-pending">
-            {access === 'maker' ? copy.customerMaker : access === 'checker' ? copy.customerChecker : copy.readOnlySandbox}
-          </span>
-          <span className={data.member.membershipStatus === 'approved' ? 'badge badge-approved' : 'badge badge-pending'}>
-            {stageLabel(copy, data.member.membershipStatus)}
-          </span>
-          <span className={data.member.kycStatus === 'verified' ? 'badge badge-approved' : 'badge badge-pending'}>
-            {data.member.kycStatus === 'verified' ? m.kycComplete : copy.wp28CheckKycRequired}
-          </span>
-        </div>
-      </header>
-
-      {errorMsg && (
-        <div role="alert" className="workspace-alert workspace-alert--error">
-          {errorMsg}
-        </div>
-      )}
-      {statusMsg && (
-        <div role="status" className="workspace-alert">
-          {statusMsg}
-        </div>
-      )}
+      {errorMsg && <InlineNotice tone="danger" message={errorMsg} />}
+      {statusMsg && <InlineNotice tone="success" message={statusMsg} />}
 
       {/* Workspace Summary Strip */}
-      <section className="card workspace-panel member-status" aria-labelledby="nominee-status-summary">
-        <div className="member-row-heading">
-          <h2 id="nominee-status-summary">{nw.statusSummaryHeading}</h2>
+      <PanelCard
+        id="nominee-status-summary"
+        variant="elevated"
+        size="md"
+        icon="verified_user"
+        iconTone="primary"
+        title={nw.statusSummaryHeading}
+        headerAction={(
           <div className="workspace-row-actions">
             {data.currentVerifiedRevision && (
-              <button
+              <ActionButton
                 type="button"
-                className="btn btn-secondary"
+                variant="outline-pill"
+                size="sm"
+                icon="visibility"
                 onClick={() => setShowVerifiedModal((v) => !v)}
               >
                 {nw.viewVerifiedNominationBtn}
-              </button>
+              </ActionButton>
             )}
             {access === 'maker' && !waitingForChecker && !editing && (
-              <button type="button" className="btn btn-primary" onClick={startReplacementDraft}>
+              <ActionButton
+                type="button"
+                variant="primary-pill"
+                size="sm"
+                icon="edit"
+                onClick={startReplacementDraft}
+              >
                 {data.currentVerifiedRevision ? nw.createReplacementBtn : nw.editDraftBtn}
-              </button>
+              </ActionButton>
             )}
           </div>
-        </div>
+        )}
+      >
         <dl className="workspace-kv-list">
           <div>
             <dt>{nw.currentRevisionLabel}</dt>
@@ -574,7 +591,7 @@ export default function NomineeWorkspaceClient({
             <strong>{m.nomineeReason}:</strong> {data.deferralReason}
           </p>
         )}
-      </section>
+      </PanelCard>
 
       {/* Current Verified Nomination Drawer (preserved until replacement verified) */}
       {(showVerifiedModal || (access === 'checker' && data.currentVerifiedRevision && data.activePendingRevision)) &&

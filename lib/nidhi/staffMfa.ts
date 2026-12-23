@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
+import { readStaffMfaPolicyInTx, getStaffMfaOverride, resolveEffectiveStaffMfaRequired } from '@/lib/mfaPolicy';
 import { roleRank, type RoleBearer } from '@/lib/roles';
 import { envReviewerRole, isAuthorityGrantActive, readAuthorityGrantsInTx } from './authority';
 import { getNidhiHostedProfile } from './edition';
@@ -12,6 +13,9 @@ export async function requiresHostedNidhiStaffMfaInTx(
   now = new Date(),
 ): Promise<boolean> {
   if (!getNidhiHostedProfile()) return false;
+  const policy = await readStaffMfaPolicyInTx(db, user.tenantId);
+  if (!resolveEffectiveStaffMfaRequired(policy, user)) return false;
+  if (getStaffMfaOverride(policy, user.id) === 'required') return true;
   if (roleRank(user) >= roleRank({ role: 'admin' }) || envReviewerRole(user.id)) return true;
   const grants = await readAuthorityGrantsInTx(db, user.tenantId);
   return grants.some((grant) => grant.userId === user.id && isAuthorityGrantActive(grant, grant.branchId, now));

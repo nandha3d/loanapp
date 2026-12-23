@@ -11,6 +11,7 @@ import { revalidatePath } from 'next/cache';
 import { hash } from 'bcryptjs';
 import { auth } from '@/lib/auth';
 import { startTwoFactorSetup, verifyTwoFactorSetup, disableTwoFactor, TwoFactorError } from '@/lib/twoFactor';
+import { saveCompanyMfaPolicyInTx, saveStaffMfaOverrideInTx, type StaffMfaOverride } from '@/lib/mfaPolicy';
 import { encryptField } from '@/lib/pii';
 import { getActiveBranchId, getBranchEnabledModules, branchScopeWhere } from '@/lib/branch';
 import { findUserUniqueConflicts } from '@/lib/userUniqueness';
@@ -409,6 +410,41 @@ export async function disable2fa() {
   await disableTwoFactor(actor);
   revalidatePath('/settings');
   return { success: true };
+}
+
+export async function saveCompanyMfaPolicyAction(companyEnabled: boolean) {
+  const actor = await settingsManagerActor();
+  if (!actor || (actor.role !== 'superadmin' && actor.role !== 'developer')) {
+    return { success: false, error: 'Unauthorized' };
+  }
+  try {
+    const policy = await prisma.$transaction((tx) =>
+      saveCompanyMfaPolicyInTx(tx, actor, Boolean(companyEnabled)),
+    );
+    revalidatePath(`/${actor.appType}/settings`);
+    return { success: true, policy };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to update MFA policy' };
+  }
+}
+
+export async function saveStaffMfaOverrideAction(targetUserId: string, override: StaffMfaOverride) {
+  const actor = await settingsManagerActor();
+  if (!actor || (actor.role !== 'superadmin' && actor.role !== 'developer')) {
+    return { success: false, error: 'Unauthorized' };
+  }
+  if (!targetUserId || !['inherit', 'required', 'disabled'].includes(override)) {
+    return { success: false, error: 'Invalid MFA rule' };
+  }
+  try {
+    const policy = await prisma.$transaction((tx) =>
+      saveStaffMfaOverrideInTx(tx, actor, { targetUserId, override }),
+    );
+    revalidatePath(`/${actor.appType}/settings`);
+    return { success: true, policy };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to update staff MFA rule' };
+  }
 }
 
 export async function importCustomers(data: unknown) {

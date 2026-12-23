@@ -28,6 +28,7 @@ import {
 } from '@/lib/nidhi/edition';
 import MemberLifecyclePanel from './MemberLifecyclePanel';
 import MemberProfileQuickActions from './MemberProfileQuickActions';
+import MemberApplicationModal from './MemberApplicationModal';
 import { membersHref, stageLabel, type Labels } from './onboardingUi';
 import { StartOnboardingButton } from './OnboardingActions';
 
@@ -51,6 +52,7 @@ function serviceRequirementCopy(
   minValue?: string | null,
   money?: Intl.NumberFormat,
 ) {
+  const [applicationCaseId, setApplicationCaseId] = useState<string | null>(null);
   const m = copy.memberOnboarding;
   switch (reason) {
     case 'ELIGIBLE':
@@ -100,6 +102,7 @@ export default function MemberWorkspace({
   tab?: string;
   businessDate: string;
 }) {
+  const [applicationCaseId, setApplicationCaseId] = useState<string | null>(null);
   const m = copy.memberOnboarding;
   const normalizedTab = tab === 'kyc' ? 'documents' : tab;
   const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' });
@@ -324,14 +327,15 @@ export default function MemberWorkspace({
       },
     ],
     actions: (
-      <ActionLink
-        href={membersHref(scope, { view: 'case', caseId: item.id })}
+      <ActionButton
+        type="button"
+        onClick={() => setApplicationCaseId(item.id)}
         variant="outline-pill"
         size="sm"
         icon="open_in_new"
       >
         {m.open}
-      </ActionLink>
+      </ActionButton>
     ),
   }));
 
@@ -657,12 +661,16 @@ export default function MemberWorkspace({
                         >
                           {copy.timelineViewBtn}
                         </ActionLink>
-                        <ActionLink href={statement('deposit', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
-                          PDF
-                        </ActionLink>
-                        <ActionLink href={statement('deposit', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
-                          CSV
-                        </ActionLink>
+                        {selected === 'statements' && (
+                          <>
+                            <ActionLink href={statement('deposit', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
+                              PDF
+                            </ActionLink>
+                            <ActionLink href={statement('deposit', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
+                              CSV
+                            </ActionLink>
+                          </>
+                        )}
                       </div>
                     ),
                   }))
@@ -685,12 +693,16 @@ export default function MemberWorkspace({
                         >
                           {copy.timelineViewBtn}
                         </ActionLink>
-                        <ActionLink href={statement('loan', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
-                          PDF
-                        </ActionLink>
-                        <ActionLink href={statement('loan', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
-                          CSV
-                        </ActionLink>
+                        {selected === 'statements' && (
+                          <>
+                            <ActionLink href={statement('loan', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
+                              PDF
+                            </ActionLink>
+                            <ActionLink href={statement('loan', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
+                              CSV
+                            </ActionLink>
+                          </>
+                        )}
                       </div>
                     ),
                   }))
@@ -759,6 +771,19 @@ export default function MemberWorkspace({
             <EmptyState icon="history" title={m.empty} />
           )}
         </PanelCard>
+      )}
+
+      {applicationCaseId && (
+        <MemberApplicationModal
+          open={Boolean(applicationCaseId)}
+          onClose={() => setApplicationCaseId(null)}
+          caseId={applicationCaseId}
+          copy={copy}
+          language={language}
+          branch={branch}
+          scope={scope}
+          access={access}
+        />
       )}
     </div>
   );

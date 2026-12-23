@@ -558,3 +558,12 @@ textarea.form-control { resize: vertical; min-height: 80px; }
 .password-input-toggle-icon {
   font-size: 20px;
 }
+.mfa-policy-section {
+  margin-top: 24px;
+}
+.mfa-policy-card {
+  border: 1px solid var(--border);
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}

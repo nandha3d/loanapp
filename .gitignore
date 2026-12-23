@@ -153,3 +153,4 @@ test-report/*
 
 # Local sandbox credentials (never commit)
 NIDHI_LOCAL_CREDENTIALS.txt
+*.txt
