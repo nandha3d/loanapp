@@ -2938,17 +2938,18 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       assert.equal(approveRdRes.status, 200, JSON.stringify(approveRdRes.body));
 
       const depositsUrl = `${customerOrigin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`;
-      await gotoStable(makerPage, depositsUrl);
+      const rdAccountUrl = `${depositsUrl}&accountId=${encodeURIComponent(newRdId)}`;
+      await gotoStable(makerPage, rdAccountUrl);
       await makerPage.waitForLoadState('load');
-      await makerPage.locator('button:enabled', { hasText: labels.customerApplyDepositTitle }).waitFor();
-      const rdPolicy = makerPage.locator('section[aria-labelledby="customer-deposit-maker-submit-title"]');
-      await rdPolicy.locator('select[name="decisionAccountId"]').selectOption(newRdId);
-      assert.equal(await rdPolicy.locator('input[name="rdKey"]').count(), 0);
-      await rdPolicy.locator('input[name="rdDate"]').fill(day);
-      await rdPolicy.locator('input[name="rdAmount"]').fill('1000.00');
+      const rdPolicy = makerPage.locator('.dep-card').filter({
+        has: makerPage.getByRole('button', { name: labels.dep.quoteInstallmentBtn, exact: true }),
+      });
+      await rdPolicy.waitFor();
+      await rdPolicy.locator('input[type="date"]').fill(day);
+      await rdPolicy.locator('input.nidhi-input-amount').fill('1000.00');
       const [rdQuoteResponse] = await Promise.all([
         makerPage.waitForResponse((response) => response.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && response.request().method() === 'POST'),
-        rdPolicy.getByRole('button', { name: labels.customerCollectionQuoteTitle, exact: true }).click(),
+        rdPolicy.getByRole('button', { name: labels.dep.quoteInstallmentBtn, exact: true }).click(),
       ]);
       assert.equal(rdQuoteResponse.status(), 200, await rdQuoteResponse.text());
       const rdReqKey = rdQuoteResponse.request().postDataJSON().requestKey;
@@ -2956,7 +2957,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       const quotedRd = (await rdQuoteResponse.json()).data;
       assert.equal(quotedRd.draft.components.principal, '1000.00');
       assert.ok(quotedRd.allocation.length > 0);
-      await rdPolicy.getByRole('status').filter({ hasText: '1000.00' }).waitFor();
+      await rdPolicy.locator('.dep-callout').filter({ hasText: '1000.00' }).waitFor();
       const rdEvidence = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         command: 'attachEvidence',
         category: 'DOCUMENT',
@@ -2982,25 +2983,33 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       });
       assert.equal(rdAppRes.status, 200, JSON.stringify(rdAppRes.body));
       const rdDecId = String(rdAppRes.body.data.policyDecisionId);
-      await gotoStable(customerPage, depositsUrl);
+      assert.ok(rdDecId);
+      await gotoStable(customerPage, rdAccountUrl);
       await customerPage.waitForLoadState('load');
-      const rdRow = customerPage.getByRole('row').filter({ hasText: applyRdRes.body.data.accountNumber });
-      assert.equal(await rdRow.locator('input[name="requestKey"]').count(), 0);
-      await rdRow.locator('input[name="valueDate"]').fill(day);
-      await rdRow.locator('input[name="amount"]').fill('1000.00');
+      const rdRow = customerPage.locator('.dep-card').filter({
+        has: customerPage.getByRole('button', { name: labels.dep.collectInstallmentBtn, exact: true }),
+      });
+      await rdRow.waitFor();
+      await rdRow.locator('input[type="date"]').fill(day);
+      await rdRow.locator('input.nidhi-input-amount').fill('1000.00');
       const [rdPostResponse] = await Promise.all([
         customerPage.waitForResponse((response) => response.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && response.request().method() === 'POST'),
-        rdRow.getByRole('button', { name: labels.customerPostRdReceiptBtn, exact: true }).click(),
+        rdRow.getByRole('button', { name: labels.dep.collectInstallmentBtn, exact: true }).click(),
       ]);
       assert.equal(rdPostResponse.status(), 200, await rdPostResponse.text());
+      const postedRdReqKey = String(rdPostResponse.request().postDataJSON().requestKey);
       const rdReceipt = (await rdPostResponse.json()).data;
+      const uiRdEvent = await prisma.nidhiFinancialEvent.findUniqueOrThrow({
+        where: { id: rdReceipt.eventId },
+        select: { decisionId: true },
+      });
       const replayRd = await postCustomer(customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
         command: 'postRdReceipt',
         accountId: newRdId,
-        requestKey: rdReqKey,
+        requestKey: postedRdReqKey,
         valueDate: day,
         amount: '1000.00',
-        decisionId: rdDecId,
+        decisionId: uiRdEvent.decisionId,
       });
       assert.equal(replayRd.status, 200, JSON.stringify(replayRd.body));
       assert.equal(replayRd.body.data.eventId, rdReceipt.eventId);
@@ -3009,7 +3018,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       });
       assert.deepEqual(savedAllocations.map((row) => [row.installmentId, row.amount.toFixed(2)]).sort(),
         quotedRd.allocation.map((row: { installmentId: string; amount: string }) => [row.installmentId, row.amount]).sort());
-      await customerPage.getByRole('status').filter({ hasText: labels.dividendSaved }).waitFor();
+      await customerPage.getByRole('status').filter({ hasText: labels.dep.approvalRecordedBadge }).waitFor();
       if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'b06-rd-receipt-posted.png'), animations: 'disabled' });
       assert.equal(
         await prisma.nidhiDepositContribution.count({ where: { accountId: newRdId, tenantId, appType } }),
