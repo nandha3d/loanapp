@@ -1,11 +1,14 @@
 import 'server-only';
 
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
+import { formatBusinessDate } from '@/lib/businessTime';
 import { resolveNidhiAuthorityRoleInTx } from '@/lib/nidhi/authority';
 import { listCollateralCustodyRecords } from '@/lib/nidhi/collateralCustody';
 import { listAvailableBankStatementLines, listCustomerPolicyDecisions } from '@/lib/nidhi/customerPolicyDecision';
 import { NIDHI_APP_TYPE } from '@/lib/nidhi/edition';
 import { listAllLoanSchemeRevisions, listApprovedLoanSchemes } from '@/lib/nidhi/loanSchemes';
+import { buildLoanTimelineAndMetrics } from '@/lib/nidhi/timeline';
 
 export type LendingScopeActor = {
   tenantId: string;
@@ -219,6 +222,7 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       id: sl.id,
       loanId: sl.loanId,
       loanCode: loan?.loanCode ?? sl.loanId,
+      memberProfileId: sl.memberProfileId,
       memberNumber: member?.memberNumber ?? '-',
       memberName: member?.customer.name ?? '-',
       collateralClass: sl.collateralClass,
@@ -348,6 +352,250 @@ export async function getNidhiCustomerLendingData(actor: LendingScopeActor) {
       requestedById: a.requestedById,
       reviewNote: a.reviewNote ?? '',
       createdAt: a.createdAt.toISOString(),
+    })),
+  };
+}
+
+export async function getNidhiLoanTimelineDetail(
+  actor: LendingScopeActor,
+  loanId: string,
+  businessDate?: string,
+) {
+  const scope = { tenantId: actor.tenantId, appType: NIDHI_APP_TYPE, branchId: actor.branchId };
+  const asOf = businessDate && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
+    ? businessDate
+    : formatBusinessDate(new Date());
+
+  const secured = await prisma.nidhiSecuredLoan.findFirst({
+    where: {
+      ...scope,
+      OR: [{ loanId }, { id: loanId }],
+    },
+  });
+  if (!secured) throw new Error('NIDHI_LOAN_NOT_FOUND');
+
+  const [loan, member, instalments, payments, goldCollateral, propertyCollateral, fdLien, reschedules, events] =
+    await Promise.all([
+      prisma.loan.findFirst({
+        where: { ...scope, id: secured.loanId, deletedAt: null },
+        select: {
+          id: true,
+          loanCode: true,
+          principal: true,
+          outstandingPrincipal: true,
+          disbursed: true,
+          interestRate: true,
+          penaltyRate: true,
+          tenure: true,
+          frequency: true,
+          totalInstalments: true,
+          perInstalment: true,
+          totalPayable: true,
+          status: true,
+          npaStatus: true,
+          npaDaysOverdue: true,
+          startDate: true,
+        },
+      }),
+      prisma.nidhiMemberProfile.findFirst({
+        where: { ...scope, id: secured.memberProfileId },
+        select: {
+          id: true,
+          memberNumber: true,
+          customer: { select: { id: true, customerCode: true, name: true, kycStatus: true } },
+        },
+      }),
+      prisma.instalment.findMany({
+        where: { loanId: secured.loanId },
+        orderBy: { instalmentNo: 'asc' },
+        select: {
+          id: true,
+          instalmentNo: true,
+          dueDate: true,
+          dueAmount: true,
+          principalComponent: true,
+          interestComponent: true,
+          receivedAmount: true,
+          status: true,
+        },
+      }),
+      prisma.payment.findMany({
+        where: { tenantId: actor.tenantId, loanId: secured.loanId },
+        orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          paymentDate: true,
+          amount: true,
+          paymentMode: true,
+          referenceNumber: true,
+          status: true,
+          paymentType: true,
+        },
+      }),
+      secured.goldCollateralId
+        ? prisma.goldLoanCollateral.findFirst({
+            where: { tenantId: actor.tenantId, id: secured.goldCollateralId },
+            select: { packetNo: true, ornamentDescription: true, grossWeightGrams: true, netWeightGrams: true, purityKarat: true, assessedValue: true, releaseStatus: true },
+          })
+        : Promise.resolve(null),
+      secured.propertyCollateralId
+        ? prisma.propertyCollateral.findFirst({
+            where: { tenantId: actor.tenantId, id: secured.propertyCollateralId },
+            select: { propertyType: true, registrationNo: true, surveyNo: true, marketValue: true, eligibleAmount: true, mortgageStatus: true },
+          })
+        : Promise.resolve(null),
+      secured.depositAccountId
+        ? prisma.nidhiDepositAccount.findFirst({
+            where: { ...scope, id: secured.depositAccountId },
+            select: { id: true, accountNumber: true, contractedAmount: true, maturityDate: true, status: true },
+          })
+        : Promise.resolve(null),
+      prisma.nidhiLoanScheduleRevision.findMany({
+        where: { ...scope, loanId: secured.loanId },
+        orderBy: { version: 'desc' },
+        take: 10,
+        select: { id: true, version: true, shiftDays: true, reason: true, createdAt: true },
+      }),
+      prisma.nidhiFinancialEvent.findMany({
+        where: { ...scope, subjectRef: secured.loanId },
+        orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }],
+        include: { reversal: { select: { id: true } } },
+      }),
+    ]);
+
+  if (!loan || !member) throw new Error('NIDHI_LOAN_NOT_FOUND');
+
+  const disbEvents = events.filter((e) => !e.reversal && e.kind.includes('loan_disb'));
+  const disbursements = disbEvents.length > 0
+    ? disbEvents.map((e) => ({
+        date: e.businessDate.toISOString().slice(0, 10),
+        amount: loan.principal.toFixed(2),
+        reference: e.sourceRef,
+      }))
+    : [{
+        date: loan.startDate.toISOString().slice(0, 10),
+        amount: loan.principal.toFixed(2),
+        reference: loan.loanCode,
+      }];
+
+  const repayments = payments.map((p) => {
+    const isInterestOnly = p.paymentType === 'interest';
+    return {
+      date: p.paymentDate.toISOString().slice(0, 10),
+      totalAmount: p.amount.toFixed(2),
+      principalAmount: isInterestOnly ? '0.00' : p.amount.toFixed(2),
+      interestAmount: isInterestOnly ? p.amount.toFixed(2) : '0.00',
+      penaltyAmount: '0.00',
+      reference: p.referenceNumber ?? p.id.slice(0, 12),
+      status: p.status === 'reversed' ? 'REVERSED' : 'PAID',
+    };
+  });
+
+  const { timeline, metrics } = buildLoanTimelineAndMetrics({
+    startDate: loan.startDate.toISOString().slice(0, 10),
+    businessDate: asOf,
+    annualRatePct: (loan.interestRate ?? new Prisma.Decimal(0)).toFixed(2),
+    tenureMonths: loan.tenure,
+    principal: loan.principal.toFixed(2),
+    disbursements,
+    repayments,
+  });
+
+  const collateralSummary = goldCollateral
+    ? {
+        class: 'GOLD',
+        reference: goldCollateral.packetNo ?? '-',
+        description: goldCollateral.ornamentDescription ?? '-',
+        details: `${goldCollateral.purityKarat ?? ''} · Gross ${goldCollateral.grossWeightGrams.toFixed(3)}g / Net ${goldCollateral.netWeightGrams.toFixed(3)}g`.trim(),
+        assessedValue: goldCollateral.assessedValue ? goldCollateral.assessedValue.toFixed(2) : '0.00',
+        releaseStatus: goldCollateral.releaseStatus,
+        linkedDepositAccountId: null as string | null,
+      }
+    : propertyCollateral
+      ? {
+          class: 'PROPERTY',
+          reference: propertyCollateral.registrationNo ?? propertyCollateral.surveyNo ?? '-',
+          description: propertyCollateral.propertyType ?? '-',
+          details: propertyCollateral.eligibleAmount ? `Eligible: ${propertyCollateral.eligibleAmount.toFixed(2)}` : '-',
+          assessedValue: propertyCollateral.marketValue ? propertyCollateral.marketValue.toFixed(2) : '0.00',
+          releaseStatus: propertyCollateral.mortgageStatus,
+          linkedDepositAccountId: null as string | null,
+        }
+      : fdLien
+        ? {
+            class: 'FD_LIEN',
+            reference: fdLien.accountNumber,
+            description: `FD Lien (${fdLien.status})`,
+            details: `Maturity: ${fdLien.maturityDate.toISOString().slice(0, 10)}`,
+            assessedValue: fdLien.contractedAmount.toFixed(2),
+            releaseStatus: secured.collateralReleaseStatus,
+            linkedDepositAccountId: fdLien.id,
+          }
+        : {
+            class: secured.collateralClass,
+            reference: '-',
+            description: '-',
+            details: '-',
+            assessedValue: '0.00',
+            releaseStatus: secured.collateralReleaseStatus,
+            linkedDepositAccountId: null as string | null,
+          };
+
+  return {
+    asOf,
+    loan: {
+      id: loan.id,
+      securedLoanId: secured.id,
+      loanCode: loan.loanCode,
+      status: loan.status,
+      npaBucket: loan.npaStatus ?? 'standard',
+      npaDaysOverdue: loan.npaDaysOverdue,
+      startDate: loan.startDate.toISOString().slice(0, 10),
+      maturityDate: metrics.maturityDate,
+      tenureMonths: loan.tenure,
+      frequency: loan.frequency,
+      interestRate: (loan.interestRate ?? new Prisma.Decimal(0)).toFixed(2),
+      penaltyRate: loan.penaltyRate.toFixed(2),
+      perInstalment: loan.perInstalment.toFixed(2),
+      totalPayable: loan.totalPayable.toFixed(2),
+      dbOutstandingPrincipal: (loan.outstandingPrincipal ?? loan.principal).toFixed(2),
+      funded: Boolean(secured.fundingEventId),
+    },
+    member: {
+      id: member.id,
+      memberNumber: member.memberNumber,
+      customerId: member.customer.id,
+      customerCode: member.customer.customerCode,
+      name: member.customer.name,
+      kycStatus: member.customer.kycStatus,
+    },
+    collateral: collateralSummary,
+    metrics,
+    timeline,
+    instalments: instalments.map((inst) => ({
+      id: inst.id,
+      instalmentNo: inst.instalmentNo,
+      dueDate: inst.dueDate.toISOString().slice(0, 10),
+      principalDue: (inst.principalComponent ?? new Prisma.Decimal(0)).toFixed(2),
+      interestDue: (inst.interestComponent ?? new Prisma.Decimal(0)).toFixed(2),
+      amountDue: inst.dueAmount.toFixed(2),
+      amountPaid: inst.receivedAmount.toFixed(2),
+      balanceDue: Math.max(0, Number(inst.dueAmount) - Number(inst.receivedAmount)).toFixed(2),
+      status: inst.status,
+    })),
+    reschedules: reschedules.map((r) => ({
+      id: r.id,
+      version: r.version,
+      shiftDays: r.shiftDays,
+      reason: r.reason,
+      createdAt: r.createdAt.toISOString().slice(0, 10),
+    })),
+    ledgerEvents: events.map((ev) => ({
+      id: ev.id,
+      kind: ev.kind,
+      sourceRef: ev.sourceRef,
+      businessDate: ev.businessDate.toISOString().slice(0, 10),
+      reversed: Boolean(ev.reversal),
     })),
   };
 }

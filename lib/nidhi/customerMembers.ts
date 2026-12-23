@@ -1245,20 +1245,26 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
       };
     }),
     applications: enrichedApps,
-    certificates: certificates.map((c) => ({
-      id: c.id,
-      allotmentId: c.allotmentId,
-      serialNumber: c.serialNumber,
-      range: `${c.distinctiveFrom}-${c.distinctiveTo}`,
-      shareCount: c.shareCount,
-      templateVersion: c.templateVersion,
-      verificationRef: `SCV-${c.serialNumber}-${c.artifactHash.slice(0, 8).toUpperCase()}`,
-      companyName,
-      companyCin,
-      companyAddress,
-      status: c.status,
-      issuedAt: c.issuedAt.toISOString().slice(0, 10),
-    })),
+    certificates: certificates.map((c) => {
+      const appForAllotment = enrichedApps.find((a) => a.allotment?.id === c.allotmentId);
+      return {
+        id: c.id,
+        allotmentId: c.allotmentId,
+        memberProfileId: appForAllotment?.memberProfileId ?? null,
+        memberNumber: appForAllotment?.memberNumber ?? null,
+        memberName: appForAllotment?.memberName ?? null,
+        serialNumber: c.serialNumber,
+        range: `${c.distinctiveFrom}-${c.distinctiveTo}`,
+        shareCount: c.shareCount,
+        templateVersion: c.templateVersion,
+        verificationRef: `SCV-${c.serialNumber}-${c.artifactHash.slice(0, 8).toUpperCase()}`,
+        companyName,
+        companyCin,
+        companyAddress,
+        status: c.status,
+        issuedAt: c.issuedAt.toISOString().slice(0, 10),
+      };
+    }),
     transfers: transfers.map((t) => ({
       id: t.id,
       requestKey: t.requestKey,

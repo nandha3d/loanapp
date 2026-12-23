@@ -11,6 +11,8 @@ import {
 } from '@/lib/nidhi/customerGovernance';
 import { recordCustomerPolicyDecision, submitCustomerPolicyEvidence, verifyCustomerPolicyEvidence } from '@/lib/nidhi/customerPolicyDecision';
 import { generateNidhiCustomerReportCsv } from '@/lib/nidhi/customerReports';
+import { buildNidhiReportFilename } from '@/lib/nidhi/reportFilename';
+import { buildCsvDownloadResponse, buildPdfFromCsvResponse, humanizeReportTitle } from '@/lib/nidhi/reportResponse';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
 import { activateSandboxPolicyVersion, approveSandboxPolicyVersion, proposeSandboxPolicyVersion, rejectSandboxPolicyVersion, revokeSandboxPolicyVersion } from '@/lib/nidhi/policyStore';
@@ -366,7 +368,16 @@ export async function GET(request: Request) {
 
   if (reportCode !== null) {
     try {
+      const format = query.get('format') === 'pdf' ? 'pdf' : 'csv';
+      const branchCode = result.workspace.activeBranch.code ?? result.workspace.activeBranch.name;
+      const branchLabel = `${result.workspace.activeBranch.name}${result.workspace.activeBranch.code ? ` (${result.workspace.activeBranch.code})` : ''}`;
       const { filename, csv } = await generateNidhiCustomerReportCsv(result.staff, reportCode, asOf);
+      const uniqueCsvName = buildNidhiReportFilename({
+        reportKey: reportCode.toLowerCase(),
+        branchCode,
+        asOf,
+        ext: 'csv',
+      });
       await prisma.auditLog.create({
         data: {
           tenantId: result.staff.tenantId,
@@ -374,16 +385,22 @@ export async function GET(request: Request) {
           action: 'nidhi_customer_report_download',
           entityType: 'nidhi_report',
           entityId: reportCode,
-          newValue: JSON.stringify({ branchId: result.staff.branchId, asOf }),
+          newValue: JSON.stringify({ branchId: result.staff.branchId, asOf, format }),
         },
       });
-      return withNoStore(new Response(csv, {
-        headers: {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'X-Content-Type-Options': 'nosniff',
-        },
-      }));
+      if (format === 'pdf') {
+        return buildPdfFromCsvResponse({
+          csv,
+          csvFilename: uniqueCsvName || filename,
+          reportTitle: humanizeReportTitle(reportCode),
+          reportCode,
+          companyName: result.workspace.companyName,
+          branchLabel,
+          branchCode,
+          asOfDate: asOf,
+        });
+      }
+      return buildCsvDownloadResponse(csv, uniqueCsvName || filename);
     } catch (err) {
       const code = err instanceof Error ? err.message : 'NIDHI_COMPLIANCE_REPORT_UNAVAILABLE';
       if (['NIDHI_POLICY_CHECKER_REQUIRED', 'NIDHI_POLICY_AUTHORITY_DENIED'].includes(code)) {

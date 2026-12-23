@@ -1,8 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { StatusBadge, StepTimeline, type StepTimelineItem } from '@/components/nidhi/ui';
-import { NIDHI_CUSTOMER_DEPOSITS_API_PATH } from '@/lib/nidhi/edition';
+import Link from 'next/link';
+import {
+  ActionLink,
+  DataTable,
+  MetricStrip,
+  PanelCard,
+  StatusBadge,
+  StepTimeline,
+  type DataColumn,
+  type MetricItem,
+  type StepTimelineItem,
+} from '@/components/nidhi/ui';
+import { NIDHI_CUSTOMER_DEPOSITS_API_PATH, NIDHI_CUSTOMER_MEMBERS_PATH } from '@/lib/nidhi/edition';
+import type { AccountTimelineRow, DepositAsOfMetrics } from '@/lib/nidhi/timeline';
 import {
   formatDepositInr,
   type DepositCommandRunner,
@@ -69,6 +81,8 @@ type AccountDetailPayload = {
     nextDueDate: string | null;
     nextDueAmount: string | null;
   };
+  asOfMetrics?: DepositAsOfMetrics;
+  timeline?: AccountTimelineRow[];
   payoutSchedule: Array<{ date: string; grossInterest: string }>;
   installments: Array<{
     id: string;
@@ -213,10 +227,32 @@ export default function DepositAccountWorkspace({
           <div className="dep-eyebrow">{d.account360Title}</div>
           <h2>{acc.accountNumber} · {detail.product.name}</h2>
           <p className="workspace-cell-secondary">
-            {detail.member.memberNumber} — {detail.member.name} · {detail.product.code}:{detail.product.versionCode}
+            <Link
+              href={`${NIDHI_CUSTOMER_MEMBERS_PATH}?branch=${encodeURIComponent(activeBranchId)}&view=profile&memberId=${encodeURIComponent(detail.member.id)}`}
+              className="nidhi-cell-link nidhi-cell-link--primary"
+            >
+              {detail.member.memberNumber} — {detail.member.name}
+            </Link>
+            {' · '}{detail.product.code}:{detail.product.versionCode}
           </p>
         </div>
         <div className="workspace-row-actions">
+          <ActionLink
+            href={`${NIDHI_CUSTOMER_DEPOSITS_API_PATH}?accountId=${encodeURIComponent(acc.id)}&asOf=${encodeURIComponent(businessDate)}&branchId=${encodeURIComponent(activeBranchId)}&format=pdf`}
+            variant="primary-pill"
+            size="sm"
+            icon="picture_as_pdf"
+          >
+            {copy.customerDownloadPdfBtn}
+          </ActionLink>
+          <ActionLink
+            href={`${NIDHI_CUSTOMER_DEPOSITS_API_PATH}?accountId=${encodeURIComponent(acc.id)}&asOf=${encodeURIComponent(businessDate)}&branchId=${encodeURIComponent(activeBranchId)}&format=csv`}
+            variant="outline-pill"
+            size="sm"
+            icon="download"
+          >
+            {copy.customerDownloadCsvBtn}
+          </ActionLink>
           <StatusBadge status={acc.status === 'active' ? 'APPROVED' : 'PENDING'} label={acc.status} />
           <button type="button" className="btn btn-secondary" onClick={onBack}>{d.backBtn}</button>
         </div>
@@ -367,7 +403,7 @@ export default function DepositAccountWorkspace({
           </div>
           {!isFd && (
             <div className="dep-progress-track">
-              <span className="dep-progress-fill" style={{ width: `${rdProgressPct}%` }} />
+              <progress className="nidhi-progress-native" value={rdProgressPct} max={100} />
             </div>
           )}
           <span className="workspace-cell-secondary">
@@ -435,8 +471,8 @@ export default function DepositAccountWorkspace({
             <h3>{d.tabRdCollections}</h3>
             {['funding_pending', 'active'].includes(acc.status) && (
               <div className="workspace-row-actions">
-                <input type="date" className="form-control" value={rdDate} onChange={(e) => setRdDate(e.target.value)} style={{ width: 'auto' }} />
-                <input className="form-control" value={rdAmount} onChange={(e) => setRdAmount(e.target.value)} style={{ width: '130px' }} />
+                <input type="date" className="form-control nidhi-input-compact" value={rdDate} onChange={(e) => setRdDate(e.target.value)} />
+                <input className="form-control nidhi-input-amount" value={rdAmount} onChange={(e) => setRdAmount(e.target.value)} />
                 {reviewerRole === 'maker' && (
                   <button
                     type="button"
@@ -603,6 +639,93 @@ export default function DepositAccountWorkspace({
             </div>
           )}
         </div>
+      )}
+
+      {/* Complete Chronological Timeline & Accumulation Summary */}
+      {detail.asOfMetrics && (
+        <PanelCard
+          variant="elevated"
+          size="md"
+          icon="timeline"
+          iconTone="primary"
+          title={copy.timelineCompleteTitle}
+          subtitle={`${acc.openedOn} → ${businessDate} → ${acc.maturityDate} (${detail.asOfMetrics.daysElapsed}d / ${detail.asOfMetrics.daysRemaining}d)`}
+          headerAction={(
+            <div className="workspace-row-actions">
+              <ActionLink
+                href={`${NIDHI_CUSTOMER_DEPOSITS_API_PATH}?accountId=${encodeURIComponent(acc.id)}&asOf=${encodeURIComponent(businessDate)}&branchId=${encodeURIComponent(activeBranchId)}&format=pdf`}
+                variant="primary-pill"
+                size="sm"
+                icon="picture_as_pdf"
+              >
+                {copy.customerDownloadPdfBtn}
+              </ActionLink>
+              <ActionLink
+                href={`${NIDHI_CUSTOMER_DEPOSITS_API_PATH}?accountId=${encodeURIComponent(acc.id)}&asOf=${encodeURIComponent(businessDate)}&branchId=${encodeURIComponent(activeBranchId)}&format=csv`}
+                variant="outline-pill"
+                size="sm"
+                icon="download"
+              >
+                {copy.customerDownloadCsvBtn}
+              </ActionLink>
+            </div>
+          )}
+        >
+          <div className="workspace-stack">
+            <MetricStrip
+              variant="wave-compact"
+              size="sm"
+              ariaLabel={copy.timelineCompleteTitle}
+              items={[
+                { id: 'dep-total', label: copy.timelineDepositedTillDate, value: formatDepositInr(language, detail.asOfMetrics.totalDepositedTillDate), icon: 'savings', tone: 'primary' },
+                { id: 'dep-int', label: copy.timelineInterestTillDate, value: formatDepositInr(language, detail.asOfMetrics.calculatedInterestTillDate), icon: 'percent', tone: 'info' },
+                { id: 'dep-accum', label: copy.timelineAccumulatedTillDate, value: formatDepositInr(language, detail.asOfMetrics.accumulatedTillDate), icon: 'account_balance_wallet', tone: 'success' },
+                { id: 'dep-mat', label: copy.timelineProjectedMaturity, value: formatDepositInr(language, detail.asOfMetrics.projectedMaturityValue), icon: 'event_available', tone: 'warning' },
+              ] satisfies MetricItem[]}
+            />
+
+            {detail.asOfMetrics.rdComparison && (
+              <div className="nidhi-rd-compare-box">
+                <strong>{copy.timelineRdChartComparison}</strong>
+                <div className="nidhi-kpi-grid-4">
+                  <div className="nidhi-kpi-tile"><dt>{copy.timelineRdChartUnit}</dt><dd>{formatDepositInr(language, detail.asOfMetrics.rdComparison.chartUnitQuarterlyRounded)}</dd></div>
+                  <div className="nidhi-kpi-tile"><dt>{copy.timelineRdExactQuarterly}</dt><dd>{formatDepositInr(language, detail.asOfMetrics.rdComparison.exactQuarterlyCompound)}</dd></div>
+                  <div className="nidhi-kpi-tile"><dt>{copy.timelineRdSimpleEqual}</dt><dd>{formatDepositInr(language, detail.asOfMetrics.rdComparison.simpleEqualMonth)}</dd></div>
+                  <div className="nidhi-kpi-tile"><dt>{copy.timelineRdActual365}</dt><dd>{formatDepositInr(language, detail.asOfMetrics.rdComparison.actual365Simple)}</dd></div>
+                </div>
+                <p className="workspace-cell-secondary">{detail.asOfMetrics.rdComparison.methodologyNote}</p>
+              </div>
+            )}
+
+            <DataTable
+              copy={copy}
+              rows={detail.timeline ?? []}
+              rowKey={(r) => `${r.date}-${r.eventType}-${r.reference}`}
+              caption={copy.timelineCompleteTitle}
+              emptyTitle={copy.uiUnavailableLabel}
+              columns={[
+                { key: 'date', label: copy.opsValueDate, sortValue: (r) => r.date, render: (r) => r.date },
+                {
+                  key: 'event',
+                  label: copy.timelineEventLabel,
+                  render: (r) => (
+                    <div>
+                      <div className="workspace-cell-primary">{r.label}</div>
+                      <div className="workspace-cell-secondary"><code>{r.reference}</code></div>
+                    </div>
+                  ),
+                },
+                { key: 'dep', label: copy.timelineDepositedCol, align: 'right', render: (r) => Number(r.depositAmount) > 0 ? formatDepositInr(language, r.depositAmount) : '—' },
+                { key: 'wdr', label: copy.timelineRefunds, align: 'right', render: (r) => Number(r.withdrawalAmount) > 0 ? formatDepositInr(language, r.withdrawalAmount) : '—' },
+                { key: 'int', label: copy.timelineInterestCol, align: 'right', render: (r) => Number(r.interestAmount) > 0 ? formatDepositInr(language, r.interestAmount) : '—' },
+                { key: 'cumDep', label: copy.timelineCumulativeDeposited, align: 'right', render: (r) => formatDepositInr(language, r.cumulativeDeposited) },
+                { key: 'cumInt', label: copy.timelineCumulativeInterest, align: 'right', render: (r) => formatDepositInr(language, r.cumulativeInterest) },
+                { key: 'bal', label: copy.timelineRunningBalance, align: 'right', render: (r) => <strong>{formatDepositInr(language, r.accumulatedBalance)}</strong> },
+                { key: 'status', label: copy.statusLabel, render: (r) => <StatusBadge status={r.status === 'REVERSED' ? 'BLOCKED' : r.status === 'POSTED' || r.status === 'MATURED' ? 'APPROVED' : 'INFO'} label={r.status} size="sm" /> },
+              ] satisfies DataColumn<AccountTimelineRow>[]}
+            />
+          </div>
+        </PanelCard>
       )}
 
       {/* Ledger Events Table */}

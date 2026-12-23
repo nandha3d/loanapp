@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import CustomerCollateralCustodyPanel from '@/components/nidhi/CustomerCollateralCustodyPanel';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
@@ -16,7 +17,8 @@ import {
   type MetricItem,
 } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
-import { NIDHI_CUSTOMER_LENDING_API_PATH } from '@/lib/nidhi/edition';
+import { NIDHI_CUSTOMER_LENDING_API_PATH, NIDHI_CUSTOMER_MEMBERS_PATH } from '@/lib/nidhi/edition';
+import LoanTimelineModal from './LoanTimelineModal';
 
 const subscribeToHydration = () => () => {};
 
@@ -31,6 +33,7 @@ type LendingData = {
     id: string;
     loanId: string;
     loanCode: string;
+    memberProfileId?: string;
     memberNumber: string;
     memberName: string;
     collateralClass: string;
@@ -194,6 +197,7 @@ export default function CustomerLendingClient({
   data,
   initialMember,
   initialTab,
+  initialLoanId,
 }: {
   copy: typeof en.nidhi;
   language: string;
@@ -202,6 +206,7 @@ export default function CustomerLendingClient({
   reviewerRole: 'maker' | 'checker' | null;
   initialMember?: string;
   initialTab?: string;
+  initialLoanId?: string;
   data: LendingData;
 }) {
   const router = useRouter();
@@ -209,6 +214,7 @@ export default function CustomerLendingClient({
   const [collateralFilter, setCollateralFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState<LendingTab>(normalizeLendingTab(initialTab));
+  const [timelineLoanId, setTimelineLoanId] = useState<string | null>(initialLoanId ?? null);
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(Boolean(initialMember));
   const [selectedCustomerId, setSelectedCustomerId] = useState(initialMember ?? data.approvedMembers[0]?.customerId ?? '');
   const [selectedClass, setSelectedClass] = useState<'FD_LIEN' | 'GOLD' | 'PROPERTY'>('FD_LIEN');
@@ -1005,8 +1011,27 @@ export default function CustomerLendingClient({
                 <tr><td colSpan={reviewerRole === 'checker' ? 8 : 7}>{copy.customerNoLoans}</td></tr>
               ) : filteredLoans.map((l) => (
                   <tr key={l.id}>
-                    <td>{l.loanCode}</td>
-                    <td>{l.memberNumber} &middot; {l.memberName}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="nidhi-cell-link nidhi-cell-link--primary nidhi-cell-link--btn"
+                        onClick={() => setTimelineLoanId(l.loanId)}
+                      >
+                        {l.loanCode}
+                      </button>
+                    </td>
+                    <td>
+                      {l.memberProfileId ? (
+                        <Link
+                          href={`${NIDHI_CUSTOMER_MEMBERS_PATH}?branch=${encodeURIComponent(activeBranchId)}&view=profile&memberId=${encodeURIComponent(l.memberProfileId)}`}
+                          className="nidhi-cell-link"
+                        >
+                          {l.memberNumber} &middot; {l.memberName}
+                        </Link>
+                      ) : (
+                        `${l.memberNumber} · ${l.memberName}`
+                      )}
+                    </td>
                     <td>{l.collateralClass} ({l.collateralReleaseStatus})</td>
                     <td>{l.outstandingPrincipal}</td>
                     <td>{l.interestRate}% ({l.tenure}m)</td>
@@ -1014,18 +1039,25 @@ export default function CustomerLendingClient({
                     <td><span className={`badge ${l.status === 'active' ? 'badge-approved' : 'badge-pending'}`}>{l.status}</span></td>
                     {reviewerRole === 'checker' && (
                       <td>
-                        {(l.status === 'active' || l.status === 'overdue') ? (
+                        <div className="workspace-row-actions">
                           <button
                             type="button"
-                            className="btn btn-secondary"
-                            disabled={busy || !ready}
-                            onClick={() => void postLending({ command: 'settleLoan', loanId: l.loanId })}
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setTimelineLoanId(l.loanId)}
                           >
-                            {copy.customerSettleLoanBtn}
+                            {copy.timelineViewBtn}
                           </button>
-                        ) : (
-                          copy.customerNone
-                        )}
+                          {(l.status === 'active' || l.status === 'overdue') ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={busy || !ready}
+                              onClick={() => void postLending({ command: 'settleLoan', loanId: l.loanId })}
+                            >
+                              {copy.customerSettleLoanBtn}
+                            </button>
+                          ) : null}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -1478,6 +1510,16 @@ export default function CustomerLendingClient({
           }}
         />
       )}
+
+      <LoanTimelineModal
+        key={timelineLoanId ?? 'none'}
+        copy={copy}
+        language={language}
+        activeBranchId={activeBranchId}
+        businessDate={businessDate}
+        loanId={timelineLoanId}
+        onClose={() => setTimelineLoanId(null)}
+      />
     </div>
   );
 }
