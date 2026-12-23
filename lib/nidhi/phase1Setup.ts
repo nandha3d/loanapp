@@ -1456,6 +1456,14 @@ export async function reviewFinancialReserveRevision(
       throw new Error('NIDHI_STATUTORY_INPUT_ALREADY_APPROVED');
     }
 
+    if (input.action === 'APPROVE' && (existing.dividendFiscalYear || existing.dividendDistributableProfit !== null)) {
+      if (existing.professionalReviewStatus !== 'CA_PROFESSIONALLY_SIGNED' || existing.caReviewerId === actor.userId || existing.caReviewerId === existing.makerId) {
+        throw new Error('NIDHI_DIVIDEND_PROFIT_UNVERIFIED');
+      }
+      const professional = await resolveNidhiProfessionalDesignationsInTx(tx, { tenantId: actor.tenantId, branchId: null, userId: existing.caReviewerId }, { requireVerifiedCredential: isProductionFinancialExecutionEnabled() });
+      if (!professional.designations.includes('chartered_accountant')) throw new Error('NIDHI_DIVIDEND_PROFIT_UNVERIFIED');
+    }
+
     const artifactIds = [
       ...(existing.evidenceArtifactId ? [existing.evidenceArtifactId] : []),
       ...existing.reserveInvestments.map((i) => i.evidenceArtifactId).filter((v): v is string => Boolean(v)),
@@ -2119,7 +2127,7 @@ export async function certifyFinancialNofRevision(
       throw new Error('NIDHI_PROFESSIONAL_OVERRIDE_FORBIDDEN');
     }
     if (target.dividendFiscalYear || target.dividendDistributableProfit !== null) {
-      if (!target.approvedAt || target.reviewStatus !== 'APPROVED' || !target.checkerId || target.checkerId === actor.userId ||
+      if (target.approvedAt || target.reviewStatus !== 'SUBMITTED' || target.checkerId ||
           !target.evidenceArtifactId || !target.dividendFiscalYear || target.dividendDistributableProfit === null ||
           !prof.activeProfessionalGrants.some((grant) => grant.designation === 'chartered_accountant' && grant.branchId === '*')) {
         throw new Error('NIDHI_DIVIDEND_PROFIT_UNVERIFIED');

@@ -165,7 +165,7 @@ export default function Phase1Section03FinancialNof({
     { key: 'dividendProfit', label: copy.customerCertifiedDividendProfitLabel, render: (r) => r.dividendFiscalYear && r.dividendDistributableProfit !== null
       ? `${r.dividendFiscalYear} · ₹${r.dividendDistributableProfit}` : copy.wp29NotCalculatedMissingInputs },
     ...(actor.canCertifyDividendFacts ? [{ key: 'action', label: copy.customerActionsLabel, render: (r: Phase1OverviewData['statutoryInputs'][number]) => r.dividendFiscalYear &&
-      r.reviewStatus === 'APPROVED' && r.professionalReviewStatus !== 'CA_PROFESSIONALLY_SIGNED' && r.makerId !== actor.userId && r.checkerId !== actor.userId
+      r.reviewStatus === 'SUBMITTED' && r.professionalReviewStatus !== 'CA_PROFESSIONALLY_SIGNED' && r.makerId !== actor.userId && r.checkerId !== actor.userId
       ? <ActionButton variant="primary-pill" size="sm" onClick={() => { setCertificationNotes(''); setCertifyingRevision(r); }}>{copy.customerCertifyDividendFactsLabel}</ActionButton> : null }] : []),
   ];
 
@@ -459,6 +459,8 @@ export default function Phase1Section03FinancialNof({
                 <div><dt>{copy.customerSourceDocRefLabel}</dt><dd>{pendingStat.sourceDocumentRef} · {pendingStat.caReviewerId}</dd></div>
               </dl>
 
+              {pendingStat.dividendFiscalYear && pendingStat.professionalReviewStatus !== 'CA_PROFESSIONALLY_SIGNED' && <InlineNotice tone="warning" message={copy.customerDividendProfitReviewNotice} />}
+
               {pendingStat.evidenceArtifactId && (
                 <div>
                   <a
@@ -482,7 +484,7 @@ export default function Phase1Section03FinancialNof({
                     <button
                       type="button"
                       className="btn btn-primary"
-                      disabled={busy || reviewNotes.trim().length < 5}
+                      disabled={busy || reviewNotes.trim().length < 5 || Boolean(pendingStat.dividendFiscalYear && (pendingStat.professionalReviewStatus !== 'CA_PROFESSIONALLY_SIGNED' || pendingStat.caReviewerId === actor.userId))}
                       onClick={() =>
                         void postPhase1({
                           command: 'reviewFinancialReserveRevision',

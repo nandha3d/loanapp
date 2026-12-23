@@ -1645,7 +1645,7 @@ export const en = {
     customerFyCodeLabel: 'Financial year (FY)',
     customerDistributableProfitLabel: 'Distributable profit',
     customerCertifiedDividendProfitLabel: 'Certified fiscal-year distributable profit',
-    customerDividendProfitReviewNotice: 'Before declaring a dividend, submit the fiscal-year profit with financial statement evidence in Company Setup. An independent checker and company-wide CA must approve it. An effective authorized capital revision is also required.',
+    customerDividendProfitReviewNotice: 'Before declaring a dividend, submit the fiscal-year profit with financial statement evidence in Company Setup. A company-wide CA must certify it before an independent checker approves it. An effective authorized capital revision is also required.',
     customerCertifyDividendFactsLabel: 'Certify dividend financial facts',
     customerDividendTaxReviewNotice: 'Dividend payments require a reviewed dividend-specific withholding policy. New payout batches are on hold. Existing obligations remain available for settlement.',
     customerCessationPurchaseReviewNotice: 'Cessation purchase requires reviewed legal authority and current-period accounting. Execution is on hold.',

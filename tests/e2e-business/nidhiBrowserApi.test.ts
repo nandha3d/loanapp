@@ -2680,6 +2680,15 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       });
       assert.equal(verifyNomRes.status, 200, JSON.stringify(verifyNomRes.body));
 
+      const capitalProposal = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'proposeAuthorizedCapital', authorizedShares: 100000, nominalValue: '10.00', effectiveFrom: day,
+        reason: 'Synthetic approved capital for browser share application',
+      });
+      assert.equal(capitalProposal.status, 200, JSON.stringify(capitalProposal.body));
+      const capitalApproved = await postCustomer(customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'approveAuthorizedCapital', approvalId: capitalProposal.body.data.approvalId,
+      });
+      assert.equal(capitalApproved.status, 200, JSON.stringify(capitalApproved.body));
       const shareAppRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
         command: 'requestShares',
         memberId: m2Id,
