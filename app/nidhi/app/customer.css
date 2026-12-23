@@ -8306,4 +8306,199 @@
   }
 }
 
+/* Metric card quick actions (Overview: Deposit now / Apply for loan / View holdings) */
+.nidhi-metric-card__action {
+  margin-top: 8px;
+  position: relative;
+  z-index: 2;
+}
+
+.nidhi-metric-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Member 360 Shareholding Statement Table & Summary */
+.sh-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.sh-summary-card {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: calc(var(--radius) + 2px);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.sh-summary-card--total {
+  border-color: var(--primary-border);
+  background: linear-gradient(135deg, var(--primary-light) 0%, var(--surface) 100%);
+}
+
+.sh-summary-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.sh-summary-value {
+  font-size: clamp(1.15rem, 1rem + 0.35vw, 1.4rem);
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.sh-summary-value--primary {
+  color: var(--primary-dark);
+}
+
+.sh-summary-value--accent {
+  color: var(--success);
+}
+
+.sh-summary-pending {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--warning);
+}
+
+.sh-summary-sub {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.sh-table-shell {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.sh-table-scroll {
+  overflow-x: auto;
+}
+
+.sh-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.sh-table th {
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary-dark);
+  background: color-mix(in srgb, var(--primary-tint) 42%, var(--surface));
+  border-bottom: 1.5px solid var(--primary-border);
+  white-space: nowrap;
+}
+
+.sh-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.sh-table tbody tr:hover {
+  background: color-mix(in srgb, var(--primary-tint) 16%, transparent);
+}
+
+.sh-row--dividend {
+  background: color-mix(in srgb, var(--success) 5%, transparent);
+}
+
+.sh-row--pending {
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
+}
+
+.sh-table tfoot td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: none;
+  background: var(--bg);
+}
+
+.sh-foot-sub td {
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.sh-foot-meta {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.sh-foot-grand td {
+  border-top: 2px solid var(--primary-dark);
+  background: color-mix(in srgb, var(--primary-light) 65%, var(--surface));
+  color: var(--primary-dark);
+  font-size: 0.88rem;
+}
+
+.sh-cell-stack {
+  display: grid;
+  gap: 2px;
+}
+
+.sh-cell-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.sh-num {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.sh-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-pos {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.sh-neg {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.sh-table-footnote {
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 1100px) {
+  .sh-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .sh-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 

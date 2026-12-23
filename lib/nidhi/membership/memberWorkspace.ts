@@ -273,6 +273,9 @@ export async function getMemberWorkspace(actor: NidhiPolicyActor, memberId: stri
       createdAt: formatBusinessDate(a.createdAt),
     })),
     pendingShareTotal: pendingShareApps.reduce((acc, a) => acc + a.shareCount, 0),
+    pendingShareValue: pendingShareApps
+      .reduce((acc, a) => acc.plus(a.totalAmount), new Prisma.Decimal(0))
+      .toFixed(2),
     eligibility,
     lifecycle,
   };

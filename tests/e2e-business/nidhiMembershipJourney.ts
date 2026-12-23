@@ -546,7 +546,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await expect(makerPage.getByRole('link', { name: en.nidhi.memberOnboarding.purchaseShares, exact: true })).toHaveCount(0);
   await capture(makerPage, 'membership-legacy-review');
   await makerPage.goto(home + '&view=profile&memberId=' + legacyMember.id + '&memberTab=deposits');
-  await expect(makerPage.getByText('No accounts', { exact: true })).toBeVisible();
+  await expect(makerPage.getByText('No deposits', { exact: true })).toBeVisible();
 
   // 5. KYC Renewal / Profile Change request comparison (MEM-AC-45) & Active Deposit Exit Block (MEM-AC-47)
   await makerPage.goto(home + '&view=profile&memberId=' + member.id + '&memberTab=personal');
