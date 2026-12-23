@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ActionButton, DataTable, ModalDialog, PanelCard, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
+import { ActionButton, DataTable, InlineNotice, ModalDialog, PanelCard, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
 import { formRequestKey } from '@/components/nidhi/workflow/requestKey';
 import type { en } from '@/i18n/en';
 
@@ -13,6 +13,8 @@ type Props = {
   reviewerRole: 'maker' | 'checker' | null;
   authorizedCapital: {
     issuedShares: number;
+    fundedUnallottedShares: number;
+    headroomShares: number | null;
     current: {
       id: string;
       authorizedShares: number;
@@ -121,6 +123,14 @@ export default function CustomerSharesGovernancePanel({
             <div className="nidhi-kpi-tile">
               <dt>{copy.customerAuthorizedSharesLabel}</dt>
               <dd>{authorizedCapital.current?.authorizedShares ?? '—'}</dd>
+            </div>
+            <div className="nidhi-kpi-tile">
+              <dt>{copy.caFundedUnallottedShares}</dt>
+              <dd>{authorizedCapital.fundedUnallottedShares}</dd>
+            </div>
+            <div className="nidhi-kpi-tile">
+              <dt>{copy.ph2CapitalHeadroomLabel}</dt>
+              <dd>{authorizedCapital.headroomShares ?? copy.wp29NotCalculatedMissingInputs}</dd>
             </div>
             {authorizedCapital.current && (
               <>
@@ -233,7 +243,7 @@ export default function CustomerSharesGovernancePanel({
             void sendShareCommand({
               command: 'proposeAuthorizedCapital',
               authorizedShares: Number(fd.get('authorizedShares') ?? 0),
-              nominalValue: String(fd.get('nominalValue') ?? authorizedCapital.current?.nominalValue ?? '10.00').trim(),
+              nominalValue: String(fd.get('nominalValue') ?? '').trim(),
               effectiveFrom: String(fd.get('effectiveFrom') ?? businessDate),
               reason: String(fd.get('reason') ?? '').trim(),
             }, () => setCapModalOpen(false));
@@ -245,7 +255,7 @@ export default function CustomerSharesGovernancePanel({
           </label>
           <label className="workspace-field">
             <span>{copy.customerShareNominalValue}</span>
-            <input name="nominalValue" className="form-control" defaultValue={authorizedCapital.current?.nominalValue ?? '10.00'} required />
+            <input name="nominalValue" className="form-control" defaultValue={authorizedCapital.current?.nominalValue ?? ''} required />
           </label>
           <label className="workspace-field">
             <span>{copy.customerEffectiveFromLabel}</span>
@@ -341,8 +351,8 @@ export default function CustomerSharesGovernancePanel({
             e.preventDefault();
             const fd = new FormData(e.currentTarget);
             const mode = String(fd.get('mode') ?? 'TRANSMISSION') as 'TRANSMISSION' | 'REDEMPTION';
+            if (mode === 'REDEMPTION') return;
             const toMemberId = String(fd.get('toMemberId') ?? '').trim();
-            const settlementLineId = String(fd.get('settlementLineId') ?? '').trim();
             void sendShareCommand({
               command: 'executeShareTransmissionOrRedemption',
               mode,
@@ -353,7 +363,6 @@ export default function CustomerSharesGovernancePanel({
               businessDate: String(fd.get('businessDate') ?? businessDate),
               legalApprovalRef: String(fd.get('legalApprovalRef') ?? '').trim(),
               reason: String(fd.get('reason') ?? '').trim(),
-              ...(settlementLineId ? { settlementLineId } : {}),
             }, () => setTxModalOpen(false));
           }}
         >
@@ -404,23 +413,11 @@ export default function CustomerSharesGovernancePanel({
             <input name="reason" className="form-control" minLength={3} required />
           </label>
           {txMode === 'REDEMPTION' && (
-            <label className="workspace-field workspace-field--full">
-              <span>{copy.customerBankLineLabel}</span>
-              <select name="settlementLineId" className="form-control" defaultValue="">
-                <option value="">{copy.customerNone}</option>
-                {debitBankLines.map((l) => (
-                  <option key={l.id} value={l.id}>{l.postingDate} · {l.reference} · {l.amount}</option>
-                ))}
-              </select>
-            </label>
+            <div className="workspace-field workspace-field--full"><InlineNotice tone="warning" message={copy.customerCessationPurchaseReviewNotice} /></div>
           )}
           <div className="workspace-form-actions nidhi-span-all">
             <button type="button" className="btn btn-secondary" onClick={() => setTxModalOpen(false)}>{copy.uiCancel}</button>
-            <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
-              {txMode === 'TRANSMISSION'
-                ? copy.customerExecuteTransmissionBtn
-                : copy.customerExecuteRedemptionBtn}
-            </button>
+            {txMode === 'TRANSMISSION' && <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerExecuteTransmissionBtn}</button>}
           </div>
         </form>
       </ModalDialog>

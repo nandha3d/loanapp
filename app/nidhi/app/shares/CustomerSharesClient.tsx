@@ -24,6 +24,7 @@ import {
 } from '@/components/nidhi/ui';
 import ShareCertificateTemplate, { type ShareCertificateViewModel } from '@/components/nidhi/ShareCertificateTemplate';
 import type { en } from '@/i18n/en';
+import type { NidhiCorporateActionCapability } from '@/lib/nidhi/membership/corporateActionCapabilities';
 import { NIDHI_CUSTOMER_MEMBERS_PATH, NIDHI_CUSTOMER_SHARES_API_PATH } from '@/lib/nidhi/edition';
 
 import { SHARE_PAYMENT_CONDITIONS } from '@/lib/nidhi/membership/onboardingContract';
@@ -167,6 +168,8 @@ type SharesData = {
     status: string;
     recordDate: string;
   }[];
+  dividendFacts: { fyCode: string; profit: string; cap: string; faceValue: string; businessDate: string } | null;
+  corporateActionCapabilities: NidhiCorporateActionCapability[];
   exits: {
     id: string;
     requestKey: string;
@@ -177,6 +180,8 @@ type SharesData = {
   }[];
   authorizedCapital: {
     issuedShares: number;
+    fundedUnallottedShares: number;
+    headroomShares: number | null;
     current: {
       id: string;
       authorizedShares: number;
@@ -196,7 +201,7 @@ type SharesData = {
 
 type CertificatePreview = ShareCertificateViewModel;
 
-type SharesTab = 'applications' | 'holdings' | 'transfers' | 'dividends' | 'governance' | 'terms';
+type SharesTab = 'applications' | 'holdings' | 'transfers' | 'dividends' | 'corporate' | 'governance' | 'terms';
 
 function normalizeSharesTab(raw?: string): SharesTab {
   switch (raw) {
@@ -204,6 +209,7 @@ function normalizeSharesTab(raw?: string): SharesTab {
     case 'holdings':
     case 'transfers':
     case 'dividends':
+    case 'corporate':
     case 'governance':
     case 'terms':
       return raw;
@@ -262,20 +268,20 @@ export default function CustomerSharesClient({
   const [userSelectedAppId, setUserSelectedAppId] = useState<string | null>(null);
   const selectedAppId = userSelectedAppId ?? initialAppId ?? data.applications[0]?.id ?? '';
   const setSelectedAppId = (id: string) => setUserSelectedAppId(id);
-  const decisionDate = businessDate;
   const transferKey = useWorkflowRequestKey();
   const wizardSubmitKey = useWorkflowRequestKey();
   const [transferFromId, setTransferFromId] = useState(data.approvedMembers[0]?.id ?? '');
   const [transferToId, setTransferToId] = useState(data.approvedMembers[1]?.id ?? '');
   const [transferShares, setTransferShares] = useState('');
   const [transferReason, setTransferReason] = useState('');
-  const [divFyCode, setDivFyCode] = useState('');
   const [divResolutionRef, setDivResolutionRef] = useState('');
   const [divRecordDate, setDivRecordDate] = useState(businessDate);
-  const [divProfit, setDivProfit] = useState('');
   const [divRatePct, setDivRatePct] = useState('');
-  const [divCapPct, setDivCapPct] = useState('');
-  const [divFaceValue, setDivFaceValue] = useState(data.shareTerms?.nominalValue ?? '');
+  const dividendFacts = data.dividendFacts;
+  const divFyCode = dividendFacts?.fyCode ?? '';
+  const divProfit = dividendFacts?.profit ?? '';
+  const divCapPct = dividendFacts?.cap ?? '';
+  const divFaceValue = dividendFacts?.faceValue ?? '';
 
   const numbers = new Intl.NumberFormat(language);
   const creditBankLines = useMemo(
@@ -682,10 +688,22 @@ export default function CustomerSharesClient({
           { id: 'holdings', label: copy.customerCertificateLabel, count: data.certificates.length, icon: 'workspace_premium' },
           { id: 'transfers', label: copy.customerShareTransferTitle, count: data.transfers.length, icon: 'swap_horiz' },
           { id: 'dividends', label: copy.dividendPayments, count: data.dividends.length, icon: 'payments' },
+          { id: 'corporate', label: copy.caCatalogTitle, icon: 'account_balance' },
           { id: 'governance', label: copy.customerSharesGovernanceTab, icon: 'verified_user' },
           { id: 'terms', label: copy.customerShareTermsTitle, icon: 'policy' },
         ]}
       />
+
+      {activeTab === 'corporate' && (
+        <PanelCard title={copy.caCatalogTitle} subtitle={copy.caCatalogDescription} icon="account_balance" variant="tinted" size="md">
+          <DataTable copy={copy} rows={data.corporateActionCapabilities} rowKey={(action) => action.kind} caption={copy.caCatalogTitle}
+            columns={[
+              { key: 'action', label: copy.caActionLabel, render: (action) => copy[action.titleKey] },
+              { key: 'status', label: copy.statusLabel, render: (action) => <StatusBadge status={action.status} label={action.status === 'PROHIBITED' ? copy.caProhibited : copy.wp28CheckReviewRequired} /> },
+              { key: 'requirements', label: copy.caPrerequisitesLabel, render: (action) => copy[action.prerequisiteKey] },
+            ]} emptyTitle={copy.customerNone} />
+        </PanelCard>
+      )}
 
       {activeTab === 'applications' && (
         <div className="workspace-stack">
@@ -775,6 +793,7 @@ export default function CustomerSharesClient({
       {activeTab === 'dividends' && (
         <section aria-labelledby="customer-dividend-list-title">
           <h2 id="customer-dividend-list-title" className="sr-only">{copy.dividendPayments}</h2>
+          {!dividendFacts && reviewerRole && <InlineNotice tone="warning" message={copy.customerDividendProfitReviewNotice} />}
           <DataTable
             copy={copy}
             rows={data.dividends}
@@ -1303,7 +1322,9 @@ export default function CustomerSharesClient({
         size="lg"
         closeLabel={copy.uiClose}
       >
-        {reviewerRole === 'checker' ? (
+        {!dividendFacts ? (
+          <InlineNotice tone="warning" message={copy.customerDividendProfitReviewNotice} />
+        ) : reviewerRole === 'checker' ? (
           <form
             className="nidhi-modal-grid-3"
             onSubmit={(e) =>
@@ -1324,14 +1345,14 @@ export default function CustomerSharesClient({
               )
             }
           >
-            <label className="workspace-field"><span>{copy.customerFyCodeLabel}</span><input name="fyCode" className="form-control" required /></label>
+            <label className="workspace-field"><span>{copy.customerFyCodeLabel}</span><input name="fyCode" className="form-control" value={divFyCode} readOnly required /></label>
             <label className="workspace-field"><span>{copy.opsRequestRef}</span><input name="resolutionRef" className="form-control" required /></label>
             <label className="workspace-field"><span>{copy.opsValueDate}</span><input name="recordDate" type="date" className="form-control" defaultValue={businessDate} required /></label>
-            <label className="workspace-field"><span>{copy.opsValueDate}</span><input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required /></label>
-            <label className="workspace-field"><span>{copy.customerDistributableProfitLabel}</span><input name="distributableProfit" className="form-control" required /></label>
+            <label className="workspace-field"><span>{copy.opsValueDate}</span><input name="businessDate" type="date" className="form-control" value={dividendFacts.businessDate} readOnly required /></label>
+            <label className="workspace-field"><span>{copy.customerCertifiedDividendProfitLabel}</span><input name="distributableProfit" className="form-control" value={divProfit} readOnly required /></label>
             <label className="workspace-field"><span>{copy.customerDividendRatePctLabel}</span><input name="dividendRatePct" className="form-control" required /></label>
-            <label className="workspace-field"><span>{copy.customerStatutoryCapPctLabel}</span><input name="statutoryCapPct" className="form-control" required /></label>
-            <label className="workspace-field"><span>{copy.customerShareNominalValue}</span><input name="faceValue" className="form-control" defaultValue={data.shareTerms?.nominalValue ?? ''} required /></label>
+            <label className="workspace-field"><span>{copy.customerStatutoryCapPctLabel}</span><input name="statutoryCapPct" className="form-control" value={divCapPct} readOnly required /></label>
+            <label className="workspace-field"><span>{copy.customerShareNominalValue}</span><input name="faceValue" className="form-control" value={divFaceValue} readOnly required /></label>
             <div className="workspace-form-actions nidhi-span-all">
               <button type="button" className="btn btn-secondary" onClick={() => setDeclareDivModalOpen(false)}>{copy.uiCancel}</button>
               <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{copy.customerDeclareDividendBtn}</button>
@@ -1340,13 +1361,13 @@ export default function CustomerSharesClient({
         ) : (
           <div className="workspace-stack">
             <div className="nidhi-modal-grid-3">
-              <label className="workspace-field"><span>{copy.customerFyCodeLabel}</span><input name="divFyCode" className="form-control" value={divFyCode} onChange={(e) => setDivFyCode(e.target.value)} /></label>
+              <label className="workspace-field"><span>{copy.customerFyCodeLabel}</span><input name="divFyCode" className="form-control" value={divFyCode} readOnly /></label>
               <label className="workspace-field"><span>{copy.opsRequestRef}</span><input name="divResolutionRef" className="form-control" value={divResolutionRef} onChange={(e) => setDivResolutionRef(e.target.value)} /></label>
               <label className="workspace-field"><span>{copy.opsValueDate}</span><input name="divRecordDate" type="date" className="form-control" value={divRecordDate} onChange={(e) => setDivRecordDate(e.target.value)} /></label>
-              <label className="workspace-field"><span>{copy.customerDistributableProfitLabel}</span><input name="divProfit" className="form-control" value={divProfit} onChange={(e) => setDivProfit(e.target.value)} /></label>
+              <label className="workspace-field"><span>{copy.customerCertifiedDividendProfitLabel}</span><input name="divProfit" className="form-control" value={divProfit} readOnly /></label>
               <label className="workspace-field"><span>{copy.customerDividendRatePctLabel}</span><input name="divRatePct" className="form-control" value={divRatePct} onChange={(e) => setDivRatePct(e.target.value)} /></label>
-              <label className="workspace-field"><span>{copy.customerStatutoryCapPctLabel}</span><input name="divCapPct" className="form-control" value={divCapPct} onChange={(e) => setDivCapPct(e.target.value)} /></label>
-              <label className="workspace-field"><span>{copy.customerShareNominalValue}</span><input name="divFaceValue" className="form-control" value={divFaceValue} onChange={(e) => setDivFaceValue(e.target.value)} /></label>
+              <label className="workspace-field"><span>{copy.customerStatutoryCapPctLabel}</span><input name="divCapPct" className="form-control" value={divCapPct} readOnly /></label>
+              <label className="workspace-field"><span>{copy.customerShareNominalValue}</span><input name="divFaceValue" className="form-control" value={divFaceValue} readOnly /></label>
             </div>
             {divFyCode.trim() && divResolutionRef.trim() && divProfit.trim() && (
               <EmbeddedComplianceSubmitter
@@ -1361,7 +1382,7 @@ export default function CustomerSharesClient({
                   fyCode: divFyCode.trim(),
                   resolutionRef: divResolutionRef.trim(),
                   recordDate: divRecordDate,
-                  businessDate: decisionDate,
+                  businessDate: dividendFacts.businessDate,
                   distributableProfit: divProfit.trim(),
                   dividendRatePct: divRatePct.trim(),
                   statutoryCapPct: divCapPct.trim(),
@@ -1386,54 +1407,7 @@ export default function CustomerSharesClient({
         size="md"
         closeLabel={copy.uiClose}
       >
-        <form
-          className="workspace-form-grid"
-          onSubmit={(e) =>
-            void submitFormCommand(
-              e,
-              (fd, form) => ({
-                command: 'prepareDividendBatch',
-                declarationId: String(fd.get('declarationId') ?? ''),
-                memberProfileId: String(fd.get('memberProfileId') ?? ''),
-                batchKey: formRequestKey(form),
-                businessDate: String(fd.get('businessDate') ?? businessDate),
-                taxAmount: String(fd.get('taxAmount') ?? '').trim(),
-              }),
-              () => setBatchDivModalOpen(false),
-            )
-          }
-        >
-          <label className="workspace-field">
-            <span>{copy.dividendEntitlement}</span>
-            <select name="declarationId" className="form-control" required defaultValue={data.dividends[0]?.id ?? ''}>
-              {data.dividends.map((div) => (
-                <option key={div.id} value={div.id}>{div.fyCode} · {div.resolutionRef}</option>
-              ))}
-            </select>
-          </label>
-          <label className="workspace-field">
-            <span>{copy.memberNumber}</span>
-            <select name="memberProfileId" className="form-control" required defaultValue={data.approvedMembers[0]?.id ?? ''}>
-              {data.approvedMembers.map((m) => (
-                <option key={m.id} value={m.id}>{m.memberNumber} · {m.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="workspace-field">
-            <span>{copy.opsValueDate}</span>
-            <input name="businessDate" type="date" className="form-control" defaultValue={businessDate} required />
-          </label>
-          <label className="workspace-field">
-            <span>{copy.customerTaxAmountLabel}</span>
-            <input name="taxAmount" className="form-control" required />
-          </label>
-          <div className="workspace-form-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => setBatchDivModalOpen(false)}>{copy.uiCancel}</button>
-            <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
-              {copy.customerPrepareDividendBatchBtn}
-            </button>
-          </div>
-        </form>
+        <InlineNotice tone="warning" message={copy.customerDividendTaxReviewNotice} />
       </ModalDialog>
 
       <ModalDialog

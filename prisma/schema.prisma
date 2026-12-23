@@ -4916,6 +4916,8 @@ model NidhiStatutoryInput {
   excludedCapital              Decimal?  @map("excluded_capital") @db.Decimal(18, 2)
   netOwnedFunds                Decimal   @map("net_owned_funds") @db.Decimal(18, 2)
   auditedDepositTotal          Decimal?  @map("audited_deposit_total") @db.Decimal(18, 2)
+  dividendFiscalYear           String?   @map("dividend_fiscal_year") @db.VarChar(16)
+  dividendDistributableProfit  Decimal?  @map("dividend_distributable_profit") @db.Decimal(18, 2)
   eligibleUnencumberedReserve  Decimal   @map("eligible_unencumbered_reserve") @db.Decimal(18, 2)
   approvedReserveReferenceDate DateTime  @map("approved_reserve_reference_date") @db.Date
   npaStatus                    String    @default("KNOWN") @map("npa_status") @db.VarChar(24)

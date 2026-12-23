@@ -83,6 +83,15 @@ export function planCertificateSplit(
       ? a.distinctiveFrom - b.distinctiveFrom
       : a.id.localeCompare(b.id),
   );
+  for (let index = 0; index < ordered.length; index++) {
+    const cert = ordered[index];
+    if (!Number.isSafeInteger(cert.distinctiveFrom) || cert.distinctiveFrom <= 0 ||
+        !Number.isSafeInteger(cert.distinctiveTo) || cert.distinctiveTo < cert.distinctiveFrom ||
+        cert.shareCount !== cert.distinctiveTo - cert.distinctiveFrom + 1 ||
+        (index > 0 && ordered[index - 1].distinctiveTo >= cert.distinctiveFrom)) {
+      throw new Error('NIDHI_SHARE_CERTIFICATE_RANGE_CONFLICT');
+    }
+  }
   const totalAvailable = ordered.reduce((sum, cert) => sum + cert.shareCount, 0);
   if (totalAvailable < transferShares) {
     throw new Error('NIDHI_SHARE_CERTIFICATE_INSUFFICIENT');

@@ -1,8 +1,11 @@
 import { requireCurrentOnboardingKyc } from './onboardingPolicy';
 import { Prisma, type NidhiShareApplication } from '@prisma/client';
 import { z } from 'zod';
+import { formatBusinessDate } from '@/lib/businessTime';
+import { createSandboxBusinessClock } from '../execution/businessClock';
 import {
   lockSandboxLedger,
+  assertCurrentNidhiLedgerMaker,
   postNidhiSandboxEventInTx,
   reverseNidhiSandboxEventInTx,
   runNidhiLedgerTransaction,
@@ -12,6 +15,7 @@ import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { nidhiCount, nidhiEvidenceHash, nidhiReference } from '../approvalIntent';
 import type { NidhiPolicyActor } from '../policyStore';
 import { currentNidhiShareTerms, nidhiMemberShareCount, requireNidhiMember, requireNidhiMemberForSharePurchase } from './members';
+import { validateCompanyPolicyAgainstStatutoryBounds } from '../regulatory/bundleService';
 import {
   authorizedCapitalCeilingSchema,
   evaluateAuthorizedCapitalCeiling,
@@ -28,8 +32,8 @@ const applicationSchema = z.object({
 
 const AUTHORIZED_CAPITAL_ENTITY = 'nidhi_authorized_capital';
 
-export async function getEffectiveAuthorizedSharesInTx(tx: Tx, actor: Actor) {
-  const row = await tx.accountingApproval.findFirst({
+export async function getEffectiveAuthorizedSharesInTx(tx: Tx, actor: Actor, asOf = formatBusinessDate(new Date())) {
+  const rows = await tx.accountingApproval.findMany({
     where: {
       tenantId: actor.tenantId,
       appType: actor.appType,
@@ -38,17 +42,20 @@ export async function getEffectiveAuthorizedSharesInTx(tx: Tx, actor: Actor) {
     },
     orderBy: [{ reviewedAt: 'desc' }, { createdAt: 'desc' }],
   });
-  if (!row?.reviewNote) return null;
-  try {
-    const parsed = authorizedCapitalCeilingSchema.parse(JSON.parse(row.reviewNote));
-    return {
-      approvalId: row.id,
-      approvedAt: row.reviewedAt?.toISOString() ?? row.createdAt.toISOString(),
-      ...parsed,
-    };
-  } catch {
-    return null;
+  const revisions = [];
+  for (const row of rows) {
+    try {
+      if (!row.reviewedAt || !row.reviewNote || !row.approvedById || row.approvedById === row.requestedById) return null;
+      const parsed = authorizedCapitalCeilingSchema.parse(JSON.parse(row.reviewNote));
+      if (parsed.effectiveFrom <= asOf && formatBusinessDate(row.reviewedAt) <= asOf) revisions.push({ approvalId: row.id, approvedAt: row.reviewedAt.toISOString(), ...parsed });
+    } catch {
+      return null;
+    }
   }
+  revisions.sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
+  const current = revisions[0];
+  if (!current || revisions.some((revision) => revision.approvalId !== current.approvalId && revision.effectiveFrom === current.effectiveFrom)) return null;
+  return current;
 }
 
 export function proposeAuthorizedCapitalCeiling(
@@ -56,6 +63,7 @@ export function proposeAuthorizedCapitalCeiling(
   input: z.input<typeof authorizedCapitalCeilingSchema>,
 ) {
   const parsed = authorizedCapitalCeilingSchema.parse(input);
+  if (!validateCompanyPolicyAgainstStatutoryBounds({ shareNominalValue: parsed.nominalValue }).valid) throw new Error('NIDHI_SHARE_CAPITAL_UNVERIFIED');
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const approval = await tx.accountingApproval.create({
@@ -95,6 +103,7 @@ export function approveAuthorizedCapitalCeiling(actor: Actor, approvalId: string
         id,
         tenantId: actor.tenantId,
         appType: actor.appType,
+        branchId: actor.branchId,
         entityType: AUTHORIZED_CAPITAL_ENTITY,
         approverRole: 'nidhi_policy_checker',
       },
@@ -105,23 +114,27 @@ export function approveAuthorizedCapitalCeiling(actor: Actor, approvalId: string
     if (req.status !== 'pending') {
       throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
     }
+    await assertCurrentNidhiLedgerMaker(tx, actor, req.requestedById);
     const parsed = authorizedCapitalCeilingSchema.parse(JSON.parse(req.reviewNote ?? '{}'));
+    if (!validateCompanyPolicyAgainstStatutoryBounds({ shareNominalValue: parsed.nominalValue }).valid) throw new Error('NIDHI_SHARE_CAPITAL_UNVERIFIED');
     const [issuedAgg, reservedApps] = await Promise.all([
       tx.nidhiShareAllotment.aggregate({
         where: { tenantId: actor.tenantId, appType: actor.appType, event: { reversal: { is: null } } },
-        _sum: { shareCount: true },
+        _sum: { shareCount: true, paidAmount: true },
       }),
       tx.nidhiShareApplication.aggregate({
         where: {
           tenantId: actor.tenantId,
           appType: actor.appType,
           allotment: { is: null },
-          subscriptionEventId: { not: null },
+          subscriptionEvent: { is: { reversal: { is: null } } },
         },
-        _sum: { shareCount: true },
+        _sum: { shareCount: true, totalAmount: true },
       }),
     ]);
     const committedShares = (issuedAgg._sum.shareCount ?? 0) + (reservedApps._sum.shareCount ?? 0);
+    const committedAmount = new Prisma.Decimal(issuedAgg._sum.paidAmount ?? 0).add(reservedApps._sum.totalAmount ?? 0);
+    if (!committedAmount.eq(new Prisma.Decimal(parsed.nominalValue).mul(committedShares))) throw new Error('NIDHI_SHARE_CAPITAL_UNVERIFIED');
     if (parsed.authorizedShares < committedShares) {
       throw new Error('NIDHI_AUTHORIZED_CAPITAL_BELOW_ISSUED');
     }
@@ -147,19 +160,21 @@ export function approveAuthorizedCapitalCeiling(actor: Actor, approvalId: string
   });
 }
 
-async function assertWithinAuthorizedCapitalInTx(tx: Tx, actor: Actor, requestedShares: number) {
-  const ceiling = await getEffectiveAuthorizedSharesInTx(tx, actor);
-  if (!ceiling) return;
-  const issued = await tx.nidhiShareAllotment.aggregate({
-    where: {
-      tenantId: actor.tenantId,
-      appType: actor.appType,
-      event: { reversal: { is: null } },
-    },
-    _sum: { shareCount: true },
-  });
+async function assertWithinAuthorizedCapitalInTx(tx: Tx, actor: Actor, requestedShares: number, nominalValue: Prisma.Decimal, asOf: string, applicationId?: string) {
+  const ceiling = await getEffectiveAuthorizedSharesInTx(tx, actor, asOf);
+  if (!ceiling) throw new Error('NIDHI_SHARE_CAPITAL_UNVERIFIED');
+  if (!nominalValue.eq(ceiling.nominalValue)) throw new Error('NIDHI_SHARE_CAPITAL_UNVERIFIED');
+  const entity = { tenantId: actor.tenantId, appType: actor.appType };
+  const [issued, funded] = await Promise.all([
+    tx.nidhiShareAllotment.aggregate({ where: { ...entity, event: { reversal: { is: null } } }, _sum: { shareCount: true, paidAmount: true } }),
+    tx.nidhiShareApplication.aggregate({ where: { ...entity, id: applicationId ? { not: applicationId } : undefined,
+      allotment: { is: null }, subscriptionEvent: { is: { reversal: { is: null } } } }, _sum: { shareCount: true, totalAmount: true } }),
+  ]);
+  const committed = (issued._sum.shareCount ?? 0) + (funded._sum.shareCount ?? 0);
+  const committedAmount = new Prisma.Decimal(issued._sum.paidAmount ?? 0).add(funded._sum.totalAmount ?? 0);
+  if (!committedAmount.eq(nominalValue.mul(committed))) throw new Error('NIDHI_SHARE_CAPITAL_UNVERIFIED');
   const check = evaluateAuthorizedCapitalCeiling(
-    issued._sum.shareCount ?? 0,
+    committed,
     requestedShares,
     ceiling.authorizedShares,
   );
@@ -185,7 +200,8 @@ export function requestNidhiShares(actor: Actor, input: z.input<typeof applicati
     const member = await requireNidhiMemberForSharePurchase(tx, actor, memberId);
     await requireCurrentOnboardingKyc(tx, actor, member.customerId);
     const terms = await currentNidhiShareTerms(tx, actor);
-    await assertWithinAuthorizedCapitalInTx(tx, actor, shareCount);
+    const asOf = await createSandboxBusinessClock().getCurrentBusinessDate(actor, tx);
+    await assertWithinAuthorizedCapitalInTx(tx, actor, shareCount, terms.nominalValue, asOf);
     const totalAmount = terms.nominalValue.times(shareCount);
     if (!totalAmount.gt(0) || totalAmount.gte('10000000000000000')) throw new Error('NIDHI_SHARE_AMOUNT_RANGE');
     return tx.nidhiShareApplication.create({ data: {
@@ -261,6 +277,7 @@ export function postNidhiShareSubscription(
       await requireNidhiMemberForSharePurchase(tx, actor, application.memberProfileId);
       const terms = await currentNidhiShareTerms(tx, actor);
       if (terms.id !== application.termsId) throw new Error('NIDHI_SHARE_TERMS_CHANGED');
+      await assertWithinAuthorizedCapitalInTx(tx, actor, application.shareCount, application.nominalValue, businessDate, application.id);
     }
     const { event } = await postNidhiSandboxEventInTx(tx, actor, matrix, {
       ...shareSubscriptionDraft(application, businessDate), decisionId, settlementLineId,
@@ -312,7 +329,7 @@ export function allotNidhiShares(
       if (!application.subscriptionEvent || application.subscriptionEvent.reversal || application.subscriptionEvent.businessDate > date) {
         throw new Error('NIDHI_SHARE_SUBSCRIPTION_REQUIRED');
       }
-      await assertWithinAuthorizedCapitalInTx(tx, actor, application.shareCount);
+      await assertWithinAuthorizedCapitalInTx(tx, actor, application.shareCount, application.nominalValue, businessDate, application.id);
     }
     const { event } = await postNidhiSandboxEventInTx(tx, actor, matrix, {
       ...shareAllotmentDraft(application, businessDate, resolutionHash), decisionId,

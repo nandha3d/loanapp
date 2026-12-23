@@ -21,6 +21,8 @@ import {
 import { nidhiPostingIntentRef } from '../../lib/accounting/nidhiLedger';
 import {
   allotNidhiShares,
+  approveAuthorizedCapitalCeiling,
+  proposeAuthorizedCapitalCeiling,
   postNidhiShareSubscription,
   requestNidhiShares,
   shareAllotmentDraft,
@@ -473,6 +475,12 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
   const checkerActor = { tenantId, appType, branchId: branch.id, userId: checker1.id, role: 'superadmin' };
   const { matrix, sha256 } = buildSandboxLedgerMatrixSummary();
   process.env.NIDHI_SANDBOX_LEDGER_MATRIX_SHA256 = sha256;
+  const cap = await proposeAuthorizedCapitalCeiling(makerActor, {
+    authorizedShares: 100000, nominalValue: '10.00', effectiveFrom: day,
+    evidenceHash: computeSyntheticFixtureDigest('WP28-CAPITAL', { label: 'DEMO / NOT FOR FINANCIAL USE' }),
+    reason: 'Synthetic authorized capital fixture for browser validation',
+  });
+  await approveAuthorizedCapitalCeiling(checkerActor, cap.approvalId);
   const shareApp = await requestNidhiShares(makerActor, { memberId: member.id, shareCount: 20, idempotencyKey: 'wp28-seed-shares' });
   const passRules = Object.fromEntries(
     Array.from({ length: 13 }, (_, index) => [`N${String(index + 1).padStart(2, '0')}`, 'PASS' as const]),
@@ -665,6 +673,21 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
           fullPage: true,
           animations: 'disabled',
         });
+      }
+
+      // SH-15: Missing certified fiscal facts are visible to the maker and cannot be entered in the declaration dialog.
+      for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+        await makerSession.page.setViewportSize(viewport);
+        await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_SHARES_PATH}?branch=${branch.id}&lang=en&tab=dividends`);
+        await makerSession.page.getByRole('button', { name: getDictionarySync('en').nidhi.customerDeclareDividendBtn }).click();
+        const dividendDialog = makerSession.page.getByRole('dialog');
+        await dividendDialog.getByText(getDictionarySync('en').nidhi.customerDividendProfitReviewNotice).waitFor({ state: 'visible' });
+        assert.equal(await dividendDialog.locator('input[name="distributableProfit"], input[name="statutoryCapPct"]').count(), 0);
+        await makerSession.page.screenshot({ path: join(SCREENSHOT_DIR, `sh15-dividend-review-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
+        await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_SHARES_PATH}?branch=${branch.id}&lang=en&tab=corporate`);
+        await makerSession.page.getByRole('cell', { name: getDictionarySync('en').nidhi.caBonusTitle, exact: true }).waitFor({ state: 'visible' });
+        assert.equal(await makerSession.page.getByRole('cell', { name: getDictionarySync('en').nidhi.caProhibited, exact: true }).count(), 3);
+        await makerSession.page.screenshot({ path: join(SCREENSHOT_DIR, `corporate-actions-review-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
       }
 
       // WP28-COR-08 (F07): Pending Policy drawer across 5 viewports (no horizontal overflow, 1 dialog, focus restore)
