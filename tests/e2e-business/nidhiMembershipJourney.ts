@@ -261,7 +261,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await expect(button(makerPage, 'Open Recurring Deposit')).toBeDisabled();
   await expect(button(makerPage, 'Apply for a loan')).toBeDisabled();
   await expect(makerPage.getByText('Requires minimum shares allotted: 10', { exact: false }).first()).toBeVisible();
-  await expect(makerPage.getByRole('link', { name: 'Purchase Shares', exact: true })).toBeVisible();
+  await expect(makerPage.getByLabel('Member services').getByRole('link', { name: 'Purchase Shares', exact: true })).toBeVisible();
   await capture(makerPage, 'membership-12-profile');
   await makerPage.setViewportSize({ width: 390, height: 844 });
   await capture(makerPage, 'membership-12-profile-mobile');
@@ -351,7 +351,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await expect(onboardNomSection.getByText('VERIFIED', { exact: true }).first()).toBeVisible();
 
   await makerPage.goto(home + '&view=profile&memberId=' + member.id);
-  await makerPage.getByRole('link', { name: 'Purchase Shares', exact: true }).click();
+  await makerPage.getByLabel('Member services').getByRole('link', { name: 'Purchase Shares', exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const shareForm = makerPage.getByRole('dialog');
   await expect(shareForm.locator('[name="memberId"]')).toHaveValue(member.id);
