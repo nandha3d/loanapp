@@ -582,6 +582,15 @@ export async function POST(request: Request) {
   }
 
   const input = parsed.data;
+  if (input.command === 'executeCorporateAction') {
+    try {
+      await executeCorporateAction(result.staff, { actionId: input.actionId, kind: input.kind });
+      return withNoStore(fail('NIDHI_CORPORATE_ACTION_CAPABILITY_DISABLED', 403));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'NIDHI_CORPORATE_ACTION_CAPABILITY_DISABLED';
+      return withNoStore(fail(code, 403));
+    }
+  }
   const reviewer = result.workspace.financialAuthority.reviewer;
   if (!READ_COMMANDS.has(input.command)) {
     const expectedRole =
@@ -1198,9 +1207,6 @@ export async function POST(request: Request) {
     if (input.command === 'requestCorporateActionReview') {
       const updated = await requestCorporateActionReview(actor, { actionId: input.actionId, expectedRevision: input.expectedRevision });
       return withNoStore(ok({ id: updated.id, status: updated.status, revision: updated.revision }));
-    }
-    if (input.command === 'executeCorporateAction') {
-      return withNoStore(ok(await executeCorporateAction(actor, { actionId: input.actionId, kind: input.kind })));
     }
     if (input.command === 'createCorporateMeeting') {
       const { command: _cmd, ...rest } = input;
