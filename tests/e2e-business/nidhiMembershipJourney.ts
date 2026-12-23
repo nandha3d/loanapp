@@ -829,7 +829,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   // 10. Redesigned Purchase Shares Wizard, 6-Stage Lifecycle, Synthetic Payment Simulation, Checker Review & Negative Security Tests
   await makerPage.goto(home + '&view=profile&memberId=' + polMember.id);
-  await makerPage.getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
+  await makerPage.getByLabel(labels.memberOnboarding.services).getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const wizDialog = makerPage.getByRole('dialog');
   await expect(wizDialog.locator('[name="memberId"]')).toHaveValue(polMember.id);
@@ -975,7 +975,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   // First purchase: 15 shares (Rs.150.00) via rendered Purchase Shares wizard
   await makerPage.goto(home + '&view=profile&memberId=' + multiMember.id);
-  await makerPage.getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
+  await makerPage.getByLabel(labels.memberOnboarding.services).getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const multiWiz1 = makerPage.getByRole('dialog');
   await expect(multiWiz1.locator('[name="memberId"]')).toHaveValue(multiMember.id);
@@ -1166,7 +1166,7 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   // Second purchase by SAME member: 10 shares (Rs.100.00) -> complete full lifecycle via rendered UI
   await makerPage.goto(home + '&view=profile&memberId=' + multiMember.id);
-  await makerPage.getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
+  await makerPage.getByLabel(labels.memberOnboarding.services).getByRole('link', { name: labels.memberOnboarding.purchaseShares, exact: true }).click();
   await makerPage.waitForURL('**/nidhi/app/shares**');
   const multiWiz2 = makerPage.getByRole('dialog');
   await multiWiz2.locator('[name="shareCount"]').fill('10');
