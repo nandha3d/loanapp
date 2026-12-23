@@ -111,7 +111,7 @@ export default function MemberExitModal({
   }
 
   const m = copy.memberOnboarding;
-  const nums = new Intl.NumberFormat(language);
+  const nums = new Intl.NumberFormat('en-IN');
 
   return (
     <ModalDialog
@@ -160,11 +160,11 @@ export default function MemberExitModal({
               </div>
               <div className="nidhi-compact-stat-tile">
                 <span className="nidhi-compact-stat-tile__label">{m.deposits}</span>
-                <strong className="nidhi-compact-stat-tile__value">{context.depositPrincipal ?? m.noAccounts}</strong>
+                <strong className="nidhi-compact-stat-tile__value">{context.depositPrincipal ?? m.noDeposits}</strong>
               </div>
               <div className="nidhi-compact-stat-tile">
                 <span className="nidhi-compact-stat-tile__label">{m.loans}</span>
-                <strong className="nidhi-compact-stat-tile__value">{context.loanOutstanding ?? m.noAccounts}</strong>
+                <strong className="nidhi-compact-stat-tile__value">{context.loanOutstanding ?? m.noLoans}</strong>
               </div>
               <div className="nidhi-compact-stat-tile">
                 <span className="nidhi-compact-stat-tile__label">{copy.customerLienLabel}</span>

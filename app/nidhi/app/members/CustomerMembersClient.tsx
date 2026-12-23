@@ -173,7 +173,7 @@ export default function CustomerMembersClient({
   const [exitType, setExitType] = useState<'VOLUNTARY_EXIT' | 'DECEASED_TRANSMISSION'>('VOLUNTARY_EXIT');
   const [admitDrawerMember, setAdmitDrawerMember] = useState<MemberRow | null>(null);
 
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = new Intl.NumberFormat('en-IN');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

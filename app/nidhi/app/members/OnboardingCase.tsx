@@ -151,7 +151,7 @@ function Fields({ value, step, copy, language, scope, introducer, send, busy, na
   send: Send; busy: boolean; navigate: Navigate;
 }) {
   const m = copy.memberOnboarding;
-  const inr = (amount: string) => new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(amount));
+  const inr = (amount: string) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(amount));
   const summary = value.membershipSummary;
   const ageBlocked = step === 'membership' && value.kind === 'ADMISSION' && !summary.ageEligible;
   const { personal, contact, membership } = value.data;
@@ -425,7 +425,7 @@ function AdmissionShareTracker({ value, copy, branch, language, send, busy, revi
   const m = copy.memberOnboarding;
   const s = value.membershipSummary;
   const app = value.admissionShare;
-  const inr = (amount: string) => new Intl.NumberFormat(language, { style: 'currency', currency: 'INR' }).format(Number(amount));
+  const inr = (amount: string) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(amount));
   const sharesLink = `${NIDHI_CUSTOMER_SHARES_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}`;
   const approvalsLink = `${NIDHI_CUSTOMER_APPROVALS_PATH}?branch=${encodeURIComponent(branch)}&lang=${encodeURIComponent(language)}`;
 
@@ -780,7 +780,9 @@ export default function OnboardingCase({ value, copy, branch, scope, language, r
   const action = useOnboardingAction(copy, branch);
   const [confirmedStage, setConfirmedStage] = useState<string | null>(null);
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
-  const [wizardOpen, setWizardOpen] = useState<boolean>(false);
+  const [wizardOpen, setWizardOpen] = useState<boolean>(
+    () => Boolean(value.editor && !value.data.personal?.name && !requestedStep),
+  );
   const m = copy.memberOnboarding;
   const dates = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   const found = onboardingSteps.find((step) => step === requestedStep);

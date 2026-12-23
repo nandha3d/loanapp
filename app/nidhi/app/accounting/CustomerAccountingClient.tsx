@@ -300,7 +300,7 @@ export default function CustomerAccountingClient({
     switchTab('ledger');
   }
 
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = new Intl.NumberFormat('en-IN');
   const isChecker = reviewerRole === 'checker';
   const isMaker = reviewerRole === 'maker';
   const activeDecisions = useMemo(

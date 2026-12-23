@@ -17,6 +17,7 @@ export type MetricItem = {
   tone?: UiTone;
   trendIcon?: string;
   watermarkIcon?: string;
+  action?: ReactNode;
 };
 
 function MetricWaveBackdrop() {
@@ -91,6 +92,9 @@ export function MetricStrip({
                     <span>{item.asOf ?? item.helper}</span>
                   </div>
                 )}
+                {item.action && !item.href && !item.onClick && (
+                  <div className="nidhi-metric-card__action">{item.action}</div>
+                )}
               </div>
             </div>
           </>
@@ -110,6 +114,9 @@ export function MetricStrip({
                 <span>{item.helper ?? ''}</span>
                 {item.asOf && <span>{item.asOf}</span>}
               </div>
+            )}
+            {item.action && !item.href && !item.onClick && (
+              <div className="nidhi-metric-card__action">{item.action}</div>
             )}
           </>
         );

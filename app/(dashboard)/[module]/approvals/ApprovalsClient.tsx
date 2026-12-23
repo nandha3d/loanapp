@@ -435,7 +435,7 @@ export default function ApprovalsClient({
                       <td style={{ padding: '16px 20px' }}>{formatDateTime(loan.createdAt)}</td>
                       <td style={{ padding: '16px 20px' }}><strong>{loan.loanCode}</strong></td>
                       <td style={{ padding: '16px 20px' }}>{loan.customer?.name} ({loan.customer?.customerCode})</td>
-                      <td style={{ padding: '16px 20px' }}>₹{Number(loan.principal).toLocaleString()}</td>
+                      <td style={{ padding: '16px 20px' }}>₹{Number(loan.principal).toLocaleString('en-IN')}</td>
                       <td style={{ padding: '16px 20px' }}>
                         <div>{loan.createdBy?.name || '—'}</div>
                         {loan.insufficientFloat && (
@@ -453,7 +453,7 @@ export default function ApprovalsClient({
                             fontWeight: 500,
                           }}>
                             <span className="material-icons-outlined" style={{ fontSize: 14 }}>warning</span>
-                            <span>{d.insufficientFloat || 'Low float'}: ₹{Number(loan.agentFloatBalance ?? 0).toLocaleString()} / ₹{Number(loan.disbursed ?? loan.principal ?? 0).toLocaleString()}</span>
+                            <span>{d.insufficientFloat || 'Low float'}: ₹{Number(loan.agentFloatBalance ?? 0).toLocaleString('en-IN')} / ₹{Number(loan.disbursed ?? loan.principal ?? 0).toLocaleString('en-IN')}</span>
                             <a
                               href={loan.funding ? fundingWalletLink(appType, loan.funding) : `/${appType}/wallet`}
                               style={{ textDecoration: 'underline', color: '#b45309', marginLeft: 4, fontWeight: 600 }}

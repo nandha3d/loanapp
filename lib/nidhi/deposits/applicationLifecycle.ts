@@ -620,7 +620,16 @@ export async function getDepositAccountDetail(
     include: {
       memberProfile: {
         include: {
-          customer: { select: { id: true, name: true, customerCode: true, kycStatus: true } },
+          customer: {
+            select: {
+              id: true,
+              name: true,
+              customerCode: true,
+              kycStatus: true,
+              address: true,
+              aadhaarAddress: true,
+            },
+          },
         },
       },
       productVersion: { include: { product: true } },
@@ -731,14 +740,84 @@ export async function getDepositAccountDetail(
     select: { id: true, action: true, userId: true, createdAt: true, newValue: true },
   });
 
-  const nomineeRow = await prisma.nidhiMemberNominee.findFirst({
-    where: {
-      ...scope,
-      memberProfileId: account.memberProfileId,
-      revision: account.nomineeRevision,
-    },
-    select: { nominationRef: true, nomineeName: true, relationship: true, sharePct: true, status: true, verifiedAt: true },
-  });
+  const signatoryIds = [account.makerId, account.checkerId].filter((id): id is string => Boolean(id));
+  const jointMemberIds = account.jointHolders.map((h) => h.memberProfileId);
+
+  const [nomineeRow, branchRow, tenantMeta, companyProfileSetting, signatoryUsers, jointMemberRows] = await Promise.all([
+    prisma.nidhiMemberNominee.findFirst({
+      where: {
+        ...scope,
+        memberProfileId: account.memberProfileId,
+        revision: account.nomineeRevision,
+      },
+      select: { nominationRef: true, nomineeName: true, relationship: true, sharePct: true, status: true, verifiedAt: true },
+    }),
+    prisma.branch.findFirst({
+      where: { id: actor.branchId, tenantId: actor.tenantId },
+      select: { name: true, code: true, address: true, phone: true, district: true, state: true, pincode: true },
+    }),
+    prisma.tenant.findFirst({
+      where: { id: actor.tenantId },
+      select: { name: true },
+    }),
+    prisma.appSetting.findUnique({
+      where: { tenantId_key: { tenantId: actor.tenantId, key: 'nidhi_company_profile' } },
+      select: { value: true },
+    }),
+    signatoryIds.length > 0
+      ? prisma.user.findMany({
+          where: { id: { in: signatoryIds }, tenantId: actor.tenantId },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([] as Array<{ id: string; name: string }>),
+    jointMemberIds.length > 0
+      ? prisma.nidhiMemberProfile.findMany({
+          where: { ...scope, id: { in: jointMemberIds } },
+          select: { id: true, memberNumber: true, customer: { select: { name: true } } },
+        })
+      : Promise.resolve([] as Array<{ id: string; memberNumber: string; customer: { name: string } }>),
+  ]);
+
+  const companyProfile = (() => {
+    try {
+      return companyProfileSetting?.value
+        ? (JSON.parse(companyProfileSetting.value) as { legalName?: string; cin?: string; registeredOffice?: string })
+        : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const userNameById = new Map(signatoryUsers.map((u) => [u.id, u.name]));
+  const jointById = new Map(jointMemberRows.map((m) => [m.id, m]));
+
+  const branchAddressParts = [
+    branchRow?.address?.trim(),
+    branchRow?.district?.trim(),
+    branchRow?.state?.trim(),
+    branchRow?.pincode?.trim(),
+  ].filter(Boolean);
+
+  const dobIso = account.memberProfile.dateOfBirth.toISOString().slice(0, 10);
+  const openedIso = account.openedOn.toISOString().slice(0, 10);
+  const isMinor = (() => {
+    const [by, bm, bd] = dobIso.split('-').map(Number);
+    const [oy, om, od] = openedIso.split('-').map(Number);
+    let age = oy - by;
+    if (om < bm || (om === bm && od < bd)) age -= 1;
+    return age < 18;
+  })();
+
+  const isMaturityPayout = terms.payoutFrequency === 'MATURITY';
+  const contractualMaturityValue = new DepositDecimal(quote.plannedPrincipal)
+    .plus(isMaturityPayout ? quote.grossInterest : '0')
+    .toFixed(2);
+  const projectedMaturityValue = postedPrincipal
+    .plus(isMaturityPayout ? actualProjectedInterest : '0')
+    .toFixed(2);
+  const displayMaturityValue = account.kind === 'RD'
+    ? contractualMaturityValue
+    : (activeContributions.length > 0 ? projectedMaturityValue : contractualMaturityValue);
 
   const paidPayouts = account.payoutObligations.flatMap((o) =>
     o.attempts
@@ -783,7 +862,7 @@ export async function getDepositAccountDetail(
       status: account.status,
       revision: account.revision,
       returnReason: account.returnReason,
-      openedOn: account.openedOn.toISOString().slice(0, 10),
+      openedOn: openedIso,
       maturityDate: account.maturityDate.toISOString().slice(0, 10),
       maturityPayoutDate: quote.maturityPayoutDate,
       tenureMonths: account.tenureMonths,
@@ -802,11 +881,36 @@ export async function getDepositAccountDetail(
       makerId: account.makerId,
       checkerId: account.checkerId,
     },
+    issuer: {
+      companyName: companyProfile.legalName?.trim() || tenantMeta?.name || 'NidhiCore Finance',
+      companyCin: companyProfile.cin?.trim() || null,
+      companyAddress: companyProfile.registeredOffice?.trim() || null,
+      branchName: branchRow?.name ?? null,
+      branchCode: branchRow?.code ?? null,
+      branchAddress: branchAddressParts.length > 0 ? branchAddressParts.join(', ') : null,
+      branchPhone: branchRow?.phone?.trim() || null,
+    },
+    signatories: {
+      makerName: userNameById.get(account.makerId) ?? null,
+      checkerName: account.checkerId ? (userNameById.get(account.checkerId) ?? null) : null,
+    },
+    jointHolders: account.jointHolders.map((jh) => {
+      const m = jointById.get(jh.memberProfileId);
+      return {
+        holderOrder: jh.holderOrder,
+        isPrimary: jh.isPrimary,
+        memberNumber: m?.memberNumber ?? '',
+        name: m?.customer.name ?? '',
+      };
+    }).filter((jh) => jh.name || jh.memberNumber),
     member: {
       id: account.memberProfile.id,
       memberNumber: account.memberProfile.memberNumber,
       customerCode: account.memberProfile.customer.customerCode,
       name: account.memberProfile.customer.name,
+      address: account.memberProfile.customer.address?.trim() || account.memberProfile.customer.aadhaarAddress?.trim() || null,
+      dateOfBirth: dobIso,
+      isMinor,
       kycStatus: account.memberProfile.customer.kycStatus,
       eligibleShareCount: account.eligibleShareCount,
     },
@@ -833,6 +937,9 @@ export async function getDepositAccountDetail(
       interestAlreadyPaid,
       contractualGrossInterest: quote.grossInterest,
       actualProjectedInterest,
+      contractualMaturityValue,
+      projectedMaturityValue,
+      displayMaturityValue,
       overdueAmount,
       paidInstallmentCount: installmentRows.filter((r) => r.status === 'PAID').length,
       totalInstallmentCount: installmentRows.length,

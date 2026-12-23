@@ -1091,11 +1091,11 @@ export default function LoanForm({
             <div className="form-row">
               <div className="form-group">
                 <label className="form-label">{dict.loans.netDisbursed}</label>
-                <div className="form-computed" style={{ color: 'var(--primary-dark)' }}>{currencySymbol}{calculatedData.disbursedAmount.toLocaleString()}</div>
+                <div className="form-computed" style={{ color: 'var(--primary-dark)' }}>{currencySymbol}{calculatedData.disbursedAmount.toLocaleString('en-IN')}</div>
               </div>
               <div className="form-group">
                 <label className="form-label">{dict.loans.totalPayable}</label>
-                <div className="form-computed">{currencySymbol}{calculatedData.totalPayable.toLocaleString()}</div>
+                <div className="form-computed">{currencySymbol}{calculatedData.totalPayable.toLocaleString('en-IN')}</div>
               </div>
               {isBulletPlan && calculatedData.effectiveAnnualPercent != null && (
                 <div className="form-group">
@@ -1142,13 +1142,13 @@ export default function LoanForm({
                 <div className="form-group">
                   <label className="form-label">{dict.loans.monthlyInterest}</label>
                   <div className="form-computed" style={{ fontWeight: 'bold', color: 'var(--primary-dark)' }}>
-                    {currencySymbol}{(calculatedData.monthlyInterest ?? 0).toLocaleString()}
+                    {currencySymbol}{(calculatedData.monthlyInterest ?? 0).toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="form-group">
                   <label className="form-label">{dict.loans.principalAtClosure}</label>
                   <div className="form-computed" style={{ fontWeight: 'bold' }}>
-                    {currencySymbol}{(calculatedData.principalDueAtClosure ?? 0).toLocaleString()}
+                    {currencySymbol}{(calculatedData.principalDueAtClosure ?? 0).toLocaleString('en-IN')}
                   </div>
                 </div>
               </div>
@@ -1366,7 +1366,7 @@ export default function LoanForm({
             <div className="form-row" style={{ marginBottom: 0 }}>
               <div className="form-group">
                 <label className="form-label">{dict.loans.perInstalment}</label>
-                <div className="form-computed" style={{ fontWeight: 'bold' }}>{currencySymbol}{calculatedData.perInstalment.toLocaleString()}</div>
+                <div className="form-computed" style={{ fontWeight: 'bold' }}>{currencySymbol}{calculatedData.perInstalment.toLocaleString('en-IN')}</div>
               </div>
               <div className="form-group">
                 <label className="form-label">{dict.loans.penaltyMissed} ({currencySymbol})</label>

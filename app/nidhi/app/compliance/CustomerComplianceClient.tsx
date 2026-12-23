@@ -413,7 +413,7 @@ export default function CustomerComplianceClient({
   const [decisionConsumedFilter, setDecisionConsumedFilter] = useState('ALL');
   const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(null);
 
-  const numbers = useMemo(() => new Intl.NumberFormat(language), [language]);
+  const numbers = useMemo(() => new Intl.NumberFormat('en-IN'), []);
 
   function workspaceHref(basePath: string) {
     const params = new URLSearchParams({ branch: activeBranchId, lang: language, theme: themeKey });

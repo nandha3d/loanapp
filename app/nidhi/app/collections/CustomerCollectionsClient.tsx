@@ -151,7 +151,7 @@ export default function CustomerCollectionsClient({
   const [dReturnLineId, setDReturnLineId] = useState('');
   const [postMode, setPostMode] = useState<'cash' | 'verified_upi' | 'bank_transfer'>('cash');
 
-  const numbers = new Intl.NumberFormat(language);
+  const numbers = new Intl.NumberFormat('en-IN');
 
   const memberTargetCounts = useMemo(() => {
     const counts = new Map<string, number>();
