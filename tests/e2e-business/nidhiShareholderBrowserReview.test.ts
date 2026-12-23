@@ -82,16 +82,40 @@ test('SH-CAP rendered maker and checker review gates in migrated synthetic WP28 
         await page.getByRole('cell', { name: labels.caBonusTitle, exact: true }).waitFor({ state: 'visible' });
         assert.equal(await page.getByRole('cell', { name: labels.caProhibited, exact: true }).count(), 3);
         await page.screenshot({ path: join(screenshots, `CA-catalog-${role}-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
+
+        await page.goto(`${origin}${NIDHI_CUSTOMER_SHARES_PATH}?branch=${branchId}&lang=en&tab=holdings`, { timeout: 90_000 });
+        await page.screenshot({ path: join(screenshots, `SH05-certs-${role}-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
+
+        await page.goto(`${origin}${NIDHI_CUSTOMER_SHARES_PATH}?branch=${branchId}&lang=en&tab=governance`, { timeout: 90_000 });
+        await page.getByText(labels.caMeetingsTitle).first().waitFor({ state: 'visible' });
+        await page.screenshot({ path: join(screenshots, `GOV-meetings-${role}-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
       }
       if (role === 'maker') {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(`${origin}${NIDHI_CUSTOMER_SHARES_PATH}?branch=${branchId}&lang=en&tab=corporate`, { timeout: 90_000 });
+        const previewBtns = page.getByRole('button', { name: labels.caPreviewAction });
+        if ((await previewBtns.count()) > 0) {
+          await previewBtns.first().click();
+          const dialog = page.getByRole('dialog');
+          await dialog.getByText(labels.caPreviewNoExecutionNotice).waitFor({ state: 'visible' });
+          await page.screenshot({ path: join(screenshots, `CA-bonus-preview-maker-1440.png`), fullPage: true, animations: 'disabled' });
+          await page.keyboard.press('Escape');
+        }
         const businessDate = new Date().toISOString().slice(0, 10);
         const response = await context.request.post(`${origin}${NIDHI_CUSTOMER_SHARES_API_PATH}`, { headers: { origin, 'content-type': 'application/json', 'x-branch-id': branchId }, data: {
-          command: 'quoteDividend', fyCode: dividendFiscalYearForDate(businessDate), resolutionRef: 'SH-CAP-TEST-QUOTE', recordDate: businessDate, businessDate,
+          command: 'quoteDividend', fyCode: dividendFiscalYearForDate(businessDate), resolutionRef: 'sh-cap-test-quote', recordDate: businessDate, businessDate,
           distributableProfit: '100000.00', dividendRatePct: '26.00', statutoryCapPct: '99.00', faceValue: '10.00',
         } });
         assert.equal(response.status(), 400);
         assert.equal((await response.json()).error, 'NIDHI_DIVIDEND_CAP_EXCEEDED');
         console.log('T32: quote API rejected caller-supplied 99% cap and 26% proposal; HTTP 400');
+
+        const execRes = await context.request.post(`${origin}${NIDHI_CUSTOMER_SHARES_API_PATH}`, { headers: { origin, 'content-type': 'application/json', 'x-branch-id': branchId }, data: {
+          command: 'executeCorporateAction', kind: 'BONUS',
+        } });
+        assert.equal(execRes.status(), 403);
+        assert.equal((await execRes.json()).error, 'NIDHI_CORPORATE_ACTION_CAPABILITY_DISABLED');
+        console.log('CA-17: executeCorporateAction denied HTTP 403 NIDHI_CORPORATE_ACTION_CAPABILITY_DISABLED');
       }
       assert.deepEqual(errors, []);
       await context.close();

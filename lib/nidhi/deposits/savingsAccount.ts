@@ -14,6 +14,7 @@ import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent
 import { requireNidhiBranchAuthority } from '../branchAuthority';
 import { NIDHI_APP_TYPE } from '../edition';
 import { requireNidhiDepositShareEligibility } from '../membership/members';
+import { recordShareRestrictionSnapshotInTx } from '../membership/shareRestrictions';
 import { onboardingEnabled, requireCurrentOnboardingKyc } from '../membership/onboardingPolicy';
 import { assessNidhiPolicy } from '../policy';
 import type { NidhiPolicyActor } from '../policyStore';
@@ -776,6 +777,19 @@ export async function openSavingsAccount(
         openedById: actor.userId,
         approvedById: actor.userId,
       },
+    });
+    const savTerms = await tx.nidhiShareTerms.findFirst({
+      where: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, approvedAt: { not: null } },
+      orderBy: { approvedAt: 'desc' },
+      select: { id: true, minimumSavingsShares: true },
+    });
+    await recordShareRestrictionSnapshotInTx(tx, actor, {
+      memberProfileId: parsed.memberProfileId,
+      obligationType: 'SAVINGS',
+      obligationId: acct.id,
+      inceptionDate: bDate,
+      minimumShares: savTerms?.minimumSavingsShares ?? 0,
+      shareTermsId: savTerms?.id ?? null,
     });
 
     const txs: Array<{

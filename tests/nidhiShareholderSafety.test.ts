@@ -106,16 +106,19 @@ test('SH-09/T53/T54: equity/securities collateral fails with NIDHI_SHARE_COLLATE
   const { validateNidhiSecuredLoanPolicy } = await import('../lib/nidhi/lending');
   for (const cls of ['SHARE', 'EQUITY_SHARES', 'SECURITIES']) {
     assert.throws(() => validateNidhiSecuredLoanPolicy({
+      tenantId: 'tenant',
+      appType: 'microlending',
+      branchId: 'branch',
       memberStatus: 'approved',
-      paidShareCount: 10,
-      minimumRequiredShares: 10,
       isFirstNamedJointHolder: true,
       collateralClass: cls,
-      valuationAmount: '10000.00',
-      requestedLoanAmount: '5000.00',
+      assessedValue: '10000.00',
+      requestedPrincipal: '5000.00',
       tenureMonths: 12,
-      interestRatePct: 12,
+      annualRatePct: 12,
       highestDepositRatePct: 8,
+      existingMemberExposure: '0.00',
+      memberExposureCap: '100000.00',
     }), /NIDHI_SHARE_COLLATERAL_PROHIBITED/);
   }
 });
@@ -136,11 +139,113 @@ test('SH-27/T56: 5% Nidhi poll vote cap calculation', async () => {
 });
 
 test('CA-17..CA-20/T66..T75: pure corporate action previews', async () => {
-  const eng = await import('../lib/nidhi/membership/corporateActionEngine') as Record<string, unknown>;
-  assert.equal(typeof eng.previewBonus, 'function', 'previewBonus missing');
-  assert.equal(typeof eng.previewSubdivision, 'function', 'previewSubdivision missing');
-  assert.equal(typeof eng.previewConsolidation, 'function', 'previewConsolidation missing');
-  assert.equal(typeof eng.previewAuthorizedCapitalChange, 'function', 'previewAuthorizedCapitalChange missing');
+  const {
+    previewBonus,
+    previewSubdivision,
+    previewConsolidation,
+    previewAuthorizedCapitalChange,
+  } = await import('../lib/nidhi/membership/corporateActionEngine');
+  const { executeCorporateAction } = await import('../lib/nidhi/membership/corporateActions');
+
+  // T66: 1:2 bonus on 100 shares at ₹10 = +50 shares, ₹500 eligible reserve -> equity, zero cash
+  const bonus = previewBonus({
+    ratioNumerator: 1,
+    ratioDenominator: 2,
+    holdings: [{ ref: 'MBR-1', shares: 100 }],
+    nominalPaise: BigInt(1000),
+    eligibleReservePaise: BigInt(100000),
+    reserveKind: 'FREE_RESERVE',
+  });
+  assert.equal(bonus.status, 'READY_FOR_LEGAL_REVIEW');
+  assert.equal(bonus.executionAllowed, false);
+  assert.equal(bonus.totalBonusShares, 50);
+  assert.equal(bonus.capitalDeltaPaise, '50000');
+  assert.equal(bonus.cashMovementPaise, '0');
+  assert.equal(bonus.journalPreview.length, 2);
+
+  // T67: revaluation reserve blocked
+  const reval = previewBonus({
+    ratioNumerator: 1,
+    ratioDenominator: 2,
+    holdings: [{ ref: 'MBR-1', shares: 100 }],
+    nominalPaise: BigInt(1000),
+    eligibleReservePaise: BigInt(100000),
+    reserveKind: 'REVALUATION',
+  });
+  assert.equal(reval.status, 'BLOCKED');
+
+  // T68: odd shares produce HOLD_FRACTION_METHOD
+  const frac = previewBonus({
+    ratioNumerator: 1,
+    ratioDenominator: 2,
+    holdings: [{ ref: 'MBR-1', shares: 101 }],
+    nominalPaise: BigInt(1000),
+    eligibleReservePaise: BigInt(100000),
+    reserveKind: 'FREE_RESERVE',
+  });
+  assert.equal(frac.status, 'HOLD_FRACTION_METHOD');
+  assert.equal(frac.hasFractions, true);
+
+  // T69: ₹20 -> ₹10 split valid, nominal unchanged, no journal
+  const splitOk = previewSubdivision({
+    oldNominalPaise: BigInt(2000),
+    newNominalPaise: BigInt(1000),
+    holdings: [{ ref: 'MBR-1', shares: 100 }],
+  });
+  assert.equal(splitOk.status, 'READY_FOR_LEGAL_REVIEW');
+  assert.equal(splitOk.totalNewShares, 200);
+  assert.equal(splitOk.totalNominalPaiseBefore, splitOk.totalNominalPaiseAfter);
+  assert.equal(splitOk.journalPreview.length, 0);
+
+  // T70: ₹10 -> ₹5 split blocked under Rule 7 floor
+  const splitBad = previewSubdivision({
+    oldNominalPaise: BigInt(1000),
+    newNominalPaise: BigInt(500),
+    holdings: [{ ref: 'MBR-1', shares: 100 }],
+  });
+  assert.equal(splitBad.status, 'BLOCKED');
+  assert.ok(splitBad.blockers.includes('NIDHI_SPLIT_BELOW_RULE7_MINIMUM'));
+
+  // T72/T73: consolidation 100 exact vs 101 fraction hold
+  const consOk = previewConsolidation({
+    oldNominalPaise: BigInt(1000),
+    newNominalPaise: BigInt(2000),
+    holdings: [{ ref: 'MBR-1', shares: 100 }],
+  });
+  assert.equal(consOk.status, 'READY_FOR_LEGAL_REVIEW');
+  assert.equal(consOk.totalWholeNewShares, 50);
+  assert.equal(consOk.tribunalAndVotingReviewRequired, true);
+
+  const consFrac = previewConsolidation({
+    oldNominalPaise: BigInt(1000),
+    newNominalPaise: BigInt(2000),
+    holdings: [{ ref: 'MBR-1', shares: 101 }],
+  });
+  assert.equal(consFrac.status, 'HOLD_FRACTION_METHOD');
+
+  // T75: authorized capital below issued+committed blocked
+  const capBad = previewAuthorizedCapitalChange({ proposedShares: 99, issuedShares: 90, committedShares: 10 });
+  assert.equal(capBad.status, 'BLOCKED');
+
+  // Execution always disabled
+  await assert.rejects(executeCorporateAction(actor, { kind: 'BONUS' }), /NIDHI_CORPORATE_ACTION_CAPABILITY_DISABLED/);
+  await assert.rejects(executeCorporateAction(actor, { kind: 'EQUITY_COLLATERAL' }), /NIDHI_CORPORATE_ACTION_PROHIBITED/);
+});
+
+test('SH-05/T28: certificate delivery due date clamps month-end and leap years', async () => {
+  const { certificateDeliveryDueDate } = await import('../lib/nidhi/membership/shareClaimsRules');
+  assert.equal(certificateDeliveryDueDate('ALLOTMENT', '2026-12-31').toISOString().slice(0, 10), '2027-02-28');
+  assert.equal(certificateDeliveryDueDate('ALLOTMENT', '2023-12-31').toISOString().slice(0, 10), '2024-02-29');
+  assert.equal(certificateDeliveryDueDate('TRANSFER', '2026-01-31').toISOString().slice(0, 10), '2026-02-28');
+  assert.equal(certificateDeliveryDueDate('TRANSMISSION', '2024-01-31').toISOString().slice(0, 10), '2024-02-29');
+});
+
+test('SH-31/T62/T63: member portal shares denies cross-member reads and has no execute path', async () => {
+  const { getMemberPortalShares } = await import('../lib/nidhi/memberPortal');
+  await assert.rejects(getMemberPortalShares('tenant', 'member-a', 'member-b'), /NIDHI_MEMBER_SCOPE_DENIED/);
+  const fs = await import('node:fs');
+  const route = fs.readFileSync('app/api/nidhi/member/route.ts', 'utf8');
+  assert.doesNotMatch(route, /executeShareTransfer|executeCorporateAction|declareDividend/);
 });
 
 test('SH-15/T32: route-level dividend quote rejects statutoryCapPct 99 / rate 26', async () => {

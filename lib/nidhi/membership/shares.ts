@@ -480,3 +480,140 @@ export function cancelOrRefundNidhiShareApplication(
     };
   });
 }
+
+const SHARE_JOINT_HOLDER_ENTITY = 'nidhi_share_joint_holder';
+
+export const shareJointHolderProposalSchema = z.object({
+  folioMemberProfileId: nidhiReference,
+  jointMemberProfileId: nidhiReference,
+  holderOrder: z.number().int().min(2).max(10),
+  effectiveFrom: z.iso.date(),
+  evidenceHash: nidhiEvidenceHash,
+}).strict();
+
+export function proposeShareJointHolder(
+  actor: Actor,
+  input: z.input<typeof shareJointHolderProposalSchema>,
+) {
+  const parsed = shareJointHolderProposalSchema.parse(input);
+  if (parsed.folioMemberProfileId === parsed.jointMemberProfileId) {
+    throw new Error('NIDHI_JOINT_HOLDER_INVALID');
+  }
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    await requireNidhiMember(tx, actor, parsed.folioMemberProfileId);
+    await requireNidhiMember(tx, actor, parsed.jointMemberProfileId);
+    const conflict = await tx.nidhiShareJointHolder.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        folioMemberProfileId: parsed.folioMemberProfileId,
+        holderOrder: parsed.holderOrder,
+        endedAt: null,
+      },
+      select: { id: true },
+    });
+    if (conflict) throw new Error('NIDHI_JOINT_HOLDER_ORDER_CONFLICT');
+    const approval = await tx.accountingApproval.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        entityType: SHARE_JOINT_HOLDER_ENTITY,
+        entityId: parsed.folioMemberProfileId,
+        amount: new Prisma.Decimal(parsed.holderOrder),
+        approverRole: 'nidhi_policy_checker',
+        status: 'pending',
+        requestedById: actor.userId,
+        reviewNote: JSON.stringify(parsed),
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_share_joint_holder_proposed',
+        entityType: SHARE_JOINT_HOLDER_ENTITY,
+        entityId: approval.id,
+        newValue: JSON.stringify(parsed),
+      },
+    });
+    return { approvalId: approval.id, status: approval.status, ...parsed };
+  });
+}
+
+export function approveShareJointHolder(actor: Actor, approvalId: string) {
+  const id = nidhiReference.parse(approvalId);
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'check');
+    const req = await tx.accountingApproval.findFirst({
+      where: {
+        id,
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        entityType: SHARE_JOINT_HOLDER_ENTITY,
+        approverRole: 'nidhi_policy_checker',
+      },
+    });
+    if (!req || req.requestedById === actor.userId) {
+      throw new Error('NIDHI_POLICY_AUTHORITY_DENIED');
+    }
+    if (req.status !== 'pending') {
+      throw new Error('NIDHI_APPROVAL_ALREADY_DECIDED');
+    }
+    await assertCurrentNidhiLedgerMaker(tx, actor, req.requestedById);
+    const parsed = shareJointHolderProposalSchema.parse(JSON.parse(req.reviewNote ?? '{}'));
+    await requireNidhiMember(tx, actor, parsed.folioMemberProfileId);
+    await requireNidhiMember(tx, actor, parsed.jointMemberProfileId);
+
+    const existingActiveOrder = await tx.nidhiShareJointHolder.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        folioMemberProfileId: parsed.folioMemberProfileId,
+        holderOrder: parsed.holderOrder,
+        endedAt: null,
+      },
+      select: { id: true },
+    });
+    if (existingActiveOrder) throw new Error('NIDHI_JOINT_HOLDER_ORDER_CONFLICT');
+
+    await tx.accountingApproval.update({
+      where: { id: req.id },
+      data: {
+        status: 'approved',
+        approvedById: actor.userId,
+        reviewedAt: new Date(),
+      },
+    });
+
+    const record = await tx.nidhiShareJointHolder.create({
+      data: {
+        tenantId: actor.tenantId,
+        appType: actor.appType,
+        branchId: actor.branchId,
+        folioMemberProfileId: parsed.folioMemberProfileId,
+        jointMemberProfileId: parsed.jointMemberProfileId,
+        holderOrder: parsed.holderOrder,
+        effectiveFrom: new Date(`${parsed.effectiveFrom}T00:00:00.000Z`),
+        approvalId: req.id,
+        evidenceHash: parsed.evidenceHash,
+        makerId: req.requestedById,
+        checkerId: actor.userId,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_share_joint_holder_approved',
+        entityType: SHARE_JOINT_HOLDER_ENTITY,
+        entityId: record.id,
+        newValue: JSON.stringify({ approvalId: req.id, ...parsed }),
+      },
+    });
+    return { id: record.id, approvalId: req.id, status: 'approved' as const, ...parsed };
+  });
+}

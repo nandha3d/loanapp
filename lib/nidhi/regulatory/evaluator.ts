@@ -5,7 +5,7 @@ import prisma from '@/lib/db';
 import { NIDHI_APP_TYPE } from '../edition';
 import { computeCompanyDepositsAsOfDateInTx } from '../companyDepositAsOf';
 import { nidhiMemberShareCount } from '../membership/members';
-import { readShareRestrictionIdentity } from '../membership/shareRestrictions';
+import { evaluateEntityRule84TransferCapacityInTx, readShareRestrictionIdentity } from '../membership/shareRestrictions';
 import { computeNidhiDividendEntitlements, dividendDeclarationSchema } from '../membership/dividendFiscalFacts';
 import {
   computeNofBreakdownPaise,
@@ -771,6 +771,8 @@ export async function evaluateStatutoryComplianceInTx(
   }
   const evaluatesShareRestriction = input.command === 'transferShares' || input.command === 'exitMembership';
   let hasEntityObligations = false;
+  let rule84Baseline: number | null = null;
+  let rule84Outbound: number | null = null;
   if (evaluatesShareRestriction) {
     const identity = memberRow ? await readShareRestrictionIdentity(db, scope, memberRow.customerId, memberRow.customer.pan) : null;
     if (!identity || identity.profiles.length !== 1) {
@@ -778,11 +780,33 @@ export async function evaluateStatutoryComplianceInTx(
       hasEntityObligations = true;
     } else {
       const [deposits, savings, loans] = await Promise.all([
-        db.nidhiDepositAccount.count({ where: { ...scope, memberProfileId: { in: identity.profileIds }, status: { notIn: ['closed', 'cancelled', 'rejected', 'CLOSED', 'CANCELLED', 'REJECTED'] } } }),
-        db.nidhiSavingsAccount.count({ where: { ...scope, memberProfileId: { in: identity.profileIds }, status: { not: 'CLOSED' } } }),
-        db.loan.count({ where: { ...scope, customerId: { in: identity.customerIds }, status: { notIn: ['closed', 'rejected', 'cancelled'] } } }),
+        db.nidhiDepositAccount.findMany({
+          where: { ...scope, memberProfileId: { in: identity.profileIds }, status: { notIn: ['closed', 'cancelled', 'rejected', 'CLOSED', 'CANCELLED', 'REJECTED'] } },
+          select: { id: true, kind: true, shareTermsId: true },
+        }),
+        db.nidhiSavingsAccount.findMany({
+          where: { ...scope, memberProfileId: { in: identity.profileIds }, status: { not: 'CLOSED' } },
+          select: { id: true },
+        }),
+        db.loan.findMany({
+          where: { ...scope, customerId: { in: identity.customerIds }, status: { notIn: ['closed', 'rejected', 'cancelled'] } },
+          select: { id: true },
+        }),
       ]);
-      hasEntityObligations = deposits > 0 || savings > 0 || loans > 0;
+      hasEntityObligations = deposits.length > 0 || savings.length > 0 || loans.length > 0;
+      if (hasEntityObligations && memberPaidShares !== null) {
+        const capacity = await evaluateEntityRule84TransferCapacityInTx(db, scope, {
+          profileIds: identity.profileIds,
+          customerIds: identity.customerIds,
+          holding: memberPaidShares,
+          proposed: asNumber(targetPayload.shares ?? targetPayload.shareCount) ?? 0,
+          activeDeposits: deposits,
+          activeSavings: savings,
+          activeLoans: loans,
+        });
+        rule84Baseline = capacity.tightestBaseline;
+        rule84Outbound = capacity.tightestOutbound;
+      }
     }
   }
   const allArtifactsCleanAndVerified = uploadedEvidence.length === evidenceIdsInput.length &&
@@ -822,8 +846,8 @@ export async function evaluateStatutoryComplianceInTx(
     paidShareCount: memberPaidShares,
     shareNominalValue: asMoneyString(effectiveShareTerms?.nominalValue) ?? asString(targetPayload.shareNominalValue),
     issueChargeAmount: asMoneyString(targetPayload.issueChargeAmount as string | undefined) ?? '0.00',
-    inceptionBaselineShares: null,
-    cumulativeTransferredShares: null,
+    inceptionBaselineShares: rule84Baseline,
+    cumulativeTransferredShares: rule84Outbound,
     proposedTransferShares: asNumber(targetPayload.shares ?? targetPayload.shareCount),
     requiredMinimumShares: reqMinShares,
     companyMinimumAge: effectiveShareTerms?.minimumAge ?? null,

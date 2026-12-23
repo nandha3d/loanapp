@@ -753,9 +753,33 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
   const now = new Date();
   const businessDate = await createSandboxBusinessClock().getCurrentBusinessDate(actor, prisma);
   const reviewerRole = await resolveNidhiAuthorityRoleInTx(prisma, actor);
-  const [effectiveCapital, dividendFact] = await Promise.all([
+  const [effectiveCapital, dividendFact, corporateActions, corporateMeetings, filingObligations, jointHolders] = await Promise.all([
     getEffectiveAuthorizedSharesInTx(prisma, actor, businessDate),
     reviewerRole ? readVerifiedDividendFiscalFact(prisma, scope, businessDate) : null,
+    prisma.nidhiCorporateAction.findMany({
+      where: scope,
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      select: { id: true, kind: true, status: true, revision: true, recordDate: true, effectiveDate: true, requestDigest: true, createdAt: true },
+    }),
+    prisma.nidhiCorporateMeeting.findMany({
+      where: scope,
+      orderBy: { meetingDate: 'desc' },
+      take: 25,
+      select: { id: true, meetingType: true, title: true, meetingDate: true, quorumRequired: true, attendeesPresent: true, status: true, certifiedAt: true },
+    }),
+    prisma.nidhiFilingObligation.findMany({
+      where: scope,
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      select: { id: true, sourceType: true, sourceId: true, formCandidate: true, dueDate: true, status: true, acknowledgementRef: true, verifiedAt: true },
+    }),
+    prisma.nidhiShareJointHolder.findMany({
+      where: { ...scope, endedAt: null },
+      orderBy: [{ folioMemberProfileId: 'asc' }, { holderOrder: 'asc' }],
+      take: 50,
+      select: { id: true, folioMemberProfileId: true, jointMemberProfileId: true, holderOrder: true, effectiveFrom: true },
+    }),
   ]);
   const companyScope = { tenantId: scope.tenantId, appType: scope.appType };
   const [companyIssuedCapital, companyCommittedCapital] = await Promise.all([
@@ -884,6 +908,9 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
         status: true,
         issuedAt: true,
         issuedBy: true,
+        deliveryDueDate: true,
+        deliveredAt: true,
+        dispatchEvidenceHash: true,
       },
     }),
     prisma.nidhiShareTransfer.findMany({
@@ -1268,6 +1295,9 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
         companyAddress,
         status: c.status,
         issuedAt: c.issuedAt.toISOString().slice(0, 10),
+        deliveryDueDate: c.deliveryDueDate ? c.deliveryDueDate.toISOString().slice(0, 10) : null,
+        deliveredAt: c.deliveredAt ? c.deliveredAt.toISOString().slice(0, 10) : null,
+        deliveryOverdue: Boolean(c.status === 'ACTIVE' && !c.deliveredAt && c.deliveryDueDate && c.deliveryDueDate.toISOString().slice(0, 10) < businessDate),
       };
     }),
     transfers: transfers.map((t) => ({
@@ -1291,6 +1321,42 @@ export async function getNidhiCustomerSharesData(actor: CustomerScopeActor) {
     dividendFacts: dividendFact && effectiveCapital ? { fyCode: dividendFact.fyCode, profit: dividendFact.profit,
       cap: dividendFact.cap, faceValue: effectiveCapital.nominalValue, businessDate } : null,
     corporateActionCapabilities: [...nidhiCorporateActionCapabilities],
+    corporateActions: corporateActions.map((a) => ({
+      id: a.id,
+      kind: a.kind,
+      status: a.status,
+      revision: a.revision,
+      recordDate: a.recordDate ? a.recordDate.toISOString().slice(0, 10) : null,
+      effectiveDate: a.effectiveDate ? a.effectiveDate.toISOString().slice(0, 10) : null,
+      createdAt: a.createdAt.toISOString().slice(0, 10),
+    })),
+    corporateMeetings: corporateMeetings.map((m) => ({
+      id: m.id,
+      meetingType: m.meetingType,
+      title: m.title,
+      meetingDate: m.meetingDate.toISOString().slice(0, 10),
+      quorumRequired: m.quorumRequired,
+      attendeesPresent: m.attendeesPresent,
+      status: m.status,
+      certifiedAt: m.certifiedAt ? m.certifiedAt.toISOString().slice(0, 10) : null,
+    })),
+    filingObligations: filingObligations.map((f) => ({
+      id: f.id,
+      sourceType: f.sourceType,
+      sourceId: f.sourceId,
+      formCandidate: f.formCandidate,
+      dueDate: f.dueDate ? f.dueDate.toISOString().slice(0, 10) : null,
+      status: f.status,
+      acknowledgementRef: f.acknowledgementRef,
+      verifiedAt: f.verifiedAt ? f.verifiedAt.toISOString().slice(0, 10) : null,
+    })),
+    jointHolders: jointHolders.map((j) => ({
+      id: j.id,
+      folioMemberProfileId: j.folioMemberProfileId,
+      jointMemberProfileId: j.jointMemberProfileId,
+      holderOrder: j.holderOrder,
+      effectiveFrom: j.effectiveFrom.toISOString().slice(0, 10),
+    })),
     exits: exits.map((e) => ({
       id: e.id,
       requestKey: e.requestKey,

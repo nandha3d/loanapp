@@ -16,11 +16,11 @@ import { assertSandboxPolicyAuthority, type NidhiPolicyActor } from '../policySt
 import { lockNidhiMemberAndDeposits } from '../deposits/accountLocks';
 import { depositCalendarDay } from '../deposits/calculation';
 import { nidhiMemberShareCount, requireNidhiMember } from './members';
-import { planCertificateSplit } from './shareClaimsRules';
+import { certificateDeliveryDueDate, planCertificateSplit } from './shareClaimsRules';
 import { NIDHI_STATUTORY_MINIMUM_MEMBERS } from '../regulatory/clauseCatalogue';
 import { computeNidhiDividendEntitlements, dividendDeclarationSchema, type DividendTerms } from './dividendFiscalFacts';
 export { computeNidhiDividendEntitlements, dividendDeclarationSchema } from './dividendFiscalFacts';
-import { readShareRestrictionIdentity } from './shareRestrictions';
+import { evaluateEntityRule84TransferCapacityInTx, readShareRestrictionIdentity } from './shareRestrictions';
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -98,6 +98,7 @@ export function issueOrReprintNidhiShareCertificate(
         supersedesId: input.supersedesId ?? null,
         status: 'ACTIVE',
         issuedBy: actor.userId,
+        deliveryDueDate: certificateDeliveryDueDate(prior ? 'TRANSFER' : 'ALLOTMENT', allotment.allotmentDate),
       },
     });
   });
@@ -181,6 +182,7 @@ async function applyCertificateSplitInTx(
         supersedesId: null,
         status: 'ACTIVE',
         issuedBy: actor.userId,
+        deliveryDueDate: certificateDeliveryDueDate(fullConsumeStatus === 'TRANSMITTED' ? 'TRANSMISSION' : 'TRANSFER', new Date()),
       },
     });
   }
@@ -204,6 +206,7 @@ async function applyCertificateSplitInTx(
         supersedesId: rem.supersedesId,
         status: 'ACTIVE',
         issuedBy: actor.userId,
+        deliveryDueDate: certificateDeliveryDueDate(fullConsumeStatus === 'TRANSMITTED' ? 'TRANSMISSION' : 'TRANSFER', new Date()),
       },
     });
   }
@@ -262,7 +265,22 @@ export function executeNidhiShareTransfer(
     if (obligations.activeLoans > 0 || obligations.activeReservations > 0) {
       throw new Error('NIDHI_SHARE_TRANSFER_OBLIGATION_REVIEW_REQUIRED');
     }
-    if (obligations.deposits.length || obligations.activeSavings > 0) throw new Error('NIDHI_SHARE_TRANSFER_BASELINE_MISSING');
+    const capacity = await evaluateEntityRule84TransferCapacityInTx(
+      tx,
+      { tenantId: actor.tenantId, appType: actor.appType },
+      {
+        profileIds: obligations.identity.profileIds,
+        customerIds: obligations.identity.customerIds,
+        holding: available,
+        proposed: input.shares,
+        activeDeposits: obligations.deposits,
+        activeSavings: obligations.activeSavingsRows,
+        activeLoans: obligations.activeLoansRows,
+      },
+    );
+    if (capacity.status === 'BASELINE_MISSING') throw new Error('NIDHI_SHARE_TRANSFER_BASELINE_MISSING');
+    if (capacity.status === 'MINIMUM_BLOCKED') throw new Error('NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED');
+    if (capacity.status === 'CAP_EXCEEDED') throw new Error('NIDHI_SHARE_TRANSFER_CAP_EXCEEDED');
 
     const transfer = await tx.nidhiShareTransfer.create({
       data: {
@@ -301,20 +319,24 @@ async function readEntityMemberObligations(tx: Tx, actor: Actor, memberProfileId
   const identity = await readShareRestrictionIdentity(tx, scope, member.customerId, cif.pan);
   if (!identity) throw new Error('NIDHI_MEMBER_ENTITY_IDENTITY_REQUIRED');
   const { customerIds, profiles, profileIds } = identity;
-  const [deposits, activeSavings, activeReservations, pendingPayouts, activeLoans, pendingShares, pendingDividend] = await Promise.all([
+  const [deposits, activeSavingsRows, activeReservations, pendingPayouts, activeLoansRows, pendingShares, pendingDividend] = await Promise.all([
     tx.nidhiDepositAccount.findMany({
       where: { ...scope, memberProfileId: { in: profileIds }, status: { notIn: ['closed', 'cancelled', 'rejected', 'CLOSED', 'CANCELLED', 'REJECTED'] } },
-      select: { branchId: true, kind: true, shareTermsId: true, productVersion: { include: { product: true } } },
+      select: { id: true, branchId: true, kind: true, shareTermsId: true, productVersion: { include: { product: true } } },
     }),
-    tx.nidhiSavingsAccount.count({ where: { ...scope, memberProfileId: { in: profileIds }, status: { not: 'CLOSED' } } }),
+    tx.nidhiSavingsAccount.findMany({
+      where: { ...scope, memberProfileId: { in: profileIds }, status: { not: 'CLOSED' } },
+      select: { id: true },
+    }),
     tx.nidhiDepositReservation.count({
       where: { ...scope, account: { ...scope, memberProfileId: { in: profileIds } }, activeAccountId: { not: null } },
     }),
     tx.nidhiPayoutObligation.count({
       where: { ...scope, memberProfileId: { in: profileIds }, status: { notIn: ['SETTLED', 'CANCELLED'] } },
     }),
-    tx.loan.count({
+    tx.loan.findMany({
       where: { ...scope, customerId: { in: customerIds }, status: { notIn: ['closed', 'rejected', 'cancelled'] } },
+      select: { id: true },
     }),
     tx.nidhiShareApplication.count({
       where: { ...scope, memberProfileId: { in: profileIds },
@@ -330,8 +352,19 @@ async function readEntityMemberObligations(tx: Tx, actor: Actor, memberProfileId
       select: { id: true },
     }),
   ]);
-  return { deposits, activeSavings, activeReservations, pendingPayouts, activeLoans, pendingShares, pendingDividend,
-    otherActiveMembership: profiles.some((profile) => profile.id !== memberProfileId && profile.membershipStatus === 'approved') };
+  return {
+    identity,
+    deposits,
+    activeSavings: activeSavingsRows.length,
+    activeSavingsRows,
+    activeReservations,
+    pendingPayouts,
+    activeLoans: activeLoansRows.length,
+    activeLoansRows,
+    pendingShares,
+    pendingDividend,
+    otherActiveMembership: profiles.some((profile) => profile.id !== memberProfileId && profile.membershipStatus === 'approved'),
+  };
 }
 
 const transmissionOrRedemptionSchema = z.object({
@@ -459,7 +492,22 @@ export function executeNidhiShareTransmissionOrRedemption(
       if (obligations.activeLoans > 0 || obligations.activeReservations > 0 || obligations.pendingPayouts > 0) {
         throw new Error('NIDHI_SHARE_TRANSFER_OBLIGATION_REVIEW_REQUIRED');
       }
-      if (obligations.deposits.length || obligations.activeSavings > 0) throw new Error('NIDHI_SHARE_TRANSFER_BASELINE_MISSING');
+      const capacity = await evaluateEntityRule84TransferCapacityInTx(
+        tx,
+        { tenantId: actor.tenantId, appType: actor.appType },
+        {
+          profileIds: obligations.identity.profileIds,
+          customerIds: obligations.identity.customerIds,
+          holding: available,
+          proposed: parsed.shares,
+          activeDeposits: obligations.deposits,
+          activeSavings: obligations.activeSavingsRows,
+          activeLoans: obligations.activeLoansRows,
+        },
+      );
+      if (capacity.status === 'BASELINE_MISSING') throw new Error('NIDHI_SHARE_TRANSFER_BASELINE_MISSING');
+      if (capacity.status === 'MINIMUM_BLOCKED') throw new Error('NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED');
+      if (capacity.status === 'CAP_EXCEEDED') throw new Error('NIDHI_SHARE_TRANSFER_CAP_EXCEEDED');
 
       const transferReason = `TRANSMISSION [${parsed.legalApprovalRef}]: ${parsed.reason}`.slice(0, 255);
       const transfer = await tx.nidhiShareTransfer.create({
@@ -744,5 +792,209 @@ export async function listNidhiShareLifecycle(actor: Actor) {
         amount: d.totalGross.toFixed(2), status: d.status, date: d.recordDate.toISOString().slice(0, 10),
       })),
     };
+  });
+}
+
+export async function quoteNidhiShareTransfer(
+  actor: Actor,
+  input: { fromMemberId: string; toMemberId: string; shares: number },
+) {
+  const fromMemberId = nidhiReference.parse(input.fromMemberId);
+  const toMemberId = nidhiReference.parse(input.toMemberId);
+  const shares = nidhiCount.parse(input.shares);
+  if (fromMemberId === toMemberId) throw new Error('NIDHI_SHARE_TRANSFER_INVALID');
+
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
+    await requireNidhiMember(tx, actor, fromMemberId);
+    await requireNidhiMember(tx, actor, toMemberId);
+    const holding = await nidhiMemberShareCount(tx, actor, fromMemberId);
+    const obligations = await readEntityMemberObligations(tx, actor, fromMemberId);
+    const blockers: string[] = [];
+    if (holding < shares) blockers.push('NIDHI_SHARE_INSUFFICIENT_BALANCE');
+    if (obligations.otherActiveMembership) blockers.push('NIDHI_MEMBER_ENTITY_IDENTITY_REQUIRED');
+    const companyPolicyBlocked = obligations.activeLoans > 0 || obligations.activeReservations > 0;
+    if (companyPolicyBlocked) blockers.push('NIDHI_SHARE_TRANSFER_OBLIGATION_REVIEW_REQUIRED');
+
+    const capacity = await evaluateEntityRule84TransferCapacityInTx(
+      tx,
+      { tenantId: actor.tenantId, appType: actor.appType },
+      {
+        profileIds: obligations.identity.profileIds,
+        customerIds: obligations.identity.customerIds,
+        holding,
+        proposed: shares,
+        activeDeposits: obligations.deposits,
+        activeSavings: obligations.activeSavingsRows,
+        activeLoans: obligations.activeLoansRows,
+      },
+    );
+    if (capacity.status === 'BASELINE_MISSING') blockers.push('NIDHI_SHARE_TRANSFER_BASELINE_MISSING');
+    if (capacity.status === 'MINIMUM_BLOCKED') blockers.push('NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED');
+    if (capacity.status === 'CAP_EXCEEDED') blockers.push('NIDHI_SHARE_TRANSFER_CAP_EXCEEDED');
+
+    return {
+      before: { holding },
+      after: { holding: holding - shares },
+      minimumShares: capacity.minimumShares,
+      perObligation: capacity.perObligation,
+      statutoryAvailable: capacity.statutoryAvailable,
+      companyPolicyBlocked,
+      status: blockers.length === 0 ? 'PASS' : capacity.status === 'BASELINE_MISSING' ? 'BASELINE_MISSING' : 'BLOCKED',
+      blockers,
+      effectiveDateNote: 'Outbound transfer dates use NidhiShareTransfer.createdAt (candidate pending instrument effective-date model).',
+    };
+  });
+}
+
+export async function recordNidhiCertificateDelivery(
+  actor: Actor,
+  input: { certificateId: string; dispatchEvidenceHash: string; deliveredAt?: string },
+) {
+  const certificateId = nidhiReference.parse(input.certificateId);
+  const dispatchEvidenceHash = nidhiEvidenceHash.parse(input.dispatchEvidenceHash);
+  const deliveredDate = input.deliveredAt ? new Date(`${z.iso.date().parse(input.deliveredAt)}T00:00:00.000Z`) : new Date();
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+
+  return runNidhiLedgerTransaction(async (tx) => {
+    await lockSandboxLedger(tx, actor, 'make');
+    const cert = await tx.nidhiShareCertificate.findFirstOrThrow({ where: { ...scope, id: certificateId } });
+    if (cert.dispatchEvidenceHash) {
+      if (cert.dispatchEvidenceHash === dispatchEvidenceHash) {
+        return { certificate: cert, replayed: true };
+      }
+      throw new Error('NIDHI_SHARE_CERTIFICATE_REQUEST_CONFLICT');
+    }
+    const evidence = await tx.nidhiEncryptedEvidence.findFirst({
+      where: { ...scope, checksumSha256: dispatchEvidenceHash, sizeBytes: { gt: 0 } },
+      select: { id: true },
+    });
+    if (!evidence) throw new Error('NIDHI_ACTION_EVIDENCE_REQUIRED');
+    const updated = await tx.nidhiShareCertificate.update({
+      where: { id: cert.id },
+      data: { deliveredAt: deliveredDate, dispatchEvidenceHash },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'nidhi_share_certificate_delivered',
+        entityType: 'nidhi_share_certificate',
+        entityId: cert.id,
+        newValue: JSON.stringify({ dispatchEvidenceHash, deliveredAt: deliveredDate.toISOString() }),
+      },
+    });
+    return { certificate: updated, replayed: false };
+  });
+}
+
+export async function quoteNidhiMemberCessation(actor: Actor, input: { memberProfileId: string }) {
+  const memberProfileId = nidhiReference.parse(input.memberProfileId);
+  const entity = { tenantId: actor.tenantId, appType: actor.appType };
+
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
+    await requireNidhiMember(tx, actor, memberProfileId);
+    const [holding, obligations, approvedCount] = await Promise.all([
+      nidhiMemberShareCount(tx, actor, memberProfileId),
+      readEntityMemberObligations(tx, actor, memberProfileId),
+      tx.nidhiMemberProfile.count({ where: { ...entity, membershipStatus: 'approved' } }),
+    ]);
+    const blockers: string[] = [];
+    if (obligations.deposits.length > 0 || obligations.activeSavings > 0) blockers.push('NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_DEPOSITS');
+    if (obligations.activeReservations > 0) blockers.push('NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_RESERVATIONS');
+    if (obligations.pendingPayouts > 0) blockers.push('NIDHI_MEMBER_EXIT_BLOCKED_PENDING_PAYOUTS');
+    if (obligations.pendingDividend) blockers.push('NIDHI_MEMBER_EXIT_BLOCKED_PENDING_DIVIDEND');
+    if (obligations.activeLoans > 0) blockers.push('NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_LOANS');
+    if (obligations.pendingShares > 0) blockers.push('NIDHI_MEMBER_EXIT_BLOCKED_PENDING_SHARES');
+    if (obligations.otherActiveMembership) blockers.push('NIDHI_MEMBER_ENTITY_IDENTITY_REQUIRED');
+    if (approvedCount <= NIDHI_STATUTORY_MINIMUM_MEMBERS) blockers.push('NIDHI_MEMBER_EXIT_MINIMUM_MEMBER_COUNT_BLOCKED');
+
+    return {
+      memberProfileId,
+      holding,
+      approvedMemberCount: approvedCount,
+      statutoryMemberFloor: NIDHI_STATUTORY_MINIMUM_MEMBERS,
+      obligations: {
+        activeDeposits: obligations.deposits.length,
+        activeSavings: obligations.activeSavings,
+        activeLoans: obligations.activeLoans,
+        activeReservations: obligations.activeReservations,
+        pendingPayouts: obligations.pendingPayouts,
+        pendingShares: obligations.pendingShares,
+        pendingDividend: Boolean(obligations.pendingDividend),
+      },
+      blockers,
+      status: 'REVIEW_REQUIRED' as const,
+      executionAllowed: false,
+      noticeKey: 'customerCessationPurchaseReviewNotice' as const,
+    };
+  });
+}
+
+export async function getNidhiDividendWorkbench(actor: Actor) {
+  const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
+  const entity = { tenantId: actor.tenantId, appType: actor.appType };
+  const nowMs = Date.now();
+
+  return prisma.$transaction(async (tx) => {
+    await assertSandboxPolicyAuthority(tx, actor, 'evaluate');
+    const declarations = await tx.nidhiDividendDeclaration.findMany({
+      where: scope,
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+
+    const rows = [];
+    for (const decl of declarations) {
+      const [settledAgg, obligations] = await Promise.all([
+        // Company-wide aggregate after branch-scoped declaration lookup (no other-branch identifiers leave).
+        tx.nidhiPayoutObligation.aggregate({
+          where: { ...entity, sourceType: 'DIVIDEND', contractVersionId: decl.id, status: 'SETTLED' },
+          _sum: { grossAmount: true, taxAmount: true, netAmount: true },
+        }),
+        tx.nidhiPayoutObligation.findMany({
+          where: { ...entity, sourceType: 'DIVIDEND', contractVersionId: decl.id },
+          select: { status: true, grossAmount: true },
+        }),
+      ]);
+      const declaredGross = decl.totalGross;
+      const settledGross = settledAgg._sum.grossAmount ?? new Prisma.Decimal(0);
+      const settledTax = settledAgg._sum.taxAmount ?? new Prisma.Decimal(0);
+      const settledNet = settledAgg._sum.netAmount ?? new Prisma.Decimal(0);
+      const outstandingGross = declaredGross.minus(settledGross);
+      const entitlementsCount = Array.isArray(decl.entitlements) ? decl.entitlements.length : 0;
+      const unsettledCount = obligations.filter((o) => o.status !== 'SETTLED' && o.status !== 'CANCELLED').length;
+      const entitlementsWithoutObligation = Math.max(0, entitlementsCount - obligations.length);
+      const daysSinceDeclaration = Math.max(0, Math.floor((nowMs - decl.createdAt.getTime()) / 86_400_000));
+      const candidateMilestone =
+        outstandingGross.lte(0)
+          ? 'SETTLED'
+          : daysSinceDeclaration >= 2555
+            ? 'IEPF_7Y_CANDIDATE_CS_REVIEW'
+            : daysSinceDeclaration >= 30
+              ? 'UNPAID_30D_CANDIDATE_CS_REVIEW'
+              : 'WITHIN_30D_WINDOW';
+
+      rows.push({
+        id: decl.id,
+        fyCode: decl.fyCode,
+        resolutionRef: decl.resolutionRef,
+        recordDate: decl.recordDate.toISOString().slice(0, 10),
+        declaredGross: declaredGross.toFixed(2),
+        settledGross: settledGross.toFixed(2),
+        settledTax: settledTax.toFixed(2),
+        settledNet: settledNet.toFixed(2),
+        outstandingGross: outstandingGross.toFixed(2),
+        entitlementsCount,
+        obligationsCount: obligations.length,
+        entitlementsWithoutObligation,
+        unsettledCount,
+        daysSinceDeclaration,
+        candidateMilestone,
+        status: decl.status,
+      });
+    }
+    return { declarations: rows, executionAllowed: false };
   });
 }

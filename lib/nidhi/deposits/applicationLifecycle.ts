@@ -15,6 +15,7 @@ import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent
 import { confirmNidhiSyntheticStatement, previewNidhiSyntheticStatement, stageNidhiSyntheticStatement } from '../banking/syntheticStatements';
 import { requireNidhiBranchAuthority } from '../branchAuthority';
 import { requireNidhiDepositShareEligibility } from '../membership/members';
+import { recordShareRestrictionSnapshotInTx } from '../membership/shareRestrictions';
 import { recordSandboxPolicyDecision, type NidhiPolicyActor } from '../policyStore';
 import {
   applyNidhiDepositAccount,
@@ -203,7 +204,7 @@ export function saveDepositApplicationDraft(
     }
 
     const accountNumber = `${quoted.kind}-${parsed.openedOn.replace(/-/g, '').slice(0, 6)}-${randomUUID().slice(0, 8).toUpperCase()}`;
-    return tx.nidhiDepositAccount.create({
+    const created = await tx.nidhiDepositAccount.create({
       data: {
         tenantId,
         appType,
@@ -233,6 +234,14 @@ export function saveDepositApplicationDraft(
         makerId,
       },
     });
+    await recordShareRestrictionSnapshotInTx(tx, actor, {
+      memberProfileId: parsed.memberId,
+      obligationType: quoted.kind === 'RD' ? 'RD' : 'FD',
+      obligationId: created.id,
+      inceptionDate: openedOn,
+      shareTermsId: termsId,
+    });
+    return created;
   });
 }
 
