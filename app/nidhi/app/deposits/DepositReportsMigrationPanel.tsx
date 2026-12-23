@@ -228,14 +228,24 @@ export default function DepositReportsMigrationPanel({
               </div>
               <div className="nidhi-export-card__foot">
                 <span className="nidhi-export-card__code">{rep.code}</span>
-                <a
-                  className="btn btn-secondary btn-sm"
-                  href={`${NIDHI_CUSTOMER_FINANCE_API_PATH}?branchId=${encodeURIComponent(activeBranchId)}&report=${encodeURIComponent(rep.code)}&format=csv&asOf=${encodeURIComponent(reportAsOf)}`}
-                  download
-                >
-                  <span className="material-icons-outlined" aria-hidden="true">download</span>
-                  {d.downloadCsvBtn}
-                </a>
+                <div className="workspace-row-actions">
+                  <a
+                    className="btn btn-primary btn-sm"
+                    href={`${NIDHI_CUSTOMER_FINANCE_API_PATH}?branchId=${encodeURIComponent(activeBranchId)}&report=${encodeURIComponent(rep.code)}&format=pdf&asOf=${encodeURIComponent(reportAsOf)}`}
+                    download
+                  >
+                    <span className="material-icons-outlined" aria-hidden="true">picture_as_pdf</span>
+                    {copy.customerDownloadPdfBtn}
+                  </a>
+                  <a
+                    className="btn btn-secondary btn-sm"
+                    href={`${NIDHI_CUSTOMER_FINANCE_API_PATH}?branchId=${encodeURIComponent(activeBranchId)}&report=${encodeURIComponent(rep.code)}&format=csv&asOf=${encodeURIComponent(reportAsOf)}`}
+                    download
+                  >
+                    <span className="material-icons-outlined" aria-hidden="true">download</span>
+                    {d.downloadCsvBtn}
+                  </a>
+                </div>
               </div>
             </div>
           ))}

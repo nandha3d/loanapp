@@ -9,6 +9,7 @@ import { getSubscription } from '@/lib/subscription';
 import { getActiveBranchId } from '@/lib/branch';
 import { branchScopeWhere } from '@/lib/branchScope';
 import { branchOrSharedWhere } from '@/lib/masterDataScope';
+import { readStaffMfaPolicyInTx } from '@/lib/mfaPolicy';
 import { serverFetch } from '@/lib/api-client/server';
 
 export default async function SettingsPage() {
@@ -28,7 +29,7 @@ export default async function SettingsPage() {
   const scopeBranchId = await getActiveBranchId();
   const branchScope = branchScopeWhere(scopeBranchId);
 
-  const [routes, rawPackages, users, settings, currentUser, subscription, bureauCredential, notificationTemplates, branches] = await Promise.all([
+  const [routes, rawPackages, rawUsers, settings, currentUser, subscription, bureauCredential, notificationTemplates, branches, mfaPolicy] = await Promise.all([
     prisma.route.findMany({
       where: { tenantId, appType, ...branchScope },
       include: {
@@ -51,6 +52,7 @@ export default async function SettingsPage() {
         isPrimaryAdmin: true,
         status: true,
         branchId: true,
+        totpSecret: true,
         customRoleId: true,
         customRoleName: true,
         staffPermissions: true,
@@ -73,7 +75,13 @@ export default async function SettingsPage() {
       },
       orderBy: { createdAt: 'asc' },
     }),
+    readStaffMfaPolicyInTx(prisma, tenantId),
   ]);
+
+  const users = rawUsers.map(({ totpSecret, ...rest }) => ({
+    ...rest,
+    totpEnabled: Boolean(totpSecret),
+  }));
 
   const customRoles = await prisma.customRole.findMany({
     where: { tenantId, appType, status: 'active' },
@@ -214,6 +222,7 @@ export default async function SettingsPage() {
       branches={branches}
       customRoles={JSON.parse(JSON.stringify(customRoles))}
       planMaxBranches={subscription?.maxBranches ?? 1}
+      mfaPolicy={mfaPolicy}
     />
   );
 }

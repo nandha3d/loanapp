@@ -3,6 +3,7 @@
 import { formRequestKey, useWorkflowRequestKey } from '@/components/nidhi/workflow/requestKey';
 
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import EmbeddedComplianceSubmitter from '@/components/nidhi/workflow/EmbeddedComplianceSubmitter';
 import CustomerSharesGovernancePanel from './CustomerSharesGovernancePanel';
@@ -23,7 +24,7 @@ import {
 } from '@/components/nidhi/ui';
 import ShareCertificateTemplate, { type ShareCertificateViewModel } from '@/components/nidhi/ShareCertificateTemplate';
 import type { en } from '@/i18n/en';
-import { NIDHI_CUSTOMER_SHARES_API_PATH } from '@/lib/nidhi/edition';
+import { NIDHI_CUSTOMER_MEMBERS_PATH, NIDHI_CUSTOMER_SHARES_API_PATH } from '@/lib/nidhi/edition';
 
 import { SHARE_PAYMENT_CONDITIONS } from '@/lib/nidhi/membership/onboardingContract';
 import { paymentConditionLabel } from '@/app/nidhi/app/members/onboardingUi';
@@ -134,6 +135,9 @@ type SharesData = {
   certificates: {
     id: string;
     allotmentId: string;
+    memberProfileId?: string | null;
+    memberNumber?: string | null;
+    memberName?: string | null;
     serialNumber: string;
     range: string;
     shareCount: number;
@@ -420,16 +424,28 @@ export default function CustomerSharesClient({
     () => Boolean(initialAppId) || data.applications.some((a) => !a.allotment),
     [data.applications, initialAppId],
   );
+  const memberHref = (memberId: string) =>
+    `${NIDHI_CUSTOMER_MEMBERS_PATH}?branch=${encodeURIComponent(activeBranchId)}&view=profile&memberId=${encodeURIComponent(memberId)}`;
+
   const appColumns: DataColumn<SharesData['applications'][number]>[] = [
     {
-      key: 'member',
+      key: 'memberNumber',
       label: copy.memberNumber,
       sortValue: (a) => a.memberNumber,
       render: (a) => (
-        <div>
-          <div className="workspace-cell-primary">{a.memberNumber}</div>
-          <div className="workspace-cell-secondary">{a.memberName}</div>
-        </div>
+        <Link href={memberHref(a.memberProfileId)} className="nidhi-cell-link">
+          {a.memberNumber}
+        </Link>
+      ),
+    },
+    {
+      key: 'memberName',
+      label: copy.fullNameLabel,
+      sortValue: (a) => a.memberName,
+      render: (a) => (
+        <Link href={memberHref(a.memberProfileId)} className="nidhi-cell-link nidhi-cell-link--primary">
+          {a.memberName}
+        </Link>
       ),
     },
     { key: 'shares', label: copy.customerShareCountLabel, align: 'right', sortValue: (a) => a.shareCount, render: (a) => numbers.format(a.shareCount) },
@@ -580,6 +596,22 @@ export default function CustomerSharesClient({
   ];
 
   const certColumns: DataColumn<SharesData['certificates'][number]>[] = [
+    {
+      key: 'memberNumber',
+      label: copy.memberNumber,
+      sortValue: (c) => c.memberNumber ?? '',
+      render: (c) => c.memberProfileId && c.memberNumber
+        ? <Link href={memberHref(c.memberProfileId)} className="nidhi-cell-link">{c.memberNumber}</Link>
+        : (c.memberNumber ?? '—'),
+    },
+    {
+      key: 'memberName',
+      label: copy.fullNameLabel,
+      sortValue: (c) => c.memberName ?? '',
+      render: (c) => c.memberProfileId && c.memberName
+        ? <Link href={memberHref(c.memberProfileId)} className="nidhi-cell-link nidhi-cell-link--primary">{c.memberName}</Link>
+        : (c.memberName ?? '—'),
+    },
     { key: 'serial', label: copy.customerCertificateLabel, sortValue: (c) => c.serialNumber, render: (c) => `${c.serialNumber} (${c.range})` },
     { key: 'shares', label: copy.customerShareCountLabel, align: 'right', render: (c) => numbers.format(c.shareCount) },
     { key: 'status', label: copy.statusLabel, render: (c) => <StatusBadge status={c.status} /> },

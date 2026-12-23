@@ -30,6 +30,7 @@ import MemberLifecyclePanel from './MemberLifecyclePanel';
 import MemberProfileQuickActions from './MemberProfileQuickActions';
 import MemberShareholdingTable from '@/components/nidhi/MemberShareholdingTable';
 import { formatIndianDate, formatIndianInr, formatIndianNumber } from '@/lib/nidhi/indianFormat';
+import MemberApplicationModal from './MemberApplicationModal';
 import { membersHref, stageLabel, type Labels } from './onboardingUi';
 import { StartOnboardingButton } from './OnboardingActions';
 
@@ -102,6 +103,7 @@ export default function MemberWorkspace({
   tab?: string;
   businessDate: string;
 }) {
+  const [applicationCaseId, setApplicationCaseId] = useState<string | null>(null);
   const m = copy.memberOnboarding;
   const normalizedTab = tab === 'kyc' ? 'documents' : tab;
   const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -126,8 +128,8 @@ export default function MemberWorkspace({
     for (const [key, value] of Object.entries(extra ?? {})) params.set(key, value);
     return path + '?' + params.toString();
   };
-  const statement = (kind: string, accountId: string) => NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' +
-    new URLSearchParams({ branch, statement: kind, accountId, memberId: data.id }).toString();
+  const statement = (kind: string, accountId: string, format: 'csv' | 'pdf' = 'csv') => NIDHI_CUSTOMER_MEMBERS_API_PATH + '?' +
+    new URLSearchParams({ branch, statement: kind, accountId, memberId: data.id, format }).toString();
   const amount = (value: string | null, fallback = m.noAccounts) => value == null ? fallback : money.format(value as `${number}`);
   const canManage = data.membershipStatus === 'approved' && access === 'maker';
   const overview = selected === 'overview';
@@ -372,14 +374,15 @@ export default function MemberWorkspace({
       },
     ],
     actions: (
-      <ActionLink
-        href={membersHref(scope, { view: 'case', caseId: item.id })}
+      <ActionButton
+        type="button"
+        onClick={() => setApplicationCaseId(item.id)}
         variant="outline-pill"
         size="sm"
         icon="open_in_new"
       >
         {m.open}
-      </ActionLink>
+      </ActionButton>
     ),
   }));
 
@@ -675,13 +678,31 @@ export default function MemberWorkspace({
                 ? data.deposits.map((item): RecordListItem => ({
                     id: item.id,
                     title: item.accountNumber,
+                    href: `${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scope}&tab=accounts&accountId=${encodeURIComponent(item.id)}`,
                     subtitle: `${item.kind} · ${amount(item.postedPrincipal, m.noDeposits)}`,
                     avatarIcon: 'savings',
                     avatarTone: 'success',
                     actions: (
-                      <ActionLink href={statement('deposit', item.id)} variant="outline-pill" size="sm" icon="download">
-                        {m.download}
-                      </ActionLink>
+                      <div className="workspace-row-actions">
+                        <ActionLink
+                          href={`${NIDHI_CUSTOMER_DEPOSITS_PATH}?${scope}&tab=accounts&accountId=${encodeURIComponent(item.id)}`}
+                          variant="outline-pill"
+                          size="sm"
+                          icon="timeline"
+                        >
+                          {copy.timelineViewBtn}
+                        </ActionLink>
+                        {selected === 'statements' && (
+                          <>
+                            <ActionLink href={statement('deposit', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
+                              PDF
+                            </ActionLink>
+                            <ActionLink href={statement('deposit', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
+                              CSV
+                            </ActionLink>
+                          </>
+                        )}
+                      </div>
                     ),
                   }))
                 : []),
@@ -689,13 +710,31 @@ export default function MemberWorkspace({
                 ? data.loans.map((item): RecordListItem => ({
                     id: item.id,
                     title: item.loanCode,
+                    href: `${NIDHI_CUSTOMER_LENDING_PATH}?${scope}&tab=portfolio&loanId=${encodeURIComponent(item.id)}`,
                     subtitle: amount(item.outstandingPrincipal, m.noLoans),
                     avatarIcon: 'account_balance_wallet',
                     avatarTone: 'info',
                     actions: (
-                      <ActionLink href={statement('loan', item.id)} variant="outline-pill" size="sm" icon="download">
-                        {m.download}
-                      </ActionLink>
+                      <div className="workspace-row-actions">
+                        <ActionLink
+                          href={`${NIDHI_CUSTOMER_LENDING_PATH}?${scope}&tab=portfolio&loanId=${encodeURIComponent(item.id)}`}
+                          variant="outline-pill"
+                          size="sm"
+                          icon="timeline"
+                        >
+                          {copy.timelineViewBtn}
+                        </ActionLink>
+                        {selected === 'statements' && (
+                          <>
+                            <ActionLink href={statement('loan', item.id, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
+                              PDF
+                            </ActionLink>
+                            <ActionLink href={statement('loan', item.id, 'csv')} variant="outline-pill" size="sm" icon="download">
+                              CSV
+                            </ActionLink>
+                          </>
+                        )}
+                      </div>
                     ),
                   }))
                 : []),
@@ -788,6 +827,19 @@ export default function MemberWorkspace({
             <EmptyState icon="history" title={m.empty} />
           )}
         </PanelCard>
+      )}
+
+      {applicationCaseId && (
+        <MemberApplicationModal
+          open={Boolean(applicationCaseId)}
+          onClose={() => setApplicationCaseId(null)}
+          caseId={applicationCaseId}
+          copy={copy}
+          language={language}
+          branch={branch}
+          scope={scope}
+          access={access}
+        />
       )}
     </div>
   );

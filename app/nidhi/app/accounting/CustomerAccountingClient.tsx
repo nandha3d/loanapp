@@ -426,6 +426,11 @@ export default function CustomerAccountingClient({
     format: 'csv',
     branchId: activeBranchId,
   })}`;
+  const trialBalancePdfUrl = `${NIDHI_CUSTOMER_FINANCE_API_PATH}?${new URLSearchParams({
+    asOf: data.asOf ?? businessDate,
+    format: 'pdf',
+    branchId: activeBranchId,
+  })}`;
 
   const metrics: MetricItem[] = [
     { id: 'coa', label: copy.customerCoaTitle, value: numbers.format(data.summary.coaCount), icon: 'account_balance', tone: 'primary', onClick: () => switchTab('vouchers') },
@@ -451,9 +456,14 @@ export default function CustomerAccountingClient({
         subtitle={`${copy.customerTrialBalanceTitle} · ${data.asOf ?? businessDate}`}
         leading={<DashboardIllustration variant="ledger-pulse" size="sm" />}
         actions={data.canExportTrialBalance ? (
-          <ActionLink href={trialBalanceCsvUrl} variant="outline-pill" size="sm" icon="download">
-            {copy.customerDownloadCsvBtn}
-          </ActionLink>
+          <div className="workspace-row-actions">
+            <ActionLink href={trialBalancePdfUrl} variant="primary-pill" size="sm" icon="picture_as_pdf">
+              {copy.customerDownloadPdfBtn}
+            </ActionLink>
+            <ActionLink href={trialBalanceCsvUrl} variant="outline-pill" size="sm" icon="download">
+              {copy.customerDownloadCsvBtn}
+            </ActionLink>
+          </div>
         ) : undefined}
       />
 

@@ -2,7 +2,8 @@
 
 import { compressFormDataImages } from '@/lib/imageCompression';
 import { useState } from 'react';
-import { saveSystemSettings, saveFeatureFlags, savePenaltySettings, createRoute, deleteRoute, createLoanPackage, updateLoanPackage, deleteLoanPackage, assignAgentToRoute, removeAgentFromRoute, setPrimaryAgent, generate2faSecret, verifyAndEnable2fa, disable2fa, importCustomers, importCollections, saveUpiQrCode, saveNotificationSettings, saveBureauSettings, saveThemeSettings, saveNotificationTemplate, createTenantBranch, updateTenantBranch, toggleBranchStatus, saveCustomRole, deleteCustomRole, saveCustomerRouteModeAction, saveChitApprovalPolicyAction, toggleUserChitApprovalAction } from './actions';
+import { saveSystemSettings, saveFeatureFlags, savePenaltySettings, createRoute, deleteRoute, createLoanPackage, updateLoanPackage, deleteLoanPackage, assignAgentToRoute, removeAgentFromRoute, setPrimaryAgent, generate2faSecret, verifyAndEnable2fa, disable2fa, saveCompanyMfaPolicyAction, saveStaffMfaOverrideAction, importCustomers, importCollections, saveUpiQrCode, saveNotificationSettings, saveBureauSettings, saveThemeSettings, saveNotificationTemplate, createTenantBranch, updateTenantBranch, toggleBranchStatus, saveCustomRole, deleteCustomRole, saveCustomerRouteModeAction, saveChitApprovalPolicyAction, toggleUserChitApprovalAction } from './actions';
+import { getStaffMfaOverride, resolveEffectiveStaffMfaRequired, type StaffMfaOverride, type StaffMfaPolicy } from '@/lib/mfaPolicy';
 import {
   ALL_STAFF_PERMISSION_KEYS,
   DEFAULT_ROLE_TEMPLATES,
@@ -25,11 +26,11 @@ import { TEMPLATE_PLACEHOLDER_KEYS } from '@/lib/notify/templateRenderer';
 export default function SettingsClient({
   routes, packages, users, settings, currencySymbol, dict, currentUser, subscription, bureauCredential,
   viewerRole, appType, branchAgents = [], manageBranchId = null, manageBranchName = null, goldMaster = null, goldConfig = null,
-  chitTypeSettings = null, notificationTemplates = [], branches = [], customRoles = [], planMaxBranches = 1
+  chitTypeSettings = null, notificationTemplates = [], branches = [], customRoles = [], planMaxBranches = 1, mfaPolicy = null
 }: {
   routes: any[], packages: any[], users: any[], settings: Record<string, string>, currencySymbol: string, dict: any, currentUser: any, subscription: any, bureauCredential: any,
   viewerRole?: string, appType?: string, branchAgents?: any[], manageBranchId?: string | null, manageBranchName?: string | null, goldMaster?: any, goldConfig?: any,
-  chitTypeSettings?: any, notificationTemplates?: any[], branches?: any[], customRoles?: any[], planMaxBranches?: number
+  chitTypeSettings?: any, notificationTemplates?: any[], branches?: any[], customRoles?: any[], planMaxBranches?: number, mfaPolicy?: StaffMfaPolicy | null
 }) {
   const d = dict.settings;
   const searchParams = useSearchParams();
@@ -268,6 +269,13 @@ export default function SettingsClient({
 
   // 2FA state
   const [is2faModalOpen, setIs2faModalOpen] = useState(false);
+  const [mfaPolicyState, setMfaPolicyState] = useState<StaffMfaPolicy>(() => mfaPolicy ?? {
+    companyEnabled: true,
+    staffOverrides: {},
+    updatedAt: null,
+    updatedByUserId: null,
+  });
+  const [mfaSaving, setMfaSaving] = useState(false);
   const [qrCode, setQrCode] = useState('');
   const [tempSecret, setTempSecret] = useState('');
   const [setupToken, setSetupToken] = useState('');
@@ -2339,6 +2347,110 @@ export default function SettingsClient({
               )}
             </div>
           </div>
+
+          {(viewerRole === 'superadmin' || viewerRole === 'developer') && (
+            <div className="workspace-stack mfa-policy-section">
+              <div className="settings-item mfa-policy-card">
+                <div className="si-info">
+                  <h4>{d.mfaCompanyTitle}</h4>
+                  <p>{d.mfaCompanyDesc}</p>
+                  <p>
+                    <span className={`badge ${mfaPolicyState.companyEnabled ? 'badge-active' : 'badge-pending'}`}>
+                      {mfaPolicyState.companyEnabled ? d.mfaCompanyEnabled : d.mfaCompanyDisabled}
+                    </span>
+                  </p>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    className={mfaPolicyState.companyEnabled ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm'}
+                    disabled={mfaSaving}
+                    onClick={async () => {
+                      const nextEnabled = !mfaPolicyState.companyEnabled;
+                      if (!confirm(nextEnabled ? d.mfaEnableCompanyConfirm : d.mfaDisableCompanyConfirm)) return;
+                      setMfaSaving(true);
+                      const res = await saveCompanyMfaPolicyAction(nextEnabled);
+                      setMfaSaving(false);
+                      if (res.success && res.policy) {
+                        setMfaPolicyState(res.policy);
+                        showToast(nextEnabled ? d.mfaCompanyEnabled : d.mfaCompanyDisabled);
+                      } else {
+                        alert(res.error || d.mfaSaveFailed);
+                      }
+                    }}
+                  >
+                    {mfaPolicyState.companyEnabled ? d.mfaDisableCompanyBtn : d.mfaEnableCompanyBtn}
+                  </button>
+                </div>
+              </div>
+
+              <div className="card workspace-panel">
+                <div className="card-header">
+                  <h4>{d.mfaSelectiveTitle}</h4>
+                </div>
+                <p className="text-muted">{d.mfaSelectiveNote}</p>
+                <div className="table-container">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>{d.mfaStaffHeader}</th>
+                        <th>{d.mfaRoleHeader}</th>
+                        <th>{d.mfaEnrolledLabel}</th>
+                        <th>{d.mfaEffectiveLabel}</th>
+                        <th>{d.mfaRuleLabel}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {users.filter((u: any) => u.role !== 'developer').map((u: any) => {
+                        const override = getStaffMfaOverride(mfaPolicyState, u.id);
+                        const effective = resolveEffectiveStaffMfaRequired(mfaPolicyState, { id: u.id, role: u.role });
+                        return (
+                          <tr key={u.id}>
+                            <td>{u.name} (@{u.username})</td>
+                            <td>{dict.roles?.[u.role] ?? u.role}</td>
+                            <td>
+                              <span className={`badge ${u.totpEnabled ? 'badge-active' : 'badge-neutral'}`}>
+                                {u.totpEnabled ? d.mfaStateSetUp : d.mfaStateNotSetUp}
+                              </span>
+                            </td>
+                            <td>
+                              <span className={`badge ${effective ? 'badge-active' : 'badge-pending'}`}>
+                                {effective ? d.mfaRequiredLabel : d.mfaOptionalLabel}
+                              </span>
+                            </td>
+                            <td>
+                              <select
+                                className="form-control"
+                                disabled={mfaSaving}
+                                value={override}
+                                aria-label={`${d.mfaRuleLabel} - ${u.name}`}
+                                onChange={async (e) => {
+                                  const nextOverride = e.target.value as StaffMfaOverride;
+                                  setMfaSaving(true);
+                                  const res = await saveStaffMfaOverrideAction(u.id, nextOverride);
+                                  setMfaSaving(false);
+                                  if (res.success && res.policy) {
+                                    setMfaPolicyState(res.policy);
+                                    showToast(d.mfaRuleSaved);
+                                  } else {
+                                    alert(res.error || d.mfaSaveFailed);
+                                  }
+                                }}
+                              >
+                                <option value="inherit">{d.mfaOverrideInherit}</option>
+                                <option value="required">{d.mfaOverrideRequired}</option>
+                                <option value="disabled">{d.mfaOverrideDisabled}</option>
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

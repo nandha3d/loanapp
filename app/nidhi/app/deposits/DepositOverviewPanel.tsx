@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { DataTable, StatusBadge, type DataColumn } from '@/components/nidhi/ui';
-import { NIDHI_CUSTOMER_LENDING_PATH } from '@/lib/nidhi/edition';
+import { NIDHI_CUSTOMER_LENDING_PATH, NIDHI_CUSTOMER_MEMBERS_PATH } from '@/lib/nidhi/edition';
 import {
   formatDepositInr,
   type DepositCopy,
@@ -65,8 +65,20 @@ export default function DepositOverviewPanel({
       sortValue: (r) => r.memberNumber,
       render: (r) => (
         <div>
-          <div className="workspace-cell-primary">{r.memberName}</div>
-          <div className="workspace-cell-secondary">{r.memberNumber}</div>
+          <Link
+            href={`${NIDHI_CUSTOMER_MEMBERS_PATH}?branch=${encodeURIComponent(activeBranchId)}&view=profile&memberId=${encodeURIComponent(r.memberId)}`}
+            className="nidhi-cell-link nidhi-cell-link--primary"
+          >
+            {r.memberName}
+          </Link>
+          <div className="workspace-cell-secondary">
+            <Link
+              href={`${NIDHI_CUSTOMER_MEMBERS_PATH}?branch=${encodeURIComponent(activeBranchId)}&view=profile&memberId=${encodeURIComponent(r.memberId)}`}
+              className="nidhi-cell-link"
+            >
+              {r.memberNumber}
+            </Link>
+          </div>
         </div>
       ),
     },

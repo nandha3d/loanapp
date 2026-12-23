@@ -21,6 +21,8 @@ import {
   reassignPendingNidhiTasks,
   reissueNidhiStaffInvite,
   revokeNidhiStaffSessions,
+  setNidhiCompanyMfaPolicy,
+  setNidhiStaffMfaOverride,
   toggleNidhiStaffStatus,
   updateNidhiStaffRole,
 } from '@/lib/nidhi/staffAdmin';
@@ -115,6 +117,15 @@ const commandSchema = z.discriminatedUnion('command', [
     grantId: nidhiReference,
     delegatedSourceApproval: z.boolean(),
     reason: z.string().trim().min(2).max(200),
+  }).strict(),
+  z.object({
+    command: z.literal('setCompanyMfaPolicy'),
+    companyEnabled: z.boolean(),
+  }).strict(),
+  z.object({
+    command: z.literal('setStaffMfaOverride'),
+    targetUserId: nidhiReference,
+    override: z.enum(['inherit', 'required', 'disabled']),
   }).strict(),
 ]);
 
@@ -230,11 +241,17 @@ export async function POST(request: Request) {
     if (input.command === 'updateDelegatedSourceApproval') {
       return withNoStore(ok(await updateDelegatedSourceApproval(result.staff, input)));
     }
+    if (input.command === 'setCompanyMfaPolicy') {
+      return withNoStore(ok(await setNidhiCompanyMfaPolicy(result.staff, input.companyEnabled)));
+    }
+    if (input.command === 'setStaffMfaOverride') {
+      return withNoStore(ok(await setNidhiStaffMfaOverride(result.staff, input)));
+    }
     return withNoStore(ok(await revokeNidhiFinancialAuthority(result.staff, input)));
   } catch (err) {
     const code = err instanceof Error ? err.message : 'NIDHI_STAFF_COMMAND_FAILED';
-    if (code === 'NIDHI_STAFF_NOT_FOUND') return withNoStore(fail(code, 404));
-    if (code === 'NIDHI_STAFF_ADMIN_FORBIDDEN' || code === 'NIDHI_POLICY_AUTHORITY_DENIED' || code === 'NIDHI_DEMO_READ_ONLY') {
+    if (code === 'NIDHI_STAFF_NOT_FOUND' || code === 'MFA_POLICY_STAFF_NOT_FOUND') return withNoStore(fail(code, 404));
+    if (code === 'NIDHI_STAFF_ADMIN_FORBIDDEN' || code === 'NIDHI_POLICY_AUTHORITY_DENIED' || code === 'NIDHI_DEMO_READ_ONLY' || code === 'MFA_POLICY_FORBIDDEN') {
       return withNoStore(fail(code, 403));
     }
     if (code === 'NIDHI_TASK_REASSIGN_CONFLICT') return withNoStore(fail(code, 409));

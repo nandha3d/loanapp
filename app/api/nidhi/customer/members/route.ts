@@ -1,4 +1,6 @@
 import { getMemberAccountStatement, memberStatementInput } from '@/lib/nidhi/memberPortalStatements';
+import { buildNidhiReportFilename } from '@/lib/nidhi/reportFilename';
+import { buildCsvDownloadResponse, buildPdfFromCsvResponse } from '@/lib/nidhi/reportResponse';
 import prisma from '@/lib/db';
 import { onboardingEnabled } from '@/lib/nidhi/membership/onboardingPolicy';
 import { getOnboardingResponse, postOnboardingResponse } from './onboardingHandlers';
@@ -283,16 +285,42 @@ export async function GET(request: Request) {
     if (!memberId.success || !statement.success || statement.data.kind === 'savings' ||
         !(await onboardingEnabled(prisma, result.staff.tenantId))) return withNoStore(fail('NIDHI_MEMBER_STATEMENT_NOT_FOUND', 404));
     const scope = { tenantId: result.staff.tenantId, appType: result.staff.appType, branchId: result.staff.branchId };
+    const format = params.get('format') === 'pdf' ? 'pdf' : 'csv';
     try {
       const csv = await getMemberAccountStatement(scope.tenantId, memberId.data, statement.data, result.workspace.mode, scope.branchId);
+      const memberRow = await prisma.nidhiMemberProfile.findFirst({
+        where: { ...scope, id: memberId.data },
+        select: { memberNumber: true, customer: { select: { name: true } } },
+      });
+      const accountRef = statement.data.kind === 'deposit'
+        ? (await prisma.nidhiDepositAccount.findFirst({ where: { ...scope, id: statement.data.accountId }, select: { accountNumber: true } }))?.accountNumber
+        : (await prisma.loan.findFirst({ where: { ...scope, id: statement.data.accountId }, select: { loanCode: true } }))?.loanCode;
+      const branchCode = result.workspace.activeBranch.code ?? result.workspace.activeBranch.name;
+      const uniqueCsvName = buildNidhiReportFilename({
+        reportKey: `${statement.data.kind}-statement`,
+        memberRef: memberRow?.memberNumber ?? memberId.data.slice(-8),
+        entityRef: accountRef ?? statement.data.accountId.slice(-8),
+        branchCode,
+        asOf: result.workspace.businessDate,
+        ext: 'csv',
+      });
       await prisma.auditLog.create({ data: {
         tenantId: scope.tenantId, userId: result.staff.userId, entityType: 'nidhi_member_profile', entityId: memberId.data,
-        action: 'nidhi_member_statement_downloaded', newValue: JSON.stringify({ branchId: scope.branchId, kind: statement.data.kind }),
+        action: 'nidhi_member_statement_downloaded', newValue: JSON.stringify({ branchId: scope.branchId, kind: statement.data.kind, format }),
       } });
-      return withNoStore(new Response(csv, { headers: {
-        'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="member-statement.csv"',
-        'X-Content-Type-Options': 'nosniff',
-      } }));
+      if (format === 'pdf') {
+        return buildPdfFromCsvResponse({
+          csv,
+          csvFilename: uniqueCsvName,
+          reportTitle: `${statement.data.kind === 'deposit' ? 'Deposit' : 'Loan'} Account Statement${memberRow ? ` - ${memberRow.customer.name}` : ''}`,
+          reportCode: accountRef ?? statement.data.accountId,
+          companyName: result.workspace.companyName,
+          branchLabel: `${result.workspace.activeBranch.name}${result.workspace.activeBranch.code ? ` (${result.workspace.activeBranch.code})` : ''}`,
+          branchCode,
+          asOfDate: result.workspace.businessDate,
+        });
+      }
+      return buildCsvDownloadResponse(csv, uniqueCsvName);
     } catch (error) {
       if (error instanceof Error && error.message === 'NIDHI_MEMBER_STATEMENT_NOT_FOUND') {
         return withNoStore(fail('NIDHI_MEMBER_STATEMENT_NOT_FOUND', 404));

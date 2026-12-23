@@ -247,11 +247,13 @@ export const { handlers, signIn, signOut, auth } = (NextAuth as any)({
           // ── 2FA Verification ─────────────────────────────────────────────────
           let verifiedNidhiMfa: string | undefined;
           const hosted = edition && getNidhiHostedProfile();
+          const { readStaffMfaPolicyInTx, shouldChallengeTotpAtLogin } = await import('./mfaPolicy');
+          const mfaPolicy = await readStaffMfaPolicyInTx(prisma, user.tenantId);
           if (hosted && !user.totpSecret) {
             const { requiresHostedNidhiStaffMfaInTx } = await import('./nidhi/staffMfa');
             if (await requiresHostedNidhiStaffMfaInTx(prisma, user)) return null;
           }
-          if (user.totpSecret) {
+          if (shouldChallengeTotpAtLogin(mfaPolicy, user)) {
             const totpCode = String(credentials.totpCode ?? '').trim();
             if (!totpCode) {
               throw new Error('2FA_REQUIRED');

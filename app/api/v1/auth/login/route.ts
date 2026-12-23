@@ -5,6 +5,7 @@ import { ok, fail } from '@/lib/api/v1-envelope';
 import { issueMobileToken, issueRefreshToken, loginWindowFailure, resolveUserVerticals } from '@/lib/api/v1-auth';
 import { extractTenantSlugFromHost, getTenantIdFromHost } from '@/lib/tenant';
 import { getNidhiEdition, isNidhiStaffScope, nidhiSandboxAccess } from '@/lib/nidhi/edition';
+import { readStaffMfaPolicyInTx, shouldChallengeTotpAtLogin } from '@/lib/mfaPolicy';
 import { sandboxPolicyReviewerRole } from '@/lib/nidhi/policyStore';
 
 /**
@@ -147,7 +148,8 @@ export async function POST(req: NextRequest) {
     const windowFailure = loginWindowFailure(user);
     if (windowFailure) return windowFailure;
 
-    if (user.totpSecret) {
+    const mfaPolicy = await readStaffMfaPolicyInTx(prisma, user.tenantId);
+    if (shouldChallengeTotpAtLogin(mfaPolicy, user)) {
       if (edition) return fail('NIDHI_MOBILE_TOTP_UNAVAILABLE', 403);
       // Caller must follow up with /api/v1/auth/2fa
       return ok({ requiresTotp: true });

@@ -71,10 +71,10 @@ export default function CustomerStatementsPanel({
   const [subView, setSubView] = useState<'pl' | 'bs' | 'cashbook' | 'tb'>('pl');
   const active = consolidated && consolidatedStatements ? consolidatedStatements : statements;
 
-  function statementCsvUrl(kind: 'tb' | 'pl' | 'bs' | 'cashbook') {
+  function statementUrl(kind: 'tb' | 'pl' | 'bs' | 'cashbook', format: 'csv' | 'pdf') {
     return `${NIDHI_CUSTOMER_FINANCE_API_PATH}?${new URLSearchParams({
       asOf,
-      format: 'csv',
+      format,
       statement: kind,
       branchId: activeBranchId,
       ...(consolidated && consolidatedStatements ? { consolidated: '1' } : {}),
@@ -102,9 +102,14 @@ export default function CustomerStatementsPanel({
             </label>
           )}
           {canExport && (
-            <ActionLink href={statementCsvUrl(subView)} variant="outline-pill" size="sm" icon="download">
-              {copy.customerDownloadCsvBtn}
-            </ActionLink>
+            <div className="workspace-row-actions">
+              <ActionLink href={statementUrl(subView, 'pdf')} variant="primary-pill" size="sm" icon="picture_as_pdf">
+                {copy.customerDownloadPdfBtn}
+              </ActionLink>
+              <ActionLink href={statementUrl(subView, 'csv')} variant="outline-pill" size="sm" icon="download">
+                {copy.customerDownloadCsvBtn}
+              </ActionLink>
+            </div>
           )}
         </div>
       </div>

@@ -18,6 +18,7 @@ import {
   type MetricItem,
 } from '@/components/nidhi/ui';
 import type { en } from '@/i18n/en';
+import type { StaffMfaOverride, StaffMfaPolicy } from '@/lib/mfaPolicy';
 import { NIDHI_CUSTOMER_STAFF_API_PATH } from '@/lib/nidhi/edition';
 
 type PendingRoleAssignment = {
@@ -42,6 +43,9 @@ type StaffRow = {
   branchId: string | null;
   branchLabel: string;
   hasPassword: boolean;
+  totpEnabled?: boolean;
+  mfaOverride?: StaffMfaOverride;
+  mfaRequired?: boolean;
   reviewerTag: string | null;
 };
 type GrantRow = {
@@ -78,7 +82,7 @@ type AuditRow = {
   createdAt: string;
 };
 
-type StaffTab = 'directory' | 'authority' | 'professional' | 'audit';
+type StaffTab = 'directory' | 'authority' | 'professional' | 'security' | 'audit';
 
 const subscribeToHydration = () => () => {};
 
@@ -90,6 +94,7 @@ export default function CustomerStaffClient({
   activeBranchId,
   branches,
   staff,
+  mfaPolicy,
   authorityGrants,
   professionalDesignations = [],
   pendingRoleAssignments = [],
@@ -102,6 +107,7 @@ export default function CustomerStaffClient({
   activeBranchId: string;
   branches: BranchOption[];
   staff: StaffRow[];
+  mfaPolicy?: StaffMfaPolicy;
   authorityGrants: GrantRow[];
   professionalDesignations?: ProfessionalGrantRow[];
   pendingRoleAssignments?: PendingRoleAssignment[];
@@ -118,6 +124,7 @@ export default function CustomerStaffClient({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [grantOpen, setGrantOpen] = useState(false);
   const [profGrantOpen, setProfGrantOpen] = useState(false);
+  const [mfaEditStaff, setMfaEditStaff] = useState<StaffRow | null>(null);
   const [selectedStaff, setSelectedStaff] = useState<StaffRow | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -372,6 +379,73 @@ export default function CustomerStaffClient({
     { key: 'when', label: copy.customerAuditWhen, sortValue: (l) => l.createdAt, render: (l) => dateFmt.format(new Date(l.createdAt)) },
   ];
 
+  const companyMfaEnabled = mfaPolicy?.companyEnabled ?? true;
+  const mfaOverrideLabel = (override: StaffMfaOverride | undefined) => {
+    if (override === 'required') return copy.mfaOverrideRequired;
+    if (override === 'disabled') return copy.mfaOverrideDisabled;
+    return copy.mfaOverrideInherit;
+  };
+  const mfaOverrideCount = Object.keys(mfaPolicy?.staffOverrides ?? {}).length;
+
+  const mfaColumns: DataColumn<StaffRow>[] = [
+    {
+      key: 'staff',
+      label: copy.customerStaffMemberLabel,
+      sortValue: (m) => m.name,
+      render: (m) => (
+        <div>
+          <div className="workspace-cell-primary">{m.name}</div>
+          <div className="workspace-cell-secondary">@{m.username} &middot; {m.branchLabel}</div>
+        </div>
+      ),
+    },
+    { key: 'role', label: copy.roleLabel, sortValue: (m) => m.role, render: (m) => roleName(m.role) },
+    {
+      key: 'enrolled',
+      label: copy.mfaEnrolledLabel,
+      render: (m) => (
+        <StatusBadge
+          status={m.totpEnabled ? 'APPROVED' : 'NONE'}
+          label={m.totpEnabled ? copy.mfaStateSetUp : copy.mfaStateNotSetUp}
+        />
+      ),
+    },
+    {
+      key: 'override',
+      label: copy.mfaRuleLabel,
+      render: (m) => (
+        <StatusBadge
+          status={m.mfaOverride === 'required' ? 'PRIMARY' : m.mfaOverride === 'disabled' ? 'WARNING' : 'NONE'}
+          label={mfaOverrideLabel(m.mfaOverride)}
+        />
+      ),
+    },
+    {
+      key: 'effective',
+      label: copy.mfaEffectiveLabel,
+      render: (m) => (
+        <StatusBadge
+          status={(m.mfaRequired ?? companyMfaEnabled) ? 'ACTIVE' : 'SUSPENDED'}
+          label={(m.mfaRequired ?? companyMfaEnabled) ? copy.mfaRequiredLabel : copy.mfaOptionalLabel}
+        />
+      ),
+    },
+    {
+      key: 'actions',
+      label: copy.customerActionsLabel,
+      render: (m) => (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={busy || !ready}
+          onClick={() => setMfaEditStaff(m)}
+        >
+          {copy.mfaEditStaffBtn}
+        </button>
+      ),
+    },
+  ];
+
   return (
     <div className="workspace-stack">
       <PageHeader
@@ -406,6 +480,7 @@ export default function CustomerStaffClient({
           { id: 'directory', label: copy.customerStaffDirectory, count: staff.length, icon: 'badge' },
           { id: 'authority', label: copy.customerAuthorityGrantsTitle, count: activeGrantsCount, icon: 'verified_user' },
           { id: 'professional', label: copy.profTabTitle, count: professionalDesignations.filter((g) => g.active).length, icon: 'workspace_premium' },
+          { id: 'security', label: copy.mfaTabTitle, count: mfaOverrideCount, icon: 'security' },
           { id: 'audit', label: copy.customerAuditHistoryTitle, count: auditLogs.length, icon: 'history' },
         ]}
       />
@@ -528,6 +603,49 @@ export default function CustomerStaffClient({
             rowKey={(g) => g.id}
             caption={copy.profTabTitle}
             emptyTitle={copy.profNoGrants}
+          />
+        </section>
+      )}
+
+      {activeTab === 'security' && (
+        <section aria-labelledby="customer-staff-mfa-title" className="workspace-stack">
+          <div className="card workspace-panel">
+            <div className="card-header">
+              <h2 id="customer-staff-mfa-title">{copy.mfaCompanyTitle}</h2>
+              <StatusBadge
+                status={companyMfaEnabled ? 'ACTIVE' : 'SUSPENDED'}
+                label={companyMfaEnabled ? copy.mfaCompanyEnabled : copy.mfaCompanyDisabled}
+              />
+            </div>
+            <p className="workspace-muted">{copy.mfaCompanyDesc}</p>
+            <div className="workspace-row-actions">
+              <button
+                type="button"
+                className={companyMfaEnabled ? 'btn btn-danger' : 'btn btn-primary'}
+                disabled={busy || !ready}
+                onClick={() =>
+                  setConfirmAction({
+                    title: companyMfaEnabled ? copy.mfaDisableCompanyBtn : copy.mfaEnableCompanyBtn,
+                    message: companyMfaEnabled ? copy.mfaDisableCompanyConfirm : copy.mfaEnableCompanyConfirm,
+                    danger: companyMfaEnabled,
+                    payload: { command: 'setCompanyMfaPolicy', companyEnabled: !companyMfaEnabled },
+                  })
+                }
+              >
+                {companyMfaEnabled ? copy.mfaDisableCompanyBtn : copy.mfaEnableCompanyBtn}
+              </button>
+            </div>
+          </div>
+
+          <InlineNotice tone="info" message={copy.mfaSelectiveNote} />
+
+          <DataTable
+            copy={copy}
+            rows={staff}
+            columns={mfaColumns}
+            rowKey={(m) => m.id}
+            caption={copy.mfaSelectiveTitle}
+            emptyTitle={copy.customerNoMatchingStaff}
           />
         </section>
       )}
@@ -938,6 +1056,52 @@ export default function CustomerStaffClient({
             </button>
           </div>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(mfaEditStaff)}
+        onClose={() => setMfaEditStaff(null)}
+        title={copy.mfaEditModalTitle}
+        subtitle={mfaEditStaff ? `${mfaEditStaff.name} (@${mfaEditStaff.username})` : undefined}
+        icon="security"
+        size="sm"
+        closeLabel={copy.uiClose}
+      >
+        {mfaEditStaff && (
+          <form
+            className="workspace-form-grid"
+            onSubmit={(e) =>
+              handleForm(
+                e,
+                (fd) => ({
+                  command: 'setStaffMfaOverride',
+                  targetUserId: mfaEditStaff.id,
+                  override: String(fd.get('override') ?? 'inherit'),
+                }),
+                () => setMfaEditStaff(null),
+              )
+            }
+          >
+            <label className="workspace-field workspace-field--full">
+              <span>{copy.mfaRuleLabel}</span>
+              <select
+                name="override"
+                className="form-control"
+                defaultValue={mfaEditStaff.mfaOverride ?? 'inherit'}
+              >
+                <option value="inherit">{copy.mfaOverrideInherit}</option>
+                <option value="required">{copy.mfaOverrideRequired}</option>
+                <option value="disabled">{copy.mfaOverrideDisabled}</option>
+              </select>
+            </label>
+            <p className="workspace-muted workspace-field--full">{copy.mfaSelectiveNote}</p>
+            <div className="workspace-form-actions">
+              <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+                {copy.mfaSaveRuleBtn}
+              </button>
+            </div>
+          </form>
+        )}
       </ModalDialog>
 
       <ConfirmDialog

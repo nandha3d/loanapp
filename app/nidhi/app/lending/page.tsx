@@ -10,7 +10,7 @@ import CustomerLendingClient from './CustomerLendingClient';
 export default async function NidhiCustomerLendingPage({
   searchParams,
 }: {
-  searchParams: Promise<CustomerPreferences & { member?: string; kind?: string; tab?: string }>;
+  searchParams: Promise<CustomerPreferences & { member?: string; kind?: string; tab?: string; loanId?: string }>;
 }) {
   const params = await searchParams;
   const ctx = await loadCustomerWorkspaceContext(params);
@@ -36,6 +36,7 @@ export default async function NidhiCustomerLendingPage({
         data={data}
         initialMember={selected}
         initialTab={params.tab}
+        initialLoanId={params.loanId}
       />
     </CustomerWorkspaceFrame>
   );

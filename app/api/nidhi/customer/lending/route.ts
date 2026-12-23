@@ -3,7 +3,10 @@ import { fail, ok } from '@/lib/api/v1-envelope';
 import prisma from '@/lib/db';
 import { buildSandboxLedgerMatrixSummary } from '@/lib/nidhi/activation';
 import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '@/lib/nidhi/approvalIntent';
-import { getNidhiCustomerLendingData } from '@/lib/nidhi/customerLending';
+import { getNidhiCustomerLendingData, getNidhiLoanTimelineDetail } from '@/lib/nidhi/customerLending';
+import { formatCsvRows, withNidhiDemoCsvWatermark } from '@/lib/nidhi/demoGuards';
+import { buildNidhiReportFilename } from '@/lib/nidhi/reportFilename';
+import { buildCsvDownloadResponse, buildPdfReportResponse } from '@/lib/nidhi/reportResponse';
 import { assertNidhiCustomerMutationAllowed, getNidhiCustomerWorkspace } from '@/lib/nidhi/customerWorkspace';
 import { markWorkflowExecuted, resolveDecisionIdForOperation, resolveServerEvidenceHash } from '@/lib/nidhi/workflowOrchestrator';
 import { getNidhiCustomerProfile } from '@/lib/nidhi/edition';
@@ -333,6 +336,118 @@ export async function GET(request: Request) {
       const code = error instanceof Error ? error.message : '';
       if (code === 'NIDHI_LOAN_NOT_FOUND') return withNoStore(fail(code, 404));
       if (code === 'NIDHI_POLICY_AUTHORITY_DENIED') return withNoStore(fail(code, 403));
+      return withNoStore(fail('NIDHI_LOAN_COMMAND_FAILED', 500));
+    }
+  }
+
+  const loanId = search.get('loanId');
+  if (loanId !== null) {
+    const parsed = nidhiReference.safeParse(loanId);
+    if (!parsed.success) return withNoStore(fail('NIDHI_LOAN_COMMAND_INVALID', 400));
+    const format = search.get('format');
+    const asOf = search.get('asOf') && /^\d{4}-\d{2}-\d{2}$/.test(search.get('asOf')!)
+      ? search.get('asOf')!
+      : result.workspace.businessDate;
+    try {
+      const detail = await getNidhiLoanTimelineDetail(result.staff, parsed.data, asOf);
+      const branchCode = result.workspace.activeBranch.code ?? result.workspace.activeBranch.name;
+      const branchLabel = `${result.workspace.activeBranch.name}${result.workspace.activeBranch.code ? ` (${result.workspace.activeBranch.code})` : ''}`;
+
+      if (format === 'csv') {
+        const headers = ['Date', 'Event', 'Reference', 'Disbursed', 'Paid', 'Interest Accrued', 'Principal Balance', 'Cumulative Disbursed', 'Cumulative Interest', 'Accumulated Due', 'Status'];
+        const rows = detail.timeline.map((r) => [
+          r.date, r.label, r.reference, r.depositAmount, r.withdrawalAmount, r.interestAmount, r.principalBalance, r.cumulativeDeposited, r.cumulativeInterest, r.accumulatedBalance, r.status,
+        ]);
+        const csv = withNidhiDemoCsvWatermark(formatCsvRows(headers, rows), { mode: result.workspace.mode, asOf });
+        const filename = buildNidhiReportFilename({
+          reportKey: 'loan-timeline',
+          memberRef: detail.member.memberNumber,
+          entityRef: detail.loan.loanCode,
+          branchCode,
+          asOf,
+          ext: 'csv',
+        });
+        return buildCsvDownloadResponse(csv, filename);
+      }
+
+      if (format === 'pdf') {
+        const m = detail.metrics;
+        return buildPdfReportResponse({
+          companyName: result.workspace.companyName,
+          branchLabel,
+          reportTitle: 'Secured Loan Complete Timeline & Statement',
+          reportCode: detail.loan.loanCode,
+          asOfDate: asOf,
+          generatedAt: new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC',
+          watermarkLabel: 'SANDBOX DEMO',
+          orientation: 'landscape',
+          metaPairs: [
+            { label: 'Member Number', value: detail.member.memberNumber },
+            { label: 'Member Name', value: detail.member.name },
+            { label: 'Rate / Tenure', value: `${detail.loan.interestRate}% p.a. / ${detail.loan.tenureMonths} Months` },
+            { label: 'Start → Maturity', value: `${detail.loan.startDate} → ${detail.loan.maturityDate}` },
+            { label: 'Collateral Class', value: detail.collateral.class },
+            { label: 'Collateral Ref', value: detail.collateral.reference },
+            { label: 'Assessed Value', value: `₹${detail.collateral.assessedValue}` },
+            { label: 'Status / NPA', value: `${detail.loan.status.toUpperCase()} (${detail.loan.npaBucket})` },
+          ],
+          kpis: [
+            { label: 'Disbursed Till Date', value: `₹${m.totalDisbursedTillDate}` },
+            { label: 'Interest Accrued Till Date', value: `₹${m.calculatedInterestTillDate}`, sub: `Paid: ₹${m.interestPaidTillDate}` },
+            { label: 'Total Repaid Till Date', value: `₹${m.totalPaidTillDate}`, sub: `Principal: ₹${m.principalPaidTillDate}` },
+            { label: 'Total Accumulated Due', value: `₹${m.totalAccumulatedDueTillDate}`, sub: `Outstanding P: ₹${m.outstandingPrincipal}` },
+          ],
+          sections: [
+            {
+              title: 'Chronological Loan Timeline',
+              subtitle: `${detail.timeline.length} entries`,
+              columns: [
+                { label: 'Date', weight: 0.9 },
+                { label: 'Event / Description', weight: 2.3 },
+                { label: 'Ref', weight: 1.0 },
+                { label: 'Disbursed', align: 'right', weight: 0.95 },
+                { label: 'Paid', align: 'right', weight: 0.85 },
+                { label: 'Interest', align: 'right', weight: 0.85 },
+                { label: 'Principal Bal.', align: 'right', weight: 1.0 },
+                { label: 'Cum. Interest', align: 'right', weight: 0.95 },
+                { label: 'Accum. Due', align: 'right', weight: 1.0 },
+                { label: 'Status', weight: 0.8 },
+              ],
+              rows: detail.timeline.map((r) => [
+                r.date, r.label, r.reference, r.depositAmount, r.withdrawalAmount, r.interestAmount, r.principalBalance, r.cumulativeInterest, r.accumulatedBalance, r.status,
+              ]),
+            },
+            {
+              title: 'Repayment Schedule (Instalments)',
+              subtitle: `${detail.instalments.length} instalment(s)`,
+              columns: [
+                { label: '#', weight: 0.4 },
+                { label: 'Due Date', weight: 0.95 },
+                { label: 'Principal Due', align: 'right', weight: 1.0 },
+                { label: 'Interest Due', align: 'right', weight: 1.0 },
+                { label: 'Total Due', align: 'right', weight: 1.0 },
+                { label: 'Paid', align: 'right', weight: 1.0 },
+                { label: 'Balance', align: 'right', weight: 1.0 },
+                { label: 'Status', weight: 0.85 },
+              ],
+              rows: detail.instalments.map((inst) => [
+                String(inst.instalmentNo), inst.dueDate, inst.principalDue, inst.interestDue, inst.amountDue, inst.amountPaid, inst.balanceDue, inst.status,
+              ]),
+            },
+          ],
+        }, {
+          reportKey: 'loan-timeline',
+          memberRef: detail.member.memberNumber,
+          entityRef: detail.loan.loanCode,
+          branchCode,
+          asOf,
+        });
+      }
+
+      return withNoStore(ok(detail));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'NIDHI_LOAN_NOT_FOUND') return withNoStore(fail(code, 404));
       return withNoStore(fail('NIDHI_LOAN_COMMAND_FAILED', 500));
     }
   }

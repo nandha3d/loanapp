@@ -19,6 +19,14 @@ import {
   NIDHI_RESET_PASSWORD_PATH,
 } from '@/lib/nidhi/edition';
 import { assertSandboxPolicyAuthority } from '@/lib/nidhi/policyStore';
+import {
+  getStaffMfaOverride,
+  readStaffMfaPolicyInTx,
+  resolveEffectiveStaffMfaRequired,
+  saveCompanyMfaPolicyInTx,
+  saveStaffMfaOverrideInTx,
+  type StaffMfaOverride,
+} from '@/lib/mfaPolicy';
 import { revokeAllSessionsForUser } from '@/lib/playStaff/maintenance';
 import { normalizeModuleList } from '@/types/modules';
 
@@ -44,7 +52,7 @@ function assertSuperadminActor(actor: SuperadminActor) {
 
 export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
   const edition = assertSuperadminActor(actor);
-  const [staff, branches, allGrants, allProfessionalGrants] = await Promise.all([
+  const [staff, branches, allGrants, allProfessionalGrants, mfaPolicy] = await Promise.all([
     prisma.user.findMany({
       where: {
         tenantId: edition.tenantId,
@@ -63,6 +71,7 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
         status: true,
         branchId: true,
         passwordHash: true,
+        totpSecret: true,
         branch: { select: { id: true, name: true, code: true } },
       },
     }),
@@ -73,6 +82,7 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
     }),
     readAuthorityGrantsInTx(prisma, edition.tenantId),
     readProfessionalGrantsInTx(prisma, edition.tenantId),
+    readStaffMfaPolicyInTx(prisma, edition.tenantId),
   ]);
 
   const now = new Date();
@@ -102,6 +112,9 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
         branchId: u.branchId,
         branchLabel: u.branch ? `${u.branch.name}${u.branch.code ? ` (${u.branch.code})` : ''}` : '-',
         hasPassword: Boolean(u.passwordHash),
+        totpEnabled: Boolean(u.totpSecret),
+        mfaOverride: getStaffMfaOverride(mfaPolicy, u.id),
+        mfaRequired: resolveEffectiveStaffMfaRequired(mfaPolicy, u),
         reviewerTag: tag,
         designations: prof.designations,
       };
@@ -124,6 +137,7 @@ export async function listNidhiStaffWorkspace(actor: SuperadminActor) {
   return {
     staff: staffWithAuth,
     branches,
+    mfaPolicy,
     authorityGrants: allGrants
       .slice()
       .reverse()
@@ -735,4 +749,25 @@ export async function approveNidhiStaffRoleAssignment(actor: SuperadminActor, ap
     });
     return updated;
   });
+}
+
+export async function setNidhiCompanyMfaPolicy(actor: SuperadminActor, companyEnabled: boolean) {
+  const edition = assertSuperadminActor(actor);
+  return prisma.$transaction((tx) =>
+    saveCompanyMfaPolicyInTx(tx, { tenantId: edition.tenantId, userId: actor.userId, role: actor.role }, companyEnabled),
+  );
+}
+
+export async function setNidhiStaffMfaOverride(
+  actor: SuperadminActor,
+  input: { targetUserId: string; override: StaffMfaOverride },
+) {
+  const edition = assertSuperadminActor(actor);
+  return prisma.$transaction((tx) =>
+    saveStaffMfaOverrideInTx(
+      tx,
+      { tenantId: edition.tenantId, userId: actor.userId, role: actor.role, appType: NIDHI_APP_TYPE },
+      input,
+    ),
+  );
 }

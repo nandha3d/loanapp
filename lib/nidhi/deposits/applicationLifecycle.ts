@@ -32,6 +32,7 @@ import { evaluateRdInstallmentStatus } from './productLifecycleRules';
 import { quoteNidhiDepositInTx } from './products';
 import { getNidhiDepositPositionInTx } from './settlement';
 import { DepositDecimal, depositMonths } from './terms';
+import { buildDepositTimelineAndMetrics } from '../timeline';
 
 type Actor = NidhiPolicyActor;
 
@@ -818,6 +819,40 @@ export async function getDepositAccountDetail(
     ? contractualMaturityValue
     : (activeContributions.length > 0 ? projectedMaturityValue : contractualMaturityValue);
 
+  const paidPayouts = account.payoutObligations.flatMap((o) =>
+    o.attempts
+      .filter((att) => att.status === 'PAID' || att.status === 'CONFIRMED')
+      .map((att) => ({
+        date: o.periodCutoff.toISOString().slice(0, 10),
+        amount: o.grossAmount.toFixed(2),
+        reference: `PAYOUT-${att.attemptNo}-${o.periodCutoff.toISOString().slice(0, 10)}`,
+      })),
+  );
+
+  const { timeline, asOfMetrics } = buildDepositTimelineAndMetrics({
+    kind: account.kind,
+    openedOn: account.openedOn.toISOString().slice(0, 10),
+    maturityDate: account.maturityDate.toISOString().slice(0, 10),
+    businessDate: businessDateIso,
+    annualRate: account.annualRate.toFixed(2),
+    contractedAmount: account.contractedAmount.toFixed(2),
+    tenureMonths: account.tenureMonths,
+    contributions: account.contributions.map((c) => ({
+      date: c.valueDate.toISOString().slice(0, 10),
+      amount: c.amount.toFixed(2),
+      reference: c.requestKey,
+      reversed: Boolean(c.event.reversal),
+      eventKind: c.event.kind,
+    })),
+    accrualsPosted: accruals.map((a) => ({
+      date: a.through,
+      amount: a.effectiveAmount.toFixed(2),
+    })),
+    payoutsPaid: paidPayouts,
+    projectedMaturityInterest: quote.grossInterest,
+    scheduledTotalPrincipal: quote.plannedPrincipal,
+  });
+
   return {
     account: {
       id: account.id,
@@ -911,6 +946,8 @@ export async function getDepositAccountDetail(
       nextDueDate: nextDue?.dueDate ?? null,
       nextDueAmount: nextDue?.unpaidAmount ?? null,
     },
+    asOfMetrics,
+    timeline,
     payoutSchedule: quote.payouts,
     installments: installmentRows,
     contributions: account.contributions.map((c) => ({
