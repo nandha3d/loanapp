@@ -307,3 +307,7 @@
   - Wired `OmniSearchSheet`, `ActionCenterCard`, `OwnerDailySummaryButton` (`dashboard_screen.dart`), `RecoveryForecastCard(fmt: fmt)` & `OpsCopilotCard` (`analytics_screen.dart`), `UltraFleetMapView` toggle (`agent_tracking_screen.dart`), and `RouteSplitSheet` (`settings_screen.dart`). Bumped `mobile/pubspec.yaml` to `0.1.17+50`.
 - **Verification**: `npm run typecheck`, `npm run i18n:check`, `npm run play:policy:check`, `npx tsx tests/ilendproParity.test.ts` (11/11), `npm run test:security` + `test:play-staff` (6/6), `npm run test:calc-run` (185/185), `flutter test` (88/88), and `flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart` (4/4) all passed.
 - **Pending**: Dispatch `Build Android APK` workflow (`merged-all-branches`, `play_bundle=true`, `play_version_code=50`).
+
+### 2026-12-24 — Enterprise plan, review branch only
+
+User requested a new branch from merged-all-branches, excluding Nidhi and requiring approval before merge. Isolated feature/enterprise-non-nidhi at 296bc110, implementation 35a8eb3b. Changed API, web, Flutter, GPS, accounting, Chits, collateral, localization, CI, migration, tests and engineering reference. See docs/enterprise/IMPLEMENTATION_REPORT.md and DEFECT_REGISTER.md for evidence and outstanding work. Calculations 185/185, database harness 108 passes with 7 gaps and 4 skips, web build and Android debug build passed. Mobile opt-ins default off. Pending credential rotation, migration rehearsal, provider/device, privacy and finance acceptance. No push, merge or deployment.
