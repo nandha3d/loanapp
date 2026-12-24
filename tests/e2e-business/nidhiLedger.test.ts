@@ -1717,7 +1717,8 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await assert.rejects(executeNidhiMemberExit(checkerActor, { ...blockedExit, decisionId: blockedDecision.id }),
       /NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_DEPOSITS/);
 
-    // 3. Share transfer between qualifiedMemberId and second approved member
+    // 3. Historical deposits cannot supply a proven inception baseline.
+    // Keep that transfer blocked and exercise a separately eligible member's transfer.
     const activeTerms = await prisma.nidhiShareTerms.findFirstOrThrow({
       where: { tenantId, appType, approvedAt: { not: null } },
       orderBy: { approvedAt: 'desc' },
@@ -1750,8 +1751,10 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const xferDec = await authorizeIntent('transferShares', qualifiedMemberId, shareTransferIntentRef(makerActor, xferInput));
     await assert.rejects(
       executeNidhiShareTransfer(checkerActor, { ...xferInput, decisionId: xferDec.id }),
-      /NIDHI_SHARE_TRANSFER_MINIMUM_HOLDING_BLOCKED/,
+      /NIDHI_SHARE_TRANSFER_BASELINE_MISSING/,
     );
+    assert.equal(await prisma.nidhiShareTransfer.count({ where: { ...scope, requestKey: xferInput.requestKey } }), 0);
+    assert.equal((await prisma.nidhiShareCertificate.findUniqueOrThrow({ where: { id: cert2.id } })).status, 'ACTIVE');
 
     const exit = {
       memberProfileId: m2.id, requestKey: 'exit-clear-001', exitType: 'VOLUNTARY_EXIT' as const,
@@ -1775,7 +1778,7 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     await prisma.loan.update({ where: { id: crossBranchLoan.id }, data: { status: 'closed' } });
 
     const supplemental = await requestNidhiShares(makerActor, {
-      memberId: qualifiedMemberId, shareCount: 1, idempotencyKey: 'supplemental-dividend-share',
+      memberId: m3.id, shareCount: 1, idempotencyKey: 'supplemental-dividend-share',
     });
     const funding = shareSubscriptionDraft(supplemental, todayStr);
     const fundingDecision = await authorizePosting('allotShares', funding);
@@ -1785,10 +1788,12 @@ test('Gate B against a freshly migrated EnvKit MySQL sandbox', async (t) => {
     const allotmentDecision = await authorizePosting('allotShares', shareAllotmentDraft(supplemental, todayStr, resolution));
     const supplementalAllotment = await allotNidhiShares(checkerActor, matrix, supplemental.id, todayStr, resolution, allotmentDecision.id);
     await issueOrReprintNidhiShareCertificate(checkerActor, { allotmentId: supplementalAllotment.id, serialNumber: 'CERT-SUPPLEMENTAL', templateVersion: 'v1' });
-    const transfer = await executeNidhiShareTransfer(checkerActor, { ...xferInput, decisionId: xferDec.id });
+    const eligibleTransfer = { ...xferInput, requestKey: 'xfer-proven-001', fromMemberId: m3.id };
+    const eligibleDecision = await authorizeIntent('transferShares', m3.id, shareTransferIntentRef(makerActor, eligibleTransfer));
+    const transfer = await executeNidhiShareTransfer(checkerActor, { ...eligibleTransfer, decisionId: eligibleDecision.id });
     assert.equal(transfer.makerId, maker.id);
-    assert.equal((await executeNidhiShareTransfer(checkerActor, { ...xferInput, decisionId: xferDec.id })).id, transfer.id);
-    await assert.rejects(executeNidhiShareTransfer(checkerActor, { ...xferInput, shares: 2, decisionId: xferDec.id }),
+    assert.equal((await executeNidhiShareTransfer(checkerActor, { ...eligibleTransfer, decisionId: eligibleDecision.id })).id, transfer.id);
+    await assert.rejects(executeNidhiShareTransfer(checkerActor, { ...eligibleTransfer, shares: 2, decisionId: eligibleDecision.id }),
       /NIDHI_SHARE_TRANSFER_REQUEST_CONFLICT/);
 
     const fyCode = dividendFiscalYearForDate(todayStr);

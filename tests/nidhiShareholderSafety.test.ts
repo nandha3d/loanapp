@@ -293,6 +293,12 @@ test('SH-07: only a current activation with approved terms creates a restriction
   assert.equal((query as { where: { provenance: string } }).where.provenance, 'ACTIVATION');
   assert.equal(capacity.statutoryAvailable, 30);
   assert.equal(capacity.status, 'CAP_EXCEEDED');
+  const minimum = await evaluateEntityRule84TransferCapacityInTx(tx, actor, {
+    profileIds: ['member'], customerIds: ['customer'], holding: 15, proposed: 6,
+    activeDeposits: [{ id: 'fd', kind: 'FD', shareTermsId: 'terms' }], activeSavings: [], activeLoans: [],
+  });
+  assert.equal(minimum.status, 'MINIMUM_BLOCKED');
+  assert.equal(minimum.statutoryAvailable, 5);
 });
 
 
