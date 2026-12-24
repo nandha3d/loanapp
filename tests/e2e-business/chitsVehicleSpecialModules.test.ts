@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { disconnectTestDb, getPrisma, getRunId } from './helpers/testDb';
 import { cleanupRunData } from './helpers/cleanup';
 import { createCustomerFixture, createLoanFixture, seedZoloFundScenario, type ZoloFundScenario } from './helpers/seedZoloFund';
 import { issueMobileTokenForSetup } from './helpers/authTokens';
 import { routeRequest, expectOk, routes, type Envelope } from './helpers/apiClient';
 import { assertMoneyEqual } from './helpers/assertMoney';
-import { knownGap, run, test } from './helpers/harness';
+import { run, test } from './helpers/harness';
 import { writeKnownGapEvidence } from './helpers/evidenceWriter';
-import { knownGapCatalog } from './helpers/knownGaps';
 
 const runId = getRunId();
 const prisma = getPrisma();
@@ -52,11 +49,26 @@ test('MOD-001 chits group creation uses actual v1 route and creates member sched
       commissionPct: 5,
       startDate: '2026-01-01',
       memberIds: chitCustomerIds,
+      auctionType: 'fixed_rotation', fixedDiscountPct: 10,
     },
   });
   const group = expectOk(created);
   chitGroupId = group.id;
-  assert.equal(group.status, 'active');
+  assert.equal(group.status, 'draft');
+  const scope = { token: chitAdminToken, tenantSlug: scenario.tenantA.slug, appType: 'chitfunds' };
+  const enrolled = await prisma.chitMember.findMany({ where: { chitGroupId } });
+  for (const member of enrolled) {
+    expectOk(await routeRequest<Envelope<unknown>>({
+      ...scope, importPath: routes.chitMemberAgreement, method: 'POST',
+      path: `/api/v1/chits/${chitGroupId}/members/${member.id}/agreement`,
+      params: { id: chitGroupId, memberId: member.id }, body: { status: 'verified' },
+    }));
+  }
+  const activation = await routeRequest<Envelope<{status: string}>>({
+    ...scope, importPath: routes.chitActivate, method: 'POST',
+    path: `/api/v1/chits/${chitGroupId}/activate`, params: { id: chitGroupId },
+  });
+  assert.equal(expectOk(activation).status, 'active');
 
   const members = await routeRequest<Envelope<Array<{ id: string; subscriptions: Array<{ id: string; periodNumber: number }> }>>>({
     importPath: routes.chitMembers,
@@ -89,10 +101,20 @@ test('MOD-002 chit auction/payment/miss/cancel routes update DB and money rows',
       bidDiscount: 10000,
     },
   });
-  const auctionData = expectOk(auction);
-  assert.equal(auctionData.status, 'completed');
+  assert.equal(auction.status, 410, 'retired direct winner path');
+  const first = await prisma.chitAuction.findFirstOrThrow({ where: { chitGroupId, periodNumber: 1 } });
+  const draw = await routeRequest<Envelope<{auctionId: string}>>({
+    importPath: routes.chitAuctionDraw, method: 'POST', token: chitAdminToken,
+    tenantSlug: scenario.tenantA.slug, appType: 'chitfunds',
+    path: `/api/v1/chits/${chitGroupId}/auctions/${first.id}/draw`,
+    params: { id: chitGroupId, auctionId: first.id },
+  });
+  assert.equal(expectOk(draw).auctionId, first.id);
+  const finalized = await prisma.chitAuction.findUniqueOrThrow({ where: { id: first.id } });
+  assert.equal(finalized.status, 'confirmed');
+  assertMoneyEqual(finalized.prizeAmount, 90000, 'fixed rotation prize');
 
-  const payment = await routeRequest<Envelope<{ id: string; status: string; paidAmount: number; delta: number }>>({
+  const payment = await routeRequest<Envelope<{ id: string; status: string; paidAmount: number; receivedDelta: number }>>({
     importPath: routes.chitPayments,
     method: 'POST',
     path: `/api/v1/chits/${chitGroupId}/payments`,
@@ -108,7 +130,8 @@ test('MOD-002 chit auction/payment/miss/cancel routes update DB and money rows',
   });
   const paymentData = expectOk(payment);
   assert.equal(paymentData.status, 'paid');
-  assertMoneyEqual(paymentData.delta, 5000, 'first chit payment delta');
+  assert.equal(paymentData.id, firstSubscriptionId);
+  assertMoneyEqual(paymentData.receivedDelta, 5000, 'first chit payment delta');
   const sub = await prisma.chitSubscription.findUniqueOrThrow({ where: { id: paymentData.id } });
   assert.equal(sub.status, 'paid');
 
@@ -218,6 +241,13 @@ test('MOD-004 product repossession/reactivation route updates product-finance it
     },
   });
 
+  const invalid = await routeRequest<Envelope<unknown>>({
+    importPath: routes.productRepossession, method: 'POST',
+    path: `/api/v1/loans/${loan.id}/product-repossession`, params: { id: loan.id },
+    token: vehicleAdminToken, tenantSlug: scenario.tenantA.slug, appType: 'autofinance',
+    body: { status: 'typo' },
+  });
+  assert.equal(invalid.status, 400);
   for (const status of ['repossessed', 'active']) {
     const response = await routeRequest<Envelope<{ success: boolean; status: string }>>({
       importPath: routes.productRepossession,
@@ -232,6 +262,7 @@ test('MOD-004 product repossession/reactivation route updates product-finance it
     assert.equal(expectOk(response).status, status);
     const item = await prisma.productFinanceItem.findUniqueOrThrow({ where: { loanId: productLoanId } });
     assert.equal(item.repossessionStatus, status);
+    assert.equal(item.repossessionReason, `${runId} repossessed`);
   }
 });
 
@@ -249,28 +280,68 @@ test('MOD-005 optional module route rejects wrong tenant data tampering', async 
   assert.equal([403, 404].includes(response.status), true, response.text);
 });
 
-knownGap('MOD-GAP-001 backend module-disabled gating is not enforced consistently', knownGapCatalog.optionalModuleBackendMissing, async () => {
-  const chitsSource = readFileSync(path.join(process.cwd(), 'app', 'api', 'v1', 'chits', 'route.ts'), 'utf8');
-  const vehiclesSource = readFileSync(path.join(process.cwd(), 'app', 'api', 'v1', 'vehicles', 'route.ts'), 'utf8');
-  assert.equal(/enabledModules|tenantSubscription/i.test(chitsSource + vehiclesSource), true, 'module routes do not enforce enabled-module gating at API boundary');
+test('MOD-007 disabled modules deny list access', async () => {
+  for (const [appType, importPath, path] of [
+    ['autofinance', routes.vehicles, '/api/v1/vehicles'],
+    ['chitfunds', routes.chits, '/api/v1/chits'],
+  ]) {
+    const token = await issueMobileTokenForSetup({ ...scenario.users.adminB1, appType });
+    const response = await routeRequest({ importPath, method: 'GET', path, token, appType, tenantSlug: scenario.tenantB.slug });
+    assert.equal(response.status, 403);
+  }
 });
 
-knownGap('MOD-GAP-002 product repossession route is tenant-scoped but not appType/branch-scoped', {
-  id: 'MOD-GAP-002',
-  classification: 'P1',
-  currentBehavior: 'Product repossession loads loan by id and tenantId only, without appType or branch scoping.',
-  expectedBehavior: 'Product repossession should require the caller appType/branch scope to match the target loan.',
-  evidenceSource: 'app/api/v1/loans/[id]/product-repossession/route.ts findFirst({ id, tenantId })',
-  businessImpact: 'A privileged caller in the tenant but wrong branch/module can alter product-finance repossession state.',
-  fixedAssertion: 'Wrong appType or wrong branch token receives 403/404 and productFinanceItem.repossessionStatus remains unchanged.',
-}, async () => {
-  const source = readFileSync(path.join(process.cwd(), 'app', 'api', 'v1', 'loans', '[id]', 'product-repossession', 'route.ts'), 'utf8');
-  assert.equal(/appType|scopedBranchWhere/.test(source), true, 'route does not scope by appType/branch');
+test('MOD-006 product repossession is isolated by module and branch', async () => {
+  for (const [user, appType] of [
+    [scenario.users.adminA1, 'microlending'], [scenario.users.adminA2, 'autofinance'],
+  ] as const) {
+    const response = await routeRequest<Envelope<unknown>>({
+      importPath: routes.productRepossession, method: 'POST',
+      path: `/api/v1/loans/${productLoanId}/product-repossession`,
+      token: await issueMobileTokenForSetup({ ...user, appType }), tenantSlug: scenario.tenantA.slug,
+      appType, params: { id: productLoanId }, body: { status: 'repossessed' },
+    });
+    assert.equal(response.status, 404);
+    const item = await prisma.productFinanceItem.findUniqueOrThrow({ where: { loanId: productLoanId } });
+    assert.equal(item.repossessionStatus, 'active');
+  }
+});
+
+test('PF-01 release requires closure, authorized staff and one durable handover', async () => {
+  const customer = await createSpecialCustomer('property', 'property', 1030);
+  const loan = await createLoanFixture(scenario, { key: 'property', customerId: customer.id });
+  const tenantId = scenario.tenantA.id;
+  await prisma.loan.update({ where: { id: loan.id }, data: { appType: 'property' } });
+  await prisma.propertyCollateral.create({ data: {
+    tenantId, loanId: loan.id, branchId: scenario.branchA1.id, customerId: customer.id,
+  } });
+  const release = async (user: typeof scenario.users.adminA1) => routeRequest<Envelope<unknown>>({
+    importPath: '../../../app/api/v1/loans/[id]/property-release/route.ts', method: 'POST',
+    path: `/api/v1/loans/${loan.id}/property-release`, params: { id: loan.id },
+    token: await issueMobileTokenForSetup({ ...user, appType: 'property' }),
+    tenantSlug: scenario.tenantA.slug, appType: 'property',
+  });
+  assert.equal((await release(scenario.users.agentA1)).status, 403);
+  assert.equal((await release(scenario.users.adminA2)).status, 404);
+  const owner = scenario.users.adminA1;
+  assert.equal((await release(owner)).status, 409);
+  await prisma.loan.update({ where: { id: loan.id }, data: {
+    status: 'closed', closedAt: new Date(), totalCollected: loan.totalPayable,
+  } });
+  const results = await Promise.all([release(owner), release(owner)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const released = await prisma.propertyCollateral.findUniqueOrThrow({ where: { loanId: loan.id } });
+  assert.ok(released.releasedAt);
+  assert.equal(released.releasedBy, owner.id);
+  assert.equal(await prisma.auditLog.count({ where: { tenantId, entityId: loan.id, action: 'property_release' } }), 1);
 });
 
 async function main() {
   try {
     scenario = await seedZoloFundScenario(runId);
+    const enabledModules = JSON.stringify(['microlending', 'chitfunds', 'autofinance', 'property', 'productfinance']);
+    await prisma.tenantSubscription.update({ where: { tenantId: scenario.tenantA.id }, data: { enabledModules } });
+    await prisma.branch.updateMany({ where: { tenantId: scenario.tenantA.id }, data: { enabledModules } });
     chitAdminToken = await issueMobileTokenForSetup({ ...scenario.users.adminA1, appType: 'chitfunds' });
     vehicleAdminToken = await issueMobileTokenForSetup({ ...scenario.users.adminA1, appType: 'autofinance' });
     const summary = await run();

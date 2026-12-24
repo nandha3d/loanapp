@@ -1,4 +1,10 @@
 export const ml = {
+  enterprise: {
+    moduleRequests: 'മൊഡ്യൂൾ അഭ്യർത്ഥനകൾ',
+    requestReason: 'കാരണം (ഓപ്ഷണൽ)',
+    noRequests: 'അഭ്യർത്ഥനകളില്ല',
+    refreshFailed: 'ഫലം സ്ഥിരീകരിക്കാനായില്ല. പുതുക്കി പരിശോധിക്കുക.',
+  },
   playStaff: {
     "organisation": "സ്ഥാപന ഐഡി",
     "code": "ആധികാരികതാ കോഡ്",

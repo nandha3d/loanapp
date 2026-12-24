@@ -28,6 +28,8 @@ export async function buildMissedGpsCheckin(params: ReportBuilderParams): Promis
   // and to compute "last seen" before/within the range).
   const pings = await prisma.agentLocationPing.findMany({
     where: {
+      isOnDuty: true,
+      ...branchFilter,
       tenantId,
       agentId: { in: agentIds },
       capturedAt: { lte: dateTo },

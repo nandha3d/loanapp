@@ -107,7 +107,7 @@ test('CUST-003 admin approves agent customer and audit log exists', async () => 
   assert.ok(audit);
 });
 
-test('CUST-004 admin rejects agent customer and DB status is rejected', async () => {
+test('CUST-004 admin rejection deactivates the customer (APR-02)', async () => {
   const pending = await routeRequest<Envelope<any>>({
     importPath: routes.customers,
     method: 'POST',
@@ -134,7 +134,7 @@ test('CUST-004 admin rejects agent customer and DB status is rejected', async ()
   assert.equal(expectOk(rejection, 'reject customer').status, 'rejected');
 
   const dbCustomer = await getPrisma().customer.findUnique({ where: { id: customer.id } });
-  assert.equal(dbCustomer?.status, 'rejected');
+  assert.equal(dbCustomer?.status, 'inactive');
 });
 
 test('CUST-005 duplicate phone is blocked without creating a second customer', async () => {

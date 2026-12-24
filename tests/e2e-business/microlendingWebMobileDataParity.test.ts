@@ -22,6 +22,8 @@ let agent: MobileClient;
 
 async function dashboard(client: MobileClient) {
   const response = await mobileRequest<{
+    todayExpected: number; todayCollected: number; todayGap: number;
+    overdueOutstanding: number; overdueCollectedToday: number; activeLoans: number;
     currentCapital: number | null; totalDisbursed: number; totalCollectedAllTime: number;
   }>(client, { importPath: routes.dashboard, method: 'GET', path: '/api/v1/dashboard' });
   return expectOk(response);
@@ -36,6 +38,13 @@ test('Staff web service and mobile API return the same scoped book totals', asyn
   ] as const) {
     const web = await getDashboardBookTotals(tenantId, 'microlending', branchId);
     const mobile = await dashboard(client);
+    // Fixture schedules are fully overdue and have no instalment allocations.
+    assert.equal(mobile.activeLoans, 1);
+    assertMoneyEqual(mobile.todayExpected, 0, 'nothing scheduled today');
+    assertMoneyEqual(mobile.todayCollected, 0, 'no scheduled collections');
+    assertMoneyEqual(mobile.todayGap, 0, 'no gap today');
+    assertMoneyEqual(mobile.overdueOutstanding, principal, 'entire overdue schedule');
+    assertMoneyEqual(mobile.overdueCollectedToday, 0, 'no arrears paid');
     assertMoneyEqual(web.totalDisbursed, principal, 'gross principal');
     assertMoneyEqual(web.currentCapital, capital, 'cash-book capital');
     assertMoneyEqual(web.totalCollectedAllTime, collected, 'cash-book collections');

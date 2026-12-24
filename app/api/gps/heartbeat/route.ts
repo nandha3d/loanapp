@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { requireApiContext } from '@/lib/apiAuth';
 import prisma from '@/lib/db';
-import { isGpsTrackingEnabled } from '@/lib/gps/locationVerifier';
+import { trackingPolicy } from '@/lib/gps/policy';
 
 function validCoordinate(latitude: number, longitude: number) {
   return (
@@ -15,21 +15,13 @@ function validCoordinate(latitude: number, longitude: number) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  const user = session?.user as any;
-  if (!user?.id) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
-  if (user.role !== 'agent') {
+  const auth = await requireApiContext();
+  if (auth.response) return auth.response;
+  const user = auth.context;
+  const gpsTrackingEnabled = await trackingPolicy(user);
+  const now = new Date();
+  if (!gpsTrackingEnabled?.onDuty(now)) {
     return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
-  }
-
-  const gpsTrackingEnabled = await isGpsTrackingEnabled(user.tenantId);
-  if (!gpsTrackingEnabled) {
-    return NextResponse.json(
-      { success: false, error: 'GPS Collection Tracking is not enabled for your subscription.' },
-      { status: 403 },
-    );
   }
 
   const body = await req.json();
@@ -39,18 +31,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'Valid latitude and longitude are required.' }, { status: 400 });
   }
 
-  const deviceTime = body.deviceTime ? new Date(String(body.deviceTime)) : new Date();
+  const deviceTime = body.deviceTime === undefined ? now : new Date(String(body.deviceTime));
+  if (deviceTime > now || !gpsTrackingEnabled.onDuty(deviceTime)) {
+    return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+  }
   await prisma.agentLocationPing.create({
     data: {
       tenantId: user.tenantId,
-      agentId: user.id,
+      agentId: user.userId,
       branchId: user.branchId ?? null,
       lat: latitude,
       lng: longitude,
       accuracyM: body.accuracy === undefined || body.accuracy === null ? null : Number(body.accuracy),
-      pingType: body.pingType ? String(body.pingType) : 'heartbeat',
-      capturedAt: Number.isNaN(deviceTime.getTime()) ? new Date() : deviceTime,
-      isOnDuty: body.isOnDuty === undefined ? true : Boolean(body.isOnDuty),
+      pingType: 'heartbeat',
+      capturedAt: deviceTime,
+      isOnDuty: true,
     },
   });
 

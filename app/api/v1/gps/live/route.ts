@@ -45,11 +45,15 @@ export async function GET(req: NextRequest) {
         SELECT agent_id, MAX(captured_at) AS max_at
         FROM agent_location_pings
         WHERE tenant_id = ${ctx.tenantId}
+          AND is_on_duty = TRUE
+          AND (${ctx.branchId} IS NULL OR branch_id = ${ctx.branchId})
           AND captured_at >= ${cutoff}
         GROUP BY agent_id
       ) latest
         ON alp.agent_id = latest.agent_id AND alp.captured_at = latest.max_at
       WHERE alp.tenant_id = ${ctx.tenantId}
+        AND alp.is_on_duty = TRUE
+        AND (${ctx.branchId} IS NULL OR alp.branch_id = ${ctx.branchId})
     `;
 
     const latestPingsMap = new Map<string, { lat: number; lng: number; capturedAt: Date }>();

@@ -1,3 +1,6 @@
+import { markTrailGaps } from '@/lib/gps/mapAnalytics';
+import { trailGapMs } from '@/lib/gps/policy';
+import { loadDutyWindow } from '@/lib/gps/policy';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
@@ -41,6 +44,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const maxGapMs = await trailGapMs(ctx.tenantId);
+    const onDuty = await loadDutyWindow(ctx.tenantId);
     const { searchParams } = new URL(req.url);
     const todayStart = startOfBusinessToday();
     const todayEnd = startOfBusinessTomorrow();
@@ -123,7 +128,7 @@ export async function GET(req: NextRequest) {
             where: {
               tenantId: ctx.tenantId,
               agentId: { in: filteredAgentIds },
-              isOnDuty: true,
+              isOnDuty: true, branchId: ctx.branchId ?? undefined,
               capturedAt: { gte: from, lt: to },
             },
             orderBy: { capturedAt: 'asc' },
@@ -146,7 +151,7 @@ export async function GET(req: NextRequest) {
           dueAmount: true,
           receivedAmount: true,
           paymentMode: true,
-          submittedAt: true,
+          submittedAt: true, gpsCapturedAt: true,
           lat: true,
           lng: true,
           locationStatus: true,
@@ -221,7 +226,7 @@ export async function GET(req: NextRequest) {
       const custLat = e.customer?.lat ?? null;
       const custLng = e.customer?.lng ?? null;
       const distanceMeters =
-        e.lat != null && e.lng != null && custLat != null && custLng != null
+        onDuty(e.gpsCapturedAt ?? e.submittedAt) && e.lat != null && e.lng != null && custLat != null && custLng != null
           ? Math.round(haversineMeters(e.lat, e.lng, custLat, custLng))
           : null;
       const rId = e.customer?.routeId ?? null;
@@ -241,8 +246,8 @@ export async function GET(req: NextRequest) {
         receivedAmount: Number(e.receivedAmount),
         paymentMode: e.paymentMode,
         submittedAt: e.submittedAt.toISOString(),
-        lat: e.lat,
-        lng: e.lng,
+        lat: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lat : null,
+        lng: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lng : null,
         customerLat: custLat,
         customerLng: custLng,
         distanceMeters,
@@ -282,7 +287,7 @@ export async function GET(req: NextRequest) {
       .filter((a) => filteredAgentIds.includes(a.id))
       .map((agent) => {
         const agentPings = pingsByAgent.get(agent.id) ?? [];
-        const stats = computeTrailAnalytics(agentPings);
+        const stats = computeTrailAnalytics(agentPings, { maxGapMs });
         const lastPing = agentPings[agentPings.length - 1] ?? null;
         const online =
           lastPing != null && nowMs - lastPing.capturedAt.getTime() <= ONLINE_MS;
@@ -312,7 +317,8 @@ export async function GET(req: NextRequest) {
           alerts,
           routes: assignedRoutes,
           stats,
-          path: agentPings.slice(-500).map((p) => ({
+          path: markTrailGaps(agentPings.slice(-500), maxGapMs).map((p) => ({
+            breakBefore: p.breakBefore,
             lat: p.lat,
             lng: p.lng,
             capturedAt: p.capturedAt.toISOString(),

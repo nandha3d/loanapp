@@ -1,4 +1,10 @@
 export const ta = {
+  enterprise: {
+    moduleRequests: 'தொகுதி கோரிக்கைகள்',
+    requestReason: 'காரணம் (விருப்பம்)',
+    noRequests: 'கோரிக்கைகள் இல்லை',
+    refreshFailed: 'முடிவை உறுதிப்படுத்த முடியவில்லை. புதுப்பித்துச் சரிபார்க்கவும்.',
+  },
   playStaff: {
     "organisation": "நிறுவன அடையாளம்",
     "code": "அங்கீகாரக் குறியீடு",

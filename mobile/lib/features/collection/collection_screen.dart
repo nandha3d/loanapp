@@ -321,6 +321,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
         widget.initialFrequency!.isNotEmpty) {
       _cadence = widget.initialFrequency!.toLowerCase();
     }
+    _pinger = ref.read(gpsPingerProvider);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkGpsRequirement();
@@ -340,7 +341,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
   void dispose() {
     _searchCtrl.dispose();
     WidgetsBinding.instance.removeObserver(this);
-    ref.read(gpsPingerProvider).stop();
+    _pinger.stop();
     super.dispose();
   }
 
@@ -351,30 +352,33 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
     }
   }
 
+  late final GpsPinger _pinger;
+
   Future<void> _checkGpsRequirement() async {
     if (!mounted || _gpsDialogShowing) return;
     final user = ref.read(authControllerProvider).user;
-    if (user?.role != UserRole.agent) return;
-
-    if (user?.gpsTrackingEnabled == true) {
+    if (user?.role == UserRole.agent && user?.gpsTrackingEnabled == true) {
       final status = await ref.read(gpsServiceProvider).checkGpsStatus();
-      if (!status.isFullyEnabled && mounted) {
+      if (!mounted || user != ref.read(authControllerProvider).user) return;
+      if (!status.isFullyEnabled) {
+        await _pinger.stop();
+        if (!mounted) return;
         _gpsDialogShowing = true;
         try {
           await showGpsEnforcementDialog(
             context,
             onGpsEnabled: () {
-              ref.read(gpsPingerProvider).start();
+              if (mounted) _pinger.start();
             },
           );
         } finally {
           _gpsDialogShowing = false;
         }
-      } else if (status.isFullyEnabled) {
-        ref.read(gpsPingerProvider).start();
+      } else {
+        await _pinger.start();
       }
     } else {
-      ref.read(gpsPingerProvider).start();
+      await _pinger.stop();
     }
   }
 

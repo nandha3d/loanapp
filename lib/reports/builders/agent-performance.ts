@@ -65,6 +65,9 @@ export async function buildAgentPerformance(params: ReportBuilderParams): Promis
   // Get GPS pings to calculate distance
   const pings = await prisma.agentLocationPing.findMany({
     where: {
+      isOnDuty: true,
+      tenantId,
+      ...branchFilter,
       agentId: { in: agentIds },
       capturedAt: { gte: dateFrom, lte: dateTo },
     },

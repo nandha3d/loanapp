@@ -1,4 +1,10 @@
 export const te = {
+  enterprise: {
+    moduleRequests: 'మాడ్యూల్ అభ్యర్థనలు',
+    requestReason: 'కారణం (ఐచ్ఛికం)',
+    noRequests: 'అభ్యర్థనలు లేవు',
+    refreshFailed: 'ఫలితం నిర్ధారించలేకపోయాం. రిఫ్రెష్ చేసి చూడండి.',
+  },
   playStaff: {
     "organisation": "సంస్థ ఐడీ",
     "code": "ప్రామాణీకరణ కోడ్",

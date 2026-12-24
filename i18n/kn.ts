@@ -1,4 +1,10 @@
 export const kn = {
+  enterprise: {
+    moduleRequests: 'ಮಾಡ್ಯೂಲ್ ವಿನಂತಿಗಳು',
+    requestReason: 'ಕಾರಣ (ಐಚ್ಛಿಕ)',
+    noRequests: 'ವಿನಂತಿಗಳಿಲ್ಲ',
+    refreshFailed: 'ಫಲಿತಾಂಶ ಖಚಿತವಾಗಿಲ್ಲ. ರಿಫ್ರೆಶ್ ಮಾಡಿ ಪರಿಶೀಲಿಸಿ.',
+  },
   playStaff: {
     "organisation": "ಸಂಸ್ಥೆಯ ಐಡಿ",
     "code": "ದೃಢೀಕರಣ ಕೋಡ್",

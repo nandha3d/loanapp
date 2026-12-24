@@ -86,7 +86,7 @@ export type AgentCollectionGroup = {
 export type AgentTrail = {
   agentId: string;
   agentName: string;
-  path: Array<{ lat: number; lng: number; time?: string | Date; type?: string }>;
+  path: Array<{ breakBefore?: boolean; lat: number; lng: number; time?: string | Date; type?: string }>;
 };
 
 export default function LiveMapClient({
@@ -249,7 +249,11 @@ export default function LiveMapClient({
     agentPaths.forEach((ap, idx) => {
       if (ap.path && ap.path.length >= 2) {
         const color = colors[idx % colors.length];
-        const latLngs = ap.path.map((p) => [p.lat, p.lng]);
+        const latLngs: [number, number][][] = [[]];
+        for (const point of ap.path) {
+          if (point.breakBefore) latLngs.push([]);
+          latLngs[latLngs.length - 1].push([point.lat, point.lng]);
+        }
         const polyline = L.polyline(latLngs, {
           color,
           weight: 3.5,

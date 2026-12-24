@@ -1,4 +1,10 @@
 export const en = {
+  enterprise: {
+    moduleRequests: 'Module requests',
+    requestReason: 'Reason (optional)',
+    noRequests: 'No requests yet',
+    refreshFailed: 'Could not confirm the result. Refresh to check.',
+  },
   playStaff: {
     "organisation": "Organisation ID",
     "code": "Authenticator code",

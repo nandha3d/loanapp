@@ -1,3 +1,6 @@
+import { markTrailGaps } from '@/lib/gps/mapAnalytics';
+import { trailGapMs } from '@/lib/gps/policy';
+import { loadDutyWindow } from '@/lib/gps/policy';
 import prisma from '@/lib/db';
 import { branchScopeWhere } from '@/lib/branchScope';
 import { startOfBusinessToday, startOfBusinessTomorrow } from '@/lib/businessTime';
@@ -50,6 +53,8 @@ export async function getRouteProgressForBranch(input: {
   date?: Date;
 }) {
   const dayStart = startOfBusinessToday(input.date);
+  const maxGapMs = await trailGapMs(input.tenantId);
+  const onDuty = await loadDutyWindow(input.tenantId);
   const dayEnd = startOfBusinessTomorrow(input.date);
 
   const agents = await prisma.user.findMany({
@@ -61,7 +66,7 @@ export async function getRouteProgressForBranch(input: {
   const [pings, entries] = await Promise.all([
     prisma.agentLocationPing.findMany({
       where: {
-        tenantId: input.tenantId,
+        tenantId: input.tenantId, isOnDuty: true, ...branchScopeWhere(input.branchId),
         capturedAt: { gte: dayStart, lt: dayEnd },
         agentId: { in: agents.map((agent) => agent.id) },
       },
@@ -76,6 +81,7 @@ export async function getRouteProgressForBranch(input: {
       select: {
         id: true,
         agentId: true,
+        gpsCapturedAt: true,
         lat: true,
         lng: true,
         locationStatus: true,
@@ -103,7 +109,8 @@ export async function getRouteProgressForBranch(input: {
       minutesSinceLastPing: lastSeenMinutes,
       collectionsDoneToday: agentEntries.length,
       alerts,
-      path: agentPings.map((ping) => ({
+      path: markTrailGaps(agentPings, maxGapMs).map((ping) => ({
+        breakBefore: ping.breakBefore,
         lat: ping.lat,
         lng: ping.lng,
         time: ping.capturedAt,
@@ -112,7 +119,7 @@ export async function getRouteProgressForBranch(input: {
         isMocked: ping.isMocked,
       })),
       collectionPoints: agentEntries
-        .filter((entry) => entry.lat !== null && entry.lng !== null)
+        .filter((entry) => onDuty(entry.gpsCapturedAt ?? entry.submittedAt) && entry.lat !== null && entry.lng !== null)
         .map((entry) => ({
           id: entry.id,
           lat: entry.lat!,

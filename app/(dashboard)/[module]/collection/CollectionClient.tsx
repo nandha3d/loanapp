@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCurrency, formatDate, getBadgeClass, getInitials, getPaginationPages } from '@/lib/utils';
-import { submitCollectionEntry, correctCollectionPayment, submitLoanCollection, requestCollectionEdit, requestCashHandover, pingAgentLocation } from './actions';
+import { submitCollectionEntry, correctCollectionPayment, submitLoanCollection, requestCollectionEdit, requestCashHandover, pingAgentLocation, agentTrackingPermission } from './actions';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from '@/components/layout/DashboardLink';
 
@@ -153,6 +153,7 @@ export default function CollectionClient({
   overdueInstalments,
   routes,
   agentName,
+  trackingUserId,
   agentRole,
   routeName,
   currencySymbol,
@@ -167,6 +168,7 @@ export default function CollectionClient({
   overdueInstalments: CollectionRow[];
   routes: RouteOption[];
   agentName: string;
+  trackingUserId?: string;
   agentRole: string;
   routeName: string;
   currencySymbol: string;
@@ -288,43 +290,60 @@ export default function CollectionClient({
   // Agent Tracking map/log exactly like app users. Batched and flushed every
   // 30s — same cadence as the app's GpsPinger.
   useEffect(() => {
-    if (agentRole !== 'agent' || typeof navigator === 'undefined' || !navigator.geolocation) return;
-    const buffer: { lat: number; lng: number; accuracyM?: number; speedMps?: number; capturedAt?: string }[] = [];
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
+    if (!gpsTrackingEnabled || !trackingUserId || agentRole !== 'agent' || !navigator.geolocation) return;
+    let disposed = false;
+    let watchId: number | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    let owner: string | undefined;
+    const buffer: Parameters<typeof pingAgentLocation>[1] = [];
+
+    function stopWatch() {
+      if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
+      watchId = undefined;
+    }
+
+    async function renew() {
+      const started = Date.now();
+      const permission = await agentTrackingPermission().catch(() => null);
+      if (disposed || !permission || permission.userId !== trackingUserId ||
+          (owner && owner !== permission.owner)) return;
+      const expires = started + permission.leaseMs;
+      if (expires <= Date.now()) return;
+      owner = permission.owner;
+      watchId = navigator.geolocation.watchPosition(pos => {
+        if (disposed || Date.now() >= expires) return;
         if (gpsBlocked) {
           setGpsBlocked(false);
           setGpsReady(true);
         }
         buffer.push({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracyM: pos.coords.accuracy ?? undefined,
-          speedMps: pos.coords.speed ?? undefined,
+          lat: pos.coords.latitude, lng: pos.coords.longitude,
+          accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed ?? undefined,
           capturedAt: new Date(pos.timestamp).toISOString(),
         });
-        if (buffer.length > 100) buffer.splice(0, buffer.length - 100);
-      },
-      () => {
-        if (gpsTrackingEnabled && agentRole === 'agent') {
-          setGpsBlocked(true);
-          setGpsReady(false);
+        if (buffer.length > 100) buffer.shift();
+      }, () => {
+        if (disposed) return;
+        setGpsBlocked(true);
+        setGpsReady(false);
+      }, { enableHighAccuracy: false, maximumAge: 15000 });
+      timer = setTimeout(async () => {
+        stopWatch();
+        if (disposed) return;
+        if (buffer.length) {
+          const result = await pingAgentLocation(permission.owner, buffer.slice()).catch(() => null);
+          if (result?.success) buffer.length = 0;
         }
-      },
-      { enableHighAccuracy: false, maximumAge: 15000 },
-    );
-    const flush = setInterval(() => {
-      if (buffer.length === 0) return;
-      const batch = buffer.splice(0, buffer.length);
-      pingAgentLocation(batch).catch(() => {
-        buffer.unshift(...batch.slice(-100));
-      });
-    }, 30_000);
+        if (!disposed) void renew();
+      }, expires - Date.now());
+    }
+    void renew();
     return () => {
-      navigator.geolocation.clearWatch(watchId);
-      clearInterval(flush);
+      disposed = true;
+      stopWatch();
+      clearTimeout(timer);
     };
-  }, [agentRole, gpsTrackingEnabled, gpsBlocked]);
+  }, [agentRole, gpsTrackingEnabled, gpsBlocked, trackingUserId]);
 
   // DEF-031 / DEF-032: Trap focus within modal and close on Escape
   useEffect(() => {

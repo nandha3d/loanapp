@@ -45,3 +45,13 @@ export async function isInterestOnlyEnabled(tenantId: string): Promise<boolean> 
 export async function isBulletTermEnabled(tenantId: string): Promise<boolean> {
   return (await getSetting(tenantId, BULLET_TERM_FLAG, '0')) === '1';
 }
+
+// Staff distribution only. Enable individually via the tenant flag script.
+export async function mobileParityFlags(tenantId: string) {
+  const [imports, requests, journals] = await Promise.all([
+    getSetting(tenantId, 'mobile_customer_import', '0'),
+    getSetting(tenantId, 'mobile_module_requests', '0'),
+    getSetting(tenantId, 'mobile_journal_filters', '0'),
+  ]);
+  return { imports: imports === '1', requests: requests === '1', journals: journals === '1' };
+}

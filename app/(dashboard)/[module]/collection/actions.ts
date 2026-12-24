@@ -140,7 +140,16 @@ export async function submitLoanCollection(formData: FormData) {
  * open, so they appear on the same Agent Tracking map/log as app users.
  * Proxies to /api/v1/gps/ping with the session's API token.
  */
+export async function agentTrackingPermission() {
+  const context = await getApiRequestContext();
+  const result = await apiFetch<{ data: { owner: string; userId: string; leaseMs: number } }>(
+    '/gps/ping', context,
+  );
+  return result.data;
+}
+
 export async function pingAgentLocation(
+  owner: string,
   pings: {
     lat: number;
     lng: number;
@@ -153,7 +162,7 @@ export async function pingAgentLocation(
     const apiContext = await getApiRequestContext();
     const res = await apiFetch<any>('/gps/ping', {
       method: 'POST',
-      body: JSON.stringify({ pings }),
+      body: JSON.stringify({ owner, pings }),
       ...apiContext,
     });
     if (res.error) return { success: false, error: res.error };

@@ -1,3 +1,5 @@
+import { markTrailGaps } from '@/lib/gps/mapAnalytics';
+import { trailGapMs } from '@/lib/gps/policy';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail, parseCursorPaging } from '@/lib/api/v1-envelope';
@@ -30,7 +32,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   });
   if (!targetAgent) return fail('Agent not found', 404);
 
-  const where: any = { agentId: id, tenantId: auth.context.tenantId };
+  const where: any = { agentId: id, tenantId: auth.context.tenantId, isOnDuty: true, branchId: auth.context.branchId ?? undefined };
   if (from || to) {
     where.capturedAt = {};
     if (from) where.capturedAt.gte = new Date(from);
@@ -47,7 +49,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const hasMore = rows.length > limit;
     const data = hasMore ? rows.slice(0, limit) : rows;
     const nextCursor = hasMore ? data[data.length - 1].id : null;
-    return ok(data, { nextCursor, limit });
+    return ok(markTrailGaps(data, await trailGapMs(auth.context.tenantId)), { nextCursor, limit });
   } catch (e: any) {
     return fail(e?.message ?? 'GPS history failed', 500);
   }

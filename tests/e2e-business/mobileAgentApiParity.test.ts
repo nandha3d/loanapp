@@ -177,6 +177,58 @@ test('MOB-005 GPS ping and wallet endpoints work through mobile bearer token', a
   assert.equal(Number(walletData.balance) >= 0, true);
 });
 
+test('GPS-01 rejects disabled tracking and account switches, and acknowledges a retry once', async () => {
+  const route = { importPath: routes.gpsPing, path: '/api/v1/gps/ping' };
+  const tenantId = scenario.tenantA.id;
+  const agentId = scenario.users.agentA1.id;
+  const permission = expectOk(await mobileRequest<{ owner: string; leaseMs: number }>(agent, {
+    ...route, method: 'GET',
+  }));
+  assert.ok(permission.leaseMs > 0);
+  const capturedAt = new Date(Date.now() - 60000);
+  const pings = [{ lat: 10, lng: 12, capturedAt: capturedAt.toISOString() }, { lat: 95, lng: 1 }];
+  const submit = (owner: string) => mobileRequest(agent, { ...route, method: 'POST', body: { owner, pings } });
+  const count = () => prisma.agentLocationPing.count({ where: { tenantId, agentId, capturedAt } });
+  expectError(await submit('different-account'), [403], 'wrong queue owner');
+  await prisma.tenantSubscription.update({ where: { tenantId }, data: { gpsTrackingEnabled: false } });
+  try {
+    expectError(await submit(permission.owner), [403], 'disabled GPS');
+    assert.equal(await count(), 0);
+  } finally {
+    await prisma.tenantSubscription.update({ where: { tenantId }, data: { gpsTrackingEnabled: true } });
+  }
+  const replies = await Promise.all([submit(permission.owner), submit(permission.owner)]);
+  for (const reply of replies) assert.deepEqual(expectOk(reply), { accepted: 1, rejected: [1] });
+  assert.equal(await count(), 1);
+  const row = await prisma.agentLocationPing.findFirstOrThrow({ where: { tenantId, agentId, capturedAt } });
+  assert.equal(row.branchId, scenario.branchA1.id);
+});
+
+test('GPS-04 simultaneous checks need a full interval and send one scoped alert', async () => {
+  const tenantId = scenario.tenantA.id;
+  const agentId = scenario.users.agentA2.id;
+  const branchId = scenario.branchA2.id;
+  const { token } = await loginMobile({
+    username: scenario.users.adminA2.username, password: scenario.password, tenantSlug: scenario.tenantA.slug,
+  });
+  const check = async () => expectOk(await mobileRequest({ ...agent, branchId, token }, {
+    method: 'GET', importPath: '../../../app/api/v1/gps/idle-check/route.ts', path: '/api/v1/gps/idle-check',
+  }));
+  const add = (minutes: number[]) => prisma.agentLocationPing.createMany({
+    data: minutes.map(m => ({ tenantId, branchId, agentId, lat: 10, lng: 12, isOnDuty: true,
+      capturedAt: new Date(Date.now() - m * 60000) })),
+  });
+  const alerts = () => prisma.systemNotification.count({ where: {
+    tenantId, branchId, appType: 'microlending', dedupeKey: `agent_stationary:${agentId}`,
+  } });
+  await add([1, 0]);
+  await check();
+  assert.equal(await alerts(), 0);
+  await add([31, 20, 10]);
+  await Promise.all([check(), check()]);
+  assert.equal(await alerts(), 1);
+});
+
 test('MOB-007 loan-level collection replay leaves the receipt, loan, and wallet unchanged', async () => {
   const collect = () => mobileRequest<{ entryId: string | null; applied: number }>(agent, {
     importPath: routes.collectionCollect,

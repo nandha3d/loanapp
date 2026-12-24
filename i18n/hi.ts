@@ -1,4 +1,10 @@
 export const hi = {
+  enterprise: {
+    moduleRequests: 'मॉड्यूल अनुरोध',
+    requestReason: 'कारण (वैकल्पिक)',
+    noRequests: 'अभी कोई अनुरोध नहीं',
+    refreshFailed: 'परिणाम की पुष्टि नहीं हुई। रीफ़्रेश करके जाँचें।',
+  },
   playStaff: {
     "organisation": "संगठन आईडी",
     "code": "प्रमाणीकरण कोड",

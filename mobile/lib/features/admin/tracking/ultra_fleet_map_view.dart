@@ -424,6 +424,7 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
               speedMps: (p['speedMps'] as num?)?.toDouble(),
               accuracyM: (p['accuracyM'] as num?)?.toDouble(),
               isMocked: p['isMocked'] == true,
+              breakBefore: p['breakBefore'] == true,
               pingType: p['pingType'] as String?,
             ),)
         .toList(growable: false);
@@ -560,9 +561,10 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                               if (_replayTravelled.length >= 2)
                                 PolylineLayer(
                                   polylines: [
-                                    Polyline(
+                                    for (final segment in trailSegments(_replayTravelled))
+                                      Polyline(
                                       points: [
-                                        for (final p in _replayTravelled)
+                                        for (final p in segment)
                                           LatLng(p.lat, p.lng),
                                       ],
                                       strokeWidth: 5,
@@ -838,15 +840,13 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
     return PolylineLayer(
       polylines: [
         for (final a in data.agents)
-          if ((a['path'] as List<dynamic>? ?? const []).length >= 2)
+          for (final segment in trailSegments(
+            (a['path'] as List<dynamic>? ?? const [])
+                .whereType<Map<dynamic, dynamic>>()
+                .map((p) => AgentPing.fromJson(Map<String, dynamic>.from(p))),
+          ))
             Polyline(
-              points: [
-                for (final p in (a['path'] as List<dynamic>))
-                  LatLng(
-                    ((p as Map)['lat'] as num).toDouble(),
-                    (p['lng'] as num).toDouble(),
-                  ),
-              ],
+              points: [for (final p in segment) LatLng(p.lat, p.lng)],
               strokeWidth: 3.2,
               color: ((a['routes'] as List<dynamic>? ?? const []).isNotEmpty)
                   ? parseRouteHex(

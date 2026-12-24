@@ -87,7 +87,8 @@ test('AUTH-004 disabled user login is blocked', async () => {
     tenantSlug: scenario.tenantA.slug,
     body: { username: scenario.users.disabledA1.username, password: scenario.password },
   });
-  expectError(response, [401], 'disabled user login');
+  expectError(response, [403], 'disabled user login');
+  assert.equal(response.body.data, null);
 });
 
 test('AUTH-005 missing and invalid tokens are blocked on protected APIs', async () => {

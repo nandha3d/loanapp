@@ -312,15 +312,7 @@ test('PAY-012 signed NACH failure webhook is idempotent on duplicate replay', as
   assert.equal(failedDup.retryCount, failedAfter.retryCount, 'duplicate NACH failure must not increment retry count twice');
 });
 
-knownGap('PAY-GAP-001 borrower mobile statement route coverage is missing', {
-  id: 'PAY-GAP-003',
-  classification: 'P2',
-  currentBehavior: 'Borrower statement exists under app/api/borrower/statement and is not wired into the mobile bearer-token v1 harness.',
-  expectedBehavior: 'Borrower mobile E2E can fetch a statement and compare totals against DB allocations.',
-  evidenceSource: 'app/api/borrower/statement/route.tsx; app/api/v1/borrower/loans/route.ts',
-  businessImpact: 'Borrower payment totals are covered by loan scope and DB checks but not by a dedicated borrower statement route assertion.',
-  fixedAssertion: 'A borrower bearer-token statement response lists only own loan rows and totals equal DB payment allocations.',
-}, async () => {
+test('PAY-010 borrower v1 statement handler exists', async () => {
   const statementPath = path.join(process.cwd(), 'app', 'api', 'v1', 'borrower', 'statement', 'route.ts');
   assert.equal(existsSync(statementPath), true, 'v1 borrower statement route is missing');
 });
@@ -330,18 +322,26 @@ knownGap('PAY-GAP-002 NACH present route calls live provider without a sandbox h
   assert.equal(/presentPayment\(/.test(source), false, 'NACH present route delegates to provider-backed presentPayment');
 });
 
-knownGap('PAY-GAP-004 duplicate loan-level collection replay can allocate to the next instalment', knownGapCatalog.duplicateCollectionReplayDoubleCounts, async () => {
-  const source = readFileSync(path.join(process.cwd(), 'lib', 'collectionWrite.ts'), 'utf8');
-  assert.equal(
-    /baseKey.*instalment|idempotencyKey.*instalmentId|distributeCollectionAcrossLoan/s.test(source),
-    false,
-    'loan-level replay still derives per-instalment idempotency and can advance to the next open instalment',
-  );
+test('PAY-GAP-004 retrying a paid instalment does not advance to the next one', async () => {
+  const submit = () => routeRequest<Envelope<{ entryId: string }>>({
+    importPath: routes.collectionCollect, method: 'POST', path: '/api/v1/collection/collect',
+    token: adminToken, tenantSlug: scenario.tenantA.slug, branchId: scenario.branchA1.id,
+    body: { loanId: otherLoanId, amount: 1000, paymentMode: 'cash', idempotencyKey: runId + '-pay-retry' },
+  });
+  const first = expectOk(await submit());
+  assert.ok(first.entryId);
+  assert.equal(expectOk(await submit()).entryId, first.entryId);
+  const loan = await prisma.loan.findUniqueOrThrow({ where: { id: otherLoanId }, include: { instalments: true } });
+  assertMoneyEqual(loan.totalCollected, 1000, 'one applied payment');
+  assert.equal(loan.instalments.filter(i => Number(i.receivedAmount) > 0).length, 1);
 });
 
 async function main() {
   try {
     scenario = await seedZoloFundScenario(runId);
+    await getPrisma().tenantSubscription.update({
+      where: { tenantId: scenario.tenantA.id }, data: { nachEnabled: true },
+    });
     await configureTenantWebhookSecret(scenario.tenantA.id, webhookSecret);
     adminToken = await issueMobileTokenForSetup(scenario.users.adminA1);
     const summary = await run();

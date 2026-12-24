@@ -16,6 +16,9 @@ import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/models/route_model.dart';
 import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/data/services/settings_service.dart';
+import 'package:zolofund/data/services/mobile_parity.dart';
+import 'package:zolofund/features/settings/customer_import_screen.dart';
+import 'package:zolofund/features/settings/module_requests_screen.dart';
 import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
 import 'package:zolofund/features/routes/route_split_sheet.dart';
 import 'package:zolofund/shared/widgets/app_card.dart';
@@ -33,6 +36,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).user;
     final isChit = AppType.userIsChit(user);
+    final features = ref.watch(mobileParityProvider).asData?.value ?? const <String>{};
     final t = T.of(ref);
     final lang = ref.watch(languageProvider);
     final voiceOn = ref.watch(voiceAssistProvider);
@@ -54,6 +58,22 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (features.contains('imports'))
+            ListTile(
+              leading: const Icon(Icons.upload_file),
+              title: Text(t.x('set.import_customers')),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const CustomerImportScreen(),
+              )),
+            ),
+          if (features.contains('requests'))
+            ListTile(
+              leading: const Icon(Icons.extension_outlined),
+              title: Text(t.x('enterprise.moduleRequests')),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const ModuleRequestsScreen(),
+              )),
+            ),
           _ProfileCard(
             name: user?.name ?? '—',
             email: user?.email ?? '',

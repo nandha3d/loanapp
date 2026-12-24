@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { calculateChitAccountingMetrics } from '../lib/accounting/chitSummary';
 
-const metrics = calculateChitAccountingMetrics({
+import prisma from '../lib/db';
+import { getAccountingSummary } from '../lib/accounting/summary';
+
+const fixture = {
   groups: [
     { status: 'active', chitValue: 100000, startDate: '2026-01-01' },
     { status: 'closed', chitValue: 50000, startDate: '2025-01-01' },
@@ -18,7 +21,8 @@ const metrics = calculateChitAccountingMetrics({
   ],
   fromDate: '2026-07-01',
   toDate: '2026-07-31',
-});
+};
+const metrics = calculateChitAccountingMetrics(fixture);
 
 assert.deepEqual(metrics, {
   activeChitValue: 100000,
@@ -29,13 +33,43 @@ assert.deepEqual(metrics, {
   activeGroups: 1,
 });
 
-const actionsSource = readFileSync(join(process.cwd(), 'app/(dashboard)/[module]/accounting/actions.ts'), 'utf8');
+// Run the shared web and v1 service against an isolated, synthetic book.
+async function verifySummary() {
+  const restore: Array<() => void> = [];
+  function stub(model: object, method: string, value: unknown) {
+    const original = Reflect.get(model, method);
+    restore.push(() => Reflect.set(model, method, original));
+    Reflect.set(model, method, async () => value);
+  }
+  try {
+    for (const model of [prisma.accountEntry, prisma.walletTransaction, prisma.user]) stub(model, 'findMany', []);
+    stub(prisma.walletTransaction, 'aggregate', { _sum: { amount: 0 } });
+    stub(prisma.branchCashAccount, 'aggregate', { _sum: { balance: 500 } });
+    stub(prisma.agentAccount, 'aggregate', { _sum: { balance: 100 } });
+    stub(prisma.chitGroup, 'findMany', fixture.groups);
+    stub(prisma.chitSubscription, 'findMany', fixture.subscriptions);
+    stub(prisma.chitAuction, 'findMany', fixture.auctions);
+    const chit = await getAccountingSummary('test', 'chitfunds', 'branch', { from: fixture.fromDate, to: fixture.toDate });
+    assert.equal(chit.kind, 'chit');
+    assert.deepEqual(chit.rangedChitMetrics, metrics);
+    assert.equal(chit.chitMetrics.contributionsCollected, 1500);
+    assert.equal(chit.netWorth, 1030);
+    stub(prisma.loan, 'findMany', []);
+    stub(prisma.instalment, 'aggregate', { _sum: { dueAmount: 300, receivedAmount: 100 } });
+    const loans = await getAccountingSummary('test', 'microlending', 'branch');
+    assert.equal(loans.kind, 'lending');
+    assert.equal(loans.netWorth, 800);
+    assert.equal('rangedChitMetrics' in loans, false);
+  } finally {
+    restore.reverse().forEach(reset => reset());
+  }
+}
 const clientSource = readFileSync(join(process.cwd(), 'app/(dashboard)/[module]/accounting/AccountingClient.tsx'), 'utf8');
 const pageSource = readFileSync(join(process.cwd(), 'app/(dashboard)/[module]/accounting/page.tsx'), 'utf8');
-assert.match(actionsSource, /kind: 'chit'/, 'accounting must return an explicit chit summary variant');
+assert.match(clientSource, /summary.rangedChitMetrics/);
 for (const label of ['Active Chit Value', 'Contributions Collected', 'Subscription Receivable', 'Prize Payouts', 'Dividends Distributed', 'Active Groups']) {
   assert.match(clientSource, new RegExp(label), `chit accounting must render ${label}`);
 }
 assert.match(pageSource, /chit contributions, auction payouts, dividends, and expenses/, 'chit accounting subtitle must use chit vocabulary');
 
-console.log('chit accounting summary tests passed');
+verifySummary().then(() => console.log('chit accounting summary tests passed'));

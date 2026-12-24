@@ -324,9 +324,10 @@ test('MM-004 collects 1000 EMI as agent, updates instalment/loan/wallet/receipt/
   assert.equal(collected.posted.length, 1, 'one instalment was collected');
 
   const entry = await getPrisma().collectionEntry.findUnique({
-    where: { idempotencyKey: `${idempotencyKey}:${collected.posted[0].instalmentId}` },
+    where: { idempotencyKey, tenantId: scenario.tenantA.id },
   });
   assert.ok(entry, 'collection receipt row exists');
+  assert.equal(entry.id, collected.entryId);
   flow.collectionEntryId = entry.id;
   assertMoneyEqual(entry.receivedAmount, 1_000, 'collection entry received amount');
 
@@ -445,23 +446,7 @@ test('MM-006 creates handover request, approves it, and verifies wallet settleme
   const settledDaily = await getPrisma().dailyCollection.findUnique({ where: { id: flow.dailyCollectionId } });
   assert.equal(settledDaily?.status, 'settled');
 
-  const beforeServiceAgentCash = await agentCash();
-  const beforeServiceBranchCash = await branchCash();
-  assertMoneyEqual(beforeServiceAgentCash, 1_000, 'agent cash before handover service settlement');
-  assertMoneyEqual(beforeServiceBranchCash, 90_000, 'branch cash before handover service settlement');
-
-  const { collectFromAgent } = await import('../../lib/wallet');
-  const settlement = await collectFromAgent({
-    tenantId: scenario.tenantA.id,
-    appType: APP_TYPE,
-    agentId: scenario.users.agentA1.id,
-    branchId: scenario.branchA1.id,
-    amount: 1_000,
-    byUserId: scenario.users.adminA1.id,
-    note: `${scenario.runId} approved handover settlement`,
-  });
-  assertMoneyEqual(settlement.agentBalance, 0, 'service settlement returns zero agent balance');
-  assertMoneyEqual(settlement.branchBalance, 91_000, 'service settlement returns branch balance with handover');
+  // MONEY-25: approval itself settles the wallet. A second manual settlement would double-post.
   assertMoneyEqual(await agentCash(), 0, 'agent wallet reduced after handover');
   assertMoneyEqual(await branchCash(), 91_000, 'branch cash increased after handover');
 
@@ -622,9 +607,8 @@ knownGap(
   },
 );
 
-knownGap(
-  'collection dashboard should use the same business date as collection report, handover, and DB rollup',
-  knownGapCatalog.dashboardBusinessDayMismatch,
+test(
+  'collection dashboard uses the same business date as collection report, handover, and DB rollup',
   async () => {
     assert.ok(flow.dailyCollectionId, 'main flow daily collection exists');
     const dbDaily = await getPrisma().dailyCollection.findUnique({ where: { id: flow.dailyCollectionId } });
@@ -658,9 +642,8 @@ knownGap(
   },
 );
 
-knownGap(
+test(
   'handover approval route should settle wallet balances without a separate service call',
-  knownGapCatalog.handoverApprovalDoesNotSettleWallet,
   async () => {
     const adminA2 = (await loginMobile({
       username: scenario.users.adminA2.username,
@@ -779,9 +762,8 @@ knownGap(
   },
 );
 
-knownGap(
+test(
   'duplicate loan-level collection replay should be idempotent and not double-count money',
-  knownGapCatalog.duplicateCollectionReplayDoubleCounts,
   async () => {
     const { loan } = await createAdminCustomerAndLoan('gap-duplicate-collection', 903);
     const collectKey = `${scenario.runId}-MM-GAP-DUPLICATE-COLLECT`;
@@ -831,6 +813,8 @@ async function main() {
   const runId = getRunId();
   try {
     scenario = await seedZoloFundScenario(runId);
+    const { seedDefaultCoA } = await import('../../lib/accounting/seedDefaultCoA');
+    await seedDefaultCoA(scenario.tenantA.id);
     adminToken = (await loginMobile({
       username: scenario.users.adminA1.username,
       password: scenario.password,

@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { addAccountEntry } from './actions';
 import Modal from '@/components/Modal';
-import { calculateChitAccountingMetrics } from '@/lib/accounting/chitSummary';
+import type { calculateChitAccountingMetrics } from '@/lib/accounting/chitSummary';
 
 function formatCurrency(amount: number, symbol: string) {
   return `${symbol}${Math.abs(amount).toLocaleString('en-IN', { maximumFractionDigits: 0 }) /* DEC-03: whole rupees */}`;
@@ -53,6 +53,7 @@ export default function AccountingClient({
       totalInterest: number; penaltyIncome?: number; projectedRevenue: number; projectedProfit: number;
     };
     range?: { from?: string | null; to?: string | null };
+    rangedChitMetrics?: ReturnType<typeof calculateChitAccountingMetrics>;
     chitGroups?: any[];
     chitSubscriptions?: any[];
     chitAuctions?: any[];
@@ -174,13 +175,7 @@ export default function AccountingClient({
   // selected range — the same numbers mobile shows (MONEY-1).
   const metrics = summary.metrics;
 
-  const chitMetrics = useMemo(() => calculateChitAccountingMetrics({
-    groups: summary.chitGroups || [],
-    subscriptions: summary.chitSubscriptions || [],
-    auctions: summary.chitAuctions || [],
-    fromDate: fromDate || undefined,
-    toDate: toDate || undefined,
-  }), [summary.chitGroups, summary.chitSubscriptions, summary.chitAuctions, fromDate, toDate]);
+  const chitMetrics = summary.rangedChitMetrics;
 
   return (
     <div>
@@ -292,7 +287,7 @@ export default function AccountingClient({
             <div className="kpi-label">{ac.agentCashField || 'Agent Cash (field)'}</div>
           </div>
         </div>
-        {summary.kind === 'chit' ? (
+        {summary.kind === 'chit' && chitMetrics ? (
           <>
         <div className="kpi-card">
           <div className="kpi-icon blue"><span className="material-icons-outlined">groups</span></div>

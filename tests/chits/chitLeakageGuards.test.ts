@@ -165,7 +165,9 @@ for (const apiRoute of [
   const src = read(apiRoute);
   const hasGuard =
     src.includes('chitfunds') ||
-    (apiRoute.includes('vehicles') && src.includes("!== 'autofinance'")) ||
+    (apiRoute.includes('vehicles') &&
+      src.split("if (!await canUseModule(ctx, 'autofinance'))").length === 3 &&
+      read('lib/api/moduleAccess.ts').includes('if (ctx.appType !== module) return false;')) ||
     (apiRoute.includes('gold/master') && src.includes("!== 'goldloan'"));
   assert.equal(
     hasGuard,

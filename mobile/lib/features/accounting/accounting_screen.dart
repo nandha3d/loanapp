@@ -14,6 +14,7 @@ import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/models/reports.dart';
 import 'package:zolofund/data/services/reports_service.dart';
 import 'package:zolofund/data/services/accounting_service.dart';
+import 'package:zolofund/data/services/mobile_parity.dart';
 import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/features/accounting/journal_entry_form.dart';
 import 'package:zolofund/features/accounting/budget_detail_screen.dart';
@@ -1507,6 +1508,7 @@ class _JournalViewState extends ConsumerState<_JournalView> {
   int _pages = 1;
   // ACC-03: same filters as the web journal list (server-side).
   String? _status;
+  DateTimeRange? _journalRange;
   final _searchCtrl = TextEditingController();
 
   @override
@@ -1528,10 +1530,13 @@ class _JournalViewState extends ConsumerState<_JournalView> {
           await ref.read(accountingServiceProvider).listJournals(
                 page: _page,
                 status: _status,
+                from: _journalRange == null ? null : DateFormat('yyyy-MM-dd', 'en').format(_journalRange!.start),
+                to: _journalRange == null ? null : DateFormat('yyyy-MM-dd', 'en').format(_journalRange!.end),
                 search: _searchCtrl.text.trim().isEmpty
                     ? null
                     : _searchCtrl.text.trim(),
               );
+      if (!mounted) return;
       setState(() {
         _journals = res['rows'] as List<dynamic>? ?? [];
         _pages = (res['pages'] as num?)?.toInt() ?? 1;
@@ -1539,6 +1544,7 @@ class _JournalViewState extends ConsumerState<_JournalView> {
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -1740,8 +1746,40 @@ class _JournalViewState extends ConsumerState<_JournalView> {
     if (_error.isNotEmpty) return Center(child: Text('Error: $_error'));
 
     final t = T.of(ref);
+    final filters = ref.watch(mobileParityProvider).asData?.value.contains('journals') == true;
+    final range = _journalRange;
     return Column(
       children: [
+        if (filters)
+          Wrap(children: [
+            TextButton.icon(
+              icon: const Icon(Icons.date_range),
+              label: Text(range == null ? t.x('accounting.entry_date') :
+                '${DateFormat.yMMMd().format(range.start)} – ${DateFormat.yMMMd().format(range.end)}'),
+              onPressed: () async {
+                final now = DateTime.now();
+                final result = await showDateRangePicker(
+                  context: context,
+                  firstDate: DateTime(now.year - 5),
+                  lastDate: now,
+                  initialDateRange: range,
+                );
+                if (!mounted || result == null) return;
+                _journalRange = result;
+                _page = 1;
+                await _fetchJournals();
+              },
+            ),
+            if (range != null)
+              IconButton(icon: const Icon(Icons.clear),
+                tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+                onPressed: () {
+                  _journalRange = null;
+                  _page = 1;
+                  _fetchJournals();
+                },
+              ),
+          ]),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Row(
@@ -1766,6 +1804,8 @@ class _JournalViewState extends ConsumerState<_JournalView> {
                 value: _status,
                 items: [
                   DropdownMenuItem(value: null, child: Text(t.x('status.all'))),
+                  if (filters || _status == 'rejected')
+                    DropdownMenuItem(value: 'rejected', child: Text(t.x('status.rejected'))),
                   for (final s in const ['posted', 'pending_approval', 'reversed'])
                     DropdownMenuItem(value: s, child: Text(t.x('accounting.st_$s'))),
                   DropdownMenuItem(value: 'draft', child: Text(t.x('accounting.draft'))),

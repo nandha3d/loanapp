@@ -1,3 +1,4 @@
+import { canUseModule } from '@/lib/api/moduleAccess';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
@@ -22,6 +23,7 @@ export async function GET(req: NextRequest) {
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
   const ctx = auth.context;
+  if (!await canUseModule(ctx, 'chitfunds')) return fail('Forbidden', 403);
 
   try {
     const groups = await prisma.chitGroup.findMany({
@@ -46,6 +48,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
   const ctx = auth.context;
+  if (!await canUseModule(ctx, 'chitfunds')) return fail('Forbidden', 403);
   if (!['admin', 'superadmin', 'developer'].includes(ctx.role)) return fail('Forbidden', 403);
 
   const body = await req.json().catch(() => null) as any;

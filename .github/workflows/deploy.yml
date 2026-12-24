@@ -31,9 +31,69 @@ jobs:
           npx prisma generate
           npx tsc --noEmit
           npm run i18n:check
+          npm run test:calc
+          npm run test:enterprise
+          npm run test:ci
+          npm run play:policy:check
+      - name: Save calculation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculation-${{ github.sha }}
+          path: |
+            test-report/calculation-logic.html
+            test-report/calc-results.json
+
+  synthetic-book:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.4.4
+        env:
+          MYSQL_ROOT_PASSWORD: zolofund-ci-local
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: zolofund_play_staff_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping --silent"
+          --health-interval 10s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Verify synthetic transactions and scoped API workflows
+        env:
+          DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
+          TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
+        run: |
+          npx prisma db push --skip-generate
+          npm run test:enterprise:db
+
+  mobile-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e
+        with:
+          flutter-version: "3.50.0"
+          cache: true
+      - name: Check staff and Play distributions
+        working-directory: mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test
+          flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart
 
   deploy:
-    needs: verify
+    if: github.ref == 'refs/heads/merged-all-branches'
+    needs: [verify, mobile-verification, synthetic-book]
     runs-on: ubuntu-latest
     steps:
       - name: SSH into VPS and run deploy.sh
@@ -131,13 +191,7 @@ jobs:
               fi
             done
 
-            # Ensure SMTP credentials in .env are set for official MilesWeb mailer
-            if [ -f "$APP_DIR/.env" ] && ! grep -q 'noreply@zolofunds.com' "$APP_DIR/.env"; then
-              echo 'Configuring MilesWeb SMTP in .env...'
-              sed -i '/^SMTP_/d' "$APP_DIR/.env"
-              printf '%s\n' 'SMTP_HOST="mail.zolofunds.com"' 'SMTP_PORT="465"' 'SMTP_USER="noreply@zolofunds.com"' 'SMTP_PASS="Animazon@Erode11"' 'SMTP_FROM="noreply@zolofunds.com"' 'SMTP_FROM_NAME="Zolo Funds"' 'SMTP_SECURE="true"' 'SMTP_TLS_REJECT_UNAUTHORIZED="false"' >> "$APP_DIR/.env"
-              echo 'VPS .env updated with MilesWeb SMTP credentials.'
-            fi
+            # Mail settings are managed on the server. Never overwrite credentials from source.
 
             # Ensure public Firebase Web SDK identifiers are in .env for Google Sign-In
             if [ -f $APP_DIR/.env ] && ! grep -q '1:895293019400:web:5206c2be2bad269f4988bd' $APP_DIR/.env; then

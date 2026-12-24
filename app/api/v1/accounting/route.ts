@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
     return ok({
       kind: summary.kind,
       chitMetrics: summary.kind === 'chit' ? summary.chitMetrics : null,
+      rangedChitMetrics: summary.kind === 'chit' ? summary.rangedChitMetrics : null,
       // Range KPIs (web Accounting cards).
       totalCollected: m.totalCollected,
       totalDisbursed: m.totalDisbursed,

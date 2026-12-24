@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { mobileParityFlags } from '@/lib/features';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { requireMobileContext, resolveUserVerticals } from '@/lib/api/v1-auth';
@@ -51,6 +52,10 @@ export async function GET(req: NextRequest) {
 
   return ok({
     verticals,
+    mobileParity: {
+      ...await mobileParityFlags(user.tenantId),
+      activeBranch: Boolean(auth.context.branchId),
+    },
     biometricLockRequired,
     // Minutes the app may be backgrounded/idle before it asks to unlock (0 = every time).
     appLockTimeoutMinutes,

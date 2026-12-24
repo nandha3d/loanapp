@@ -118,6 +118,7 @@ export default async function CollectionPage() {
       overdueInstalments={overdueRows}
       routes={routes}
       agentName={userName}
+      trackingUserId={userId}
       agentRole={userRole || 'agent'}
       routeName={routeName}
       currencySymbol={currencySymbol}

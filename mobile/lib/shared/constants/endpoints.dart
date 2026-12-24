@@ -84,6 +84,7 @@ class Endpoints {
   static String agentCollections(String agentId) =>
       '/gps/agent/$agentId/collections';
   static String gpsHistory(String agentId) => '/gps/history/$agentId';
+  static const String gpsPing = '/gps/ping';
   static const String gpsRouteMap = '/gps/route-map';
 
   // Wallet (agent cash float)
@@ -171,6 +172,7 @@ class Endpoints {
 
   // Settings
   static const String settings = '/settings';
+  static const String moduleRequests = '/module-requests';
   static const String importCustomers = '/import/customers';
   static const String integrations = '/settings/integrations';
   // Tenant app-lock policy (biometric / screen-lock unlock + timeout)

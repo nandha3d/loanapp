@@ -398,9 +398,10 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
                     if (_showTrail && trail.length >= 2)
                       PolylineLayer(
                         polylines: [
-                          Polyline(
+                          for (final segment in trailSegments(trail))
+                            Polyline(
                             points: [
-                              for (final p in trail) LatLng(p.lat, p.lng),
+                              for (final p in segment) LatLng(p.lat, p.lng),
                             ],
                             strokeWidth: 3.5,
                             color: AppColors.info.withValues(alpha: 0.8),

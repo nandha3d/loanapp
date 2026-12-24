@@ -292,6 +292,8 @@ async function main() {
   const runId = getRunId();
   try {
     scenario = await seedZoloFundScenario(runId);
+    const { seedDefaultCoA } = await import('../../lib/accounting/seedDefaultCoA');
+    await seedDefaultCoA(scenario.tenantA.id);
     adminToken = (await loginMobile({
       username: scenario.users.adminA1.username,
       password: scenario.password,

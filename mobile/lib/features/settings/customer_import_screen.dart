@@ -7,6 +7,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:zolofund/data/services/settings_service.dart';
 
+List<dynamic> failedImportRows(List<dynamic> rows, dynamic errors) {
+  if (errors is! List) return [];
+  final indices =
+      errors.whereType<Map<dynamic, dynamic>>().map((e) => e['row']).whereType<int>().toSet();
+  return [
+    for (final i in indices)
+      if (i > 0 && i <= rows.length) rows[i - 1]
+  ];
+}
+
 class CustomerImportScreen extends ConsumerStatefulWidget {
   const CustomerImportScreen({super.key});
 
@@ -22,7 +32,7 @@ class _CustomerImportScreenState extends ConsumerState<CustomerImportScreen> {
   String? _error;
   bool _busy = false;
 
-  Future<void> _select() async {
+  Future<void> _select(String invalid) async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['json'],
@@ -47,12 +57,12 @@ class _CustomerImportScreenState extends ConsumerState<CustomerImportScreen> {
         _rows = null;
         _filename = null;
         _result = null;
-        _error = T.of(ref).x('set.import_invalid_json');
+        _error = invalid;
       });
     }
   }
 
-  Future<void> _import() async {
+  Future<void> _import(String failure) async {
     final rows = _rows;
     if (rows == null || _busy) return;
     setState(() {
@@ -65,13 +75,14 @@ class _CustomerImportScreenState extends ConsumerState<CustomerImportScreen> {
       if (mounted) {
         setState(() {
           _result = result;
-          _rows = null;
+          final failed = failedImportRows(rows, result['errors']);
+          _rows = failed.isEmpty ? null : failed;
         });
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _error = error.toString();
+          _error = failure;
         });
       }
     } finally {
@@ -100,7 +111,8 @@ class _CustomerImportScreenState extends ConsumerState<CustomerImportScreen> {
           ),
           const SizedBox(height: 16),
           OutlinedButton.icon(
-            onPressed: _busy ? null : _select,
+            onPressed:
+                _busy ? null : () => _select(t.x('set.import_invalid_json')),
             icon: const Icon(Icons.upload_file),
             label: Text(t.x('set.import_select_json')),
           ),
@@ -115,9 +127,13 @@ class _CustomerImportScreenState extends ConsumerState<CustomerImportScreen> {
               ),
             const SizedBox(height: 12),
             FilledButton(
-              onPressed: _busy ? null : _import,
+              onPressed:
+                  _busy ? null : () => _import(t.x('enterprise.refreshFailed')),
               child: Text(
-                _busy ? t.x('set.import_running') : t.x('set.import_confirm'),
+                _busy
+                    ? t.x('set.import_running')
+                    : t.x(
+                        result == null ? 'set.import_confirm' : 'common.retry'),
               ),
             ),
           ],

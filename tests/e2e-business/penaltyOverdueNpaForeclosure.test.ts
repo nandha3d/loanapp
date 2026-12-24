@@ -87,15 +87,7 @@ test('RISK-004 penalty waiver updates net due through v1 route', async () => {
 
 });
 
-knownGap('RISK-GAP-004 penalty settlement route writes non-schema paymentMode field', {
-  id: 'RISK-GAP-004',
-  classification: 'P1',
-  currentBehavior: 'PATCH /api/v1/penalties/[id]/settle attempts prisma.penalty.update({ paymentMode }) even though Penalty has no paymentMode field in prisma/schema.prisma.',
-  expectedBehavior: 'Penalty settlement should persist status, settledAmount, settledAt, and optional settlement metadata using fields that exist in the Prisma model/schema.',
-  evidenceSource: 'app/api/v1/penalties/[id]/settle/route.ts; prisma/schema.prisma model Penalty',
-  businessImpact: 'Admins cannot settle penalties through the v1 route, leaving penalty dues open after payment.',
-  fixedAssertion: 'Calling the settle route returns 2xx and the DB penalty row has status=settled and settledAmount equal to the API amount.',
-}, async () => {
+test('RISK-014 penalty settlement persists status and amount', async () => {
   const loan = await getPrisma().loan.findUniqueOrThrow({ where: { id: riskLoanId } });
   const settlePenalty = await getPrisma().penalty.create({
     data: {
@@ -190,7 +182,7 @@ test('RISK-011/RISK-013 foreclosure calculation and preclose closure are enforce
     branchId: scenario.branchA1.id,
     appType: APP_TYPE,
     params: { id: loan.id },
-    body: { amount: calc.totalSettlementAmount, paymentMode: 'cash', remarks: `${scenario.runId} preclose` },
+    body: { amount: calc.totalSettlementAmount, discount: calc.discount, paymentMode: 'cash', remarks: `${scenario.runId} preclose` },
   });
   expectOk(preclose, 'loan preclose');
   await assertLoanNotActiveCollectible(loan.id);

@@ -111,10 +111,12 @@ class AgentPing {
     this.speedMps,
     this.isMocked = false,
     this.pingType,
+    this.breakBefore = false,
   });
 
   /// RTE-01: heartbeat / collection / … as stored by the ping route.
   final String? pingType;
+  final bool breakBefore;
 
   final double lat;
   final double lng;
@@ -131,7 +133,20 @@ class AgentPing {
       accuracyM: _dOrNull(json['accuracyM']),
       speedMps: _dOrNull(json['speedMps']),
       isMocked: (json['isMocked'] as bool?) ?? false,
+      breakBefore: json['breakBefore'] == true,
       pingType: json['pingType'] as String?,
     );
   }
+}
+
+Iterable<List<AgentPing>> trailSegments(Iterable<AgentPing> points) sync* {
+  var segment = <AgentPing>[];
+  for (final point in points) {
+    if (point.breakBefore) {
+      if (segment.length > 1) yield segment;
+      segment = [];
+    }
+    segment.add(point);
+  }
+  if (segment.length > 1) yield segment;
 }
