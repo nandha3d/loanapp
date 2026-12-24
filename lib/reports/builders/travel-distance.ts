@@ -1,3 +1,4 @@
+import { trailGapMs } from '@/lib/gps/policy';
 import prisma from '../../db';
 import { ReportBuilderParams, ReportPayload } from '../types';
 
@@ -18,6 +19,7 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
 export async function buildTravelDistance(params: ReportBuilderParams): Promise<ReportPayload> {
   const { tenantId, from, to, branchId, agentId } = params;
 
+  const maxGapMs = await trailGapMs(tenantId);
   const dateFrom = new Date(from);
   dateFrom.setHours(0, 0, 0, 0);
   const dateTo = new Date(to);
@@ -27,6 +29,8 @@ export async function buildTravelDistance(params: ReportBuilderParams): Promise<
 
   const pings = await prisma.agentLocationPing.findMany({
     where: {
+      isOnDuty: true,
+      agent: { tenantId, appType: params.appType, role: 'agent', ...branchFilter },
       tenantId,
       ...branchFilter,
       ...(agentId ? { agentId } : {}),
@@ -62,6 +66,7 @@ export async function buildTravelDistance(params: ReportBuilderParams): Promise<
       for (let i = 1; i < g.pings.length; i++) {
         const p1 = g.pings[i - 1];
         const p2 = g.pings[i];
+        if (maxGapMs && p2.capturedAt.getTime() - p1.capturedAt.getTime() > maxGapMs) continue;
         distanceKm += haversineKm(p1.lat, p1.lng, p2.lat, p2.lng);
       }
       distanceKm = Math.round(distanceKm * 10) / 10;

@@ -230,7 +230,7 @@ class SettingsService {
   Future<Map<String, dynamic>> security() async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.settingsSecurity);
-      return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
+      return unwrapEnvelope<Map<String, dynamic>>(res, (dynamic d) => d as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
@@ -249,7 +249,7 @@ class SettingsService {
           if (timeoutMinutes != null) 'timeoutMinutes': timeoutMinutes,
         },
       );
-      return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
+      return unwrapEnvelope<Map<String, dynamic>>(res, (dynamic d) => d as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
@@ -259,7 +259,7 @@ class SettingsService {
   Future<Map<String, dynamic>> theme() async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.theme);
-      return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
+      return unwrapEnvelope<Map<String, dynamic>>(res, (dynamic d) => d as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
@@ -279,7 +279,7 @@ class SettingsService {
   Future<Map<String, dynamic>> integrations() async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.integrations);
-      return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
+      return unwrapEnvelope<Map<String, dynamic>>(res, (dynamic d) => d as Map<String, dynamic>);
     } on DioException catch (e) {
       // The server's own message, not Dio's "validateStatus" paragraph.
       throw ApiException.fromDio(e);
@@ -294,7 +294,7 @@ class SettingsService {
         Endpoints.integrations,
         data: patch,
       );
-      return unwrapEnvelope(res, (dynamic d) => d as Map<String, dynamic>);
+      return unwrapEnvelope<Map<String, dynamic>>(res, (dynamic d) => d as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }

@@ -4,10 +4,9 @@ import { cleanupRunData } from './helpers/cleanup';
 import { issueMobileTokenForSetup } from './helpers/authTokens';
 import { expectError, expectOk, routeRequest, routes, type Envelope } from './helpers/apiClient';
 import { assertMoneyEqual } from './helpers/assertMoney';
-import { knownGap, run, test } from './helpers/harness';
+import { run, test } from './helpers/harness';
 import { writeKnownGapEvidence } from './helpers/evidenceWriter';
 import { createCustomerFixture, seedZoloFundScenario, type ZoloFundScenario } from './helpers/seedZoloFund';
-import { knownGapCatalog } from './helpers/knownGaps';
 
 const CHIT_APP = 'chitfunds';
 const runId = getRunId();
@@ -338,9 +337,18 @@ test('CHIT-LIFE-002 posts payments, missed status, penalties, waivers, and recei
   assert.equal(await prisma.walletTransaction.count({ where: { tenantId: scenario.tenantA.id, appType: CHIT_APP, refId: collectionReceiptId, amount: -30_000 } }), 1);
 });
 
+// The manual-bell flow uses the shared room service before taking any bids.
+async function openManualRoom(auctionId: string) {
+  const { openAuctionRoom } = await import('../../lib/chits/liveAuction');
+  await prisma.$transaction(tx => openAuctionRoom(tx, {
+    auctionId, durationMinutes: 5, autoExtendSeconds: 60, openedById: scenario.users.adminA1.id,
+  }));
+}
+
 test('CHIT-AUC-001 confirms manual bids, applies dividend, and releases payout only after security approval', async () => {
   const { groupId, members } = await activeGroup({ key: 'manual-auction', offsetStart: 1400 });
   const auction = await firstAuction(groupId);
+  await openManualRoom(auction.id);
   await api({
     importPath: routes.chitAuctionAttendance,
     path: `/api/v1/chits/${groupId}/auctions/${auction.id}/attendance`,
@@ -417,9 +425,19 @@ test('CHIT-AUC-001 confirms manual bids, applies dividend, and releases payout o
   }), 'release payout');
   assert.equal(payout.auction.payoutStatus, 'paid');
   assert.equal(payout.auction.status, 'paid');
-  assert.equal(await prisma.accountEntry.count({ where: { tenantId: scenario.tenantA.id, referenceId: auction.id, referenceType: 'chit_auction', type: 'chit_payout' } }), 1);
+  const tranche = await prisma.chitPayoutDisbursement.findFirstOrThrow({
+    where: { tenantId: scenario.tenantA.id, auctionId: auction.id, trancheNumber: 1 },
+  });
+  // The first unpaid subscription is netted before the cash tranche.
+  const offset = await prisma.accountEntry.findFirstOrThrow({ where: {
+    tenantId: scenario.tenantA.id, appType: CHIT_APP, referenceId: auction.id, type: 'chit_payout_adjustment',
+  } });
+  assertMoneyEqual(offset.amount, 30_000, 'unpaid contribution offset');
+  assertMoneyEqual(tranche.amount, 50_000, 'cash after offset');
+  assertMoneyEqual(Number(tranche.amount) + Number(offset.amount), 80_000, 'approved prize');
+  assert.equal(await prisma.accountEntry.count({ where: { tenantId: scenario.tenantA.id, referenceId: tranche.id, referenceType: 'chit_auction', type: 'chit_payout' } }), 1);
   assert.equal(await prisma.chitReceipt.count({ where: { tenantId: scenario.tenantA.id, receiptNo: payout.receiptNo, receiptType: 'payout' } }), 1);
-  assert.equal(await prisma.walletTransaction.count({ where: { tenantId: scenario.tenantA.id, appType: CHIT_APP, refId: auction.id, amount: -80_000 } }), 1);
+  assert.equal(await prisma.walletTransaction.count({ where: { tenantId: scenario.tenantA.id, appType: CHIT_APP, refId: tranche.id, amount: -50_000 } }), 1);
 
   const duplicatePayout = await api({
     importPath: routes.chitAuctionPayout,
@@ -434,17 +452,18 @@ test('CHIT-AUC-001 confirms manual bids, applies dividend, and releases payout o
 test('CHIT-AUC-002 tied highest discounts use lottery evidence during confirmation', async () => {
   const { groupId, members } = await activeGroup({
     key: 'tie-auction',
+    auctionType: 'sealed',
     offsetStart: 1500,
     tieBreakRule: 'LOTTERY_AMONG_TIED',
   });
   const auction = await firstAuction(groupId);
   for (const member of members.slice(0, 2)) {
-    await api({
+    expectOk(await api({
       importPath: routes.chitAuctionBids,
       path: `/api/v1/chits/${groupId}/auctions/${auction.id}/bids`,
       params: { id: groupId, auctionId: auction.id },
       body: { memberId: member.id, prizeAmount: 80_000 },
-    });
+    }), 'sealed tie bid');
   }
   const confirmed = expectOk<{ id: string; status: string; minutesText: string | null }>(await api({
     importPath: routes.chitAuctionConfirm,
@@ -471,7 +490,7 @@ test('CHIT-AUC-003 fixed rotation draw creates auditable synthetic winning bid',
     params: { id: groupId, auctionId: auction.id },
   }), 'fixed rotation draw');
   assert.equal(draw.auctionId, auction.id);
-  assert.match(draw.drawEvidence, /Fixed rotation/);
+  assert.match(draw.drawEvidence, /^FIXED_ROTATION: ticket 1 /);
   assertMoneyEqual(draw.bidDiscount, 9_000, 'fixed rotation bid discount');
   assert.equal(await prisma.chitBid.count({ where: { auctionId: auction.id, memberId: draw.winnerMemberId, status: 'winning' } }), 1);
   assert.equal((await prisma.chitAuction.findUniqueOrThrow({ where: { id: auction.id } })).status, 'confirmed');
@@ -647,15 +666,9 @@ test('CHIT-LIFE-003 cancels a group and records suspended compliance state', asy
   assert.equal(cancelled.complianceStatus, 'suspended');
 });
 
-knownGap('CHIT-GAP-001 cancelled groups still accept follow-up collection operations', {
-  id: 'CHIT-GAP-001',
-  classification: 'P1',
-  currentBehavior: 'The payment route scopes by group but does not reject groups after status=cancelled.',
-  expectedBehavior: 'Cancelled chit groups should reject new payments, bids, member edits, and security/payout actions.',
-  evidenceSource: 'app/api/v1/chits/[id]/cancel/route.ts only updates ChitGroup status; app/api/v1/chits/[id]/payments/route.ts does not check group.status.',
-  businessImpact: 'Operators can continue posting money movement against a cancelled group.',
-  fixedAssertion: 'Posting a contribution after cancellation returns 400/409 and creates no receipt, account entry, or wallet movement.',
-}, async () => {
+test('CHIT-GAP-001 cancelled groups reject follow-up contributions', async () => {
+  const receiptCount = () => prisma.chitReceipt.count({ where: { tenantId: scenario.tenantA.id } });
+  const before = await receiptCount();
   const response = await api({
     importPath: routes.chitPayments,
     path: `/api/v1/chits/${lifecycleGroupId}/payments`,
@@ -667,10 +680,11 @@ knownGap('CHIT-GAP-001 cancelled groups still accept follow-up collection operat
       paymentMode: 'cash',
     },
   });
-  expectError(response, [400, 403, 404, 409], 'cancelled group payment should be blocked');
+  expectError(response, [404], 'cancelled group payment should be blocked');
+  assert.equal(await receiptCount(), before);
 });
 
-knownGap('MOD-GAP-001 disabled chitfunds module is not enforced at API boundary', knownGapCatalog.optionalModuleBackendMissing, async () => {
+test('MOD-GAP-001 disabled chitfunds module blocks group creation', async () => {
   const customers = await createChitCustomers('disabled-module', 2, 1800, 'B');
   const response = await api({
     importPath: routes.chits,

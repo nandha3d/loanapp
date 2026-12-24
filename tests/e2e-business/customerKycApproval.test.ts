@@ -107,7 +107,7 @@ test('CUST-003 admin approves agent customer and audit log exists', async () => 
   assert.ok(audit);
 });
 
-test('CUST-004 admin rejects agent customer and DB status is rejected', async () => {
+test('CUST-004 admin rejection deactivates the customer (APR-02)', async () => {
   const pending = await routeRequest<Envelope<any>>({
     importPath: routes.customers,
     method: 'POST',
@@ -134,7 +134,7 @@ test('CUST-004 admin rejects agent customer and DB status is rejected', async ()
   assert.equal(expectOk(rejection, 'reject customer').status, 'rejected');
 
   const dbCustomer = await getPrisma().customer.findUnique({ where: { id: customer.id } });
-  assert.equal(dbCustomer?.status, 'rejected');
+  assert.equal(dbCustomer?.status, 'inactive');
 });
 
 test('CUST-005 duplicate phone is blocked without creating a second customer', async () => {
@@ -293,10 +293,20 @@ test('CUST-014 ID tampering is blocked without leaking forbidden customer data',
   assert.equal(response.text.includes(otherBranchCustomer.phone), false);
 });
 
-skip(
-  'CUST-006 duplicate Aadhaar/PAN blocked',
-  'Current Customer schema has no unique Aadhaar/PAN constraint and /api/v1/customers create only blocks duplicate phone.',
-);
+test('CUST-006 opt-in duplicate Aadhaar and PAN checks serialize concurrent enrollment', async () => {
+  const { setSetting } = await import('../../lib/tenant');
+  await setSetting(scenario.tenantA.id, 'customer_unique_identity', '1');
+  const enroll = (n: number, extra: Record<string, string>) => routeRequest({
+    importPath: routes.customers, method: 'POST', path: '/api/v1/customers',
+    token: adminToken, tenantSlug: scenario.tenantA.slug, appType: APP_TYPE, branchId: scenario.branchA1.id,
+    body: customerBody('identity-' + n, n, extra),
+  });
+  const data = { aadharNumber: '123456789012', pan: 'ABCDE1234F' };
+  const rows = await Promise.all([enroll(261, data), enroll(262, data)]);
+  assert.deepEqual(rows.map(r => r.status).sort(), [200, 409]);
+  assert.equal((await enroll(263, { pan: 'abcde1234f' })).status, 409);
+  assert.equal((await enroll(264, { aadharNumber: '1234 5678 9012' })).status, 409);
+});
 
 async function main() {
   const runId = getRunId();

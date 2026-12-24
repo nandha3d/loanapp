@@ -18,7 +18,7 @@ class ChitService {
   Future<List<ChitGroup>> list() async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.chits);
-      return unwrapEnvelope(res, (dynamic d) {
+      return unwrapEnvelope<List<ChitGroup>>(res, (dynamic d) {
         final rawList = (d as List<dynamic>)
             .whereType<Map<String, dynamic>>()
             .toList(growable: false);
@@ -39,7 +39,7 @@ class ChitService {
   Future<Map<String, dynamic>> getById(String id) async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.chit(id));
-      return unwrapEnvelope(res, (dynamic d) {
+      return unwrapEnvelope<Map<String, dynamic>>(res, (dynamic d) {
         final map = d as Map<String, dynamic>;
         _cache.saveGroupSnapshot(id, detail: map);
         return map;
@@ -56,7 +56,7 @@ class ChitService {
   Future<List<ChitMember>> members(String id) async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.chitMembers(id));
-      return unwrapEnvelope(res, (dynamic d) {
+      return unwrapEnvelope<List<ChitMember>>(res, (dynamic d) {
         final rawList = (d as List<dynamic>)
             .whereType<Map<String, dynamic>>()
             .toList(growable: false);
@@ -729,7 +729,7 @@ class ChitService {
       final res = await _dio.get<Map<String, dynamic>>(
         Endpoints.chitSubscriptions(groupId),
       );
-      return unwrapEnvelope(res, (dynamic d) {
+      return unwrapEnvelope<List<ChitSubscription>>(res, (dynamic d) {
         final rawList = (d as List<dynamic>)
             .whereType<Map<String, dynamic>>()
             .toList(growable: false);

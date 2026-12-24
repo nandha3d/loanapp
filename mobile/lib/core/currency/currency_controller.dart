@@ -73,3 +73,9 @@ final currencyFmtProvider = Provider<NumberFormat>((ref) {
     decimalDigits: 0,
   );
 });
+
+/// Keep minor units visible on pledge and recovery receipts.
+final receiptCurrencyProvider = Provider<NumberFormat>((ref) {
+  final format = ref.watch(currencyFmtProvider);
+  return NumberFormat.currency(locale: format.locale, symbol: format.currencySymbol, decimalDigits: 2);
+});

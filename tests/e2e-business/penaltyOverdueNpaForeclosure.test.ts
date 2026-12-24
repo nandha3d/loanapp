@@ -87,15 +87,7 @@ test('RISK-004 penalty waiver updates net due through v1 route', async () => {
 
 });
 
-knownGap('RISK-GAP-004 penalty settlement route writes non-schema paymentMode field', {
-  id: 'RISK-GAP-004',
-  classification: 'P1',
-  currentBehavior: 'PATCH /api/v1/penalties/[id]/settle attempts prisma.penalty.update({ paymentMode }) even though Penalty has no paymentMode field in prisma/schema.prisma.',
-  expectedBehavior: 'Penalty settlement should persist status, settledAmount, settledAt, and optional settlement metadata using fields that exist in the Prisma model/schema.',
-  evidenceSource: 'app/api/v1/penalties/[id]/settle/route.ts; prisma/schema.prisma model Penalty',
-  businessImpact: 'Admins cannot settle penalties through the v1 route, leaving penalty dues open after payment.',
-  fixedAssertion: 'Calling the settle route returns 2xx and the DB penalty row has status=settled and settledAmount equal to the API amount.',
-}, async () => {
+test('RISK-014 penalty settlement persists status and amount', async () => {
   const loan = await getPrisma().loan.findUniqueOrThrow({ where: { id: riskLoanId } });
   const settlePenalty = await getPrisma().penalty.create({
     data: {
@@ -190,7 +182,7 @@ test('RISK-011/RISK-013 foreclosure calculation and preclose closure are enforce
     branchId: scenario.branchA1.id,
     appType: APP_TYPE,
     params: { id: loan.id },
-    body: { amount: calc.totalSettlementAmount, paymentMode: 'cash', remarks: `${scenario.runId} preclose` },
+    body: { amount: calc.totalSettlementAmount, discount: calc.discount, paymentMode: 'cash', remarks: `${scenario.runId} preclose` },
   });
   expectOk(preclose, 'loan preclose');
   await assertLoanNotActiveCollectible(loan.id);
@@ -209,25 +201,38 @@ test('RISK-011/RISK-013 foreclosure calculation and preclose closure are enforce
   expectError(again, [400, 409, 500], 'closed loan cannot be preclosed again');
 });
 
-knownGap(
-  'RISK-015 written-off loan should be excluded from active collectible loans',
-  {
-    id: 'RISK-GAP-003',
-    classification: 'P2',
-    currentBehavior: 'No dedicated v1 write-off route was found in the current backend route surface.',
-    expectedBehavior: 'A supported write-off route/service should mark the loan written_off and remove it from active collectible reports.',
-    evidenceSource: 'app/api/v1/loans/[id]/close and /preclose exist; no app/api/v1/loans/[id]/write-off route is present.',
-    businessImpact: 'Write-off regression coverage cannot be route-level until the backend exposes a supported write-off behavior.',
-    fixedAssertion: 'After write-off, the loan is absent from active collectible loan/report queries and audit/provisioning state is written.',
-  },
-  async () => {
-    assert.equal(
-      existsSync(path.join(process.cwd(), 'app', 'api', 'v1', 'loans', '[id]', 'write-off', 'route.ts')),
-      true,
-      'write-off route should exist for route-level regression coverage',
-    );
-  },
-);
+test('RISK-015 independent loss write-off is scoped, provisioned, audited and excluded from collection', async () => {
+  const db = getPrisma();
+  const { setSetting } = await import('../../lib/tenant');
+  const loan = await createActiveLoan('loss-review', 4199);
+  const tenantId = loan.tenantId;
+  const submit = (token: string) => routeRequest({
+    method: 'POST', importPath: '../../../app/api/v1/loans/[id]/write-off/route.ts',
+    path: '/api/v1/loans/' + loan.id + '/write-off', params: { id: loan.id }, token,
+    tenantSlug: scenario.tenantA.slug, appType: APP_TYPE, body: { reason: 'Synthetic approved loss' },
+  });
+  await db.tenantSubscription.update({ where: { tenantId }, data: { npaEnabled: true } });
+  assert.equal((await submit(adminToken)).status, 403);
+  await setSetting(tenantId, 'npa_write_off_enabled', '1');
+  assert.equal((await submit(adminToken)).status, 403);
+  await db.loan.update({ where: { id: loan.id }, data: { createdById: scenario.users.agentA1.id } });
+  assert.equal((await submit(adminToken)).status, 409);
+  await db.loan.update({ where: { id: loan.id }, data: { status: 'npa', npaStatus: 'loss' } });
+  assert.equal((await submit(await issueMobileTokenForSetup(scenario.users.adminA2))).status, 404);
+  const answers = await Promise.all([submit(adminToken), submit(adminToken)]);
+  assert.deepEqual(answers.map(r => r.status).sort(), [200, 409]);
+  await assertLoanNotActiveCollectible(loan.id);
+  const row = await db.loan.findUniqueOrThrow({ where: { id: loan.id } });
+  assert.equal(row.status, 'written_off');
+  assertMoneyEqual(row.provisioningAmount, 6000, 'full provision');
+  assert.equal(await db.loanProvisioning.count({ where: { loanId: loan.id, category: 'written_off' } }), 1);
+  assert.equal(await db.npaHistory.count({ where: { loanId: loan.id, toCategory: 'written_off' } }), 1);
+  assert.equal(await db.auditLog.count({ where: { tenantId, entityId: loan.id, action: 'write_off' } }), 1);
+  const report = expectOk(await routeRequest<Envelope<unknown>>({ importPath: routes.overdueReport,
+    method: 'GET', path: '/api/v1/reports/overdue', token: adminToken, tenantSlug: scenario.tenantA.slug,
+    appType: APP_TYPE, branchId: scenario.branchA1.id }));
+  assert.equal(JSON.stringify(report).includes(loan.loanCode), false);
+});
 
 async function main() {
   const runId = getRunId();

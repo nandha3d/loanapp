@@ -345,7 +345,8 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> setActiveAppType(String appType) async {
     final user = state.user;
-    if (user == null || user.appType == appType) return;
+    if (user == null || user.role == UserRole.agent || user.appType == appType ||
+        !AppType.isSupported(appType)) return;
     await _repo.setActiveAppType(appType);
     final epoch = clearDomainCaches();
     state = state.copyWith(

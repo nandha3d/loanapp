@@ -145,10 +145,12 @@ export async function PATCH(
     });
 
     if (loan) {
-      await prisma.loan.update({
-        where: { id },
+      if (loan.createdById === ctx.userId) return fail('Forbidden', 403);
+      const result = await prisma.loan.updateMany({
+        where: { id, tenantId: ctx.tenantId, appType: ctx.appType, branchId: loan.branchId, status: 'pending_review' },
         data: { status: 'rejected' },
       });
+      if (!result.count) return fail('Conflict', 409);
 
       await prisma.auditLog.create({
         data: {

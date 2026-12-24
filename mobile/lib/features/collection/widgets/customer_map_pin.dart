@@ -152,6 +152,7 @@ class CustomerPhotoMapPin extends ConsumerWidget {
                       pin.customerPhoto!,
                     ),
                     fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Icon(Icons.person_outline, color: statusColor),
                   )
                 : Container(
                     color: statusColor.withAlpha(25),

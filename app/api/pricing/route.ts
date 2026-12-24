@@ -1,3 +1,4 @@
+import { planCatalogScope } from '@/lib/planCatalogScope';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { withStandardVerticalBases } from '@/lib/pricing';
@@ -12,7 +13,7 @@ export async function GET() {
   try {
     const [plans, modules] = await Promise.all([
       prisma.subscriptionPlanCatalog.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...planCatalogScope(null) },
         orderBy: { sortOrder: 'asc' }
       }),
       prisma.modulePriceCatalog.findMany({

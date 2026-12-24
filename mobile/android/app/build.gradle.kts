@@ -12,7 +12,7 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
     // Firebase (FCM) — reads google-services.json.
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
 }
 
 // Release signing config — read from android/key.properties (gitignored; written
@@ -42,9 +42,22 @@ val dartDefines: Map<String, String> = ((project.findProperty("dart-defines") as
         if (parts.size == 2) parts[0] to parts[1] else null
     }
     .toMap()
+val isChitApp = dartDefines["CHIT_APP"] == "true"
+// Permit an explicit local preview while the Chit Firebase client is pending.
+// Release variants always run Google Services with the registered client.
+if (isChitApp && dartDefines["CHIT_LOCAL_PREVIEW"] == "true") {
+    androidComponents.beforeVariants { variant ->
+        if (variant.buildType != "debug") variant.enable = false
+    }
+ } else {
+    apply(plugin = "com.google.gms.google-services")
+}
 val isPlayRelease = dartDefines["PLAY_RELEASE"] == "true"
 val isPlayInternal = dartDefines["PLAY_STAFF_INTERNAL"] == "true"
 val playApi = "https://app.zolofunds.com/api/v1"
+if (isChitApp && (isPlayRelease || isPlayInternal)) {
+    throw GradleException("The standalone Chit app uses its own Android application ID and Firebase configuration")
+}
 if (isPlayInternal && isPlayRelease) {
     throw GradleException("Select either the Play release or internal staff profile")
 }
@@ -103,7 +116,8 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.zolofund.app"
+        applicationId = if (isChitApp) "com.zolofund.chits" else "com.zolofund.app"
+        manifestPlaceholders["zoloAppLabel"] = if (isChitApp) "ZoloFund Chits" else "ZoloFund"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

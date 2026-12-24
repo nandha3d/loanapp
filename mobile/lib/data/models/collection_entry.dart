@@ -28,8 +28,36 @@ class CollectionEntry {
 }
 
 /// One row in today's collection list — joined instalment + customer + loan.
+/// Read a complete coordinate pair. Never combine different collection points.
+({double lat, double lng})? collectionLocation(Map<String, dynamic> customer) {
+  ({double lat, double lng})? pair(dynamic a, dynamic b) {
+    final lat = double.tryParse(a.toString());
+    final lng = double.tryParse(b.toString());
+    if (lat == null ||
+        lng == null ||
+        !lat.isFinite ||
+        !lng.isFinite ||
+        lat.abs() > 90 ||
+        lng.abs() > 180 ||
+        (lat == 0 && lng == 0)) return null;
+    return (lat: lat, lng: lng);
+  }
+
+  final home = pair(customer['lat'], customer['lng']);
+  if (home != null) return home;
+  final points = (customer['collectionPoints'] as List? ?? []).whereType<Map<String, dynamic>>();
+  for (final p in [...points.where((p) => p['isPrimary'] == true), ...points]) {
+    final value = pair(p['latitude'], p['longitude']);
+    if (value != null) return value;
+  }
+  return null;
+}
+
 class CollectionRow {
+  final String? loanVersion;
+
   const CollectionRow({
+    this.loanVersion,
     required this.instalmentId,
     required this.loanId,
     required this.loanCode,
@@ -69,7 +97,9 @@ class CollectionRow {
   final String? frequency;
   final String? routeId;
 
-  String get cadence {
+  String get cadence => cadenceOf(frequency);
+
+  static String cadenceOf(String? frequency) {
     switch (frequency?.toLowerCase()) {
       case null:
       case 'daily':
@@ -128,7 +158,9 @@ class CollectionRow {
         ? (DateTime.tryParse(rawDueDate)?.toLocal() ?? DateTime.now())
         : DateTime.now();
 
+    final point = collectionLocation(customer);
     return CollectionRow(
+      loanVersion: loan['updatedAt']?.toString(),
       instalmentId: json['id']?.toString() ?? '',
       loanId: loan['id']?.toString() ?? '',
       loanCode: loan['loanCode']?.toString() ?? '',
@@ -142,8 +174,8 @@ class CollectionRow {
       receivedAmount: n(json['receivedAmount']),
       dueDate: parsedDueDate,
       status: json['status']?.toString() ?? 'upcoming',
-      lat: customer['lat'] == null ? null : n(customer['lat']),
-      lng: customer['lng'] == null ? null : n(customer['lng']),
+      lat: point?.lat,
+      lng: point?.lng,
       // /collection/dashboard nests the receipt entry (COL-01).
       collectionEntryId: (json['collectionEntry'] is Map
               ? (json['collectionEntry'] as Map)['id']
@@ -151,7 +183,9 @@ class CollectionRow {
           ?.toString(),
       frequency: loan['frequency']?.toString(),
       routeId: customer['routeId']?.toString() ??
-          (rawRoute is Map<String, dynamic> ? rawRoute['id']?.toString() : null),
+          (rawRoute is Map<String, dynamic>
+              ? rawRoute['id']?.toString()
+              : null),
     );
   }
 }
@@ -210,8 +244,10 @@ class CollectionDashboard {
   });
   final List<CollectionRow> rows;
   final CollectionSummary summary;
+
   /// routeId ('' = no route) → summary.
   final Map<String, CollectionSummary> summaryByRoute;
+
   /// Agent's DailyCollection for today: open | pending_handover | settled (COL-03).
   final String? dailyStatus;
   final double dailyCollected;
@@ -229,7 +265,8 @@ class CollectionDashboard {
     final rawByRoute = json['collectionSummaryByRoute'];
     if (rawByRoute is Map) {
       rawByRoute.forEach((k, v) {
-        if (v is Map<String, dynamic>) byRoute['$k'] = CollectionSummary.fromJson(v);
+        if (v is Map<String, dynamic>)
+          byRoute['$k'] = CollectionSummary.fromJson(v);
       });
     }
     return CollectionDashboard(

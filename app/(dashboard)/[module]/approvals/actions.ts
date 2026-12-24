@@ -636,7 +636,7 @@ export async function reviewPendingLoan(formData: FormData) {
       status: 'pending_review',
       ...branchScopeWhere(branchId),
     },
-    select: { id: true, loanCode: true, branchId: true, createdById: true, disbursed: true, startDate: true },
+    select: { id: true, principal: true, customerId: true, loanCode: true, branchId: true, createdById: true, disbursed: true, startDate: true },
   });
 
   if (!loan) {
@@ -644,10 +644,11 @@ export async function reviewPendingLoan(formData: FormData) {
   }
 
   try {
+    if (loan.createdById === userId) return { success: false, error: 'Unauthorized' };
     const newStatus = action === 'approve' ? 'active' : 'rejected';
     await prisma.$transaction(async (tx) => {
       await tx.loan.update({
-        where: { id: loanId },
+        where: { id: loanId, tenantId, appType, branchId: loan.branchId, status: 'pending_review' },
         data: { status: newStatus },
       });
       if (action === 'approve') {
@@ -710,6 +711,14 @@ export async function reviewPendingLoan(formData: FormData) {
               createdBy: loan.createdById || userId,
             },
           });
+          if (!isAgent) {
+            const { postLoanOrigination } = await import('@/lib/accounting/originationPosting');
+            await postLoanOrigination(tx, {
+              tenantId, appType, branchId: loan.branchId, loanId: loan.id, loanCode: loan.loanCode,
+              customerId: loan.customerId, createdById: userId, entryDate: loan.startDate,
+              principal: Number(loan.principal), disbursedAmount: disburseAmt, upfrontCreditKey: 'interest_income',
+            });
+          }
         }
       }
 

@@ -1,3 +1,4 @@
+import { loadDutyWindow } from '@/lib/gps/policy';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
@@ -49,6 +50,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   }
 
   try {
+    const onDuty = await loadDutyWindow(auth.context.tenantId);
     const entries = await prisma.collectionEntry.findMany({
       where: {
         ...gpsEntryWhere(auth.context),
@@ -61,7 +63,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         dueAmount: true,
         receivedAmount: true,
         paymentMode: true,
-        submittedAt: true,
+        submittedAt: true, gpsCapturedAt: true,
         lat: true,
         lng: true,
         locationStatus: true,
@@ -83,8 +85,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         submittedAt: e.submittedAt,
         // Where the entry was collected — powers the photo pins on the
         // agent-tracking map.
-        lat: e.lat,
-        lng: e.lng,
+        lat: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lat : null,
+        lng: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lng : null,
         // RTE-01: verified / mismatch / not_captured, as on the web tracker.
         locationStatus: e.locationStatus,
       })),

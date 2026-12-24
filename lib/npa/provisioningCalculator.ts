@@ -82,12 +82,18 @@ export async function getTenantProvisioningSummary(
     };
   }
 
-  // Find the latest snapshot date available for this tenant / scope
-  const latest = await prisma.loanProvisioning.findFirst({
-    where: baseWhere,
-    orderBy: { snapshotDate: 'desc' },
-    select: { snapshotDate: true },
-  });
+  // A manual write-off creates a snapshot for one loan only. Keep the last
+  // regular batch for other loans and carry terminal losses forward.
+  const [latest, losses] = await Promise.all([
+    prisma.loanProvisioning.findFirst({
+      where: { ...baseWhere, category: { not: 'written_off' } },
+      orderBy: { snapshotDate: 'desc' },
+    }),
+    prisma.loanProvisioning.findMany({
+      where: { ...baseWhere, category: 'written_off' },
+      orderBy: { snapshotDate: 'desc' }, distinct: ['loanId'],
+    }),
+  ]);
 
   const summary: ProvisioningSummary = {
     standard:     { count: 0, outstanding: 0, provisioning: 0 },
@@ -98,19 +104,15 @@ export async function getTenantProvisioningSummary(
     total:        { count: 0, outstanding: 0, provisioning: 0 },
   };
 
-  if (!latest) {
-    return summary;
-  }
-
-  const snapshots = await prisma.loanProvisioning.findMany({
+  const snapshots = latest ? await prisma.loanProvisioning.findMany({
     where: {
       ...baseWhere,
       snapshotDate: latest.snapshotDate,
+      ...(losses.length ? { loanId: { notIn: losses.map(row => row.loanId) } } : {}),
     },
-  });
+  }) : [];
 
-
-  for (const s of snapshots) {
+  for (const s of [...snapshots, ...losses]) {
     const bucket = getCategoryBucket(s.category as AssetCategory);
     summary[bucket].count++;
     summary[bucket].outstanding += Number(s.outstandingAmt);

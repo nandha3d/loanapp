@@ -36,8 +36,8 @@ export interface AuditEntry {
 }
 
 /** Write audit log with auto-redaction of PII fields. */
-export async function writeAudit(e: AuditEntry) {
-  await prisma.auditLog.create({
+export async function writeAudit(e: AuditEntry, client: Pick<typeof prisma, 'auditLog'> = prisma) {
+  await client.auditLog.create({
     data: {
       tenantId: e.tenantId,
       userId: e.userId ?? null,

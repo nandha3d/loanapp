@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
       return fail(parsed.error.issues[0]?.message ?? 'Invalid request body', 400);
     }
     const body = parsed.data;
+    if (body.expectedCollectorId && body.expectedCollectorId !== ctx.userId) return fail('Forbidden', 403);
     const gpsTrackingEnabled = await isGpsTrackingEnabled(ctx.tenantId);
     const gpsCapture = normalizeGpsBody(body, gpsTrackingEnabled);
 
@@ -55,15 +56,17 @@ export async function POST(req: NextRequest) {
       {
         loanId: body.loanId,
         amount: body.amount,
+        expectedLoanVersion: body.expectedLoanVersion,
         paymentMode: body.paymentMode,
         remarks: body.remarks ?? null,
         collectionDate: body.collectionDate ?? null,
         idempotencyKey: body.idempotencyKey,
         gps: gpsCapture,
       },
+      { enforceBranchScope: ctx.role !== 'agent' },
     );
 
-    if (gpsTrackingEnabled && result.entryId && result.customerId) {
+    if (!result.replayed && gpsTrackingEnabled && result.entryId && result.customerId) {
       try {
         await Promise.all([
           verifyAndPersistCollectionLocation({
@@ -89,6 +92,7 @@ export async function POST(req: NextRequest) {
     return ok(result);
   } catch (e: unknown) {
     const msg = errorMessage(e);
+    if (msg === 'loan_changed') return fail('Conflict', 409);
     if (msg === 'invalid_amount') return fail('Invalid amount', 400);
     if (msg === 'not_found') return fail('Loan not found', 404);
     if (msg === 'forbidden') return fail('Forbidden', 403);

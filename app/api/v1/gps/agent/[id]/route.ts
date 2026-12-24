@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
   try {
     const last = await prisma.agentLocationPing.findFirst({
-      where: { agentId: id, tenantId: auth.context.tenantId },
+      where: { agentId: id, tenantId: auth.context.tenantId, isOnDuty: true, branchId: auth.context.branchId ?? undefined },
       orderBy: { capturedAt: 'desc' },
     });
     if (!last) return ok(null);

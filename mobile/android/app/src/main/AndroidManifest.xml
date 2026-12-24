@@ -57,7 +57,7 @@
     </queries>
 
     <application
-        android:label="ZoloFund"
+        android:label="${zoloAppLabel}"
         android:name="${applicationName}"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:allowBackup="false"

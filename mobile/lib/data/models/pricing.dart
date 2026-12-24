@@ -4,6 +4,7 @@ class PlanCatalogItem {
     required this.plan,
     required this.displayName,
     required this.monthlyPrice,
+    this.monthlyTotals = const {},
     required this.maxBranches,
     required this.maxAgents,
     required this.maxActiveLoans,
@@ -19,6 +20,7 @@ class PlanCatalogItem {
   final String displayName;
   final String? description;
   final int monthlyPrice;
+  final Map<String, int> monthlyTotals;
   final int maxBranches;
   final int maxAgents;
   final int maxActiveLoans;
@@ -36,6 +38,7 @@ class PlanCatalogItem {
       displayName: json['displayName'] as String,
       description: json['description'] as String?,
       monthlyPrice: (json['monthlyPrice'] as num).toInt(),
+      monthlyTotals: (json['monthlyTotals'] as Map<String, dynamic>? ?? const {}).cast<String, int>(),
       maxBranches: (json['maxBranches'] as num).toInt(),
       maxAgents: (json['maxAgents'] as num).toInt(),
       maxActiveLoans: (json['maxActiveLoans'] as num).toInt(),

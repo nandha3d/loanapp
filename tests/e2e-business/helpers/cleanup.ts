@@ -68,6 +68,7 @@ export async function cleanupRunData(runId = getRunId()) {
     () => prisma.chitMember.deleteMany({ where: { chitGroup: { tenantId: { in: tenantIds } } } }),
     () => prisma.chitAuction.deleteMany({ where: { chitGroup: { tenantId: { in: tenantIds } } } }),
     () => prisma.chitGroup.deleteMany({ where: { tenantId: { in: tenantIds } } }),
+    () => prisma.autoFollowUp.deleteMany({ where: { tenantId: { in: tenantIds } } }),
     () => prisma.loan.deleteMany({ where: { tenantId: { in: tenantIds } } }),
     () => prisma.customer.deleteMany({ where: { tenantId: { in: tenantIds } } }),
     () => prisma.routeAgent.deleteMany({ where: { route: { tenantId: { in: tenantIds } } } }),

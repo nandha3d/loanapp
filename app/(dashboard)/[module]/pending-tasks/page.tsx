@@ -1,4 +1,6 @@
 import prisma from '@/lib/db';
+import { getDictionary } from '@/lib/i18n';
+import { followUps } from '@/lib/autofinance/followUps';
 import { formatCurrency } from '@/lib/utils';
 import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
@@ -98,7 +100,8 @@ export default async function PendingTasksPage({
 
   // Every queue below is the ACTIVE BRANCH's work list — an admin chases their
   // own branch's missing documents and dormant loans, not the tenant's (SCOPE-3).
-  const branchScope = branchScopeWhere(await getActiveBranchId());
+  const branchId = await getActiveBranchId();
+  const branchScope = branchScopeWhere(branchId);
 
   const activeLoanWhere = {
     tenantId, appType, deletedAt: null, status: { in: ['active', 'overdue'] },
@@ -199,6 +202,18 @@ export default async function PendingTasksPage({
     }).catch(() => []);
   }
 
+  const tasks = branchId && await getSetting(tenantId, 'mobile_auto_office', '0') === '1'
+    ? await followUps({ tenantId, branchId, appType }, tab, rows.map(row => row.id)) : null;
+  const labels = tasks ? (await getDictionary(tenantId)).enterprise : null;
+  function assignment(id: string) {
+    const task = tasks?.get(id);
+    if (!task || !labels) return null;
+    return <div className="badge" style={{ display: 'block', marginTop: 6, color: 'var(--text-secondary)',
+      background: 'var(--primary-tint)', whiteSpace: 'normal' }}>
+      {task.owner} · {task.due} · {task.done ? labels.taskDone : labels.taskOpen}
+    </div>;
+  }
+
   const qs = (next: Partial<{ tab: TabId; months: number }>) => {
     const sp = new URLSearchParams();
     sp.set('tab', next.tab ?? tab);
@@ -269,7 +284,7 @@ export default async function PendingTasksPage({
                     ].filter(Boolean) as string[];
                     return (
                       <tr key={r.id}>
-                        <td><Link href={`/loans/${r.loanCode}`}>{r.loanCode}</Link></td>
+                        <td><Link href={`/loans/${r.loanCode}`}>{r.loanCode}</Link>{assignment(r.id)}</td>
                         <td>{r.customer?.name}<br /><span style={{ fontSize: '.72rem', color: 'var(--text-light)' }}>{r.customer?.customerCode}</span></td>
                         <td>{r.vehicle?.registrationNo ?? '—'}</td>
                         <td>{missing.map((m) => <span key={m} className="badge badge-warning" style={{ marginRight: '4px' }}>{m}</span>)}</td>
@@ -287,7 +302,7 @@ export default async function PendingTasksPage({
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id}>
-                      <td><Link href={`/customers/${r.customerCode}`}>{r.name}</Link></td>
+                      <td><Link href={`/customers/${r.customerCode}`}>{r.name}</Link>{assignment(r.id)}</td>
                       <td>{r.phone}</td>
                       <td>{r.route?.name ?? '—'}</td>
                       <td style={{ maxWidth: '280px' }}>{r.address ?? '—'}</td>
@@ -304,7 +319,7 @@ export default async function PendingTasksPage({
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id} style={{ background: 'var(--danger-bg, #fee2e2)' }}>
-                      <td><Link href={`/loans/${r.loanCode}`}>{r.loanCode}</Link></td>
+                      <td><Link href={`/loans/${r.loanCode}`}>{r.loanCode}</Link>{assignment(r.id)}</td>
                       <td>{r.customer?.name}<br /><span style={{ fontSize: '.72rem', color: 'var(--text-light)' }}>{r.customer?.phone}</span></td>
                       <td>{r.vehicle?.registrationNo ?? '—'}</td>
                       <td>{formatDate(r.endDate ?? null)}</td>
@@ -322,7 +337,7 @@ export default async function PendingTasksPage({
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id}>
-                      <td><Link href={`/loans/${r.loanCode}`}>{r.loanCode}</Link></td>
+                      <td><Link href={`/loans/${r.loanCode}`}>{r.loanCode}</Link>{assignment(r.id)}</td>
                       <td>{r.customer?.name}<br /><span style={{ fontSize: '.72rem', color: 'var(--text-light)' }}>{r.customer?.phone}</span></td>
                       <td>{r.vehicle?.registrationNo ?? '—'}</td>
                       <td>{r.payments?.[0] ? formatDate(r.payments[0].paymentDate) : 'Never'}</td>

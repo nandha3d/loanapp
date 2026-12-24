@@ -40,6 +40,8 @@ export async function buildAgentAttendance(params: ReportBuilderParams): Promise
 
   const pings = await prisma.agentLocationPing.findMany({
     where: {
+      isOnDuty: true,
+      ...branchFilter,
       tenantId,
       agentId: { in: agentIds },
       capturedAt: { gte: dateFrom, lte: dateTo },

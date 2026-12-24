@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
+import 'package:zolofund/core/config/release_flags.dart';
+import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
@@ -57,7 +59,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   final _referralCtrl = TextEditingController();
 
   String _selectedPlan = 'basic';
-  final List<String> _selectedModules = ['microlending'];
+  final List<String> _selectedModules = [kChitApp ? AppType.chitfunds : AppType.microlending];
   bool _termsAccepted = false;
 
   @override
@@ -102,9 +104,13 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   Future<void> _loadCatalog() async {
     try {
       final catalog = await ref.read(pricingServiceProvider).fetchPricingCatalog();
+      if (!mounted) return;
       setState(() {
-        _plans = catalog.plans;
-        _modules = catalog.modules;
+        _plans = catalog.plans.where((p) => !kChitApp || p.plan == 'free').toList();
+        _modules = catalog.modules.where((m) => AppType.isSupported(m.module)).toList();
+        if (_plans.isEmpty) {
+          _catalogError = T.of(ref).x('sub.no_plans');
+        }
         if (_plans.isNotEmpty) {
           final hasFree = _plans.any((p) => p.plan == 'free');
           _selectedPlan = hasFree ? 'free' : _plans.first.plan;
@@ -112,6 +118,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
         _catalogLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _catalogError = e.toString();
         _catalogLoading = false;
@@ -125,9 +132,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
       (p) => p.plan == _selectedPlan,
       orElse: () => _plans.first,
     );
-    if (plan.monthlyPrice == 0) return 0;
-    final verticalCount = _selectedModules.isEmpty ? 1 : _selectedModules.length;
-    return plan.monthlyPrice * verticalCount;
+    return plan.monthlyTotals[_selectedModules.length.toString()] ?? plan.monthlyPrice;
   }
 
   void _nextStep() {
@@ -157,6 +162,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   }
 
   Future<void> _submit() async {
+    if (!_plans.any((p) => p.plan == _selectedPlan)) return;
     if (!_termsAccepted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('You must accept the terms and conditions.')),
@@ -203,7 +209,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
       final authState = ref.read(authControllerProvider);
       if (authState.stage == AuthStage.authenticated) {
         if (mounted) {
-          context.go('/portal');
+          context.go(kChitApp ? '/portal/billing' : '/portal');
         }
       } else if (authState.error != null) {
         if (mounted) {
@@ -539,11 +545,11 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
         children: [
           Text('Select Modules', style: AppTypography.sectionTitle),
           const SizedBox(height: 8),
-          Text('Enable modular lending configurations inside your workspace.', style: TextStyle(color: AppColors.textSecondary)),
+          if (!kChitApp) Text('Enable modular lending configurations inside your workspace.', style: TextStyle(color: AppColors.textSecondary)),
           const SizedBox(height: 24),
           ..._modules.map((m) {
             final isSelected = _selectedModules.contains(m.module);
-            final isDefault = m.module == 'microlending';
+            final isDefault = isSelected && _selectedModules.length == 1;
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
@@ -723,6 +729,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
 
   Widget _buildStep5() {
     final total = _calculateTotal();
+    final t = T.of(ref);
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -740,12 +747,12 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
           _buildReviewRow('Owner Phone', _ownerPhoneCtrl.text),
           _buildReviewRow('Login Username', _ownerUsernameCtrl.text),
           _buildReviewRow('Plan Selected', _selectedPlan.toUpperCase()),
-          _buildReviewRow('Modules Enabled', _selectedModules.join(', ')),
+          _buildReviewRow(T.of(ref).x('sub.enabled_modules'), _selectedModules.map(AppType.label).join(', ')),
           const Divider(height: 32, color: Colors.white10),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Estimated Monthly Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Flexible(child: Text(t.x('sub.plan_price'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
               Text('₹$total/mo', style: TextStyle(fontSize: 18, color: AppColors.primary, fontWeight: FontWeight.bold)),
             ],
           ),

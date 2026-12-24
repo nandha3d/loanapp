@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import 'package:zolofund/core/currency/currency_controller.dart';
 
 import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
@@ -20,10 +20,10 @@ class GoldReportsScreen extends ConsumerStatefulWidget {
 class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
   Map<String, dynamic>? _summary;
   Map<String, dynamic>? _pending;
+  List<Map<String, dynamic>> _ornaments = const [];
   bool _loading = true;
   String? _error;
-  final _fmt =
-      NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+  late final _money = () => ref.read(receiptCurrencyProvider);
 
   @override
   void initState() {
@@ -40,10 +40,12 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
       final svc = ref.read(goldServiceProvider);
       final s = await svc.reports('summary');
       final p = await svc.reports('pending');
+      final items = await svc.reports('ornaments');
       if (mounted) {
         setState(() {
           _summary = s;
           _pending = p;
+          _ornaments = (items['rows'] as List).cast<Map<String, dynamic>>();
           _loading = false;
         });
       }
@@ -89,19 +91,52 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
           spacing: 12,
           runSpacing: 12,
           children: [
-            _kpi('Active pledges', '${s['activePledges'] ?? 0}'),
-            _kpi('Total loan', _fmt.format(s['totalLoanAmount'] ?? 0)),
-            _kpi('Pending interest',
-                _fmt.format(s['totalPendingInterest'] ?? 0),),
+            _kpi(t.x('gold.active'), '${s['activePledges'] ?? 0}'),
             _kpi(
-              'Active net wt',
+              t.x('loan.principal'),
+              _money().format(s['totalLoanAmount'] ?? 0),
+            ),
+            _kpi(
+              t.x('gold.interest_due'),
+              _money().format(s['totalPendingInterest'] ?? 0),
+            ),
+            _kpi(
+              t.x('gold.gram'),
+              s['storeRatePerGram'] == null
+                  ? '—'
+                  : _money().format(s['storeRatePerGram']),
+            ),
+            _kpi(
+              t.x('status.closed') + ' · ' + t.x('gold.field.netWeight'),
+              '${((s['closedOrnamentWeight'] as Map?)?['net'] ?? 0)} g',
+            ),
+            _kpi(
+              t.x('status.active') + ' · ' + t.x('gold.field.netWeight'),
               '${((s['activeOrnamentWeight'] as Map?)?['net'] ?? 0)} g',
             ),
           ],
         ),
+        if (_ornaments.isNotEmpty)
+          ExpansionTile(
+            title: Text(t.x('gold.master.types')),
+            children: [
+              for (final item in _ornaments)
+                ListTile(
+                  title: Text('${item['ornamentType']} × ${item['quantity']}'),
+                  subtitle: Text(
+                    [
+                      '${t.x('gold.field.grossWeight')}  ${item['grossWeight']} g',
+                      '${t.x('gold.wastage')}  ${item['wastage']} g',
+                      '${t.x('gold.field.netWeight')}  ${item['netWeight']} g',
+                      '${t.x('gold.field.assessedValue')}  ${_money().format(item['value'])}',
+                    ].join('\n'),
+                  ),
+                ),
+            ],
+          ),
         const SizedBox(height: 18),
         Text(
-          'Pending Interests (${rows.length})',
+          '${t.x('gold.interest_due')} (${rows.length})',
           style: AppTypography.label.copyWith(color: AppColors.textSecondary),
         ),
         const SizedBox(height: 8),
@@ -113,41 +148,49 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
         else
           ...rows.map((r) {
             final m = (r as Map).cast<String, dynamic>();
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${m['loanCode']} · ${m['customer'] ?? ''}',
-                          style: AppTypography.bodyLarge
-                              .copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          'Outstanding ${_fmt.format(m['outstandingPrincipal'] ?? 0)} · ${m['monthsDue']} mo',
-                          style: AppTypography.caption
-                              .copyWith(color: AppColors.textSecondary),
-                        ),
-                      ],
+            return InkWell(
+              onTap: () => context.push('/loans/${m['loanId']}'),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${m['loanCode']} · ${m['customer'] ?? ''}',
+                            style: AppTypography.bodyLarge
+                                .copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            [
+                              if (m['phone'] != null) m['phone'],
+                              '${t.x('gold.outstanding')} ${_money().format(m['outstandingPrincipal'] ?? 0)}',
+                              '${m['monthsDue']} ${t.x('loan.val_months')}',
+                              '${t.x('gold.redemption')} ${_money().format(m['redemptionAmount'] ?? 0)}',
+                            ].join('\n'),
+                            style: AppTypography.caption
+                                .copyWith(color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Text(
-                    _fmt.format(m['interestDue'] ?? 0),
-                    style: AppTypography.bodyLarge.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryDark,
+                    Text(
+                      _money().format(m['interestDue'] ?? 0),
+                      style: AppTypography.bodyLarge.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primaryDark,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           }),

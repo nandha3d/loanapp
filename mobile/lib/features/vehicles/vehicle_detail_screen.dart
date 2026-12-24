@@ -1,3 +1,11 @@
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import 'package:printing/printing.dart';
+import 'package:zolofund/core/network/dio_client.dart';
+import 'package:zolofund/features/vehicles/recovery_panel.dart';
+import 'package:zolofund/core/auth/auth_controller.dart';
+import 'package:zolofund/features/loans/loan_detail_screen.dart';
+import 'package:zolofund/data/models/user.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -69,6 +77,59 @@ class _VehicleBody extends ConsumerWidget {
   const _VehicleBody({required this.vehicle});
   final Vehicle vehicle;
 
+  Future<void> _open(
+    BuildContext context,
+    WidgetRef ref,
+    String path,
+    String title,
+  ) async {
+    final t = T.of(ref);
+    try {
+      final base = ref.read(mediaBaseUrlProvider);
+      final uri = Uri.parse(absoluteMediaUrl(base, path));
+      if (uri.origin != Uri.parse(base).origin ||
+          !uri.path.startsWith('/api/files/')) {
+        throw const FormatException();
+      }
+      final r = await ref.read(dioProvider).getUri<List<int>>(
+            uri,
+            options: Options(
+              responseType: ResponseType.bytes,
+              followRedirects: false,
+            ),
+          );
+      if (!context.mounted) return;
+      final type = r.headers.value('content-type') ?? '';
+      if (r.statusCode != 200 ||
+          (!type.startsWith('application/pdf') && !type.startsWith('image/'))) {
+        throw const FormatException();
+      }
+      final bytes = Uint8List.fromList(r.data!);
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(title)),
+            body: type.startsWith('application/pdf')
+                ? PdfPreview(
+                    build: (_) async => bytes,
+                    canDebug: false,
+                    canChangePageFormat: false,
+                    canChangeOrientation: false,
+                  )
+                : Center(
+                    child: InteractiveViewer(child: Image.memory(bytes)),
+                  ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.x('err.failed_to_load'))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = T.of(ref);
@@ -116,7 +177,7 @@ class _VehicleBody extends ConsumerWidget {
                         ),
                         Text(
                           '${vehicle.make} ${vehicle.model}'
-                              '${vehicle.year != null ? ' • ${vehicle.year}' : ''}',
+                          '${vehicle.year != null ? ' • ${vehicle.year}' : ''}',
                           style: AppTypography.caption,
                         ),
                       ],
@@ -171,6 +232,18 @@ class _VehicleBody extends ConsumerWidget {
                   label: t.x('veh.chassis'),
                   value: vehicle.chassisNo!,
                 ),
+              for (final (path, key) in [
+                (vehicle.rcDocPath, 'veh.rc'),
+                (vehicle.insurancePath, 'veh.insurance'),
+              ])
+                if (path != null && path.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.description_outlined),
+                    title: Text(t.x(key)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _open(context, ref, path, t.x(key)),
+                  ),
               if (vehicle.insuranceExpiry != null)
                 _DetailRow(
                   label: t.x('veh.insurance'),
@@ -244,8 +317,7 @@ class _VehicleBody extends ConsumerWidget {
                 const SizedBox(height: 8),
                 InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () =>
-                      context.push('/loans/${vehicle.loan!.id}'),
+                  onTap: () => context.push('/loans/${vehicle.loan!.id}'),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -281,8 +353,21 @@ class _VehicleBody extends ConsumerWidget {
             ),
           ),
         if (vehicle.loan != null) const SizedBox(height: 12),
+        if (ref.watch(authControllerProvider).user?.appType ==
+                AppType.autofinance &&
+            const {UserRole.admin, UserRole.superadmin, UserRole.developer}
+                .contains(ref.watch(authControllerProvider).user?.role))
+          RecoveryPanel(
+            id: vehicle.id,
+            onChanged: () {
+              ref.invalidate(_vehicleDetailProvider(vehicle.id));
+              if (vehicle.loanId != null) {
+                ref.invalidate(loanDetailProvider(vehicle.loanId!));
+              }
+            },
+          ),
 
-        // ── Repo info ─────────────────────────────────────────────────────
+        // Repo info
         if (vehicle.repoFlag)
           _Card(
             borderColor: AppColors.dangerBg,
@@ -311,7 +396,8 @@ class _VehicleBody extends ConsumerWidget {
                 if (vehicle.repoFlaggedBy != null)
                   _DetailRow(
                     label: t.x('veh.by'),
-                    value: vehicle.repoFlaggedBy!.name ?? vehicle.repoFlaggedBy!.id,
+                    value: vehicle.repoFlaggedBy!.name ??
+                        vehicle.repoFlaggedBy!.id,
                   ),
               ],
             ),

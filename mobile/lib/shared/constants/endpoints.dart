@@ -43,6 +43,8 @@ class Endpoints {
   static String customerLoans(String id) => '/customers/$id/loans';
 
   // Loans
+  static const termsPreview = '/loans/terms-preview';
+  static const guarantorCheck = '/guarantors/check-aadhaar';
   static const String loans = '/loans';
   static String loan(String id) => '/loans/$id';
   static String loanInstalments(String id) => '/loans/$id/instalments';
@@ -53,6 +55,9 @@ class Endpoints {
   static const String goldConfig = '/gold/config';
   static const String goldRate = '/gold/rate';
   static const String goldReports = '/gold/reports';
+  static const autoOffice = '/vehicles/office';
+  static String goldRepledge(String loanId) => '/gold/loans/$loanId/repledge';
+  static String goldReceipt(String loanId) => '/gold/loans/$loanId/receipt';
   static String goldServicing(String loanId) => '/gold/loans/$loanId/servicing';
 
   // Collection
@@ -84,6 +89,7 @@ class Endpoints {
   static String agentCollections(String agentId) =>
       '/gps/agent/$agentId/collections';
   static String gpsHistory(String agentId) => '/gps/history/$agentId';
+  static const String gpsPing = '/gps/ping';
   static const String gpsRouteMap = '/gps/route-map';
 
   // Wallet (agent cash float)
@@ -171,6 +177,7 @@ class Endpoints {
 
   // Settings
   static const String settings = '/settings';
+  static const String moduleRequests = '/module-requests';
   static const String importCustomers = '/import/customers';
   static const String integrations = '/settings/integrations';
   // Tenant app-lock policy (biometric / screen-lock unlock + timeout)
@@ -215,6 +222,8 @@ class Endpoints {
 
   // Vehicles
   static const String vehicles = '/vehicles';
+  static String hpDocument(String id, String doc) => '/loans/$id/print/$doc';
+  static String recovery(String id) => '/vehicles/$id/recovery';
   static String vehicle(String id) => '/vehicles/$id';
 
   // Accounting
@@ -270,6 +279,7 @@ class Endpoints {
 
   // NACH (e-mandate auto-debit)
   static String nachLoan(String loanId) => '/nach/loan/$loanId';
+  static const nachReview = '/nach/reconciliation';
   static const String nachMandate = '/nach/mandate';
   static String nachMandateCancel(String id) => '/nach/mandate/$id';
 

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:zolofund/core/currency/currency_controller.dart';
 
 import 'package:zolofund/core/l10n/language_controller.dart';
+import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/services/gold_service.dart';
@@ -19,12 +21,13 @@ class GoldServicingSheet extends ConsumerStatefulWidget {
 }
 
 class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
+  final _bankDate = TextEditingController();
+
   GoldServicingSummary? _s;
   bool _loading = true;
   String? _error;
   String? _busy;
-  final _fmt =
-      NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+  late final _money = () => ref.read(receiptCurrencyProvider);
 
   @override
   void initState() {
@@ -55,16 +58,185 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
     }
   }
 
+  Future<void> _receipt() async {
+    if (_busy != null) return;
+    final t = T.of(ref);
+    setState(() => _busy = 'receipt');
+    try {
+      final html = await ref.read(goldServiceProvider).receipt(widget.loanId);
+      final bytes = await Printing.convertHtml(html: html);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(t.x('coll.receipt'))),
+            body: PdfPreview(
+              build: (_) async => bytes,
+              canChangeOrientation: false,
+              canChangePageFormat: false,
+              canDebug: false,
+              pdfFileName: '${_s!.loanCode}.pdf',
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.x('coll.receipt_failed'))));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Future<void> _bankAction([String? repledgeId]) async {
+    if (_busy != null) return;
+    final t = T.of(ref);
+    final returning = repledgeId != null;
+    final title =
+        t.x(returning ? 'enterprise.bankReturn' : 'enterprise.bankPledge');
+    final form = GlobalKey<FormState>();
+    String bank = '', reference = '', amount = '', staff = '';
+    final extra = <String, dynamic>{};
+    final controlled = _s!.custodyEnabled;
+    final date = _bankDate
+      ..text = DateTime.now().toIso8601String().substring(0, 10);
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!returning) ...[
+                TextFormField(
+                  controller: date,
+                  readOnly: true,
+                  decoration: InputDecoration(
+                    labelText: t.x('fld.start_date'),
+                    suffixIcon: const Icon(Icons.calendar_month_outlined),
+                  ),
+                  onTap: () async {
+                    final day = await showDatePicker(
+                      context: dialog,
+                      initialDate: DateTime.parse(date.text),
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime.now(),
+                    );
+                    if (day != null && dialog.mounted) {
+                      date.text = day.toIso8601String().substring(0, 10);
+                    }
+                  },
+                ),
+                TextFormField(
+                  decoration: InputDecoration(labelText: t.x('fld.bank_name')),
+                  maxLength: 190,
+                  onChanged: (v) => bank = v.trim(),
+                  validator: (_) => bank.isEmpty ? t.x('fld.bank_name') : null,
+                ),
+                TextFormField(
+                  decoration: InputDecoration(labelText: t.x('fld.amount')),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (v) => amount = v.trim(),
+                  validator: (_) => (num.tryParse(amount) ?? 0) > 0
+                      ? null
+                      : t.x('err.enter_valid_amount'),
+                ),
+                for (final (key, label) in [
+                  ('interestRate', 'fld.interest_rate'),
+                  ('processingFee', 'gold.fees'),
+                ])
+                  TextFormField(
+                    decoration: InputDecoration(labelText: t.x(label)),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (v) => extra[key] = num.tryParse(v.trim()),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return null;
+                      final n = num.tryParse(v.trim());
+                      return n != null && n.isFinite && n >= 0
+                          ? null
+                          : t.x('err.enter_valid_amount');
+                    },
+                  ),
+                TextFormField(
+                  decoration: InputDecoration(labelText: t.x('gold.staff')),
+                  maxLength: 190,
+                  onChanged: (v) => staff = v.trim(),
+                ),
+              ],
+              TextFormField(
+                decoration:
+                    InputDecoration(labelText: t.x('enterprise.bankEvidence')),
+                maxLength: 190,
+                onChanged: (v) => reference = v.trim(),
+                validator: (_) => controlled && reference.isEmpty
+                    ? t.x('enterprise.bankEvidence')
+                    : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(t.x('common.cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(dialog, true);
+            },
+            child: Text(t.x('common.save')),
+          ),
+        ],
+      ),
+    );
+    final bankDate = date.text;
+    if (!mounted || result != true) return;
+    setState(() => _busy = 'bank');
+    try {
+      await ref.read(goldServiceProvider).recordBankCustody(widget.loanId, {
+        'referenceNo': reference,
+        if (returning) ...{
+          'action': 'bank_return',
+          'repledgeId': repledgeId,
+        } else ...{
+          'bankName': bank,
+          'amountGivenByBank': amount,
+          'bankDate': bankDate,
+          ...extra,
+          if (staff.isNotEmpty) 'staffName': staff,
+        },
+      });
+      if (mounted) await _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.x('common.error'))));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
   Future<void> _run(String action, double amount) async {
     if (_busy != null) return;
     final t = T.of(ref);
-    if (action == 'redeem') {
+    final takeover = action == 'takeover';
+    if (action == 'redeem' || takeover) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text(t.x('gold.redeem_pledge')),
+          title: Text(t.x(takeover ? 'gold.takeOver' : 'gold.redeem_pledge')),
           content: Text(
-            '${_fmt.format(_s!.redemptionAmount)} - ${t.x('gold.redeem_prompt')}',
+            takeover
+                ? t.x('gold.takeoverConfirm')
+                : '${_money().format(_s!.redemptionAmount)} - ${t.x('gold.redeem_prompt')}',
           ),
           actions: [
             TextButton(
@@ -73,23 +245,23 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: Text(t.x('gold.redeem')),
+              child: Text(t.x(takeover ? 'gold.takeOver' : 'gold.redeem')),
             ),
           ],
         ),
       );
-      if (ok != true) return;
+      if (!mounted || ok != true) return;
     }
     setState(() => _busy = action);
     try {
       await ref
           .read(goldServiceProvider)
           .recordServicing(widget.loanId, action, amount);
-      await _load();
+      if (mounted) await _load();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Failed: $e')));
+            .showSnackBar(SnackBar(content: Text(t.x('common.error'))));
       }
     } finally {
       if (mounted) setState(() => _busy = null);
@@ -106,7 +278,8 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
       builder: (_, scroll) => Container(
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius:
+              const BorderRadius.vertical(top: const Radius.circular(24)),
         ),
         child: SafeArea(
           top: false,
@@ -148,9 +321,19 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
         const SizedBox(height: 14),
         Row(
           children: [
-            Text('${t.x('gold.pledge_title')} · ${s.loanCode}',
-                style: AppTypography.nameLg,),
-            const Spacer(),
+            Expanded(
+              child: Text(
+                '${t.x('gold.pledge_title')} · ${s.loanCode}',
+                style: AppTypography.nameLg,
+              ),
+            ),
+            IconButton(
+              tooltip: t.x('coll.receipt'),
+              onPressed: _busy == null ? _receipt : null,
+              icon: _busy == 'receipt'
+                  ? const CircularProgressIndicator()
+                  : const Icon(Icons.print_outlined),
+            ),
             if (s.isClosed)
               Container(
                 padding:
@@ -172,18 +355,45 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
           spacing: 12,
           runSpacing: 12,
           children: [
-            _kpi(t.x('gold.outstanding'), _fmt.format(s.outstandingPrincipal)),
-            _kpi(t.x('gold.monthly_interest'), _fmt.format(s.monthlyInterest)),
-            _kpi('${t.x('gold.interest_due')} (${s.monthsDue} mo)',
-                _fmt.format(s.interestDue),),
-            _kpi(t.x('gold.redemption'), _fmt.format(s.redemptionAmount)),
+            _kpi(
+              t.x('gold.outstanding'),
+              _money().format(s.outstandingPrincipal),
+            ),
+            _kpi(
+              t.x('gold.monthly_interest'),
+              _money().format(s.monthlyInterest),
+            ),
+            _kpi(
+              '${t.x('gold.interest_due')} (${s.monthsDue} ${t.x('loan.val_months')})',
+              _money().format(s.interestDue),
+            ),
+            _kpi(t.x('gold.redemption'), _money().format(s.redemptionAmount)),
           ],
         ),
-        if (!s.isClosed) ...[
+        if (!s.isClosed && s.canManage) ...[
+          if (!kPlayRelease && (!s.custodyEnabled || s.canRepledge))
+            OutlinedButton.icon(
+              onPressed: _busy == null ? () => _bankAction() : null,
+              icon: const Icon(Icons.account_balance_outlined),
+              label: Text(t.x('enterprise.bankPledge')),
+            ),
+          for (final row in s.bankCustody) ...[
+            const SizedBox(height: 12),
+            Text(
+              "${t.x('enterprise.bankHold')} · ${row['bankName']} · ${row['referenceNo'] ?? ''}",
+            ),
+            if (!kPlayRelease && row['canReturn'] == true)
+              OutlinedButton(
+                onPressed: _busy == null
+                    ? () => _bankAction(row['id'] as String)
+                    : null,
+                child: Text(t.x('enterprise.bankReturn')),
+              ),
+          ],
           const SizedBox(height: 18),
           _actionBtn(
             t.x('gold.pay_interest'),
-            _fmt.format(
+            _money().format(
               s.interestDue > 0 ? s.interestDue : s.monthlyInterest,
             ),
             AppColors.primary,
@@ -197,13 +407,20 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
           const SizedBox(height: 10),
           _partPayRow(s),
           const SizedBox(height: 10),
-          _actionBtn(
-            t.x('gold.redeem_close'),
-            _fmt.format(s.redemptionAmount),
-            AppColors.danger,
-            _busy == 'redeem',
-            () => _run('redeem', s.redemptionAmount.toDouble()),
-          ),
+          if (s.canRelease)
+            _actionBtn(
+              t.x('gold.redeem_close'),
+              _money().format(s.redemptionAmount),
+              AppColors.danger,
+              _busy == 'redeem',
+              () => _run('redeem', s.redemptionAmount.toDouble()),
+            ),
+          if (!kPlayRelease && s.canRelease)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.swap_horiz),
+              label: Text(t.x('gold.takeOver')),
+              onPressed: _busy == null ? () => _run('takeover', 0) : null,
+            ),
         ],
         if (s.payments.isNotEmpty) ...[
           const SizedBox(height: 20),
@@ -212,22 +429,32 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
             style: AppTypography.label.copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 6),
-          ...s.payments.take(8).map(
-                (p) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Text('${p['paymentType']}', style: AppTypography.body),
-                      const Spacer(),
-                      Text(
-                        _fmt.format(p['amount'] ?? 0),
-                        style: AppTypography.body
-                            .copyWith(fontWeight: FontWeight.w600),
+          ...s.payments.map(
+            (p) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t.x(
+                        switch (p['paymentType']) {
+                          'interest' => 'gold.interest_due',
+                          'part' => 'gold.part_payment',
+                          _ => 'gold.redemption'
+                        },
                       ),
-                    ],
+                      style: AppTypography.body,
+                    ),
                   ),
-                ),
+                  Text(
+                    _money().format(num.parse(p['amount'].toString())),
+                    style: AppTypography.body
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
               ),
+            ),
+          ),
         ],
       ],
     );
@@ -321,6 +548,7 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
 
   @override
   void dispose() {
+    _bankDate.dispose();
     _partCtrl.dispose();
     super.dispose();
   }

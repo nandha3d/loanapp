@@ -9,13 +9,18 @@ import 'package:zolofund/shared/constants/endpoints.dart';
 /// in sync. No business math on the client; the server computes it.
 
 class GoldMaster {
-  GoldMaster({required this.ornamentTypes, required this.ornamentSpecs, required this.bankNames});
+  GoldMaster(
+      {required this.ornamentTypes,
+      required this.ornamentSpecs,
+      required this.bankNames});
   final List<Map<String, dynamic>> ornamentTypes;
   final List<Map<String, dynamic>> ornamentSpecs;
   final List<Map<String, dynamic>> bankNames;
 
   static List<Map<String, dynamic>> _list(dynamic v) =>
-      (v as List<dynamic>? ?? []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+      (v as List<dynamic>? ?? [])
+          .map((e) => (e as Map).cast<String, dynamic>())
+          .toList();
 
   factory GoldMaster.fromJson(Map<String, dynamic> j) => GoldMaster(
         ornamentTypes: _list(j['ornamentTypes']),
@@ -34,7 +39,15 @@ class GoldServicingSummary {
     required this.interestDue,
     required this.redemptionAmount,
     required this.payments,
+    this.canManage = false,
+    this.canRelease = false,
+    this.canRepledge = false,
+    this.custodyEnabled = true,
+    this.bankCustody = const [],
   });
+  final bool custodyEnabled;
+  final bool canManage, canRelease, canRepledge;
+  final List<Map<String, dynamic>> bankCustody;
   final String loanCode;
   final String status;
   final num outstandingPrincipal;
@@ -50,6 +63,11 @@ class GoldServicingSummary {
     num toNum(dynamic v) =>
         v is num ? v : num.tryParse(v?.toString() ?? '') ?? 0;
     return GoldServicingSummary(
+      custodyEnabled: j['custodyEnabled'] != false,
+      canManage: j['canManage'] == true,
+      canRelease: j['canRelease'] == true,
+      canRepledge: j['canRepledge'] == true,
+      bankCustody: GoldMaster._list(j['bankCustody']),
       loanCode: (j['loanCode'] ?? '') as String,
       status: (j['status'] ?? '') as String,
       outstandingPrincipal: toNum(j['outstandingPrincipal']),
@@ -73,7 +91,17 @@ class GoldService {
       Endpoints.goldMaster,
       queryParameters: metal == null ? null : {'metal': metal},
     );
-    return unwrapEnvelope(res, (d) => GoldMaster.fromJson((d as Map).cast<String, dynamic>()));
+    return unwrapEnvelope(
+        res, (d) => GoldMaster.fromJson((d as Map).cast<String, dynamic>()));
+  }
+
+  Future<void> saveMaster(Map<String, dynamic> data) async {
+    final response = await _dio.request<Map<String, dynamic>>(
+      Endpoints.goldMaster,
+      data: data,
+      options: Options(method: data.containsKey('id') ? 'PATCH' : 'POST'),
+    );
+    unwrapEnvelope(response, (_) => null);
   }
 
   Future<Map<String, dynamic>> config() async {
@@ -81,8 +109,34 @@ class GoldService {
     return unwrapEnvelope(res, (d) => (d as Map).cast<String, dynamic>());
   }
 
+  Future<void> updateConfig(Map<String, dynamic> changes) async {
+    final res = await _dio.patch<Map<String, dynamic>>(Endpoints.goldConfig,
+        data: changes);
+    unwrapEnvelope(res, (_) => true);
+  }
+
+  Future<String> receipt(String id) async {
+    final response = await _dio.get<String>(Endpoints.goldReceipt(id),
+        options:
+            Options(responseType: ResponseType.plain, followRedirects: false));
+    if (response.statusCode != 200 ||
+        !(response.headers.value('content-type') ?? '')
+            .startsWith('text/html')) {
+      throw const FormatException();
+    }
+    return response.data!;
+  }
+
+  Future<void> recordBankCustody(
+      String loanId, Map<String, dynamic> data) async {
+    final res = await _dio
+        .post<Map<String, dynamic>>(Endpoints.goldRepledge(loanId), data: data);
+    unwrapEnvelope(res, (_) => null);
+  }
+
   Future<GoldServicingSummary> servicing(String loanId) async {
-    final res = await _dio.get<Map<String, dynamic>>(Endpoints.goldServicing(loanId));
+    final res =
+        await _dio.get<Map<String, dynamic>>(Endpoints.goldServicing(loanId));
     return unwrapEnvelope(
       res,
       (d) => GoldServicingSummary.fromJson((d as Map).cast<String, dynamic>()),

@@ -354,6 +354,15 @@ export async function requireMobileContext(req: NextRequest): Promise<MobileAuth
         : claims.appType;
     const requestedBranchId = req.headers.get('x-branch-id');
     const branchId = await resolveScopeBranchId(claims, requestedBranchId);
+    // Keep account recovery and branch selection available after an entitlement change.
+    if (!new URL(req.url).pathname.startsWith('/api/v1/auth/')) {
+      const { canUseModule } = await import('@/lib/api/moduleAccess');
+      const { ALL_MODULES } = await import('@/types/modules');
+      const module = ALL_MODULES.find(key => key === appType);
+      if (!module || !await canUseModule({ tenantId: claims.tenantId, appType, branchId }, module)) {
+        return { response: fail('Forbidden', 403) };
+      }
+    }
     return {
       context: {
         ...claims,

@@ -8,7 +8,7 @@ import { issueMobileTokenForSetup } from './helpers/authTokens';
 import { routeRequest, expectOk, routes, type Envelope } from './helpers/apiClient';
 import { assertGoldValuation, assertOrnamentTotals } from './helpers/assertGold';
 import { assertMoneyEqual } from './helpers/assertMoney';
-import { knownGap, run, test } from './helpers/harness';
+import { run, test } from './helpers/harness';
 import { writeKnownGapEvidence } from './helpers/evidenceWriter';
 
 const runId = getRunId();
@@ -25,7 +25,7 @@ async function seedGoldFixture() {
     key: 'gold',
     phoneOffset: 710,
     status: 'active',
-    appType: 'goldloans',
+    appType: 'goldloan',
   });
   const loan = await createLoanFixture(scenario, {
     key: 'gold',
@@ -36,7 +36,7 @@ async function seedGoldFixture() {
   await prisma.loan.update({
     where: { id: loan.id },
     data: {
-      appType: 'goldloans',
+      appType: 'goldloan',
       loanType: 'gold',
       status: 'active',
       startDate: new Date('2026-01-01T00:00:00.000Z'),
@@ -109,7 +109,7 @@ test('GOLD-001 admin maintains ornament master data through v1 gold master route
       path: '/api/v1/gold/master',
       token: adminToken,
       tenantSlug: scenario.tenantA.slug,
-      appType: 'goldloans',
+      appType: 'goldloan',
       body,
     });
     expectOk(created, `gold master create failed for ${body.kind}`);
@@ -121,7 +121,7 @@ test('GOLD-001 admin maintains ornament master data through v1 gold master route
     path: '/api/v1/gold/master',
     token: adminToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
   });
   const data = expectOk(list);
   assert.equal(data.ornamentTypes.some((row) => row.name === `${runId}-Ring`), true);
@@ -148,7 +148,7 @@ test('GOLD-002/GOLD-003 gold config and manual rate are used without live provid
     path: '/api/v1/gold/config',
     token: adminToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
   });
   const configData = expectOk(config);
   assert.equal(Number(configData.goldPureRatePerGram), 6000);
@@ -159,7 +159,7 @@ test('GOLD-002/GOLD-003 gold config and manual rate are used without live provid
     path: '/api/v1/gold/rate',
     token: adminToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
   });
   assert.equal(Number(expectOk(rate).ratePerGram), 6000);
 });
@@ -188,7 +188,7 @@ test('GOLD-006/GOLD-011 collateral receipt data and ornament report match DB', a
     path: '/api/v1/gold/reports?type=ornaments',
     token: adminToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
   });
   const rows = expectOk(report).rows.filter((row) => row.ornamentType.startsWith(runId));
   assertOrnamentTotals(
@@ -204,13 +204,15 @@ test('GOLD-006/GOLD-011 collateral receipt data and ornament report match DB', a
 });
 
 test('GOLD-008 admin creates and lists bank repledge records through v1 route', async () => {
+  const { setSetting } = await import('../../lib/tenant');
+  await setSetting(scenario.tenantA.id, 'gold_bank_custody', '1');
   const created = await routeRequest<Envelope<{ id: string; bankName: string; amountGivenByBank: unknown }>>({
     importPath: routes.goldRepledge,
     method: 'POST',
     path: `/api/v1/gold/loans/${goldLoanId}/repledge`,
     token: adminToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
     params: { id: goldLoanId },
     body: {
       bankName: `${runId}-Bank`,
@@ -237,7 +239,7 @@ test('GOLD-009 gold servicing interest payment updates payment and collateral st
     path: `/api/v1/gold/loans/${goldLoanId}/servicing`,
     token: adminToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
     params: { id: goldLoanId },
     body: { action: 'interest', amount: 1200, paymentMode: 'cash', paidOn: paidOn.toISOString() },
   });
@@ -247,6 +249,32 @@ test('GOLD-009 gold servicing interest payment updates payment and collateral st
   assert.equal(after, before + 1);
 });
 
+test('GL-01 custody blocks release until independent bank return', async () => {
+  const scope = { tenantSlug: scenario.tenantA.slug, appType: 'goldloan', params: { id: goldLoanId } };
+  const service = { ...scope, importPath: routes.goldServicing, path: '/api/v1/gold/loans/' + goldLoanId + '/servicing' };
+  const read = async (token: string) => expectOk(await routeRequest<Envelope<any>>({ ...service, token, method: 'GET' }));
+  const before = await read(adminToken);
+  assert.equal(before.canRelease, false);
+  assert.equal(before.bankCustody.length, 1);
+  const repledgeId = before.bankCustody[0].id;
+  for (const action of ['redeem', 'takeover']) {
+    assert.equal((await routeRequest({ ...service, token: adminToken, method: 'POST', body: { action } })).status, 409);
+  }
+  const giveBack = (token: string) => routeRequest({ ...scope, method: 'POST', token,
+    importPath: routes.goldRepledge, path: '/api/v1/gold/loans/' + goldLoanId + '/repledge',
+    body: { action: 'bank_return', referenceNo: runId + '-bank-release', repledgeId } });
+  const creator = await prisma.user.update({ where: { id: scenario.users.adminA1.id }, data: { role: 'superadmin' } });
+  assert.equal((await giveBack(await issueMobileTokenForSetup({ ...creator, appType: 'goldloan' }))).status, 403);
+  const reviewer = await prisma.user.update({ where: { id: scenario.users.adminA2.id },
+    data: { role: 'superadmin', branchId: scenario.branchA1.id } });
+  const token = await issueMobileTokenForSetup({ ...reviewer, appType: 'goldloan' });
+  assert.equal((await read(token)).bankCustody[0].canReturn, true);
+  const responses = await Promise.all([giveBack(token), giveBack(token)]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  assert.equal(await prisma.auditLog.count({ where: { entityId: repledgeId, action: 'custody_return' } }), 1);
+  assert.equal((await read(adminToken)).canRelease, true);
+});
+
 test('GOLD-010 redemption closes loan and releases pledged ornaments', async () => {
   const response = await routeRequest<Envelope<{ status: string; amount: unknown }>>({
     importPath: routes.goldServicing,
@@ -254,7 +282,7 @@ test('GOLD-010 redemption closes loan and releases pledged ornaments', async () 
     path: `/api/v1/gold/loans/${goldLoanId}/servicing`,
     token: adminToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
     params: { id: goldLoanId },
     body: { action: 'redeem', paymentMode: 'cash', paidOn: new Date('2026-03-05T00:00:00.000Z').toISOString() },
   });
@@ -272,33 +300,53 @@ test('GOLD-012 agent cannot service/redeem gold pledge', async () => {
     path: `/api/v1/gold/loans/${goldLoanId}/servicing`,
     token: agentToken,
     tenantSlug: scenario.tenantA.slug,
-    appType: 'goldloans',
+    appType: 'goldloan',
     params: { id: goldLoanId },
     body: { action: 'part', amount: 100 },
   });
   assert.equal(response.status, 403, response.text);
 });
 
-knownGap('GOLD-GAP-001 direct gold receipt PDF route lacks mobile bearer-token harness', {
-  id: 'GOLD-GAP-001',
-  classification: 'P2',
-  currentBehavior: 'The gold receipt route is a NextAuth web-session handler under app/api/loans/[id]/gold-receipt.',
-  expectedBehavior: 'Business E2E should verify the generated gold receipt through a safe web-session harness or a shared receipt builder.',
-  evidenceSource: 'app/api/loans/[id]/gold-receipt/route.ts',
-  businessImpact: 'Gold pledge receipt regressions are covered by DB/report data but not by route-level PDF bytes.',
-  fixedAssertion: 'A route or builder test asserts receipt customer, loan, collateral, and ornament totals match DB state.',
-}, async () => {
+test('GOLD-013 receipt handler exists and does not call NextAuth directly', async () => {
   const receiptPath = path.join(process.cwd(), 'app', 'api', 'loans', '[id]', 'gold-receipt', 'route.ts');
   assert.equal(existsSync(receiptPath), true, 'gold receipt route missing');
   const source = readFileSync(receiptPath, 'utf8');
   assert.equal(/auth\(/.test(source), false, 'receipt route still depends on NextAuth web session');
 });
 
+test('GL-MOBILE admin config and scoped printable pledge receipt', async () => {
+  const scope = { tenantSlug: scenario.tenantA.slug, appType: 'goldloan' };
+  const valuation = expectOk(await routeRequest<Envelope<any>>({ ...scope, method: 'POST', token: adminToken,
+    importPath: '../../../app/api/v1/loans/terms-preview/route.ts', path: '/api/v1/loans/terms-preview',
+    body: { items: [{ grossWeightGrams: 12, wastageGrams: 2, ratePerGram: 5000 }] } }));
+  assert.equal(valuation.totalValue, 50000);
+  assert.equal(valuation.lines[0].netWeightGrams, 10);
+  const config = (token: string, body: object) => routeRequest<Envelope<any>>({ ...scope,
+    importPath: '../../../app/api/v1/gold/config/route.ts', method: 'PATCH', token, path: '/api/v1/gold/config', body });
+  assert.equal((await config(agentToken, { goldPureRatePerGram: 8000 })).status, 403);
+  assert.equal((await config(adminToken, { defaultLtvPercent: 101 })).status, 400);
+  const updated = expectOk(await config(adminToken, { silverRatePerGram: 100.25, autoRateKaratBased: true }));
+  assert.equal(updated.silverRatePerGram, 100.25);
+  assert.equal(updated.autoRateKaratBased, true);
+  const receipt = (token: string) => routeRequest({ ...scope,
+    importPath: '../../../app/api/v1/gold/loans/[id]/receipt/route.ts', method: 'GET', token,
+    path: '/api/v1/gold/loans/' + goldLoanId + '/receipt', params: { id: goldLoanId } });
+  const printed = await receipt(adminToken);
+  assert.equal(printed.status, 200);
+  assert.match(printed.text, /<html/i);
+  assert.doesNotMatch(printed.text, /window.print/);
+  const other = await issueMobileTokenForSetup({ ...scenario.users.adminA2, appType: 'goldloan' });
+  assert.equal((await receipt(other)).status, 404);
+});
+
 async function main() {
   try {
     scenario = await seedZoloFundScenario(runId);
-    adminToken = await issueMobileTokenForSetup({ ...scenario.users.adminA1, appType: 'goldloans' });
-    agentToken = await issueMobileTokenForSetup({ ...scenario.users.agentA1, appType: 'goldloans' });
+    const enabledModules = JSON.stringify(['microlending', 'goldloan']);
+    await prisma.tenantSubscription.update({ where: { tenantId: scenario.tenantA.id }, data: { enabledModules } });
+    await prisma.branch.updateMany({ where: { tenantId: scenario.tenantA.id }, data: { enabledModules } });
+    adminToken = await issueMobileTokenForSetup({ ...scenario.users.adminA1, appType: 'goldloan' });
+    agentToken = await issueMobileTokenForSetup({ ...scenario.users.agentA1, appType: 'goldloan' });
     await seedGoldFixture();
     const summary = await run();
     await writeKnownGapEvidence(runId, summary, 'tests/e2e-business/goldLoanAutomation.test.ts');

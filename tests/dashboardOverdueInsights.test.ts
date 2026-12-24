@@ -52,3 +52,13 @@ assert.deepEqual(top[1], { customerId: 'a', amount: 1300, count: 2, maxDaysOverd
 assert.equal(topOverdueCustomers(rows, 0, now).length, 0);
 
 console.log('dashboardOverdueInsights: all assertions passed');
+
+import { overdueLoanAlerts } from '../lib/dashboard/overdueInsights';
+{
+  const row = { loanId: 'A', dueDate: new Date(0), dueAmount: 100, overdueAmount: 100 };
+  const alerts = overdueLoanAlerts([
+    ...Array(94).fill(row), { ...row, loanId: 'paid', overdueAmount: 0 },
+    { ...row, loanId: 'B', overdueAmount: 45 }, { ...row, loanId: 'C' }, row,
+  ], 2);
+  assert.deepEqual(alerts.map(a => [a.id, a.overdueAmount]), [['A', 9500], ['B', 45]]);
+}

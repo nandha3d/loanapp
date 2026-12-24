@@ -1,3 +1,4 @@
+import { withNachSandbox } from './helpers/nachSandbox';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -109,23 +110,41 @@ test('CRON-009 GPS purge removes only eligible old RUN_ID data and is idempotent
   assert.equal(afterSecond, afterFirst, 'GPS purge second run should have no additional RUN_ID side effects');
 });
 
-knownGap(
-  'CRON-005/CRON-006 reminder cron should dedupe notifications for the same event',
-  knownGapCatalog.reminderCronDuplicateNotifications,
-  async () => {
-    const source = readFileSync(path.join(process.cwd(), 'app', 'api', 'cron', 'send-reminders', 'route.ts'), 'utf8');
-    assert.match(source, /notificationLog\.findFirst|idempotency|dedupe/i, 'reminder cron should visibly dedupe per event/entity/date before notify');
-  },
-);
+test('CRON-005/006 reminder retry and concurrent workers dispatch one reminder per instalment', async () => {
+  const db = getPrisma();
+  const loan = await createLoan('reminder', 843);
+  const inst = loan.instalments[0]!;
+  const tomorrow = new Date();
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  tomorrow.setUTCHours(12, 0, 0, 0);
+  await db.instalment.update({ where: { id: inst.id }, data: { dueDate: tomorrow } });
+  const send = () => cronGet<any>({ importPath: routes.cronSendReminders, path: '/api/cron/send-reminders' });
+  const replies = await Promise.all([send(), send()]);
+  assert.equal(replies.reduce((n, r) => n + r.body.remindersSent, 0), 1);
+  assert.equal((await send()).body.remindersSent, 0);
+  await db.cronLock.deleteMany({ where: { id: { startsWith: 'payment_due_reminder:' + loan.tenantId + ':' } } });
+});
 
-knownGap(
-  'CRON-NACH provider route should be covered by a sandbox provider harness',
-  knownGapCatalog.providerOnlyLiveRoute,
-  async () => {
-    const source = readFileSync(path.join(process.cwd(), 'lib', 'nach.ts'), 'utf8');
-    assert.equal(source.includes('https://api.razorpay.com/v1'), false, 'NACH present route should not call live Razorpay without sandbox mocking');
-  },
-);
+test('CRON-NACH sandbox submits once across cron reruns', async () => {
+  const db = getPrisma();
+  const loan = await createLoan('nach', 844);
+  const inst = loan.instalments[0]!;
+  await db.instalment.updateMany({ where: { loanId: loan.id, id: { not: inst.id } },
+    data: { dueDate: new Date(Date.now() + 30 * 86400000) } });
+  await db.instalment.update({ where: { id: inst.id }, data: { dueDate: new Date() } });
+  await db.tenantSubscription.update({ where: { tenantId: loan.tenantId }, data: { nachEnabled: true } });
+  await db.nachMandate.create({ data: {
+    tenantId: loan.tenantId, loanId: loan.id, customerId: loan.customerId, createdById: scenario.users.adminA1.id,
+    status: 'active', maxAmount: 8000, accountHolderName: 'Synthetic', accountNumber: '000000',
+    accountType: 'savings', ifscCode: 'TEST0000000', razorpayCustomerId: loan.customerId, razorpayTokenId: loan.id,
+  } });
+  await expireCronLocks(['nach_present']);
+  const send = () => cronGet<any>({ importPath: routes.cronNachPresent, path: '/api/cron/nach-present' });
+  await withNachSandbox(async () => {
+    for (let i = 0; i < 2; i++) assert.equal((await send()).status, 200);
+    assert.equal(await db.nachPresentation.count({ where: { loanId: loan.id, status: 'submitted' } }), 1);
+  });
+});
 
 async function main() {
   const runId = getRunId();

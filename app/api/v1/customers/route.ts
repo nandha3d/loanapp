@@ -98,6 +98,7 @@ export async function GET(req: NextRequest) {
               select: {
                 id: true,
                 loanCode: true,
+                frequency: true,
                 principal: true,
                 status: true,
                 tenure: true,
@@ -143,6 +144,7 @@ export async function GET(req: NextRequest) {
             select: {
               id: true,
               loanCode: true,
+              frequency: true,
               principal: true,
               status: true,
               tenure: true,
@@ -403,81 +405,111 @@ export async function POST(req: NextRequest) {
 
         const customerCode = generateCode(prefix, nextSeq, 4);
 
-        const customer = await prisma.customer.create({
-          data: {
-            tenantId: ctx.tenantId,
-            appType: ctx.appType,
-            branchId: resolvedBranchId,
-            customerCode,
-            name: body.name,
-            phone: normalizedPhone,
-            address: body.address ?? null,
-            aadharNumber: body.aadharNumber
-              ? encryptAadharNumber(normalizeAadharNumber(body.aadharNumber))
-              : null,
-            routeId: resolvedRouteId,
-            agentId: resolvedAgentId,
-            status: bypassCustomerApproval ? 'active' : 'pending_review',
-            profilePhoto: (body as any).profilePhoto ?? body.photoUrl ?? null,
-            // Extended profile fields (web parity)
-            email: body.email ?? null,
-            pan: body.pan ?? null,
-            occupation: body.occupation ?? null,
-            monthlyIncome: monthlyIncome != null && !Number.isNaN(monthlyIncome) ? monthlyIncome : null,
-            companyName: body.companyName ?? null,
-            companyType: body.companyType ?? null,
-            businessType: body.businessType ?? null,
-            gstNumber: body.gstNumber ?? null,
-            companyPan: body.companyPan ?? null,
-            companyRegNo: body.companyRegNo ?? null,
-            companyAddress: body.companyAddress ?? null,
-            companyPhone: body.companyPhone ?? null,
-            companyEmail: body.companyEmail ?? null,
-            companyLogo: body.companyLogo ?? null,
-            designation: body.designation ?? null,
-            preferredCollectionTime: body.preferredCollectionTime ?? null,
-            lat: customerLat,
-            lng: customerLng,
-            geocodedAt: customerLat != null && customerLng != null ? new Date() : null,
-            geocode: customerLat != null && customerLng != null
-              ? {
-                  create: {
-                    tenantId: ctx.tenantId,
-                    latitude: customerLat,
-                    longitude: customerLng,
-                    accuracy: 'manual',
-                    source: 'manual',
-                    rawAddress: body.address ?? '',
-                  },
-                }
-              : undefined,
-            kycDocuments: body.kycDocs && body.kycDocs.length > 0
-              ? {
-                  create: body.kycDocs.map((d) => ({
-                    docType: d.type,
-                    filePath: d.url,
-                    fileName: d.url.split('/').pop() || 'document',
-                  })),
-                }
-              : undefined,
-            collectionPoints: collectionPoints.length > 0
-              ? { create: collectionPoints }
-              : undefined,
-            guarantors: body.guarantors && body.guarantors.length > 0
-              ? {
-                  create: body.guarantors
-                    .filter((g: any) => g?.name && g?.phone)
-                    .map(mapGuarantorCreateInput),
-                }
-              : undefined,
-          },
-          include: {
-            route: { select: { id: true, name: true } },
-            kycDocuments: true,
-            collectionPoints: true,
-            guarantors: true,
-          },
+        const customerName = body.name;
+        const { getSetting } = await import('@/lib/tenant');
+        const identityCheck = (body.aadharNumber || body.pan) &&
+          await getSetting(ctx.tenantId, 'customer_unique_identity', '0') === '1';
+        const customer = await prisma.$transaction(async tx => {
+          if (identityCheck) {
+            // Serialize enrollment across branches. The existing Aadhaar ciphertext
+            // is randomized, so compare normalized values in bounded pages.
+            await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${ctx.tenantId} FOR UPDATE`;
+            const aadhaar = body.aadharNumber && !isMaskedAadharNumber(body.aadharNumber)
+              ? normalizeAadharNumber(body.aadharNumber) : '';
+            const pan = body.pan?.trim().toUpperCase();
+            let after = '';
+            for (;;) {
+              const rows = await tx.customer.findMany({
+                where: { tenantId: ctx.tenantId, appType: ctx.appType, deletedAt: null, id: { gt: after } },
+                select: { id: true, aadharNumber: true, pan: true },
+                orderBy: { id: 'asc' }, take: 250,
+              });
+              if (rows.some(row => (pan && row.pan?.trim().toUpperCase() === pan) ||
+                (aadhaar && row.aadharNumber && normalizeAadharNumber(decryptAadharNumber(row.aadharNumber) ?? '') === aadhaar))) {
+                return null;
+              }
+              if (rows.length < 250) break;
+              after = rows[rows.length - 1].id;
+            }
+          }
+          return tx.customer.create({
+            data: {
+              tenantId: ctx.tenantId,
+              appType: ctx.appType,
+              branchId: resolvedBranchId,
+              customerCode,
+              name: customerName,
+              phone: normalizedPhone,
+              address: body.address ?? null,
+              aadharNumber: body.aadharNumber
+                ? encryptAadharNumber(normalizeAadharNumber(body.aadharNumber))
+                : null,
+              routeId: resolvedRouteId,
+              agentId: resolvedAgentId,
+              status: bypassCustomerApproval ? 'active' : 'pending_review',
+              profilePhoto: (body as any).profilePhoto ?? body.photoUrl ?? null,
+              // Extended profile fields (web parity)
+              email: body.email ?? null,
+              pan: body.pan ?? null,
+              occupation: body.occupation ?? null,
+              monthlyIncome: monthlyIncome != null && !Number.isNaN(monthlyIncome) ? monthlyIncome : null,
+              companyName: body.companyName ?? null,
+              companyType: body.companyType ?? null,
+              businessType: body.businessType ?? null,
+              gstNumber: body.gstNumber ?? null,
+              companyPan: body.companyPan ?? null,
+              companyRegNo: body.companyRegNo ?? null,
+              companyAddress: body.companyAddress ?? null,
+              companyPhone: body.companyPhone ?? null,
+              companyEmail: body.companyEmail ?? null,
+              companyLogo: body.companyLogo ?? null,
+              designation: body.designation ?? null,
+              preferredCollectionTime: body.preferredCollectionTime ?? null,
+              lat: customerLat,
+              lng: customerLng,
+              geocodedAt: customerLat != null && customerLng != null ? new Date() : null,
+              geocode: customerLat != null && customerLng != null
+                ? {
+                    create: {
+                      tenantId: ctx.tenantId,
+                      latitude: customerLat,
+                      longitude: customerLng,
+                      accuracy: 'manual',
+                      source: 'manual',
+                      rawAddress: body.address ?? '',
+                    },
+                  }
+                : undefined,
+              kycDocuments: body.kycDocs && body.kycDocs.length > 0
+                ? {
+                    create: body.kycDocs.map((d) => ({
+                      docType: d.type,
+                      filePath: d.url,
+                      fileName: d.url.split('/').pop() || 'document',
+                    })),
+                  }
+                : undefined,
+              collectionPoints: collectionPoints.length > 0
+                ? { create: collectionPoints }
+                : undefined,
+              guarantors: body.guarantors && body.guarantors.length > 0
+                ? {
+                    create: body.guarantors
+                      .filter((g: any) => g?.name && g?.phone)
+                      .map(mapGuarantorCreateInput),
+                  }
+                : undefined,
+            },
+            include: {
+              route: { select: { id: true, name: true } },
+              kycDocuments: true,
+              collectionPoints: true,
+              guarantors: true,
+            },
+          });
+
         });
+        if (!customer) return fail('Conflict', 409);
 
         await writeAudit({
           tenantId: ctx.tenantId,

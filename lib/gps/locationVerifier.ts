@@ -323,6 +323,9 @@ export async function recordCollectionLocationPing(input: {
 }) {
   if (!validCoordinates(input.capture.latitude, input.capture.longitude)) return;
   const capturedAt = input.capture.gpsTimestamp ?? new Date();
+  const { loadDutyWindow } = await import('./policy');
+  if (!await isGpsTrackingEnabled(input.tenantId) ||
+      !(await loadDutyWindow(input.tenantId))(capturedAt) || capturedAt > new Date()) return;
   await prisma.agentLocationPing.create({
     data: {
       tenantId: input.tenantId,

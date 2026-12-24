@@ -34,6 +34,8 @@ export type CollectionEntryInput = z.infer<typeof CollectionEntrySchema>;
  */
 export const CollectLoanSchema = z
   .object({
+    expectedLoanVersion: z.string().datetime().optional(),
+    expectedCollectorId: z.string().min(1).optional(),
     loanId: z.string().min(1, 'loanId required'),
     amount: z
       .number({ error: 'amount must be a number' })

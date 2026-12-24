@@ -278,20 +278,38 @@ test('LOAN-013 agent cannot approve own pending loan', async () => {
   assert.equal(dbLoan?.status, 'pending_review');
 });
 
-skip(
-  'LOAN-001 create loan package through API',
-  'Current v1 package API supports GET only; /api/packages POST requires web NextAuth session context, which this mobile-token business harness intentionally does not fake.',
-);
+test('LOAN-001 create a scoped package through the v1 service', async () => {
+  const request = { importPath: routes.packages, path: '/api/v1/packages', method: 'POST' as const,
+    tenantSlug: scenario.tenantA.slug, branchId: scenario.branchA1.id, appType: APP_TYPE,
+    body: { name: scenario.runId + '-api', principal: 5000, deduction: 100, tenure: 5, frequency: 'daily' } };
+  assert.equal((await routeRequest({ ...request, token: agentToken })).status, 403);
+  const created = expectOk(await routeRequest<Envelope<{ id: string }>>({ ...request, token: adminToken }));
+  const row = await getPrisma().loanPackage.findUniqueOrThrow({ where: { id: created.id } });
+  assert.equal(row.tenantId, scenario.tenantA.id);
+  assert.equal(row.branchId, scenario.branchA1.id);
+  assertMoneyEqual(row.principal, 5000, 'principal');
+});
 
-skip(
-  'LOAN-014 restricted loan edits after approval',
-  'Current v1 loan PATCH creates approval requests and PUT allows admin edits until financial activity exists; collection/repayment activity is outside Phase 1-2 scope.',
-);
+test('LOAN-014 repayment prevents rescheduling an approved loan', async () => {
+  const loan = await getPrisma().loan.findFirstOrThrow({ where: { tenantId: scenario.tenantA.id, status: 'active' } });
+  const scope = { token: adminToken, tenantSlug: scenario.tenantA.slug, branchId: scenario.branchA1.id, appType: APP_TYPE };
+  expectOk(await routeRequest<Envelope<unknown>>({ ...scope, importPath: routes.collectionCollect,
+    method: 'POST', path: '/api/v1/collection/collect',
+    body: { loanId: loan.id, amount: 100, paymentMode: 'cash', idempotencyKey: scenario.runId + '-restrict' } }));
+  const response = await routeRequest({ ...scope, importPath: routes.loanById, method: 'PUT',
+    path: '/api/v1/loans/' + loan.id, params: { id: loan.id },
+    body: loanBody(loan.customerId, 'restrict', { principal: 15000 }) });
+  assert.equal(response.status, 409, response.text);
+  const after = await getPrisma().loan.findUniqueOrThrow({ where: { id: loan.id } });
+  assert.equal(after.principal.toString(), loan.principal.toString());
+});
 
 async function main() {
   const runId = getRunId();
   try {
     scenario = await seedZoloFundScenario(runId);
+    const { seedDefaultCoA } = await import('../../lib/accounting/seedDefaultCoA');
+    await seedDefaultCoA(scenario.tenantA.id);
     adminToken = (await loginMobile({
       username: scenario.users.adminA1.username,
       password: scenario.password,

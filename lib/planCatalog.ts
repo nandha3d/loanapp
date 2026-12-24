@@ -1,3 +1,4 @@
+import { planCatalogScope } from '@/lib/planCatalogScope';
 import { cache } from 'react';
 import prisma from '@/lib/db';
 import { withStandardVerticalBases, type VerticalBaseCatalogItem } from '@/lib/pricing';
@@ -78,7 +79,7 @@ export const getPublicPricing = cache(async (): Promise<PublicPricing> => {
   try {
     const [plans, modules] = await Promise.all([
       prisma.subscriptionPlanCatalog.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...planCatalogScope(null) },
         orderBy: { sortOrder: 'asc' },
       }),
       prisma.modulePriceCatalog.findMany({

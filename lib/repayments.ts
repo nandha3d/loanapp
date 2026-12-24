@@ -387,7 +387,7 @@ export async function reallocateLoanRepayments(
   });
 
   await tx.loan.update({
-    where: { id: loanId },
+    where: { id: loanId, status: { not: 'written_off' } },
     data: {
       paidCount: summary.paidCount,
       totalCollected: summary.totalCollected,

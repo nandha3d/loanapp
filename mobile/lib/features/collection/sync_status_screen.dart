@@ -20,6 +20,7 @@ class SyncStatusScreen extends ConsumerStatefulWidget {
 }
 
 class _SyncStatusScreenState extends ConsumerState<SyncStatusScreen> {
+  CollectionQueue? _source;
   List<QueuedCollection> _items = [];
   bool _loading = true;
 
@@ -31,19 +32,29 @@ class _SyncStatusScreenState extends ConsumerState<SyncStatusScreen> {
 
   Future<void> _refresh() async {
     setState(() => _loading = true);
-    _items = await ref.read(collectionQueueProvider).all();
-    if (mounted) setState(() => _loading = false);
+    final queue = ref.read(collectionQueueProvider);
+    final items = await queue.all();
+    if (!mounted || queue != ref.read(collectionQueueProvider)) return;
+    setState(() {
+      _source = queue;
+      _items = items;
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final queue = ref.watch(collectionQueueProvider);
+    ref.listen(collectionQueueProvider, (_, __) => _refresh());
+    ref.listen(collectionSyncProvider.select((s) => (s.failed, s.synced)),
+        (_, __) => _refresh());
     final fmt = ref.watch(currencyFmtProvider);
     final sync = ref.watch(collectionSyncProvider);
     final t = T.of(ref);
 
     return Scaffold(
       appBar: AppBar(title: Text(t.x('title.sync_status')), centerTitle: true),
-      body: _loading
+      body: _loading || queue != _source
           ? const Center(child: CircularProgressIndicator())
           : _items.isEmpty
               ? EmptyState(
@@ -69,7 +80,7 @@ class _SyncStatusScreenState extends ConsumerState<SyncStatusScreen> {
             onPressed: sync.online && sync.pending > 0
                 ? () async {
                     await ref.read(collectionSyncProvider.notifier).sync();
-                    await _refresh();
+                    if (mounted) await _refresh();
                   }
                 : null,
           ),
@@ -104,7 +115,7 @@ class _SyncStatusScreenState extends ConsumerState<SyncStatusScreen> {
                 ),
                 if (q.failureReason != null)
                   Text(
-                    q.failureReason!,
+                    T.of(ref).x('enterprise.collectionReview'),
                     style:
                         AppTypography.caption.copyWith(color: AppColors.danger),
                   ),

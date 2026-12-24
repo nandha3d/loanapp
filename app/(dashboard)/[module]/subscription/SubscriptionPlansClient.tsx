@@ -14,6 +14,7 @@ export type PlanCatalogItem = {
   maxBranches: number;
   maxAgents: number;
   maxActiveLoans: number;
+  chitLimits?: { groups: number | null; members: number | null } | null;
   features: string[];
   razorpayPlanId: string | null;
   /** Server-validated: non-null only when yearly billing can actually be charged. */
@@ -37,6 +38,8 @@ type Props = {
   plans: PlanCatalogItem[];
   currentPlanKey: string;
   currentStatus: string;
+  requestedPlan?: string;
+  requestedCycle?: string;
   currentBillingCycle: 'monthly' | 'yearly';
   currentMaxBranches: number;
   currentMaxLoans: number;
@@ -49,6 +52,8 @@ export default function SubscriptionPlansClient({
   plans,
   currentPlanKey,
   currentStatus,
+  requestedPlan,
+  requestedCycle,
   currentBillingCycle,
   currentMaxBranches,
   currentMaxLoans,
@@ -62,14 +67,14 @@ export default function SubscriptionPlansClient({
   // The toggle only exists when at least one plan can be billed yearly.
   const yearlyOffered = plans.some((p) => p.yearlyPrice !== null);
   const [cycle, setCycle] = useState<'monthly' | 'yearly'>(
-    yearlyOffered && currentBillingCycle === 'yearly' ? 'yearly' : 'monthly',
+    yearlyOffered && (requestedCycle ?? currentBillingCycle) === 'yearly' ? 'yearly' : 'monthly',
   );
   // A plan with no yearly option keeps monthly billing even in the yearly view.
   const cycleFor = (p: PlanCatalogItem): 'monthly' | 'yearly' =>
     cycle === 'yearly' && p.yearlyPrice !== null ? 'yearly' : 'monthly';
 
-  const [selectedPlan, setSelectedPlan] = useState<PlanCatalogItem | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<PlanCatalogItem | null>(() => plans.find(p => p.plan === requestedPlan) ?? null);
+  const [isModalOpen, setIsModalOpen] = useState(() => plans.some(p => p.plan === requestedPlan));
   const [isPending, startTransition] = useTransition();
   const [isSimulating, setIsSimulating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -340,13 +345,19 @@ export default function SubscriptionPlansClient({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
                       <span className="material-icons-outlined" style={{ fontSize: '16px' }}>payments</span>
-                      {d.loansLimit || 'Active Loans'}:
+                      {p.chitLimits ? d.maxActiveChitGroups : (d.loansLimit || 'Active Loans')}:
                     </span>
                     <span style={{ fontWeight: 600 }}>
-                      {p.maxActiveLoans >= 999999 ? (d.unlimited || 'Unlimited') : p.maxActiveLoans.toLocaleString()}
+                      {p.chitLimits ? (p.chitLimits.groups?.toLocaleString() ?? d.unlimited) : p.maxActiveLoans >= 999999 ? (d.unlimited || 'Unlimited') : p.maxActiveLoans.toLocaleString()}
                     </span>
                   </div>
 
+                  {p.chitLimits && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                      <span>{d.maxMembersPerChit}</span>
+                      <strong>{p.chitLimits.members?.toLocaleString() ?? d.unlimited}</strong>
+                    </div>
+                  )}
                   {/* Agents Quota */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
@@ -577,12 +588,12 @@ export default function SubscriptionPlansClient({
 
                 {/* Loans comparison */}
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>{d.loansLimit || 'Active Loans'}:</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{selectedPlan.chitLimits ? d.maxActiveChitGroups : (d.loansLimit || 'Active Loans')}:</span>
                   <span style={{ fontWeight: 600 }}>
-                    {currentMaxLoans >= 999999 ? (d.unlimited || 'Unlimited') : currentMaxLoans.toLocaleString()}
+                    {!selectedPlan.chitLimits && (currentMaxLoans >= 999999 ? (d.unlimited || 'Unlimited') : currentMaxLoans.toLocaleString())}
                     {' ➔ '}
                     <strong style={{ color: '#16a34a' }}>
-                      {selectedPlan.maxActiveLoans >= 999999 ? (d.unlimited || 'Unlimited') : selectedPlan.maxActiveLoans.toLocaleString()}
+                      {selectedPlan.chitLimits ? (selectedPlan.chitLimits.groups?.toLocaleString() ?? d.unlimited) : selectedPlan.maxActiveLoans >= 999999 ? (d.unlimited || 'Unlimited') : selectedPlan.maxActiveLoans.toLocaleString()}
                     </strong>
                   </span>
                 </div>

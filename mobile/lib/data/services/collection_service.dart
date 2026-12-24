@@ -114,6 +114,8 @@ class CollectionService {
   /// When `idempotencyKey` is omitted the server derives a stable key from the
   /// date-row instalment. Returns the applied amount.
   Future<double> collectLoan({
+    String? expectedLoanVersion,
+    String? expectedCollectorId,
     required String loanId,
     required double amount,
     required String paymentMode,
@@ -125,6 +127,8 @@ class CollectionService {
     final res = await _dio.post<Map<String, dynamic>>(
       Endpoints.collectionCollect,
       data: {
+        if (expectedLoanVersion != null) 'expectedLoanVersion': expectedLoanVersion,
+        if (expectedCollectorId != null) 'expectedCollectorId': expectedCollectorId,
         'loanId': loanId,
         'amount': amount,
         'paymentMode': paymentMode,

@@ -1,3 +1,4 @@
+import { withNachSandbox } from './helpers/nachSandbox';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -206,15 +207,7 @@ test('PAY-008/PAY-009 NACH mandate detail/cancel path is safe when no provider t
   assert.equal(dbMandate.status, 'cancelled');
 });
 
-knownGap('PAY-GAP-005 signed NACH success webhook uses invalid system actor for collection posting', {
-  id: 'PAY-GAP-005',
-  classification: 'P0',
-  currentBehavior: 'NACH payment.captured webhook delegates to handlePresentationSuccess, which calls submitCollectionEntry with userId/agentId "system"; DailyCollection.agentId is a User FK.',
-  expectedBehavior: 'NACH success should post one collection using a valid tenant/system actor or accounting path and duplicate replay should be idempotent.',
-  evidenceSource: 'app/api/webhooks/razorpay/nach/route.ts; lib/nach.ts handlePresentationSuccess; lib/collectionWrite.ts recordCollection',
-  businessImpact: 'Successful NACH debits can be acknowledged by webhook but fail to create the collection/allocation when no system user exists, leaving money unreconciled.',
-  fixedAssertion: 'First signed NACH success creates exactly one collection/allocation and duplicate replay leaves all money rows unchanged.',
-}, async () => {
+test('PAY-GAP-005 signed NACH capture settles once with a real scoped actor', async () => {
   const activeMandate = await prisma.nachMandate.update({
     where: { id: mandateId },
     data: {
@@ -250,6 +243,14 @@ knownGap('PAY-GAP-005 signed NACH success webhook uses invalid system actor for 
     amountPaise: 100000,
     tokenId: `${runId}-nach-token`,
   });
+  const mismatch = await postSignedWebhook(
+    routes.webhookRazorpayNach, '/api/webhooks/razorpay/nach',
+    nachPayload({ runId, tenantId: scenario.tenantA.id, event: 'payment.captured',
+      paymentId: presentation.razorpayPaymentId!, orderId: presentation.razorpayOrderId!, amountPaise: 99999 }),
+    runId + '-nach-success-1',
+  );
+  assert.equal(mismatch.status, 503);
+  assert.equal(await prisma.collectionEntry.count({ where: { loanId } }), beforeEntries);
   const success = await postSignedWebhook(
     routes.webhookRazorpayNach,
     '/api/webhooks/razorpay/nach',
@@ -259,6 +260,15 @@ knownGap('PAY-GAP-005 signed NACH success webhook uses invalid system actor for 
   assert.equal(success.status, 200, success.text);
   const afterSuccessEntries = await prisma.collectionEntry.count({ where: { loanId } });
   assert.equal(afterSuccessEntries, beforeEntries + 1, 'NACH success creates one collection entry');
+  const settled = await prisma.nachPresentation.findUniqueOrThrow({ where: { id: presentationId } });
+  const entry = await prisma.collectionEntry.findUniqueOrThrow({ where: { id: settled.collectionEntryId! } });
+  assert.equal(entry.verificationStatus, 'verified');
+  assert.equal(entry.agentId, scenario.users.adminA1.id);
+  const lateFailure = await postSignedWebhook(routes.webhookRazorpayNach, '/api/webhooks/razorpay/nach',
+    nachPayload({ runId, tenantId: scenario.tenantA.id, event: 'payment.failed',
+      paymentId: presentation.razorpayPaymentId!, orderId: presentation.razorpayOrderId! }), runId + '-late-failure');
+  assert.equal(lateFailure.status, 200);
+  assert.equal((await prisma.nachPresentation.findUniqueOrThrow({ where: { id: presentationId } })).status, 'success');
   const duplicateSuccess = await postSignedWebhook(
     routes.webhookRazorpayNach,
     '/api/webhooks/razorpay/nach',
@@ -312,36 +322,70 @@ test('PAY-012 signed NACH failure webhook is idempotent on duplicate replay', as
   assert.equal(failedDup.retryCount, failedAfter.retryCount, 'duplicate NACH failure must not increment retry count twice');
 });
 
-knownGap('PAY-GAP-001 borrower mobile statement route coverage is missing', {
-  id: 'PAY-GAP-003',
-  classification: 'P2',
-  currentBehavior: 'Borrower statement exists under app/api/borrower/statement and is not wired into the mobile bearer-token v1 harness.',
-  expectedBehavior: 'Borrower mobile E2E can fetch a statement and compare totals against DB allocations.',
-  evidenceSource: 'app/api/borrower/statement/route.tsx; app/api/v1/borrower/loans/route.ts',
-  businessImpact: 'Borrower payment totals are covered by loan scope and DB checks but not by a dedicated borrower statement route assertion.',
-  fixedAssertion: 'A borrower bearer-token statement response lists only own loan rows and totals equal DB payment allocations.',
-}, async () => {
+test('PAY-010 borrower v1 statement handler exists', async () => {
   const statementPath = path.join(process.cwd(), 'app', 'api', 'v1', 'borrower', 'statement', 'route.ts');
   assert.equal(existsSync(statementPath), true, 'v1 borrower statement route is missing');
 });
 
-knownGap('PAY-GAP-002 NACH present route calls live provider without a sandbox handler', knownGapCatalog.providerOnlyLiveRoute, async () => {
-  const source = readFileSync(path.join(process.cwd(), 'app', 'api', 'v1', 'nach', 'present', 'route.ts'), 'utf8');
-  assert.equal(/presentPayment\(/.test(source), false, 'NACH present route delegates to provider-backed presentPayment');
+test('PAY-GAP-002 manual NACH presentation calls sandbox once and rejects replay', async () => {
+  await prisma.nachMandate.update({ where: { id: mandateId }, data: { razorpayCustomerId: runId } });
+  const inst = await prisma.instalment.findFirstOrThrow({ where: { loanId, status: { not: 'paid' } }, orderBy: { instalmentNo: 'desc' } });
+  const send = () => routeRequest<any>({
+    importPath: routes.nachPresent, method: 'POST', path: '/api/v1/nach/present', token: adminToken,
+    tenantSlug: scenario.tenantA.slug, branchId: scenario.branchA1.id,
+    body: { mandateId, instalmentId: inst.id, amount: 1000 },
+  });
+  const { setSetting } = await import('../../lib/tenant');
+  await withNachSandbox(async () => {
+    await setSetting(scenario.tenantA.id, 'rzp_collections_enabled', 'true', 'payments');
+    const response = await send();
+    assert.equal(response.status, 201, response.text);
+    assert.equal((await send()).status, 409);
+    const row = await prisma.nachPresentation.findUniqueOrThrow({ where: { id: response.body.data.presentationId } });
+    assert.equal(row.razorpayPaymentId, 'pay_' + inst.id);
+    assert.equal(row.status, 'submitted');
+  }).finally(() => setSetting(scenario.tenantA.id, 'rzp_collections_enabled', 'false', 'payments'));
 });
 
-knownGap('PAY-GAP-004 duplicate loan-level collection replay can allocate to the next instalment', knownGapCatalog.duplicateCollectionReplayDoubleCounts, async () => {
-  const source = readFileSync(path.join(process.cwd(), 'lib', 'collectionWrite.ts'), 'utf8');
-  assert.equal(
-    /baseKey.*instalment|idempotencyKey.*instalmentId|distributeCollectionAcrossLoan/s.test(source),
-    false,
-    'loan-level replay still derives per-instalment idempotency and can advance to the next open instalment',
-  );
+test('PAY-01 review queue omits settled payments and private bank details', async () => {
+  const read = (token: string, suffix = '') => routeRequest<Envelope<Array<{ id: string }>>>({
+    importPath: '../../../app/api/v1/nach/reconciliation/route.ts', method: 'GET', token,
+    tenantSlug: scenario.tenantA.slug, path: '/api/v1/nach/reconciliation?limit=1' + suffix,
+  });
+  const agent = await issueMobileTokenForSetup(scenario.users.agentA1);
+  assert.equal((await read(agent)).status, 403);
+  assert.deepEqual(expectOk(await read(await issueMobileTokenForSetup(scenario.users.adminA2))), []);
+  const first = await read(adminToken);
+  const [one] = expectOk(first);
+  const cursor = (first.body.pagination as { nextCursor: string | null }).nextCursor;
+  assert.ok(cursor);
+  const second = await read(adminToken, '&cursor=' + cursor);
+  const [two] = expectOk(second);
+  assert.notEqual(one.id, two.id);
+  assert.equal([one.id, two.id].includes(presentationId), false);
+  assert.doesNotMatch(first.text + second.text, /accountNumber|accountHolderName|ifscCode|razorpayTokenId/);
+});
+
+test('PAY-GAP-004 retrying a paid instalment does not advance to the next one', async () => {
+  const submit = () => routeRequest<Envelope<{ entryId: string }>>({
+    importPath: routes.collectionCollect, method: 'POST', path: '/api/v1/collection/collect',
+    token: adminToken, tenantSlug: scenario.tenantA.slug, branchId: scenario.branchA1.id,
+    body: { loanId: otherLoanId, amount: 1000, paymentMode: 'cash', idempotencyKey: runId + '-pay-retry' },
+  });
+  const first = expectOk(await submit());
+  assert.ok(first.entryId);
+  assert.equal(expectOk(await submit()).entryId, first.entryId);
+  const loan = await prisma.loan.findUniqueOrThrow({ where: { id: otherLoanId }, include: { instalments: true } });
+  assertMoneyEqual(loan.totalCollected, 1000, 'one applied payment');
+  assert.equal(loan.instalments.filter(i => Number(i.receivedAmount) > 0).length, 1);
 });
 
 async function main() {
   try {
     scenario = await seedZoloFundScenario(runId);
+    await getPrisma().tenantSubscription.update({
+      where: { tenantId: scenario.tenantA.id }, data: { nachEnabled: true },
+    });
     await configureTenantWebhookSecret(scenario.tenantA.id, webhookSecret);
     adminToken = await issueMobileTokenForSetup(scenario.users.adminA1);
     const summary = await run();

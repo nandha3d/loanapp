@@ -102,6 +102,12 @@ class _LoansScreenState extends ConsumerState<LoansScreen> {
               context.canPop() ? context.pop() : context.go('/dashboard'),
         ),
         actions: [
+          if (ref.watch(authControllerProvider).user case User(nachEnabled: true, role: UserRole.admin || UserRole.superadmin))
+            IconButton(
+              tooltip: t.x('nachReview.title'),
+              icon: const Icon(Icons.fact_check_outlined),
+              onPressed: () => context.push('/nach-review'),
+            ),
           // Auto Finance agents work a geographical beat, so give them a
           // direct jump into the route/area manager.
           if (ref.watch(authControllerProvider).user?.appType ==

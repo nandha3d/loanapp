@@ -1,3 +1,4 @@
+import 'package:zolofund/core/config/release_flags.dart';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -48,7 +49,6 @@ class _BorrowerDashboardScreenState
 
   /// Which module view is showing when the customer has both loans and
   /// chits. Null = auto (loans if any, else chits).
-  bool? _chitTab;
 
   // Calculator
   double _calcPrincipal = 50000;
@@ -66,15 +66,12 @@ class _BorrowerDashboardScreenState
     final portal = ref.watch(_borrowerPortalProvider);
     final fmt = ref.watch(currencyFmtProvider);
 
-    // Which module view to show. Auto: loans if the customer has any, else
-    // chits. When both exist a switcher lets them flip. Do not query loans for
-    // chit-only users and avoid flashing "My Loans" during load.
     final p = portal.valueOrNull;
-    final hasLoans = p?.hasLoans ?? false;
+    final hasLoans = !kChitApp && (p?.hasLoans ?? false);
     final loans = hasLoans
         ? ref.watch(_borrowerLoansProvider)
         : const AsyncValue<List<BorrowerLoan>>.data(<BorrowerLoan>[]);
-    final showChits = p != null && p.hasChits && (_chitTab ?? !p.hasLoans);
+    const showChits = kChitApp;
     final appBarTitle = p == null
         ? 'Member Portal'
         : showChits
@@ -115,7 +112,7 @@ class _BorrowerDashboardScreenState
           ),
         ),
         data: (portal) {
-          if (!portal.hasLoans && !portal.hasChits) {
+          if (kChitApp ? !portal.hasChits : !portal.hasLoans) {
             return _emptyState(
               icon: Icons.person_off_outlined,
               message: 'No active loans or chit memberships for this login.',
@@ -123,27 +120,6 @@ class _BorrowerDashboardScreenState
           }
           return Column(
             children: [
-              if (portal.hasLoans && portal.hasChits)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(
-                        value: false,
-                        icon: Icon(Icons.account_balance_wallet_outlined),
-                        label: Text('Loans'),
-                      ),
-                      ButtonSegment(
-                        value: true,
-                        icon: Icon(Icons.groups_outlined),
-                        label: Text('Chit Funds'),
-                      ),
-                    ],
-                    selected: {showChits},
-                    onSelectionChanged: (s) =>
-                        setState(() => _chitTab = s.first),
-                  ),
-                ),
               Expanded(
                 child:
                     showChits ? _chitBody(portal, fmt) : _loansBody(loans, fmt),

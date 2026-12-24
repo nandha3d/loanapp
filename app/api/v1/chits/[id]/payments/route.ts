@@ -1,3 +1,4 @@
+import { canUseModule } from '@/lib/api/moduleAccess';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
@@ -9,6 +10,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
   const ctx = auth.context;
+  if (!await canUseModule(ctx, 'chitfunds')) return fail('Forbidden', 403);
   if (!['agent', 'admin', 'superadmin', 'developer'].includes(ctx.role)) return fail('Forbidden', 403);
   const { id: chitGroupId } = await params;
 
@@ -103,6 +105,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
     return ok({ id: sub.id, idempotentReplay: false, ...result });
   } catch (e: any) {
+    if (e?.code === 'P2025') return fail('Subscription not found', 404);
     const msg = e?.message ?? 'Chit payment failed';
     const isClientErr =
       msg.includes('denomination') ||

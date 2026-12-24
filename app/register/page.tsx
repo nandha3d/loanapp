@@ -69,6 +69,7 @@ function RegisterForm() {
   const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   
+  const standaloneChits = selectedModules.length === 1 && selectedModules[0] === 'chitfunds';
   const [catalog, setCatalog] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -275,12 +276,12 @@ function RegisterForm() {
   }, [googleEmail, ownerEmail, ownerPhone]);
 
   const handleModuleToggle = (moduleKey: string) => {
-    if (selectedModules.includes(moduleKey)) {
-      if (selectedModules.length === 1) return;
-      setSelectedModules(selectedModules.filter(m => m !== moduleKey));
-    } else {
-      setSelectedModules([...selectedModules, moduleKey]);
-    }
+    const next = selectedModules.includes(moduleKey)
+      ? selectedModules.filter(m => m !== moduleKey)
+      : [...selectedModules, moduleKey];
+    if (next.length === 0) return;
+    if (next.length === 1 && next[0] === 'chitfunds') setSelectedPlan('free');
+    setSelectedModules(next);
   };
 
   const handleAddonToggle = (addonKey: string) => {
@@ -900,7 +901,7 @@ function RegisterForm() {
                 Select a subscription plan that fits your business scale. Choose Free to get started immediately, or a paid plan with direct payment or trial options.
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '16px' }}>
-                {catalog.plans.map((p: any) => {
+                {catalog.plans.filter((p: any) => !standaloneChits || p.plan === 'free').map((p: any) => {
                   const isSelected = selectedPlan === p.plan;
                   let featuresList: string[] = [];
                   try {
@@ -952,10 +953,10 @@ function RegisterForm() {
                           <span className="material-icons-outlined" style={{ fontSize: '14px', color: 'var(--success)' }}>check</span>
                           Max Agents: {p.maxAgents >= 999 ? 'Unlimited' : p.maxAgents}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {!standaloneChits && <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span className="material-icons-outlined" style={{ fontSize: '14px', color: 'var(--success)' }}>check</span>
                           Max Active Loans: {p.maxActiveLoans >= 999999 ? 'Unlimited' : p.maxActiveLoans}
-                        </div>
+                        </div>}
                         {filteredFeatures.map((f: string, i: number) => (
                           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span className="material-icons-outlined" style={{ fontSize: '14px', color: 'var(--success)' }}>check</span>
@@ -1039,7 +1040,7 @@ function RegisterForm() {
                             <strong style={{ display: 'block', color: 'var(--success)', marginBottom: '4px' }}>
                               {selectedPlanObj?.displayName || 'Free'} Plan
                             </strong>
-                            {selectedPlanObj?.description || 'Always free with core lending features.'} (Up to {selectedPlanObj?.maxActiveLoans >= 999999 ? 'Unlimited' : (selectedPlanObj?.maxActiveLoans ?? 25)} active loans, {selectedPlanObj?.maxAgents >= 999 ? 'Unlimited' : (selectedPlanObj?.maxAgents ?? 1)} agent{Number(selectedPlanObj?.maxAgents) === 1 ? '' : 's'}, {selectedPlanObj?.maxBranches >= 999 ? 'Unlimited' : (selectedPlanObj?.maxBranches ?? 1)} branch). No payment or credit card required today.
+                            {standaloneChits ? selectedPlanObj?.displayName : <>{selectedPlanObj?.description || 'Always free with core lending features.'} (Up to {selectedPlanObj?.maxActiveLoans >= 999999 ? 'Unlimited' : (selectedPlanObj?.maxActiveLoans ?? 25)} active loans, {selectedPlanObj?.maxAgents >= 999 ? 'Unlimited' : (selectedPlanObj?.maxAgents ?? 1)} agent{Number(selectedPlanObj?.maxAgents) === 1 ? '' : 's'}, {selectedPlanObj?.maxBranches >= 999 ? 'Unlimited' : (selectedPlanObj?.maxBranches ?? 1)} branch). No payment or credit card required today.</>}
                           </div>
                         );
                       }

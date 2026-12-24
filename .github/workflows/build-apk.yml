@@ -64,12 +64,15 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.44.0"
+          flutter-version: "3.50.0"
           channel: stable
           cache: true
 
       - name: flutter pub get
-        run: flutter pub get
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test
 
       - name: Decode release keystore + write key.properties
         env:
@@ -131,7 +134,7 @@ jobs:
           cache: npm
       - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
         with:
-          flutter-version: "3.44.0"
+          flutter-version: "3.50.0"
           cache: true
       - name: Backend and policy checks
         run: |
@@ -143,6 +146,7 @@ jobs:
           npm run play:listing:audit
           npx tsx tests/playListingAudit.test.ts
           npm run test:ci
+          npm run test:enterprise
           python3 tests/play_bundle_verifier_test.py
       - name: Test scoped staff operations on synthetic MySQL
         env:
@@ -153,7 +157,7 @@ jobs:
       - name: Flutter checks
         working-directory: mobile
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter analyze --no-fatal-infos
           flutter test
           flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart
@@ -202,7 +206,7 @@ jobs:
           java-version: "21"
       - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
         with:
-          flutter-version: "3.44.0"
+          flutter-version: "3.50.0"
           cache: true
       - name: Prepare Android tooling
         run: |
@@ -242,7 +246,7 @@ jobs:
               "".join(f"{key}={escape(value)}\n" for key, value in settings.items()), encoding="ascii"
           )
           PY
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter build appbundle --release \
             --dart-define=PLAY_RELEASE=true \
             --dart-define=API_BASE_URL=https://app.zolofunds.com/api/v1 \

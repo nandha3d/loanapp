@@ -201,7 +201,7 @@ export async function getAccountingSummary(
   const netProfit = grossProfit - totalExpenses;
   const agentIds = branchId
     ? await prisma.user.findMany({
-        where: { tenantId, branchId, role: 'agent' },
+        where: { tenantId, appType, branchId, role: 'agent' },
         select: { id: true },
       }).then((rows) => rows.map((row) => row.id))
     : null;
@@ -291,6 +291,10 @@ export async function getAccountingSummary(
       chitSubscriptions,
       chitAuctions,
       chitMetrics,
+      rangedChitMetrics: calculateChitAccountingMetrics({
+        groups: chitGroups, subscriptions: chitSubscriptions, auctions: chitAuctions,
+        fromDate: range.from || undefined, toDate: range.to || undefined,
+      }),
     };
   }
 

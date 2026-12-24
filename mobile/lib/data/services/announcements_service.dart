@@ -15,7 +15,7 @@ class AnnouncementsService {
   Future<({List<Announcement> scrolling, List<Announcement> popups})> fetchActiveAnnouncements() async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.announcementsActive);
-      return unwrapEnvelope(res, (dynamic d) {
+      return unwrapEnvelope<({List<Announcement> scrolling, List<Announcement> popups})>(res, (dynamic d) {
         final map = d as Map<String, dynamic>;
         final scrollingList = (map['scrollingAnnouncements'] as List<dynamic>? ?? [])
             .map((dynamic e) => Announcement.fromJson(e as Map<String, dynamic>))

@@ -1,3 +1,4 @@
+import { CHIT_GROUP_STATUS } from './status';
 import { calculateChitPayment } from './calculations';
 import { calculateGoldWeightCredit } from './engineCalculator';
 import { generateChitReceiptNo } from './receipts';
@@ -82,7 +83,13 @@ export async function collectChitSubscriptionPayment(tx: any, input: {
       : null;
 
   const subscription = await tx.chitSubscription.update({
-    where: { id: input.subscriptionId },
+    where: {
+      id: input.subscriptionId,
+      member: { chitGroup: {
+        tenantId: input.tenantId, appType: input.appType, deletedAt: null,
+        branchId: input.branchId ?? undefined, status: { not: CHIT_GROUP_STATUS.CANCELLED },
+      } },
+    },
     data: {
       paidAmount: calc.newPaidAmount,
       status: calc.status,

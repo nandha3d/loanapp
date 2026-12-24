@@ -89,7 +89,7 @@ function GoldServicingPanel({ data, loanId, currencySymbol, d }: { data: any; lo
         <div><div style={{ fontSize: '.75rem', color: 'var(--text-secondary)' }}>{d.interestDueLabel} ({data?.monthsDue})</div><b>{fmt(data?.interestDue)}</b></div>
         <div><div style={{ fontSize: '.75rem', color: 'var(--text-secondary)' }}>{d.redemption}</div><b>{fmt(data?.redemptionAmount)}</b></div>
       </div>
-      {!closed && (
+      {!closed && data?.canManage !== false && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
           <div className="form-group" style={{ flex: '0 1 160px' }}>
             <label className="form-label">{d.payInterest}</label>
@@ -101,11 +101,32 @@ function GoldServicingPanel({ data, loanId, currencySymbol, d }: { data: any; lo
             <input type="number" className="form-control" value={partAmt || ''} onChange={e => setPartAmt(Number(e.target.value))} placeholder="0" />
           </div>
           <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => run('part', partAmt)}>{busy === 'part' ? '…' : d.partPayBtn}</button>
-          <button type="button" className="btn btn-ghost" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} disabled={!!busy} onClick={() => run('redeem', Number(data?.redemptionAmount) || 0)}>{busy === 'redeem' ? '…' : d.redeemClose}</button>
-          <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => { if (window.confirm(d.takeoverConfirm)) run('takeover', 0); }}>{busy === 'takeover' ? '…' : d.takeOver}</button>
-          <button type="button" className="btn btn-ghost" onClick={() => setRepledgeOpen(o => !o)}>🏦 {d.bankRepledge}</button>
+          <button type="button" className="btn btn-ghost" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} disabled={!!busy || data?.canRelease === false} onClick={() => run('redeem', Number(data?.redemptionAmount) || 0)}>{busy === 'redeem' ? '…' : d.redeemClose}</button>
+          <button type="button" className="btn btn-ghost" disabled={!!busy || data?.canRelease === false} onClick={() => { if (window.confirm(d.takeoverConfirm)) run('takeover', 0); }}>{busy === 'takeover' ? '…' : d.takeOver}</button>
+          <button type="button" className="btn btn-ghost" disabled={data?.custodyEnabled && !data?.canRepledge} onClick={() => setRepledgeOpen(o => !o)}>🏦 {d.bankRepledge}</button>
         </div>
       )}
+      {data?.bankCustody?.map((row: any) => (
+        <form key={row.id} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 12 }}
+          onSubmit={async e => {
+            e.preventDefault();
+            if (busy || !row.canReturn) return;
+            const referenceNo = String(new FormData(e.currentTarget).get('referenceNo') || '').trim();
+            if (!referenceNo) return;
+            setBusy(row.id);
+            const result = await recordBankRepledge(loanId, { action: 'bank_return', repledgeId: row.id, referenceNo });
+            setBusy(null);
+            if (result.error) { alert(result.error); return; }
+            window.location.reload();
+          }}>
+          <span>{d.bankHold} · {row.bankName} · {row.referenceNo} · {fmt(row.amountGivenByBank)}</span>
+          {row.canReturn && <>
+            <input className="form-control" style={{ flex: '1 1 180px' }} name="referenceNo" required maxLength={190}
+              placeholder={d.bankEvidence} aria-label={d.bankEvidence} />
+            <button className="btn btn-primary" type="submit" disabled={!!busy}>{d.bankReturn}</button>
+          </>}
+        </form>
+      ))}
       {!closed && repledgeOpen && <RepledgePanel loanId={loanId} fmt={fmt} d={d} />}
       {Array.isArray(data?.payments) && data.payments.length > 0 && (
         <div style={{ marginTop: 14 }}>
@@ -140,6 +161,7 @@ function RepledgePanel({ loanId, fmt, d }: { loanId: string; fmt: (n: number) =>
     setBusy(false);
     if (res && 'error' in res && res.error) { alert(res.error); return; }
     setOk(true);
+    window.location.reload();
   };
   const inp = (k: string, ph: string, type = 'text') => (
     <input type={type} className="form-control" value={f[k]} onChange={e => set(k, e.target.value)} placeholder={ph} style={{ flex: '1 1 130px' }} />
@@ -819,7 +841,7 @@ export default function LoanDetailClient({
 
   return (
     <>
-      {goldServicing && <GoldServicingPanel data={goldServicing} loanId={loan.id} currencySymbol={currencySymbol} d={d} />}
+      {goldServicing && <GoldServicingPanel data={goldServicing} loanId={loan.id} currencySymbol={currencySymbol} d={{ ...d, ...dict.enterprise }} />}
       <style>{`
         .loan-top-card { display: flex; flex-direction: column; gap: 16px; }
         .loan-top-header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 4px; }

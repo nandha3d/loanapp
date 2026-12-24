@@ -1,18 +1,27 @@
+import { canUseModule } from '@/lib/api/moduleAccess';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail, parseCursorPaging } from '@/lib/api/v1-envelope';
 import { requireMobileContext, scopedBranchWhere } from '@/lib/api/v1-auth';
-import { buildAgentCustomerAccessWhere } from '@/lib/loanPolicy';
+import { buildAgentCustomerAccessWhere, loanAccessWhere } from '@/lib/loanPolicy';
 
 export async function GET(req: NextRequest) {
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
   const ctx = auth.context;
-  if (ctx.appType !== 'autofinance') {
+  if (!await canUseModule(ctx, 'autofinance')) {
     return fail('Not available in this module', 403);
   }
 
   const { searchParams } = new URL(req.url);
+  const customerId = searchParams.get('unlinkedFor');
+  if (customerId) {
+    if (ctx.appType !== 'autofinance') return fail('Forbidden', 403);
+    return ok(await prisma.loan.findMany({
+      where: { ...loanAccessWhere(ctx), customerId, deletedAt: null, status: 'active', vehicle: null },
+      select: { id: true, loanCode: true }, orderBy: { loanCode: 'asc' },
+    }));
+  }
   const q = searchParams.get('q');
   const { cursor, limit } = parseCursorPaging(req.url, { defaultLimit: 20, maxLimit: 100 });
 
@@ -28,6 +37,13 @@ export async function GET(req: NextRequest) {
         : { ...scopedBranchWhere(ctx) },
   };
 
+  const filter = searchParams.get('filter');
+  if (filter === 'repo') where.repoFlag = true;
+  if (filter === 'insurance_expiring') {
+    const end = new Date();
+    end.setDate(end.getDate() + 30);
+    where.insuranceExpiry = { gte: new Date(), lte: end };
+  }
   if (q) {
     where.OR = [
       { registrationNo: { contains: q } },
@@ -77,7 +93,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireMobileContext(req);
   if (auth.response) return auth.response;
   const ctx = auth.context;
-  if (ctx.appType !== 'autofinance') {
+  if (!await canUseModule(ctx, 'autofinance')) {
     return fail('Not available in this module', 403);
   }
 
@@ -106,6 +122,20 @@ export async function POST(req: NextRequest) {
     });
     if (!customer) return fail('Customer not found', 404);
 
+    const loanId = String(body.loanId || '') || null;
+    if (loanId && (ctx.appType !== 'autofinance' || !await prisma.loan.findFirst({
+      where: { ...loanAccessWhere(ctx), customerId, id: loanId, deletedAt: null, status: 'active', vehicle: null },
+      select: { id: true },
+    }))) return fail('Loan unavailable', 409);
+    const rcDocPath = String(body.rcDocPath || '') || null;
+    const insurancePath = String(body.insurancePath || '') || null;
+    const prefix = '/api/files/' + ctx.tenantId + '/';
+    for (const doc of [rcDocPath, insurancePath]) {
+      if (doc && (!doc.startsWith(prefix) || !/^[\w-]+\.(?:pdf|jpg|jpeg|png|webp)$/i.test(doc.slice(prefix.length)))) {
+        return fail('Invalid vehicle document', 400);
+      }
+    }
+
     // An agent's vehicle goes to admin approval unless they hold the bypass.
     let status = 'active';
     if (ctx.role === 'agent') {
@@ -126,7 +156,7 @@ export async function POST(req: NextRequest) {
       data: {
         tenantId: ctx.tenantId,
         appType: ctx.appType,
-        customerId,
+        customerId, loanId, rcDocPath, insurancePath,
         registrationNo,
         make,
         model,

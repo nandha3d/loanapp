@@ -30,7 +30,8 @@ class TenantBillingScreen extends ConsumerStatefulWidget {
   final String? highlightFeature;
 
   @override
-  ConsumerState<TenantBillingScreen> createState() => _TenantBillingScreenState();
+  ConsumerState<TenantBillingScreen> createState() =>
+      _TenantBillingScreenState();
 }
 
 class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
@@ -121,7 +122,7 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(widget.isSubscriptionOnly ? 'Subscription & Plan' : 'Billing & Subscriptions'),
+        title: Text(T.of(ref).x('sub.billing')),
         centerTitle: true,
         actions: [
           IconButton(
@@ -140,7 +141,8 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text('Error loading billing: $_error', style: const TextStyle(color: AppColors.danger)),
+                          Text('Error loading billing: $_error',
+                              style: const TextStyle(color: AppColors.danger)),
                           const SizedBox(height: 16),
                           AppButton(label: 'Retry', onPressed: _fetchBilling),
                         ],
@@ -183,20 +185,26 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(name, style: AppTypography.nameLg.copyWith(fontSize: 16)),
+                    child: Text(name,
+                        style: AppTypography.nameLg.copyWith(fontSize: 16)),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
                       color: AppColors.primaryLight,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Text(plan, style: AppTypography.tiny.copyWith(color: AppColors.primaryDark, fontWeight: FontWeight.bold)),
+                    child: Text(plan,
+                        style: AppTypography.tiny.copyWith(
+                            color: AppColors.primaryDark,
+                            fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
               const SizedBox(height: 4),
-              Text('Slug: $slug · Status: $status', style: AppTypography.caption),
+              Text('Slug: $slug · Status: $status',
+                  style: AppTypography.caption),
               if (sub != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -227,12 +235,15 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     final invoices = _billingData['invoices'] as List<dynamic>? ?? [];
 
     final plan = sub?['plan'] as String? ?? 'trial';
-    final status = sub?['status'] as String? ?? 'active';
-    final currentPeriodEndStr = sub?['currentPeriodEnd'] as String?;
-    final dateFormatted = currentPeriodEndStr != null 
-        ? DateTime.parse(currentPeriodEndStr).toLocal().toString().split(' ')[0]
-        : 'N/A';
-
+    final t = T.of(ref);
+    final scheme = Theme.of(context).colorScheme;
+    final current = (_billingData['plans'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .where((p) => p['isCurrent'] == true)
+        .firstOrNull;
+    final trial = sub?['status'] == 'trial';
+    final end = DateTime.tryParse(
+        sub?[trial ? 'trialEndsAt' : 'currentPeriodEnd']?.toString() ?? '');
     final user = ref.watch(authControllerProvider).user;
     final role = _billingData['role'] as String? ?? 'admin';
     final isDev = role == 'developer' || user?.role == UserRole.developer;
@@ -242,66 +253,47 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
       // Keep the feature cards built so a highlighted one can be scrolled to.
       cacheExtent: 4000,
       children: [
-        // Plan Overview Card
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            gradient: const LinearGradient(
-              colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-            ),
-            boxShadow: AppTokens.shadow,
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(20),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Active Plan', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '${plan.toUpperCase()} SUITE',
-                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.successBg.withAlpha(50),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.success, width: 1),
-                    ),
-                    child: Text(
-                      status.toUpperCase(),
-                      style: const TextStyle(color: AppColors.success, fontSize: 10, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t.x('sub.current_plan_badge'),
+                style: Theme.of(context)
+                    .textTheme
+                    .labelLarge
+                    ?.copyWith(color: scheme.onPrimaryContainer)),
+            const SizedBox(height: 6),
+            Text(current?['displayName']?.toString() ?? plan.toUpperCase(),
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(color: scheme.onPrimaryContainer)),
+            if (end != null && (trial || sub?['status'] == 'active')) ...[
+              const SizedBox(height: 10),
               Text(
-                'Expiry/Renewal Date: $dateFormatted · Billing: $plan',
-                style: const TextStyle(color: Colors.white60, fontSize: 12),
-              ),
-              if (sub != null) ...[
-                const Divider(color: Colors.white24, height: 24),
-                Text(
-                  'Limits: Max Active Loans: ${sub['maxActiveLoans']} · Max Agents: ${sub['maxAgents']} · Max Branches: ${sub['maxBranches']}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-              ],
+                  [
+                    t.x(trial ? 'sub.trial_ends' : 'sub.renews_on'),
+                    MaterialLocalizations.of(context)
+                        .formatMediumDate(end.toLocal())
+                  ].join(' · '),
+                  style: TextStyle(color: scheme.onPrimaryContainer)),
             ],
-          ),
+          ]),
         ),
         const SizedBox(height: 24),
-
         // Every plan the developer offers (prices/limits/features from the catalog).
         ..._buildPlansSection(user),
 
         // Plan features (bundled into plans; no separate purchase)
-        Text('Plan Features', style: AppTypography.sectionTitle),
-        const SizedBox(height: 12),
-        ..._buildAddonList(user, isDev),
+        if (!AppType.userIsChit(user)) ...[
+          Text(t.x('sub.plan_features'), style: AppTypography.sectionTitle),
+          const SizedBox(height: 12),
+          ..._buildAddonList(user, isDev),
+        ],
         const SizedBox(height: 16),
 
         if (!widget.isSubscriptionOnly) ...[
@@ -316,7 +308,10 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
               final invStatus = inv['status'] as String? ?? 'paid';
               final createdAtStr = inv['createdAt'] as String?;
               final invDate = createdAtStr != null
-                  ? DateTime.parse(createdAtStr).toLocal().toString().split(' ')[0]
+                  ? DateTime.parse(createdAtStr)
+                      .toLocal()
+                      .toString()
+                      .split(' ')[0]
                   : 'N/A';
               return _InvoiceRow(
                 invoiceId: id.substring(0, Math.min(id.length, 12)),
@@ -333,11 +328,16 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
   void _showEditLimitsSheet(BuildContext context, Map<String, dynamic> tenant) {
     final sub = tenant['subscription'] as Map<String, dynamic>?;
 
-    final planController = TextEditingController(text: sub?['plan'] as String? ?? 'trial');
-    final statusController = TextEditingController(text: sub?['status'] as String? ?? 'active');
-    final maxLoansController = TextEditingController(text: (sub?['maxActiveLoans'] ?? 100).toString());
-    final maxAgentsController = TextEditingController(text: (sub?['maxAgents'] ?? 5).toString());
-    final maxBranchesController = TextEditingController(text: (sub?['maxBranches'] ?? 3).toString());
+    final planController =
+        TextEditingController(text: sub?['plan'] as String? ?? 'trial');
+    final statusController =
+        TextEditingController(text: sub?['status'] as String? ?? 'active');
+    final maxLoansController =
+        TextEditingController(text: (sub?['maxActiveLoans'] ?? 100).toString());
+    final maxAgentsController =
+        TextEditingController(text: (sub?['maxAgents'] ?? 5).toString());
+    final maxBranchesController =
+        TextEditingController(text: (sub?['maxBranches'] ?? 3).toString());
 
     bool whatsapp = sub?['whatsappSmsEnabled'] == true;
     bool pdf = sub?['receiptPdfAllowed'] == true;
@@ -357,38 +357,49 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             return Padding(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+              padding: EdgeInsets.fromLTRB(
+                  20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
               child: ListView(
                 shrinkWrap: true,
                 children: [
-                  Text('Update Subscription Limits', style: AppTypography.sectionTitle),
+                  Text('Update Subscription Limits',
+                      style: AppTypography.sectionTitle),
                   const SizedBox(height: 16),
                   TextField(
                     controller: planController,
-                    decoration: const InputDecoration(labelText: 'Plan (trial, monthly, yearly)', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                        labelText: 'Plan (trial, monthly, yearly)',
+                        border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: statusController,
-                    decoration: const InputDecoration(labelText: 'Status (active, suspended)', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                        labelText: 'Status (active, suspended)',
+                        border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: maxLoansController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Max Active Loans', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                        labelText: 'Max Active Loans',
+                        border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: maxAgentsController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Max Agents', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                        labelText: 'Max Agents', border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: maxBranchesController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Max Branches', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                        labelText: 'Max Branches',
+                        border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 12),
                   CheckboxListTile(
@@ -404,7 +415,8 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                   CheckboxListTile(
                     title: const Text('WhatsApp/SMS Enabled'),
                     value: whatsapp,
-                    onChanged: (v) => setModalState(() => whatsapp = v ?? false),
+                    onChanged: (v) =>
+                        setModalState(() => whatsapp = v ?? false),
                   ),
                   CheckboxListTile(
                     title: const Text('Receipt PDF Allowed'),
@@ -438,9 +450,15 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                           'tenantId': tenant['id'] as String,
                           'plan': planController.text.trim(),
                           'status': statusController.text.trim(),
-                          'maxActiveLoans': int.tryParse(maxLoansController.text.trim()) ?? 100,
-                          'maxAgents': int.tryParse(maxAgentsController.text.trim()) ?? 5,
-                          'maxBranches': int.tryParse(maxBranchesController.text.trim()) ?? 3,
+                          'maxActiveLoans':
+                              int.tryParse(maxLoansController.text.trim()) ??
+                                  100,
+                          'maxAgents':
+                              int.tryParse(maxAgentsController.text.trim()) ??
+                                  5,
+                          'maxBranches':
+                              int.tryParse(maxBranchesController.text.trim()) ??
+                                  3,
                           'npaEnabled': npa,
                           'bureauEnabled': bureau,
                           'whatsappSmsEnabled': whatsapp,
@@ -454,7 +472,9 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                         setState(() => _isLoading = false);
                         if (!mounted) return;
                         messenger.showSnackBar(
-                          SnackBar(content: Text('Failed to update subscription config: $e')),
+                          SnackBar(
+                              content: Text(
+                                  'Failed to update subscription config: $e')),
                         );
                       }
                     },
@@ -506,7 +526,8 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
       if (plans.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Center(child: Text(t.x('sub.no_plans'), style: AppTypography.caption)),
+          child: Center(
+              child: Text(t.x('sub.no_plans'), style: AppTypography.caption)),
         )
       else
         for (final p in plans) ...[
@@ -515,7 +536,12 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
             yearlyView: _yearlyView,
             isOwner: isOwner,
             t: t,
-            onUpgrade: () => _openWebUri(webUri),
+            onUpgrade: () => _openWebUri(webUri.replace(queryParameters: {
+              'plan': p['plan'] as String,
+              'cycle': _yearlyView && p['yearlyPrice'] != null
+                  ? 'yearly'
+                  : 'monthly',
+            })),
           ),
           const SizedBox(height: 12),
         ],
@@ -536,7 +562,8 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
       _BillingAddonItem(
         key: 'npa',
         name: 'NPA Monitoring & Provisioning',
-        desc: 'Overdue classification (SMA 0/1/2/NPA) & RBI provisioning engine',
+        desc:
+            'Overdue classification (SMA 0/1/2/NPA) & RBI provisioning engine',
         icon: Icons.health_and_safety_outlined,
         isSubscribed: flag('npaEnabled', user?.npaEnabled),
       ),
@@ -566,7 +593,8 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
         name: 'Premium Ledger & Accounting',
         desc: 'Automated double-entry journals, trial balance & P&L exports',
         icon: Icons.account_balance_outlined,
-        isSubscribed: flag('premiumAccountingEnabled', user?.premiumAccountingEnabled),
+        isSubscribed:
+            flag('premiumAccountingEnabled', user?.premiumAccountingEnabled),
       ),
       _BillingAddonItem(
         key: 'whatsapp_sms',
@@ -600,7 +628,8 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
 
     // Server-computed: cheapest paid plan that includes each feature (STABLE-8).
     final featurePlans =
-        (_billingData['featurePlans'] as Map?)?.cast<String, dynamic>() ?? const {};
+        (_billingData['featurePlans'] as Map?)?.cast<String, dynamic>() ??
+            const {};
 
     return addons.map((addon) {
       final highlighted = addon.key == widget.highlightFeature;
@@ -674,7 +703,9 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                         addon.isSubscribed
                             ? 'Active · Included in your plan'
                             : includedIn != null
-                                ? t.x('plan.included_in').replaceAll('{plan}', includedIn)
+                                ? t
+                                    .x('plan.included_in')
+                                    .replaceAll('{plan}', includedIn)
                                 : addon.desc.isEmpty
                                     ? t.x('plan.upgrade_title')
                                     : 'Included in a higher plan · ${addon.desc}',
@@ -748,6 +779,7 @@ class _PlanCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final name = plan['displayName'] as String? ?? '';
     final description = (plan['description'] as String?)?.trim() ?? '';
     final isCurrent = plan['isCurrent'] == true;
@@ -759,10 +791,12 @@ class _PlanCard extends StatelessWidget {
     final isFree = monthly == 0;
     final savings = (plan['yearlySavingsPercent'] as num?)?.toInt() ?? 0;
     final includesPlan = plan['includesPlan'] as String?;
-    final unlimited = (plan['unlimited'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final featureKeys = (plan['includedFeatures'] as List<dynamic>? ?? const <dynamic>[])
-        .map((dynamic e) => '$e')
-        .toList();
+    final unlimited =
+        (plan['unlimited'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final featureKeys =
+        (plan['includedFeatures'] as List<dynamic>? ?? const <dynamic>[])
+            .map((dynamic e) => '$e')
+            .toList();
     final bullets = (plan['features'] as List<dynamic>? ?? const <dynamic>[])
         .map((dynamic e) => '$e')
         .where((e) => e.trim().isNotEmpty)
@@ -774,12 +808,13 @@ class _PlanCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: isCurrent
+            ? colorScheme.primaryContainer.withValues(alpha: 0.42)
+            : colorScheme.surface,
         borderRadius: BorderRadius.circular(AppTokens.radius),
         boxShadow: AppTokens.shadow,
         border: Border.all(
-          color: isCurrent ? AppColors.primary : AppColors.border,
-          width: isCurrent ? 2 : 1,
+          color: isCurrent ? colorScheme.primary : colorScheme.outlineVariant,
         ),
       ),
       child: Column(
@@ -790,7 +825,8 @@ class _PlanCard extends StatelessWidget {
               Expanded(child: Text(name, style: AppTypography.nameLg)),
               if (isCurrent)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: AppColors.primaryLight,
                     borderRadius: BorderRadius.circular(AppTokens.radiusBadge),
@@ -816,7 +852,10 @@ class _PlanCard extends StatelessWidget {
             children: [
               Text(
                 isFree ? t.x('sub.free') : _money.format(price),
-                style: AppTypography.nameLg.copyWith(fontSize: 24),
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.onSurface,
+                    ),
               ),
               if (!isFree)
                 Padding(
@@ -830,13 +869,17 @@ class _PlanCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
                       color: AppColors.successBg,
-                      borderRadius: BorderRadius.circular(AppTokens.radiusBadge),
+                      borderRadius:
+                          BorderRadius.circular(AppTokens.radiusBadge),
                     ),
                     child: Text(
-                      t.x('sub.save_percent').replaceAll('{percent}', '$savings'),
+                      t
+                          .x('sub.save_percent')
+                          .replaceAll('{percent}', '$savings'),
                       style: AppTypography.tiny.copyWith(
                         color: AppColors.successText,
                         fontWeight: FontWeight.w700,
@@ -851,14 +894,26 @@ class _PlanCard extends StatelessWidget {
             Text(t.x('sub.monthly_only'), style: AppTypography.caption),
           ],
           const SizedBox(height: 12),
-          _limitRow(Icons.storefront_outlined, t.x('br.title'), limit('branches', 'maxBranches')),
-          _limitRow(Icons.badge_outlined, t.x('dash.agents'), limit('agents', 'maxAgents')),
-          _limitRow(Icons.payments_outlined, t.x('dash.active_loans'), limit('activeLoans', 'maxActiveLoans')),
-          if (includesPlan != null || featureKeys.isNotEmpty || bullets.isNotEmpty) ...[
+          _limitRow(Icons.storefront_outlined, t.x('br.title'),
+              limit('branches', 'maxBranches')),
+          _limitRow(Icons.badge_outlined, t.x('dash.agents'),
+              limit('agents', 'maxAgents')),
+          if (plan['chitLimits'] case final Map<String, dynamic> limits) ...[
+            _limitRow(Icons.groups_outlined, t.x('chit.dash.active_groups'),
+                limits['groups']?.toString() ?? t.x('sub.unlimited')),
+            _limitRow(Icons.person_outline, t.x('chit.plan.members_per_group'),
+                limits['members']?.toString() ?? t.x('sub.unlimited')),
+          ] else
+            _limitRow(Icons.payments_outlined, t.x('dash.active_loans'),
+                limit('activeLoans', 'maxActiveLoans')),
+          if (includesPlan != null ||
+              featureKeys.isNotEmpty ||
+              bullets.isNotEmpty) ...[
             const Divider(height: 24),
             Text(
               t.x('sub.included_features'),
-              style: AppTypography.bodySmall.copyWith(fontWeight: FontWeight.w700),
+              style:
+                  AppTypography.bodySmall.copyWith(fontWeight: FontWeight.w700),
             ),
             if (includesPlan != null) ...[
               const SizedBox(height: 4),
@@ -884,7 +939,8 @@ class _PlanCard extends StatelessWidget {
                 expand: true,
               )
             else
-              Text(t.x('plan.upgrade_body_staff'), style: AppTypography.caption),
+              Text(t.x('plan.upgrade_body_staff'),
+                  style: AppTypography.caption),
           ],
         ],
       ),
@@ -898,7 +954,9 @@ class _PlanCard extends StatelessWidget {
             Icon(icon, size: 16, color: AppColors.textSecondary),
             const SizedBox(width: 8),
             Expanded(child: Text(label, style: AppTypography.caption)),
-            Text(value, style: AppTypography.bodySmall.copyWith(fontWeight: FontWeight.w700)),
+            Text(value,
+                style: AppTypography.bodySmall
+                    .copyWith(fontWeight: FontWeight.w700)),
           ],
         ),
       );
@@ -910,7 +968,8 @@ class _PlanCard extends StatelessWidget {
           children: [
             const Padding(
               padding: EdgeInsets.only(top: 2),
-              child: Icon(Icons.check_circle, size: 16, color: AppColors.success),
+              child:
+                  Icon(Icons.check_circle, size: 16, color: AppColors.success),
             ),
             const SizedBox(width: 8),
             Expanded(child: Text(text, style: AppTypography.bodySmall)),
@@ -960,13 +1019,15 @@ class _InvoiceRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.receipt_outlined, color: AppColors.textSecondary, size: 24),
+          Icon(Icons.receipt_outlined,
+              color: AppColors.textSecondary, size: 24),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(invoiceId, style: AppTypography.nameLg.copyWith(fontSize: 14)),
+                Text(invoiceId,
+                    style: AppTypography.nameLg.copyWith(fontSize: 14)),
                 Text(date, style: AppTypography.caption),
               ],
             ),
@@ -976,7 +1037,9 @@ class _InvoiceRow extends StatelessWidget {
             children: [
               Text(amount, style: AppTypography.nameLg.copyWith(fontSize: 14)),
               const SizedBox(height: 2),
-              Text(status.toUpperCase(), style: AppTypography.tiny.copyWith(color: AppColors.success, fontWeight: FontWeight.bold)),
+              Text(status.toUpperCase(),
+                  style: AppTypography.tiny.copyWith(
+                      color: AppColors.success, fontWeight: FontWeight.bold)),
             ],
           ),
         ],

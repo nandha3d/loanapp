@@ -308,7 +308,39 @@
 - **Verification**: `npm run typecheck`, `npm run i18n:check`, `npm run play:policy:check`, `npx tsx tests/ilendproParity.test.ts` (11/11), `npm run test:security` + `test:play-staff` (6/6), `npm run test:calc-run` (185/185), `flutter test` (88/88), and `flutter test --dart-define=PLAY_RELEASE=true test/play_staff_app_test.dart` (4/4) all passed.
 - **Pending**: Dispatch `Build Android APK` workflow (`merged-all-branches`, `play_bundle=true`, `play_version_code=50`).
 
+### 2026-12-24 — Enterprise plan, review branch only
+
+User requested a new branch from merged-all-branches, excluding Nidhi and requiring approval before merge. Isolated feature/enterprise-non-nidhi at 296bc110, implementation 35a8eb3b. Changed API, web, Flutter, GPS, accounting, Chits, collateral, localization, CI, migration, tests and engineering reference. See docs/enterprise/IMPLEMENTATION_REPORT.md and DEFECT_REGISTER.md for evidence and outstanding work. Calculations 185/185, database harness 108 passes with 7 gaps and 4 skips, web build and Android debug build passed. Mobile opt-ins default off. Pending credential rotation, migration rehearsal, provider/device, privacy and finance acceptance. No push, merge or deployment.
+
+### 2026-12-24 — Enterprise continuation
+
+Continued feature/enterprise-non-nidhi without Nidhi, push, merge or deployment. cde85ba4 and 106c55ff changed API, web, Flutter, translations, CI, tests, engineering reference and Auto Finance migration for branch approvals, NPA, enrollment, offline collections, GPS, NACH, reminders, custody and vehicle follow-ups. f64c5300 isolates notification tests. Strict database run 123 passes with zero gaps or skips. Calculations 185/185, Flutter 95 plus 4 Play, TypeScript, web and debug APK passed. See docs/enterprise for switches, two migrations, remaining product acceptance, SMTP rotation and staging, provider and device checks. Explicit approval required before merge.
+
+### 2026-12-24 — Lending mobile dashboards and standalone Chit catalog
+
+Work continued in the zolofund-enterprise worktree. The dashboard API now groups at-risk balances by loan from the distributed schedule. Collection maps use stored collection points, authenticated customer photos, cadence filters and a device-location camera with a customer-bounds fallback.
+
+Flutter adds Auto Finance and Gold Loan homes with pushed workflow routes and a portal return path. Native Gold settings use the existing master-data API. Android uses the regular Lending edition for Micro Lending, Auto Finance and Gold Loan and provides a separate com.zolofund.chits package. Chit Firebase registration and Android device acceptance are pending.
+
+The pricing migration seeds editable monthly Chit Starter (₹499, five active groups, 100 members per group) and Chit Growth (₹999, twenty active groups, 250 members per group). Dedicated Chit workspaces use these catalog tiers. Mixed workspaces keep their existing billing model. Mobile opens the selected tier and billing period on the web subscription page. Staging migration and live checkout verification are pending.
+Verification passed locally: 185 calculation cases, 95 Flutter suite tests, two focused map-coordinate tests, dashboard and plan catalog checks, TypeScript, all six locales, and the Lending debug APK build. No test device was connected. Full web-to-mobile parity was not certified.
+
+### 2026-12-24 — Enterprise mobile completion and validation
+
+User requested remaining work on zolofund-enterprise only. Updated Flutter screens, Android build configuration, registration and subscription routes, pricing scope, dealer and broker editing, tests, translations and docs/enterprise. Chit registration starts free. Paid upgrades and vehicle recovery use the website. Added read-only NACH review and Gold ornament detail. Both APKs passed debug package and signature checks. Chit preview omits Firebase.
+Strict MySQL rerun passed 123/123 after disposable migration, repeat seed and restore. Local CI, web build, typecheck, 185 calculations, 98 Flutter tests and flavor checks passed. Pending registered Chit Firebase client, signed builds, device and provider checks, staging migration, finance and privacy review and SMTP rotation. See docs/enterprise/IMPLEMENTATION_REPORT.md. No push, merge or deployment.
+
+### 2026-12-24 — Native Auto Finance and Gold Loan workflows
+
+User requested in-app operations with website handoff limited to payments. Supersedes the earlier vehicle recovery handoff. Flutter Vehicles now handles seizure, release, history, documents and office partners. Hire purchase adds origination, account details and printing. Gold adds rate and scheme settings, valuation, servicing, reports and pledge printing. Updated mobile services and translations, dashboard actions, shared lib/autofinance and lib/gold services, v1 endpoints, business and Flutter tests, engineering reference and enterprise docs. No schema migration. Deploy matching APIs before device testing. No push or deployment.
+
+Web build and local CI passed, including 185 calculation tests. The strict MySQL suite passed 125 tests. Flutter passed 104 tests and analysis with 478 informational diagnostics. The Lending debug APK passed package and signature checks. Android plugins still warn about future Kotlin compatibility. The debug build defaults to the emulator host at http://10.0.2.2:3000/api/v1. Physical device testing needs a reachable test API. Device, printer, browser payment and release signing checks remain open.
+
 ### 2026-12-24 (Evening) — Fixed Mobile `CircularDependencyError` on Login/Register (`v0.1.18+51`) & Re-enabled `https://app.animazon.in`
 - **Root Cause**: `AuthController.clearDomainCaches()` called `ref.invalidate(...)` on providers that watch `authControllerProvider` (`dashboardSummaryProvider`, `chitDashboardSummaryProvider`, `collectionDashboardProvider`, `collectionTodayProvider`, `myBranchesProvider`), throwing Riverpod 2.6.1 `CircularDependencyError` on WhatsApp OTP verify, Register Business Step 5, password/Google login, TOTP, module switch, branch switch, and logout.
 - **Fix**: Added `AuthState.cacheEpoch` + `authCacheEpochProvider` (`mobile/lib/core/auth/auth_controller.dart`) and switched `dashboardSummaryProvider`, `chitDashboardSummaryProvider`, `collectionDashboardProvider`, `loansProvider`, `customerListProvider`, and `myBranchesProvider` to `ref.watch(authCacheEpochProvider)` instead of circular `ref.invalidate(...)`. Added `mobile/test/auth_circular_dependency_test.dart` (passed); full `flutter test` + `PLAY_RELEASE=true` (4/4) passed.
 - **Live Domains (`loanvps` `187.127.177.121`)**: Added `/etc/nginx/sites-available/app.animazon.in.conf` proxying `app.animazon.in` -> `127.0.0.1:3000` (`loanapp` PM2 `296bc110`) and issued Let's Encrypt TLS cert (expires `2027-03-24`), keeping `app.zolofunds.com` untouched and Nidhi branches strictly isolated in `zolo-nidhi`.
+
+### 2026-12-24 (Late Evening) — Merged `feature/enterprise-non-nidhi` (`78c03cb3`) into `merged-all-branches` (`v0.1.19+52`)
+- Merged all 8 enterprise commits (zero Nidhi files) into `merged-all-branches` keeping `authCacheEpochProvider` (`0423ac93`) and enterprise `setActiveAppType` guard; resolved `SESSION_MEMORY.md` preserving both histories.
+- Live deployment targets `app.zolofunds.com` and `app.animazon.in` (`loanvps` PM2) with additive migrations (`chit_catalog_defaults`, `product_repossession_reason`, `auto_follow_ups`). Standalone Chit package (`com.zolofund.chits`) deferred until Chit Firebase client registration.

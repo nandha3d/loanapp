@@ -69,16 +69,24 @@ export function haversineMeters(
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+export function markTrailGaps<T extends { capturedAt: Date }>(points: T[], maxGapMs: number) {
+  return points.map((point, i) => ({
+    ...point,
+    breakBefore: i > 0 && maxGapMs > 0 &&
+      point.capturedAt.getTime() - points[i - 1].capturedAt.getTime() > maxGapMs,
+  }));
+}
+
 export function computeTrailAnalytics(
   rawPings: RawPingPoint[],
-  opts?: { stopRadiusMeters?: number; minStopMinutes?: number },
+  opts?: { stopRadiusMeters?: number; minStopMinutes?: number; maxGapMs?: number },
 ): TrailAnalytics {
   const stopRadius = opts?.stopRadiusMeters ?? 80;
   const minStopMinutes = opts?.minStopMinutes ?? 5;
 
-  const pings = [...rawPings]
+  const pings = markTrailGaps([...rawPings]
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
-    .sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime());
+    .sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime()), opts?.maxGapMs ?? 0);
 
   if (pings.length === 0) {
     return {
@@ -95,6 +103,7 @@ export function computeTrailAnalytics(
     };
   }
 
+  let missingMs = 0;
   let totalMeters = 0;
   let maxSpeedKmh = 0;
   let mockedCount = 0;
@@ -108,6 +117,10 @@ export function computeTrailAnalytics(
     }
     if (i > 0) {
       const prev = pings[i - 1];
+      if (curr.breakBefore) {
+        missingMs += curr.capturedAt.getTime() - prev.capturedAt.getTime();
+        continue;
+      }
       if (!curr.isMocked && !prev.isMocked) {
         const dtSec = Math.max(0, (curr.capturedAt.getTime() - prev.capturedAt.getTime()) / 1000);
         const dist = haversineMeters(prev.lat, prev.lng, curr.lat, curr.lng);
@@ -128,7 +141,7 @@ export function computeTrailAnalytics(
     const endOfList = i === pings.length;
     const anchor = pings[clusterStart];
     const farFromAnchor =
-      endOfList || haversineMeters(anchor.lat, anchor.lng, pings[i].lat, pings[i].lng) > stopRadius;
+      endOfList || pings[i].breakBefore || haversineMeters(anchor.lat, anchor.lng, pings[i].lat, pings[i].lng) > stopRadius;
     if (farFromAnchor) {
       const cluster = pings.slice(clusterStart, i);
       const durationMs =
@@ -153,7 +166,7 @@ export function computeTrailAnalytics(
   const totalSpanMinutes = Math.max(
     0,
     Math.round(
-      (pings[pings.length - 1].capturedAt.getTime() - pings[0].capturedAt.getTime()) / 60_000,
+      (pings[pings.length - 1].capturedAt.getTime() - pings[0].capturedAt.getTime() - missingMs) / 60_000,
     ),
   );
   const idleMinutes = stops.reduce((s, st) => s + st.durationMinutes, 0);

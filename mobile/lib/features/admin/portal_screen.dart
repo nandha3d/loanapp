@@ -167,7 +167,7 @@ class PortalScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  if (!isAgent)
+                  if (!isAgent && user != null && AppType.isSupported(user.appType))
                     SliverToBoxAdapter(
                       child: _Section(
                         title: 'Quick Access',
@@ -177,37 +177,37 @@ class PortalScreen extends ConsumerWidget {
                             color: const Color(0xFF27AE60),
                             title: 'My Collections',
                             subtitle: 'View and manage collections',
-                            onTap: () => context.go('/collection'),
+                            onTap: () => context.push('/collection'),
                           ),
                           _ActionTile(
                             icon: Icons.people_rounded,
                             color: const Color(0xFF2980B9),
                             title: 'My Customers',
                             subtitle: 'View assigned customers',
-                            onTap: () => context.go('/customers'),
+                            onTap: () => context.push('/customers'),
                           ),
-                          if (cachedVerticals.any((v) => AppType.normalize(v) != AppType.chitfunds))
+                          if (!AppType.userIsChit(user))
                             _ActionTile(
                               icon: Icons.account_balance_wallet_rounded,
                               color: const Color(0xFFF5A623),
                               title: 'My Loans',
                               subtitle: 'View loan details',
-                              onTap: () => context.go('/loans'),
+                              onTap: () => context.push('/loans'),
                             )
-                          else if (cachedVerticals.any((v) => AppType.normalize(v) == AppType.chitfunds))
+                          else
                             _ActionTile(
                               icon: Icons.savings_rounded,
                               color: const Color(0xFFF5A623),
                               title: 'My Chit Groups',
                               subtitle: 'Manage chit funds & auctions',
-                              onTap: () => context.go('/chits'),
+                              onTap: () => context.push('/chits'),
                             ),
                           _ActionTile(
                             icon: Icons.dashboard_rounded,
                             color: const Color(0xFF9B59B6),
                             title: 'My Dashboard',
                             subtitle: 'View stats and overview',
-                            onTap: () => context.go('/dashboard'),
+                            onTap: () => context.push('/dashboard'),
                           ),
                         ],
                       ),
@@ -303,7 +303,7 @@ class PortalScreen extends ConsumerWidget {
                   .read(authControllerProvider.notifier)
                   .setActiveAppType(def.key);
               if (context.mounted) {
-                context.go(AppType.landingRoute(def.key));
+                context.push(AppType.landingRoute(def.key));
               }
             },
           );

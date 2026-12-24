@@ -103,11 +103,18 @@ export async function getChitPlanEntitlements(db: any, tenantId: string): Promis
     };
   }
 
+  const catalog = sub.plan.startsWith('chit-')
+    ? await db.subscriptionPlanCatalog.findUnique({
+        where: { plan: sub.plan },
+        select: { maxActiveChitGroups: true, maxMembersPerChit: true },
+      })
+    : null;
+
   const resolved = resolveChitPlanQuotas({
     plan: sub.plan,
     monthlyPrice: sub.basePlanPrice,
-    maxActiveChitGroups: sub.maxActiveChitGroups,
-    maxMembersPerChit: sub.maxMembersPerChit,
+    maxActiveChitGroups: catalog ? catalog.maxActiveChitGroups : sub.maxActiveChitGroups,
+    maxMembersPerChit: catalog ? catalog.maxMembersPerChit : sub.maxMembersPerChit,
     statutoryRegistersEnabled: sub.statutoryRegistersEnabled,
     grandfatheredFeatures: sub.grandfatheredFeatures,
   });

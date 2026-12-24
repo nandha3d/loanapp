@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'package:zolofund/app.dart';
+import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/notifications/notification_action_service.dart';
 
 // Standalone Chit Funds entrypoint.
@@ -17,7 +18,8 @@ import 'package:zolofund/core/notifications/notification_action_service.dart';
 Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
   try {
     await Firebase.initializeApp();
-    await NotificationActionService.instance.showBackgroundNotification(message);
+    await NotificationActionService.instance
+        .showBackgroundNotification(message);
   } catch (e) {
     debugPrint('[FCM][Chits] Background handler error: $e');
   }
@@ -31,6 +33,9 @@ Future<void> main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
+  if (!kChitApp) {
+    throw StateError('Build main_chits.dart with --dart-define=CHIT_APP=true');
+  }
   await Hive.initFlutter();
   try {
     await Future.wait([
@@ -40,12 +45,13 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('[Hive][Chits] Cache box pre-open note: $e');
   }
-  try {
-    await Firebase.initializeApp();
-    FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
-  } catch (e) {
-    debugPrint('[Chits] Firebase init failed: $e');
-  }
+  if (!kChitPreview)
+    try {
+      await Firebase.initializeApp();
+      FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
+    } catch (e) {
+      debugPrint('[Chits] Firebase init failed: $e');
+    }
   try {
     await NotificationActionService.instance.initialize();
   } catch (e) {

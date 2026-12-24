@@ -528,12 +528,14 @@ export type ActualLoanCollectionInput = {
   paymentMode?: string;
   remarks?: string | null;
   collectionDate?: string | Date | null;
-  /** Base idempotency key; the date-row instalment id is appended for stability. */
+  expectedLoanVersion?: string;
+  /** Shared by online submission and any replay of the same action. */
   idempotencyKey?: string;
   gps?: CollectionGpsCapture | null;
 };
 
 export type ActualLoanCollectionResult = {
+  replayed?: boolean;
   posted: { instalmentId: string; instalmentNo: number; applied: number }[];
   applied: number;
   leftover: number;
@@ -572,9 +574,6 @@ export async function recordActualLoanCollection(
     throw new Error('not_found');
   }
 
-  const loanBlock = getLoanCollectionBlockReason(loan.status);
-  if (loanBlock) throw new Error(`already_paid: ${loanBlock}`);
-
   if (options.enforceBranchScope && actor.branchId && loan.branchId !== actor.branchId) {
     throw new Error('forbidden');
   }
@@ -598,7 +597,11 @@ export async function recordActualLoanCollection(
       },
     });
     if (existing) {
+      if (existing.loanId !== loan.id || existing.agentId !== actor.userId || existing.paymentMode !== paymentMode) {
+        throw new Error('loan_changed');
+      }
       return {
+        replayed: true,
         posted: existing.instalment ? [{
           instalmentId: existing.instalment.id,
           instalmentNo: existing.instalment.instalmentNo,
@@ -612,6 +615,9 @@ export async function recordActualLoanCollection(
       };
     }
   }
+
+  const loanBlock = getLoanCollectionBlockReason(loan.status);
+  if (loanBlock) throw new Error(`already_paid: ${loanBlock}`);
 
   // Prefetch the agent-only confirmation decision ONCE (avoids a user lookup per
   // instalment inside the transaction).
@@ -627,6 +633,21 @@ export async function recordActualLoanCollection(
 
   const result = await prisma.$transaction(
     async (tx) => {
+      if (input.expectedLoanVersion) {
+        const rows = await tx.$queryRaw<Array<{ updated_at: Date }>>`
+          SELECT updated_at FROM loans WHERE id = ${input.loanId} AND tenant_id = ${actor.tenantId}
+          AND app_type = ${actor.appType} AND deleted_at IS NULL FOR UPDATE`;
+        if (rows[0]?.updated_at.getTime() !== Date.parse(input.expectedLoanVersion)) throw new Error('loan_changed');
+        if (actor.role === 'agent') {
+          const { buildAgentCustomerAccessWhere } = await import('@/lib/loanPolicy');
+          const assigned = await tx.customer.findFirst({
+            where: { id: loan.customerId, tenantId: actor.tenantId, appType: actor.appType, deletedAt: null,
+              AND: [buildAgentCustomerAccessWhere({ userId: actor.userId })] },
+            select: { id: true },
+          });
+          if (!assigned) throw new Error('forbidden');
+        }
+      }
       const instalments = await tx.instalment.findMany({
         where: { loanId: input.loanId },
         include: { loan: { include: { customer: { select: { routeId: true } } } } },

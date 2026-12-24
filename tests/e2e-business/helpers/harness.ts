@@ -121,6 +121,8 @@ export async function run(): Promise<RunSummary> {
     knownGapResults,
   };
   console.log(JSON.stringify(summary, null, 2));
-  if (failed > 0) process.exitCode = 1;
+  if (failed > 0 || (process.env.ENTERPRISE_STRICT === '1' && (knownGaps > 0 || skipped > 0))) {
+    process.exitCode = 1;
+  }
   return summary;
 }

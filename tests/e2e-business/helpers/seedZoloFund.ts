@@ -409,6 +409,7 @@ export async function createCustomerFixture(
     address: customer.address,
     status: customer.status,
     app_type: customer.appType,
+    kycStatus: customer.kycStatus,
     kyc_status: customer.kycStatus,
     pan: customer.pan,
     created_at: new Date(),

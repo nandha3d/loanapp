@@ -1,3 +1,4 @@
+import { buildAgentCustomerAccessWhere } from '@/lib/loanPolicy';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
@@ -20,9 +21,7 @@ export async function GET(
         tenantId: ctx.tenantId,
         appType: ctx.appType,
         deletedAt: null,
-        customer: {
-          ...scopedBranchWhere(ctx),
-        },
+        customer: ctx.role === 'agent' ? buildAgentCustomerAccessWhere({ userId: ctx.userId }) : scopedBranchWhere(ctx),
       },
       include: {
         customer: {
@@ -72,14 +71,15 @@ export async function PATCH(
       tenantId: ctx.tenantId,
       appType: ctx.appType,
       deletedAt: null,
-      customer: { ...scopedBranchWhere(ctx) },
+      customer: ctx.role === 'agent' ? buildAgentCustomerAccessWhere({ userId: ctx.userId }) : scopedBranchWhere(ctx),
     },
-    select: { id: true },
+    select: { id: true, status: true, updatedAt: true },
   });
   if (!existing) return fail('Vehicle not found', 404);
 
   try {
     const body = (await req.json()) as Record<string, unknown>;
+    if (body.status === 'seized' || existing.status === 'seized') return fail('Use vehicle recovery', 409);
     const data: Record<string, unknown> = {};
     for (const f of VEHICLE_EDIT_FIELDS) {
       if (body[f] !== undefined) data[f] = body[f] === '' ? null : body[f];
@@ -91,7 +91,7 @@ export async function PATCH(
     if (Object.keys(data).length === 0) return fail('No changes', 400);
 
     const updated = await prisma.vehicle.update({
-      where: { id },
+      where: { id, updatedAt: existing.updatedAt, tenantId: ctx.tenantId, appType: ctx.appType },
       data,
       include: { customer: { select: { id: true, name: true, customerCode: true } } },
     });
