@@ -344,3 +344,8 @@ Web build and local CI passed, including 185 calculation tests. The strict MySQL
 ### 2026-12-24 (Late Evening) — Merged `feature/enterprise-non-nidhi` (`78c03cb3`) into `merged-all-branches` (`v0.1.19+52`)
 - Merged all 8 enterprise commits (zero Nidhi files) into `merged-all-branches` keeping `authCacheEpochProvider` (`0423ac93`) and enterprise `setActiveAppType` guard; resolved `SESSION_MEMORY.md` preserving both histories.
 - Live deployment targets `app.zolofunds.com` and `app.animazon.in` (`loanvps` PM2) with additive migrations (`chit_catalog_defaults`, `product_repossession_reason`, `auto_follow_ups`). Standalone Chit package (`com.zolofund.chits`) deferred until Chit Firebase client registration.
+
+### 2026-12-24 (Night) — Enterprise Login UX (`0.1.20+53`), Webpack VPS Deploy & `/api/v1/gps/route-map` 500 Fix
+- **Enterprise Login (`003f3d7d`):** Gated Server API URL gear icon, `Change Server / Test`, and `Target:` URL behind `kDebugMode && !kPlayRelease` in `mobile/lib/features/auth/login_screen.dart`; sanitized raw chunk/Prisma/internal errors in `auth_controller.dart`.
+- **VPS Deploy:** Switched live build on `loanvps` from swap-thrashing Turbopack (`19m+`) to low-RAM `next build --webpack` (`2.3 min`), serving `app.zolofunds.com`, `loan.samuraibuiness.in`, and `app.animazon.in`.
+- **Fleet Map 500 Fix:** Fixed `app/api/v1/gps/route-map/route.ts` passing invalid `isActive: true` (masked by `routeWhere: any`) to `prisma.route.findMany()` — switched to typed `Prisma.RouteWhereInput` with `status: 'active'`. Replaced raw `DioException` dump in `ultra_fleet_map_view.dart` with clean Retry UI.

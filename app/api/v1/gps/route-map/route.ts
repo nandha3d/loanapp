@@ -2,6 +2,7 @@ import { markTrailGaps } from '@/lib/gps/mapAnalytics';
 import { trailGapMs } from '@/lib/gps/policy';
 import { loadDutyWindow } from '@/lib/gps/policy';
 import { NextRequest } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
 import { resolveActor } from '@/lib/api/dualAuth';
@@ -74,10 +75,10 @@ export async function GET(req: NextRequest) {
       Math.min(5000, Number.parseInt(thresholdSetting, 10) || DEFAULT_GPS_THRESHOLD_METRES),
     );
 
-    const routeWhere: any = {
+    const routeWhere: Prisma.RouteWhereInput = {
       tenantId: ctx.tenantId,
       appType: ctx.appType,
-      isActive: true,
+      status: 'active',
       ...scopedBranchWhere(ctx),
     };
 

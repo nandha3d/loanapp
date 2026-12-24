@@ -438,11 +438,22 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
 
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(
-        child: EmptyState(
-          icon: Icons.cloud_off,
-          title: 'Could not load fleet map',
-          subtitle: e.toString(),
+      error: (_, __) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const EmptyState(
+              icon: Icons.cloud_off,
+              title: 'Could not load fleet map',
+              subtitle: 'Unable to fetch live tracking data. Please try again.',
+            ),
+            const SizedBox(height: 4),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Retry'),
+              onPressed: () => ref.invalidate(routeMapDataProvider),
+            ),
+          ],
         ),
       ),
       data: (data) {
