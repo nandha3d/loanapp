@@ -33,6 +33,9 @@ export async function GET(req: NextRequest) {
     take: 1000, // process max 1000 per run; add pagination for larger tenants
   });
 
+  // A unique event claim serializes retries and concurrent cron workers.
+  const prefix = 'payment_due_reminder:';
+  await prisma.cronLock.deleteMany({ where: { id: { startsWith: prefix }, expiresAt: { lt: new Date() } } });
   let sent = 0;
   for (const inst of instalments) {
     const { loan } = inst;
@@ -44,6 +47,12 @@ export async function GET(req: NextRequest) {
     const year = inst.dueDate.getFullYear();
     const formattedDate = `${day} ${month} ${year}`;
 
+    const dedupeId = `${prefix}${loan.tenantId}:${inst.id}:${dayKey(inst.dueDate)}`;
+    const claimed = await prisma.cronLock.createMany({
+      data: [{ id: dedupeId, lockedAt: new Date(), expiresAt: new Date(tomorrowEnd.getTime() + 86400000) }],
+      skipDuplicates: true,
+    });
+    if (!claimed.count) continue;
     await notify({
       tenantId: loan.tenantId,
       event:    'payment_due_reminder',
@@ -56,6 +65,9 @@ export async function GET(req: NextRequest) {
         date:     formattedDate,
       },
       meta: { entityType: 'instalment', entityId: inst.id },
+    }).catch(async error => {
+      await prisma.cronLock.deleteMany({ where: { id: dedupeId } });
+      throw error;
     });
 
     sent++;

@@ -293,10 +293,20 @@ test('CUST-014 ID tampering is blocked without leaking forbidden customer data',
   assert.equal(response.text.includes(otherBranchCustomer.phone), false);
 });
 
-skip(
-  'CUST-006 duplicate Aadhaar/PAN blocked',
-  'Current Customer schema has no unique Aadhaar/PAN constraint and /api/v1/customers create only blocks duplicate phone.',
-);
+test('CUST-006 opt-in duplicate Aadhaar and PAN checks serialize concurrent enrollment', async () => {
+  const { setSetting } = await import('../../lib/tenant');
+  await setSetting(scenario.tenantA.id, 'customer_unique_identity', '1');
+  const enroll = (n: number, extra: Record<string, string>) => routeRequest({
+    importPath: routes.customers, method: 'POST', path: '/api/v1/customers',
+    token: adminToken, tenantSlug: scenario.tenantA.slug, appType: APP_TYPE, branchId: scenario.branchA1.id,
+    body: customerBody('identity-' + n, n, extra),
+  });
+  const data = { aadharNumber: '123456789012', pan: 'ABCDE1234F' };
+  const rows = await Promise.all([enroll(261, data), enroll(262, data)]);
+  assert.deepEqual(rows.map(r => r.status).sort(), [200, 409]);
+  assert.equal((await enroll(263, { pan: 'abcde1234f' })).status, 409);
+  assert.equal((await enroll(264, { aadharNumber: '1234 5678 9012' })).status, 409);
+});
 
 async function main() {
   const runId = getRunId();

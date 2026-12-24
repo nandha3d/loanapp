@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:zolofund/core/l10n/language_controller.dart';
+import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/services/gold_service.dart';
@@ -52,6 +53,64 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
           _loading = false;
         });
       }
+    }
+  }
+
+  Future<void> _bankAction([String? repledgeId]) async {
+    if (_busy != null) return;
+    final t = T.of(ref);
+    final returning = repledgeId != null;
+    final title = t.x(returning ? 'enterprise.bankReturn' : 'enterprise.bankPledge');
+    final form = GlobalKey<FormState>();
+    String bank = '', reference = '', amount = '';
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (!returning) ...[
+            TextFormField(
+              decoration: InputDecoration(labelText: t.x('fld.bank_name')),
+              maxLength: 190,
+              onChanged: (v) => bank = v.trim(),
+              validator: (_) => bank.isEmpty ? t.x('fld.bank_name') : null,
+            ),
+            TextFormField(
+              decoration: InputDecoration(labelText: t.x('fld.amount')),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (v) => amount = v.trim(),
+              validator: (_) => (num.tryParse(amount) ?? 0) > 0 ? null : t.x('err.enter_valid_amount'),
+            ),
+          ],
+          TextFormField(
+            decoration: InputDecoration(labelText: t.x('enterprise.bankEvidence')),
+            maxLength: 190,
+            onChanged: (v) => reference = v.trim(),
+            validator: (_) => reference.isEmpty ? t.x('enterprise.bankEvidence') : null,
+          ),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(t.x('common.cancel'))),
+          FilledButton(onPressed: () {
+            if (form.currentState!.validate()) Navigator.pop(dialog, true);
+          }, child: Text(t.x('common.save'))),
+        ],
+      ),
+    );
+    if (!mounted || result != true) return;
+    setState(() => _busy = 'bank');
+    try {
+      await ref.read(goldServiceProvider).recordBankCustody(widget.loanId, {
+        'referenceNo': reference,
+        if (returning) ...{'action': 'bank_return', 'repledgeId': repledgeId}
+        else ...{'bankName': bank, 'amountGivenByBank': amount},
+      });
+      if (mounted) await _load();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.x('common.error'))));
+    } finally {
+      if (mounted) setState(() => _busy = null);
     }
   }
 
@@ -179,7 +238,22 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
             _kpi(t.x('gold.redemption'), _fmt.format(s.redemptionAmount)),
           ],
         ),
-        if (!s.isClosed) ...[
+        if (!s.isClosed && s.canManage) ...[
+          if (!kPlayRelease && s.canRepledge)
+            OutlinedButton.icon(
+              onPressed: _busy == null ? () => _bankAction() : null,
+              icon: const Icon(Icons.account_balance_outlined),
+              label: Text(t.x('enterprise.bankPledge')),
+            ),
+          for (final row in s.bankCustody) ...[
+            const SizedBox(height: 12),
+            Text("${t.x('enterprise.bankHold')} · ${row['bankName']} · ${row['referenceNo'] ?? ''}"),
+            if (!kPlayRelease && row['canReturn'] == true)
+              OutlinedButton(
+                onPressed: _busy == null ? () => _bankAction(row['id'] as String) : null,
+                child: Text(t.x('enterprise.bankReturn')),
+              ),
+          ],
           const SizedBox(height: 18),
           _actionBtn(
             t.x('gold.pay_interest'),
@@ -197,7 +271,7 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
           const SizedBox(height: 10),
           _partPayRow(s),
           const SizedBox(height: 10),
-          _actionBtn(
+          if (s.canRelease) _actionBtn(
             t.x('gold.redeem_close'),
             _fmt.format(s.redemptionAmount),
             AppColors.danger,

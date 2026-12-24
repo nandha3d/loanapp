@@ -34,7 +34,13 @@ class GoldServicingSummary {
     required this.interestDue,
     required this.redemptionAmount,
     required this.payments,
+    this.canManage = false,
+    this.canRelease = false,
+    this.canRepledge = false,
+    this.bankCustody = const [],
   });
+  final bool canManage, canRelease, canRepledge;
+  final List<Map<String, dynamic>> bankCustody;
   final String loanCode;
   final String status;
   final num outstandingPrincipal;
@@ -50,6 +56,10 @@ class GoldServicingSummary {
     num toNum(dynamic v) =>
         v is num ? v : num.tryParse(v?.toString() ?? '') ?? 0;
     return GoldServicingSummary(
+      canManage: j['canManage'] == true,
+      canRelease: j['canRelease'] == true,
+      canRepledge: j['canRepledge'] == true,
+      bankCustody: GoldMaster._list(j['bankCustody']),
       loanCode: (j['loanCode'] ?? '') as String,
       status: (j['status'] ?? '') as String,
       outstandingPrincipal: toNum(j['outstandingPrincipal']),
@@ -79,6 +89,11 @@ class GoldService {
   Future<Map<String, dynamic>> config() async {
     final res = await _dio.get<Map<String, dynamic>>(Endpoints.goldConfig);
     return unwrapEnvelope(res, (d) => (d as Map).cast<String, dynamic>());
+  }
+
+  Future<void> recordBankCustody(String loanId, Map<String, dynamic> data) async {
+    final res = await _dio.post<Map<String, dynamic>>(Endpoints.goldRepledge(loanId), data: data);
+    unwrapEnvelope(res, (_) => null);
   }
 
   Future<GoldServicingSummary> servicing(String loanId) async {

@@ -11,8 +11,9 @@
  */
 
 import prisma from '@/lib/db';
+import { COLLECTIBLE_LOAN_STATUSES } from '@/lib/collectionPolicy';
 import { getTenantRazorpayConfig } from '@/lib/tenantRazorpay';
-import { submitCollectionEntry } from '@/lib/collectionWrite';
+import { recordCollection } from '@/lib/collectionWrite';
 import { Decimal } from '@prisma/client/runtime/library';
 import { getSetting } from '@/lib/tenant';
 import { getCurrencyCode } from '@/lib/currency';
@@ -171,17 +172,18 @@ export async function createMandate(input: CreateMandateInput) {
  * Stores the token and flips status to `active`.
  */
 export async function confirmMandate(params: {
+  tenantId: string;
   razorpayOrderId: string;
   razorpayPaymentId: string;
   razorpayTokenId: string;
 }) {
   const mandate = await prisma.nachMandate.findFirst({
-    where: { razorpayOrderId: params.razorpayOrderId },
+    where: { tenantId: params.tenantId, razorpayOrderId: params.razorpayOrderId, status: 'pending_auth' },
   });
   if (!mandate) return null;
 
   return prisma.nachMandate.update({
-    where: { id: mandate.id },
+    where: { id: mandate.id, status: 'pending_auth' },
     data: {
       razorpayTokenId: params.razorpayTokenId,
       razorpayPaymentId: params.razorpayPaymentId,
@@ -195,16 +197,17 @@ export async function confirmMandate(params: {
  * Called from webhook when Razorpay fires `payment.failed` during mandate auth.
  */
 export async function rejectMandate(params: {
+  tenantId: string;
   razorpayOrderId: string;
   reason?: string;
 }) {
   const mandate = await prisma.nachMandate.findFirst({
-    where: { razorpayOrderId: params.razorpayOrderId },
+    where: { tenantId: params.tenantId, razorpayOrderId: params.razorpayOrderId, status: 'pending_auth' },
   });
   if (!mandate) return null;
 
   return prisma.nachMandate.update({
-    where: { id: mandate.id },
+    where: { id: mandate.id, status: 'pending_auth' },
     data: {
       status: 'rejected',
       rejectionReason: params.reason ?? 'Authorization declined by bank',
@@ -232,9 +235,31 @@ export async function presentPayment(input: NachPresentInput) {
   }
 
   const gw = await getTenantRazorpayConfig(mandate.tenantId);
-  if (!gw.keyId || !gw.keySecret) throw new Error('Tenant gateway not configured');
+  if (!gw.enabled || !gw.keyId || !gw.keySecret) throw new Error('Tenant gateway not configured');
   const auth = rzpAuth(gw.keyId, gw.keySecret);
   const currency = await getCurrencyCode(mandate.tenantId);
+
+  // Serialize cron and manual submissions before contacting the provider.
+  // An uncertain response leaves a pending record for reconciliation.
+  const pending = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM loans WHERE id = ${mandate.loanId} AND tenant_id = ${mandate.tenantId} FOR UPDATE`;
+    const inst = await tx.instalment.findFirstOrThrow({
+      where: { id: input.instalmentId, loanId: mandate.loanId,
+        loan: { tenantId: mandate.tenantId, deletedAt: null, status: { in: [...COLLECTIBLE_LOAN_STATUSES] },
+          nachMandate: { id: mandate.id, status: 'active' }, tenant: { subscription: { nachEnabled: true } } } },
+    });
+    const amount = new Decimal(input.amount);
+    if (!amount.isPositive() || amount.isZero() || amount.dp() > 2 ||
+        amount.gt(inst.dueAmount.minus(inst.receivedAmount ?? 0)) || ['paid', 'waived'].includes(inst.status)) {
+      throw new Error('Invalid presentation amount');
+    }
+    const key = { tenantId: mandate.tenantId, loanId: mandate.loanId, mandateId: mandate.id, instalmentId: inst.id };
+    const duplicate = await tx.nachPresentation.findFirst({
+      where: { ...key, status: { in: ['pending', 'submitted', 'success'] } },
+    });
+    if (duplicate) throw new Error('Presentation already exists');
+    return tx.nachPresentation.create({ data: { ...key, amount, status: 'pending' } });
+  });
 
   // Create new order for this recurring charge
   const order = await rzpPost('/orders', {
@@ -250,6 +275,9 @@ export async function presentPayment(input: NachPresentInput) {
       tenant_id: mandate.tenantId,
     },
   }, auth);
+
+  if (!order.id) throw new Error('Missing order reference');
+  await prisma.nachPresentation.update({ where: { id: pending.id }, data: { razorpayOrderId: order.id } });
 
   // Trigger the charge
   const payment = await rzpPost('/payments/create/recurring', {
@@ -269,84 +297,90 @@ export async function presentPayment(input: NachPresentInput) {
     },
   }, auth);
 
-  const presentation = await prisma.nachPresentation.create({
-    data: {
-      mandateId: mandate.id,
-      instalmentId: input.instalmentId,
-      loanId: mandate.loanId,
-      tenantId: mandate.tenantId,
-      razorpayOrderId: order.id,
-      razorpayPaymentId: payment.id ?? null,
-      amount: new Decimal(input.amount),
-      status: 'submitted',
-    },
+  const paymentId = payment.id ?? payment.razorpay_payment_id;
+  if (!paymentId) throw new Error('Missing payment reference');
+  await prisma.nachPresentation.updateMany({
+    where: { id: pending.id, status: 'pending' },
+    data: { razorpayPaymentId: paymentId, status: 'submitted' },
   });
-
-  return { presentationId: presentation.id, razorpayPaymentId: payment.id };
+  return { presentationId: pending.id, razorpayPaymentId: paymentId };
 }
 
 /**
  * Webhook: `payment.captured` for a NACH recurring payment → create CollectionEntry.
  */
 export async function handlePresentationSuccess(params: {
+  tenantId: string;
   razorpayPaymentId: string;
   razorpayOrderId: string;
-  amount: number; // paise
+  amount: number;
 }) {
-  const amountRupees = params.amount / 100;
-
-  const presentation = await prisma.nachPresentation.findFirst({
-    where: { razorpayPaymentId: params.razorpayPaymentId },
-    include: { mandate: { include: { loan: true } } },
-  });
-  if (!presentation) return null;
-  if (presentation.status === 'success') return presentation; // idempotent
-
-  const { mandate } = presentation;
-  const loan = mandate.loan;
-
-  // Use shared collection-write logic
-  if (presentation.instalmentId) {
-    const { entry } = await submitCollectionEntry(
-      {
-        tenantId: loan.tenantId,
-        appType: loan.appType,
-        userId: 'system',
-        branchId: loan.branchId ?? null,
-        role: 'admin',
-      },
-      {
-        instalmentId: presentation.instalmentId,
-        receivedAmount: amountRupees,
-        paymentMode: 'nach_auto_debit',
-        remarks: `Auto-debit via e-NACH mandate ${mandate.id}`,
-        idempotencyKey: `nach_${presentation.id}`,
-      },
-    );
-
-    await prisma.nachPresentation.update({
-      where: { id: presentation.id },
-      data: {
-        status: 'success',
-        settledAt: new Date(),
-        collectionEntryId: entry.id,
-      },
+  const { tenantId, razorpayPaymentId, razorpayOrderId } = params;
+  if (!Number.isSafeInteger(params.amount) || params.amount <= 0) throw new Error('Invalid capture');
+  const result = await prisma.$transaction(async tx => {
+    const match = { tenantId, razorpayOrderId,
+      OR: [{ razorpayPaymentId }, { status: 'pending', razorpayPaymentId: null }] };
+    const presentation = await tx.nachPresentation.findFirst({ where: match, include: { mandate: true } });
+    if (!presentation || !presentation.amount.mul(100).eq(params.amount)) throw new Error('Unmatched capture');
+    const { mandate, loanId, instalmentId, id } = presentation;
+    if (!instalmentId || mandate.tenantId !== tenantId || mandate.loanId !== loanId) throw new Error('Invalid mandate');
+    const claim = await tx.nachPresentation.updateMany({
+      where: { ...match, id, status: { in: ['pending', 'submitted', 'failed', 'bounced'] }, collectionEntryId: null },
+      data: { status: 'success', razorpayPaymentId, settledAt: new Date(), nextRetryAt: null },
     });
+    if (!claim.count) {
+      const posted = await tx.nachPresentation.findFirst({
+        where: { id, tenantId, status: 'success', razorpayPaymentId, collectionEntryId: { not: null } },
+      });
+      if (!posted) throw new Error('Missing settlement');
+      return null;
+    }
+    await tx.$queryRaw`SELECT id FROM loans WHERE id = ${loanId} AND tenant_id = ${tenantId} FOR UPDATE`;
+    const instalment = await tx.instalment.findFirstOrThrow({
+      where: { id: instalmentId, loanId, loan: { tenantId, customerId: mandate.customerId, deletedAt: null, status: { in: [...COLLECTIBLE_LOAN_STATUSES] } } },
+      include: { loan: { include: { customer: true } } },
+    });
+    const { branchId, appType, loanCode } = instalment.loan;
+    const staff = { tenantId, appType, branchId, status: 'active', deletedAt: null };
+    const creator = mandate.createdById && await tx.user.findFirst({
+      where: { ...staff, id: mandate.createdById }, select: { id: true },
+    });
+    const actor = creator || await tx.user.findFirstOrThrow({
+      where: { ...staff, role: { in: ['admin', 'superadmin'] } },
+      select: { id: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const amount = presentation.amount.toNumber();
+    const rec = await recordCollection(tx, {
+      tenantId, appType, agentId: actor.id, instalment, amount, paymentMode: 'nach_auto_debit',
+      verificationStatus: 'verified', creditFloat: false, source: 'nach_auto_debit',
+      remarks: `Auto-debit via e-NACH mandate ${mandate.id}`, idempotencyKey: `nach_${id}`,
+    });
+    if (!rec.created || !presentation.amount.eq(rec.applied)) throw new Error('Capture needs reconciliation');
+    await tx.nachPresentation.update({ where: { id }, data: { collectionEntryId: rec.entryId } });
+    return { tenantId, appType, branchId, loanId, loanCode, amount, entryId: rec.entryId,
+      createdById: actor.id, date: new Date(), paymentMode: 'bank' };
+  }, { isolationLevel: 'ReadCommitted' });
+  if (result) {
+    const { autoPostCollection } = await import('@/lib/accounting/autoPost');
+    await autoPostCollection(result);
   }
-
-  return presentation;
+  return result;
 }
 
 /**
  * Webhook: `payment.failed` for a NACH recurring payment → bounce record.
  */
 export async function handlePresentationFailure(params: {
+  razorpayOrderId: string;
+  tenantId: string;
   razorpayPaymentId: string;
   errorCode?: string;
   errorDescription?: string;
 }) {
   const presentation = await prisma.nachPresentation.findFirst({
-    where: { razorpayPaymentId: params.razorpayPaymentId },
+    where: { tenantId: params.tenantId, razorpayOrderId: params.razorpayOrderId,
+      OR: [{ razorpayPaymentId: params.razorpayPaymentId }, { status: 'pending', razorpayPaymentId: null }] },
   });
   if (!presentation) return null;
 
@@ -356,9 +390,10 @@ export async function handlePresentationFailure(params: {
     ? new Date(Date.now() + retryCount * config.retryIntervalDays * 24 * 60 * 60 * 1000)
     : null;
 
-  return prisma.nachPresentation.update({
-    where: { id: presentation.id },
+  return prisma.nachPresentation.updateMany({
+    where: { id: presentation.id, status: { in: ['pending', 'submitted'] }, retryCount: presentation.retryCount },
     data: {
+      razorpayPaymentId: params.razorpayPaymentId,
       status: retryCount >= config.maxRetries ? 'bounced' : 'failed',
       failureCode: params.errorCode ?? null,
       failureReason: params.errorDescription ?? null,

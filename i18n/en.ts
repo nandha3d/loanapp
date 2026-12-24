@@ -1,5 +1,13 @@
 export const en = {
   enterprise: {
+    bankHold: 'Gold held by bank',
+    bankReturn: 'Confirm bank return',
+    bankEvidence: 'Bank receipt reference',
+    bankPledge: 'Record bank repledge',
+    collectionReview: 'Review this payment against the loan ledger before collecting again.',
+    gpsPaused: 'Location tracking is paused.',
+    gpsRetry: 'Location sync delayed. Retrying automatically.',
+    gpsFull: 'Location storage full. Tracking paused until sync.',
     moduleRequests: 'Module requests',
     requestReason: 'Reason (optional)',
     noRequests: 'No requests yet',

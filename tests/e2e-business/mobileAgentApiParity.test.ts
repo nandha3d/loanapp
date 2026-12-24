@@ -260,6 +260,24 @@ test('MOB-007 loan-level collection replay leaves the receipt, loan, and wallet 
   assert.deepEqual(await readState(), afterFirst);
 });
 
+test('ML-01 offline replay checks owner and stale book without duplicating receipts', async () => {
+  const loan = await prisma.loan.findUniqueOrThrow({ where: { id: agentLoanId } });
+  const send = (key: string, actor = scenario.users.agentA1.id) => mobileRequest<Envelope<any>>(agent, {
+    importPath: routes.collectionCollect, method: 'POST', path: '/api/v1/collection/collect',
+    body: { loanId: loan.id, amount: 200, paymentMode: 'cash', idempotencyKey: runId + key,
+      expectedLoanVersion: loan.updatedAt.toISOString(), expectedCollectorId: actor },
+  });
+  assert.equal((await send('-wrong-owner', scenario.users.agentA2.id)).status, 403);
+  const before = await prisma.collectionEntry.count({ where: { loanId: loan.id } });
+  const first = expectOk(await send('-accepted'));
+  assert.deepEqual(expectOk(await send('-accepted')), { ...first, replayed: true });
+  assert.equal((await send('-stale')).status, 409);
+  await prisma.customer.update({ where: { id: loan.customerId },
+    data: { routeId: scenario.routeA2.id, agentId: scenario.users.agentA2.id } });
+  assert.equal((await send('-reassigned')).status, 403);
+  assert.equal(await prisma.collectionEntry.count({ where: { loanId: loan.id } }), before + 1);
+});
+
 test('MOB-006 logout revokes the current mobile access token', async () => {
   const me = () => mobileRequest<unknown>(agent, { importPath: routes.authMe, method: 'GET', path: '/api/v1/auth/me' });
   expectOk(await me());

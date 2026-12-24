@@ -68,7 +68,7 @@ export async function upgradeNpaToStandard(
 
   await prisma.$transaction(async (tx) => {
     await tx.loan.update({
-      where: { id: loanId },
+      where: { id: loanId, status: { not: 'written_off' } },
       data: {
         npaStatus: 'standard',
         npaSubCategory: null,

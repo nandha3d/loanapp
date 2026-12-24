@@ -242,10 +242,19 @@ test('AUTH-013 borrower token sees only own loans', async () => {
   assert.equal(rows.some((row) => row.id === otherLoan.id), false);
 });
 
-skip(
-  'AUTH-012 module-disabled API access',
-  'Current v1 route layer scopes by JWT appType but does not enforce branch/subscription module-disabled access; module gating is implemented in web layout/session paths.',
-);
+test('AUTH-012 existing staff token loses access when branch or subscription disables module', async () => {
+  const db = getPrisma();
+  const token = (await loginMobile({ username: scenario.users.adminA1.username, password: scenario.password, tenantSlug: scenario.tenantA.slug })).token;
+  const read = () => routeRequest({ importPath: routes.customers, method: 'GET', path: '/api/v1/customers',
+    token, tenantSlug: scenario.tenantA.slug, appType: APP_TYPE, branchId: scenario.branchA1.id });
+  assert.equal((await read()).status, 200);
+  const where = { id: scenario.branchA1.id };
+  await db.branch.update({ where, data: { enabledModules: '[]' } });
+  assert.equal((await read()).status, 403);
+  await db.branch.update({ where, data: { enabledModules: JSON.stringify([APP_TYPE]) } });
+  await db.tenantSubscription.update({ where: { tenantId: scenario.tenantA.id }, data: { enabledModules: '[]' } });
+  assert.equal((await read()).status, 403);
+});
 
 async function main() {
   const runId = getRunId();

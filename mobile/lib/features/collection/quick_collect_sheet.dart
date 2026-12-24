@@ -227,29 +227,23 @@ class _QuickCollectSheetState extends ConsumerState<QuickCollectSheet> {
     final svc = ref.read(collectionServiceProvider);
     final queue = ref.read(collectionQueueProvider);
 
+    final targetInst = _todayInstalment ??
+        (widget.row.isTodayBucket ? widget.row : (_overdueInstalment ?? widget.row));
+    final submitKey = _idempotencyKey(targetInst.instalmentId, amt);
     try {
-
-
-      // Actual collection: keep the entered money on the collection-date row.
-      // Distributed schedule is only a projection, so the offline queue also
-      // stores one actual payment instead of splitting it across due rows.
-      final targetInst = _todayInstalment ??
-          (widget.row.isTodayBucket
-              ? widget.row
-              : (_overdueInstalment ?? widget.row));
-
       // MON-06: no client-side cap — the server caps at loan remaining and
       // returns the actual applied amount. A ₹300 advance on a ₹100 row is
       // valid; the agent holds the cash and the server records what it can.
 
       if (!sync.online) {
         // Generate key once per user action — same key goes to online + replay.
-        final key = _idempotencyKey(targetInst.instalmentId, amt);
+
         await queue.add(
           QueuedCollection(
-            idempotencyKey: key,
+            idempotencyKey: submitKey,
             instalmentId: targetInst.instalmentId,
             loanId: widget.row.loanId,
+            loanVersion: targetInst.loanVersion,
             receivedAmount: amt,
             paymentMode: _mode,
             collectionDate: today,
@@ -298,7 +292,7 @@ class _QuickCollectSheetState extends ConsumerState<QuickCollectSheet> {
       // collection-date row for Actual. No client-side splitting.
       // Generate one key per user action so online + retry share the same
       // idempotency key (MON-05).
-      final submitKey = _idempotencyKey(targetInst.instalmentId, amt);
+
       double serverApplied = amt;
       try {
         serverApplied = await svc.collectLoan(
@@ -317,6 +311,7 @@ class _QuickCollectSheetState extends ConsumerState<QuickCollectSheet> {
             idempotencyKey: submitKey,
             instalmentId: targetInst.instalmentId,
             loanId: widget.row.loanId,
+            loanVersion: targetInst.loanVersion,
             receivedAmount: amt,
             paymentMode: _mode,
             collectionDate: today,
@@ -351,14 +346,12 @@ class _QuickCollectSheetState extends ConsumerState<QuickCollectSheet> {
         if (!mounted) return;
         setState(() => _error = e.message);
       } else {
-        final fallbackInst = (_todayInstalment != null && _selectedToday)
-            ? _todayInstalment!
-            : (_overdueInstalment ?? widget.row);
         await queue.add(
           QueuedCollection(
-            idempotencyKey: _idempotencyKey(fallbackInst.instalmentId, amt),
-            instalmentId: fallbackInst.instalmentId,
+            idempotencyKey: submitKey,
+            instalmentId: targetInst.instalmentId,
             loanId: widget.row.loanId,
+            loanVersion: targetInst.loanVersion,
             receivedAmount: amt,
             paymentMode: _mode,
             collectionDate: today,

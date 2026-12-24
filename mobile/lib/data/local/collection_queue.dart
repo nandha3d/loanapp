@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
+import 'package:zolofund/core/auth/auth_controller.dart';
+import 'package:zolofund/core/network/api_exception.dart';
+import 'package:zolofund/data/models/user.dart';
 import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -24,6 +28,7 @@ class QueuedCollection {
     required this.collectionDate,
     required this.status,
     this.loanId,
+    this.loanVersion,
     this.failureReason,
     this.customerName,
     this.loanCode,
@@ -36,6 +41,7 @@ class QueuedCollection {
   final DateTime collectionDate;
   String status; // pending | synced | failed
   final String? loanId;
+  final String? loanVersion;
   String? failureReason;
   final String? customerName;
   final String? loanCode;
@@ -48,6 +54,7 @@ class QueuedCollection {
         'collectionDate': collectionDate.toUtc().toIso8601String(),
         'status': status,
         'loanId': loanId,
+        'loanVersion': loanVersion,
         'failureReason': failureReason,
         'customerName': customerName,
         'loanCode': loanCode,
@@ -63,6 +70,7 @@ class QueuedCollection {
         collectionDate: DateTime.parse(j['collectionDate'] as String),
         status: j['status'] as String,
         loanId: j['loanId'] as String?,
+        loanVersion: j['loanVersion'] as String?,
         failureReason: j['failureReason'] as String?,
         customerName: j['customerName'] as String?,
         loanCode: j['loanCode'] as String?,
@@ -70,7 +78,11 @@ class QueuedCollection {
 }
 
 class CollectionQueue {
-  CollectionQueue(this._service);
+  CollectionQueue(this._service, this._user);
+  final User? _user;
+  String get _prefix => jsonEncode([_user?.tenantSlug, _user?.id, _user?.appType, _user?.branchId]) + ':';
+  bool _disposed = false;
+  void dispose() => _disposed = true;
 
   static const _boxName = 'collection_queue';
   final CollectionService _service;
@@ -82,12 +94,17 @@ class CollectionQueue {
 
   Future<void> add(QueuedCollection q) async {
     final box = await _open();
-    await box.put(q.idempotencyKey, jsonEncode(q.toJson()));
+    if (_user == null) throw StateError('Missing collection owner');
+    final key = _prefix + q.idempotencyKey;
+    if (!box.containsKey(key)) await box.put(key, jsonEncode(q.toJson()));
   }
 
   Future<List<QueuedCollection>> all() async {
     final box = await _open();
-    return box.values
+    // Unscoped pre-upgrade records stay on disk for manual reconciliation.
+    if (_disposed || _user == null) return [];
+    return box.keys.whereType<String>().where((key) => key.startsWith(_prefix))
+        .map((key) => box.get(key)!)
         .map(
           (raw) => QueuedCollection.fromJson(
               jsonDecode(raw) as Map<String, dynamic>,),
@@ -97,7 +114,7 @@ class CollectionQueue {
 
   Future<void> _update(QueuedCollection q) async {
     final box = await _open();
-    await box.put(q.idempotencyKey, jsonEncode(q.toJson()));
+    await box.put(_prefix + q.idempotencyKey, jsonEncode(q.toJson()));
   }
 
   /// Push all pending entries. Stops on first network failure.
@@ -107,11 +124,14 @@ class CollectionQueue {
     int synced = 0, failed = 0;
     final pending = (await all()).where((q) => q.status == 'pending');
     for (final q in pending) {
+      if (_disposed) break;
       try {
         if (q.loanId != null) {
           // New-style queue entry — replay through the same loan-level endpoint.
           await _service.collectLoan(
             loanId: q.loanId!,
+            expectedLoanVersion: q.loanVersion,
+            expectedCollectorId: _user?.id,
             amount: q.receivedAmount,
             paymentMode: q.paymentMode,
             idempotencyKey: q.idempotencyKey,
@@ -132,9 +152,10 @@ class CollectionQueue {
         synced++;
       } on Object catch (e) {
         final msg = e.toString();
-        if (msg.contains('already_paid') || msg.contains('409')) {
+        final code = e is ApiException ? e.statusCode : e is DioException ? e.response?.statusCode : null;
+        if (msg.contains('already_paid') || [400, 403, 404, 409, 422].contains(code)) {
           q.status = 'failed';
-          q.failureReason = 'already_paid';
+          q.failureReason = 'review';
           await _update(q);
           failed++;
         } else {
@@ -148,7 +169,12 @@ class CollectionQueue {
 }
 
 final collectionQueueProvider = Provider<CollectionQueue>(
-  (ref) => CollectionQueue(ref.watch(collectionServiceProvider)),
+  (ref) {
+    final user = ref.watch(authControllerProvider.select((s) => s.user));
+    final queue = CollectionQueue(ref.watch(collectionServiceProvider), user);
+    ref.onDispose(queue.dispose);
+    return queue;
+  },
 );
 
 /// Listens to connectivity events and triggers sync on reconnect.
@@ -168,6 +194,7 @@ class CollectionSyncController extends StateNotifier<CollectionSyncState> {
 
   Future<void> refresh() async {
     final all = await _queue.all();
+    if (!mounted) return;
     state = state.copyWith(
       pending: all.where((q) => q.status == 'pending').length,
       failed: all.where((q) => q.status == 'failed').length,
@@ -177,7 +204,9 @@ class CollectionSyncController extends StateNotifier<CollectionSyncState> {
 
   Future<void> sync() async {
     final result = await _queue.syncPending();
+    if (!mounted) return;
     await refresh();
+    if (!mounted) return;
     state = state.copyWith(lastSyncedCount: result.synced);
   }
 

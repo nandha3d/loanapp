@@ -434,10 +434,11 @@ export async function PATCH(
     });
 
     if (loan) {
+      if (loan.createdById === ctx.userId) return fail('Forbidden', 403);
       try {
         await prisma.$transaction(async (tx) => {
           await tx.loan.update({
-            where: { id },
+            where: { id, status: 'pending_review', tenantId: ctx.tenantId, appType: ctx.appType, branchId: loan.branchId },
             data: { status: 'active' },
           });
 
@@ -487,17 +488,21 @@ export async function PATCH(
               createdBy: loan.createdById || ctx.userId,
             },
           });
-        });
-
-        await prisma.auditLog.create({
-          data: {
-            tenantId: ctx.tenantId,
-            userId: ctx.userId,
-            action: 'approve',
-            entityType: 'loan',
-            entityId: id,
-            newValue: JSON.stringify({ action: 'approve_creation', status: 'active', note }),
-          },
+          if (!isAgent) {
+            const { postLoanOrigination } = await import('@/lib/accounting/originationPosting');
+            await postLoanOrigination(tx, {
+              tenantId: ctx.tenantId, appType: ctx.appType, branchId: loan.branchId,
+              loanId: loan.id, loanCode: loan.loanCode, customerId: loan.customerId, createdById: ctx.userId,
+              entryDate: loan.startDate, principal: Number(loan.principal), disbursedAmount: disburseAmt,
+              upfrontCreditKey: 'interest_income',
+            });
+          }
+          await tx.auditLog.create({
+            data: {
+              tenantId: ctx.tenantId, userId: ctx.userId, action: 'approve', entityType: 'loan',
+              entityId: id, newValue: JSON.stringify({ action: 'approve_creation', status: 'active', note }),
+            },
+          });
         });
 
         if (loan.createdById) {
@@ -516,6 +521,7 @@ export async function PATCH(
 
         return ok({ status: 'approved' });
       } catch (err: any) {
+        if (err?.code === 'P2025') return fail('Conflict', 409);
         if (err.name === 'InsufficientFloatError') {
           // MONEY-16 block; FUND-2 adds the figures and tells the agent too.
           const funding = await reportBlockedPendingLoan({

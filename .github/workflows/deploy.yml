@@ -69,6 +69,7 @@ jobs:
       - run: npm ci
       - name: Verify synthetic transactions and scoped API workflows
         env:
+          ENTERPRISE_STRICT: "1"
           DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
           TEST_DATABASE_URL: mysql://root:zolofund-ci-local@127.0.0.1:3306/zolofund_play_staff_test
         run: |

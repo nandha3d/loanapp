@@ -563,6 +563,7 @@ export async function PUT(
   });
 
   if (!loan) return fail('Loan not found', 404);
+  if (loan.status === 'written_off') return fail('Conflict', 409);
 
   try {
     const body = await req.json();

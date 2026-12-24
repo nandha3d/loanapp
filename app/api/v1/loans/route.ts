@@ -473,7 +473,8 @@ export async function POST(req: NextRequest) {
        // Non-agents (admin/superadmin/manager/...) keep their original
        // privileges: loans go straight to active and float auto-releases. The
        // agent permission toggles must NEVER gate non-agent users.
-       bypassLoanApproval = true;
+       // The independent review switch applies only to branch-cash loans.
+       bypassLoanApproval = !!hpTerms || (await getSetting(ctx.tenantId, 'branch_cash_requires_approval', '0')) !== '1';
        autoReleaseFloat = true;
     }
     // Loan starts active when approval is bypassed, else waits for review.

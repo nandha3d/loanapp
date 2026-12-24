@@ -204,6 +204,8 @@ test('GOLD-006/GOLD-011 collateral receipt data and ornament report match DB', a
 });
 
 test('GOLD-008 admin creates and lists bank repledge records through v1 route', async () => {
+  const { setSetting } = await import('../../lib/tenant');
+  await setSetting(scenario.tenantA.id, 'gold_bank_custody', '1');
   const created = await routeRequest<Envelope<{ id: string; bankName: string; amountGivenByBank: unknown }>>({
     importPath: routes.goldRepledge,
     method: 'POST',
@@ -245,6 +247,32 @@ test('GOLD-009 gold servicing interest payment updates payment and collateral st
   assert.equal(data.recorded, 'interest');
   const after = await prisma.payment.count({ where: { loanId: goldLoanId, paymentType: 'interest' } });
   assert.equal(after, before + 1);
+});
+
+test('GL-01 custody blocks release until independent bank return', async () => {
+  const scope = { tenantSlug: scenario.tenantA.slug, appType: 'goldloan', params: { id: goldLoanId } };
+  const service = { ...scope, importPath: routes.goldServicing, path: '/api/v1/gold/loans/' + goldLoanId + '/servicing' };
+  const read = async (token: string) => expectOk(await routeRequest<Envelope<any>>({ ...service, token, method: 'GET' }));
+  const before = await read(adminToken);
+  assert.equal(before.canRelease, false);
+  assert.equal(before.bankCustody.length, 1);
+  const repledgeId = before.bankCustody[0].id;
+  for (const action of ['redeem', 'takeover']) {
+    assert.equal((await routeRequest({ ...service, token: adminToken, method: 'POST', body: { action } })).status, 409);
+  }
+  const giveBack = (token: string) => routeRequest({ ...scope, method: 'POST', token,
+    importPath: routes.goldRepledge, path: '/api/v1/gold/loans/' + goldLoanId + '/repledge',
+    body: { action: 'bank_return', referenceNo: runId + '-bank-release', repledgeId } });
+  const creator = await prisma.user.update({ where: { id: scenario.users.adminA1.id }, data: { role: 'superadmin' } });
+  assert.equal((await giveBack(await issueMobileTokenForSetup({ ...creator, appType: 'goldloan' }))).status, 403);
+  const reviewer = await prisma.user.update({ where: { id: scenario.users.adminA2.id },
+    data: { role: 'superadmin', branchId: scenario.branchA1.id } });
+  const token = await issueMobileTokenForSetup({ ...reviewer, appType: 'goldloan' });
+  assert.equal((await read(token)).bankCustody[0].canReturn, true);
+  const responses = await Promise.all([giveBack(token), giveBack(token)]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  assert.equal(await prisma.auditLog.count({ where: { entityId: repledgeId, action: 'custody_return' } }), 1);
+  assert.equal((await read(adminToken)).canRelease, true);
 });
 
 test('GOLD-010 redemption closes loan and releases pledged ornaments', async () => {
@@ -289,6 +317,9 @@ test('GOLD-013 receipt handler exists and does not call NextAuth directly', asyn
 async function main() {
   try {
     scenario = await seedZoloFundScenario(runId);
+    const enabledModules = JSON.stringify(['microlending', 'goldloan']);
+    await prisma.tenantSubscription.update({ where: { tenantId: scenario.tenantA.id }, data: { enabledModules } });
+    await prisma.branch.updateMany({ where: { tenantId: scenario.tenantA.id }, data: { enabledModules } });
     adminToken = await issueMobileTokenForSetup({ ...scenario.users.adminA1, appType: 'goldloan' });
     agentToken = await issueMobileTokenForSetup({ ...scenario.users.agentA1, appType: 'goldloan' });
     await seedGoldFixture();

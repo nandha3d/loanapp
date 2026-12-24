@@ -595,15 +595,33 @@ test('MM-008 duplicate handover approval/request attempts do not double-count ca
   assert.equal(afterDepositCount, beforeDepositCount, 'duplicate handover did not create more deposit transactions');
 });
 
-knownGap(
-  'branch-cash loans should support separate approval before money moves',
-  knownGapCatalog.separateLoanApprovalBeforeDisbursement,
+test(
+  'MM-GAP-001 branch-cash loans support separate approval before money moves',
   async () => {
+    const { setSetting } = await import('../../lib/tenant');
+    await setSetting(scenario.tenantA.id, 'branch_cash_requires_approval', '1');
     const beforeCash = await branchCash();
     const { loan } = await createAdminCustomerAndLoan('gap-approval-before-money', 901);
     const afterCash = await branchCash();
+    await setSetting(scenario.tenantA.id, 'branch_cash_requires_approval', '0');
     assert.equal(loan.status, 'pending_review', 'loan should wait for approval before branch cash disbursement');
     assertMoneyEqual(afterCash, beforeCash, 'branch cash should not move until approval');
+    const db = getPrisma();
+    const approve = (token: string) => routeRequest({ importPath: routes.approvalApprove,
+      method: 'PATCH', path: '/api/v1/approvals/' + loan.id + '/approve', params: { id: loan.id },
+      token, branchId: scenario.branchA1.id, tenantSlug: scenario.tenantA.slug, appType: APP_TYPE, body: {} });
+    assert.equal((await approve(adminToken)).status, 403);
+    const reviewer = await db.user.update({ where: { id: scenario.users.adminA2.id }, data: { branchId: scenario.branchA1.id } });
+    const { issueMobileTokenForSetup } = await import('./helpers/authTokens');
+    const token = await issueMobileTokenForSetup(reviewer);
+    const answers = await Promise.all([approve(token), approve(token)]).finally(async () => {
+      await db.user.update({ where: { id: reviewer.id }, data: { branchId: scenario.branchA2.id } });
+    });
+    assert.equal(answers.filter(r => r.status === 200).length, 1, JSON.stringify(answers.map(r => r.text)));
+    assertMoneyEqual(await branchCash(), beforeCash - Number(loan.disbursed), 'one cash payout');
+    const journals = await db.journalEntry.findMany({ where: { tenantId: scenario.tenantA.id, sourceId: loan.id } });
+    assert.equal(journals.length, 1);
+    assertMoneyEqual(journals[0].totalDebit, Number(journals[0].totalCredit), 'balanced origination journal');
   },
 );
 

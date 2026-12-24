@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/data/models/user.dart';
@@ -31,15 +32,21 @@ bool batchConfirmed(dynamic data, int size) {
       data['accepted'] == size - rejected.length;
 }
 
+enum TrackingNotice { paused, retrying, full }
+
+bool gpsQueueFull(int length) => length >= _kQueueCap;
+
 class GpsPinger {
   GpsPinger(this._ref);
   final Ref _ref;
+  final notice = ValueNotifier<TrackingNotice?>(null);
   StreamSubscription<Position>? _sub;
   Timer? _timer;
   int _generation = 0;
 
   Future<void> stop() async {
     _generation++;
+    notice.value = null;
     _timer?.cancel();
     final sub = _sub;
     _sub = null;
@@ -62,7 +69,11 @@ class GpsPinger {
       if (generation != _generation) return;
       try {
         final status = await gps.checkGpsStatus();
-        if (generation != _generation || !status.isFullyEnabled) return;
+        if (generation != _generation) return;
+        if (!status.isFullyEnabled) {
+          notice.value = TrackingNotice.paused;
+          return;
+        }
         final elapsed = Stopwatch()..start();
         final response = await dio.get<Map<String, dynamic>>(Endpoints.gpsPing);
         if (generation != _generation) return;
@@ -74,7 +85,10 @@ class GpsPinger {
             data?['userId'] != user!.id ||
             (owner != null && owner != key) ||
             ms is! int ||
-            ms <= 0) return;
+            ms <= 0) {
+          notice.value = TrackingNotice.paused;
+          return;
+        }
         owner = key;
         final box = await Hive.openBox<dynamic>(_kQueueBox);
         // Legacy queues lack provenance. They must never be attributed to a login.
@@ -89,10 +103,12 @@ class GpsPinger {
               data: {'owner': key, 'pings': pending});
           if (generation != _generation) return;
           if (!batchConfirmed(ack.data?['data'], pending.length)) {
+            notice.value = TrackingNotice.retrying;
             _timer = Timer(const Duration(seconds: 30), renew);
             return;
           }
           await box.delete(key);
+          if (generation != _generation) return;
           pending.clear();
         }
         if (generation != _generation) return;
@@ -101,9 +117,11 @@ class GpsPinger {
           _timer = Timer(Duration.zero, renew);
           return;
         }
+        notice.value = null;
         _sub = gps.trackStream(distanceFilterM: distanceFilterM).listen((p) {
           if (generation != _generation || elapsed.elapsedMilliseconds >= ms)
             return;
+          if (gpsQueueFull(pending.length)) return;
           pending.add({
             'lat': p.latitude,
             'lng': p.longitude,
@@ -113,7 +131,11 @@ class GpsPinger {
             'isMocked': p.isMocked,
             if (routeId != null) 'routeId': routeId,
           });
-          if (pending.length > _kQueueCap) pending.removeAt(0);
+          // Pause acquisition at capacity. Never evict an unacknowledged point.
+          if (gpsQueueFull(pending.length)) {
+            notice.value = TrackingNotice.full;
+            _sub?.pause();
+          }
           unawaited(
               box.put(key, jsonEncode(pending)).catchError((Object _) async {
             if (generation == _generation) await stop();
@@ -131,7 +153,11 @@ class GpsPinger {
       } catch (error) {
         if (generation != _generation) return;
         if (error is DioException &&
-            [401, 403].contains(error.response?.statusCode)) return;
+            [401, 403].contains(error.response?.statusCode)) {
+          notice.value = TrackingNotice.paused;
+          return;
+        }
+        notice.value = TrackingNotice.retrying;
         _timer = Timer(const Duration(seconds: 30), renew);
       }
     }
@@ -151,6 +177,9 @@ final gpsPingerProvider = Provider<GpsPinger>((ref) {
       unawaited(pinger.stop());
     }
   });
-  ref.onDispose(() => unawaited(pinger.stop()));
+  ref.onDispose(() {
+    unawaited(pinger.stop());
+    pinger.notice.dispose();
+  });
   return pinger;
 });

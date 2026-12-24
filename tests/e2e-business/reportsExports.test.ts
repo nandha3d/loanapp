@@ -614,13 +614,15 @@ test(
   },
 );
 
-knownGap(
-  'branch-cash loans should support separate approval before money moves',
-  knownGapCatalog.separateLoanApprovalBeforeDisbursement,
+test(
+  'MM-GAP-001 branch-cash loans support separate approval before money moves',
   async () => {
+    const { setSetting } = await import('../../lib/tenant');
+    await setSetting(scenario.tenantA.id, 'branch_cash_requires_approval', '1');
     const beforeCash = await branchCash();
     const customer = await createCustomerViaApi('gap-approval-before-money', 1101);
     const loan = await createLoanViaApi(customer.id, 'gap-approval-before-money', 5000);
+    await setSetting(scenario.tenantA.id, 'branch_cash_requires_approval', '0');
     assert.equal(loan.status, 'pending_review', 'loan should wait for approval before branch cash disbursement');
     assertMoneyEqual(await branchCash(), beforeCash, 'branch cash should not move until approval');
   },

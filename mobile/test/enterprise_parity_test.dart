@@ -1,3 +1,6 @@
+import 'package:zolofund/data/services/gold_service.dart';
+import 'package:zolofund/data/local/collection_queue.dart';
+import 'package:zolofund/data/models/collection_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zolofund/core/gps/gps_pinger.dart';
 import 'package:zolofund/data/models/user.dart';
@@ -5,6 +8,32 @@ import 'package:zolofund/data/models/agent_location.dart';
 import 'package:zolofund/features/settings/customer_import_screen.dart';
 
 void main() {
+  test('gold custody follows server eligibility and keeps return authority separate', () {
+    final summary = GoldServicingSummary.fromJson({
+      'canManage': true, 'canRelease': false, 'canRepledge': false,
+      'bankCustody': [{'id': 'b1', 'canReturn': true}],
+    });
+    expect(summary.canRelease, isFalse);
+    expect(summary.canRepledge, isFalse);
+    expect(summary.bankCustody.single['canReturn'], isTrue);
+    expect(GoldServicingSummary.fromJson({}).canManage, isFalse);
+  });
+  test('offline collection keeps the original server version and action key', () {
+    final row = CollectionRow.fromJson({
+      'id': 'inst', 'loan': {'id': 'loan', 'updatedAt': '2026-12-24T12:00:00.000Z'},
+    });
+    final q = QueuedCollection(idempotencyKey: 'action', instalmentId: row.instalmentId,
+      loanId: row.loanId, loanVersion: row.loanVersion, receivedAmount: 250,
+      paymentMode: 'cash', collectionDate: DateTime.utc(2026, 12, 24), status: 'pending');
+    final restored = QueuedCollection.fromJson(q.toJson());
+    expect(restored.loanVersion, '2026-12-24T12:00:00.000Z');
+    expect(restored.idempotencyKey, 'action');
+  });
+  test('full GPS queue pauses before any persisted point is evicted', () {
+    expect(gpsQueueFull(999), isFalse);
+    expect(gpsQueueFull(1000), isTrue);
+    expect(gpsQueueFull(1001), isTrue);
+  });
   test('playback does not connect separate trail segments', () {
     final segments = trailSegments([
       for (var i = 0; i < 4; i++)

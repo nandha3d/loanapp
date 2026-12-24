@@ -29,7 +29,10 @@ class CollectionEntry {
 
 /// One row in today's collection list — joined instalment + customer + loan.
 class CollectionRow {
+  final String? loanVersion;
+
   const CollectionRow({
+    this.loanVersion,
     required this.instalmentId,
     required this.loanId,
     required this.loanCode,
@@ -129,6 +132,7 @@ class CollectionRow {
         : DateTime.now();
 
     return CollectionRow(
+      loanVersion: loan['updatedAt']?.toString(),
       instalmentId: json['id']?.toString() ?? '',
       loanId: loan['id']?.toString() ?? '',
       loanCode: loan['loanCode']?.toString() ?? '',

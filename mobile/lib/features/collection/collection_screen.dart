@@ -536,6 +536,32 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
       body: Column(
         children: [
           const OfflineBanner(),
+          if (trackingAllowed(user))
+            ValueListenableBuilder<TrackingNotice?>(
+              valueListenable: _pinger.notice,
+              builder: (context, state, _) {
+                if (state == null) return const SizedBox.shrink();
+                final label = switch (state) {
+                  TrackingNotice.full => 'enterprise.gpsFull',
+                  TrackingNotice.paused => 'enterprise.gpsPaused',
+                  TrackingNotice.retrying => 'enterprise.gpsRetry',
+                };
+                return Semantics(
+                  liveRegion: true,
+                  child: ColoredBox(
+                    color: AppColors.warningBg,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Row(children: [
+                        const Icon(Icons.location_off_outlined),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(t.x(label))),
+                      ]),
+                    ),
+                  ),
+                );
+              },
+            ),
           if (isMicrolending)
             Align(
               alignment: Alignment.centerRight,

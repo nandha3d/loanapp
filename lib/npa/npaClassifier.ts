@@ -151,7 +151,7 @@ async function classifyLoan(
 
       // Update the loan record
       await tx.loan.update({
-        where: { id: loan.id },
+        where: { id: loan.id, status: { not: 'written_off' } },
         data: {
           npaStatus: newCategory,
           npaSubCategory: getNpaSubCategory(newCategory),
@@ -229,7 +229,7 @@ async function classifyLoan(
     await prisma.$transaction(async (tx) => {
       // Even if not changed, update the daily review date and overdue days
       await tx.loan.update({
-        where: { id: loan.id },
+        where: { id: loan.id, status: { not: 'written_off' } },
         data: {
           npaDaysOverdue: maxOverdueDays,
           lastNpaReviewDate: today,

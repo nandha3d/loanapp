@@ -92,6 +92,7 @@ export async function POST(request: NextRequest) {
 
         if (isEmandate) {
           await confirmMandate({
+            tenantId,
             razorpayOrderId: entity.order_id,
             razorpayPaymentId: entity.id,
             razorpayTokenId: tokenId,
@@ -104,6 +105,7 @@ export async function POST(request: NextRequest) {
     if (event === 'payment.captured' && entity?.recurring === 1) {
       if (entity.id && entity.order_id && entity.amount) {
         await handlePresentationSuccess({
+          tenantId,
           razorpayPaymentId: entity.id,
           razorpayOrderId: entity.order_id,
           amount: entity.amount,
@@ -117,16 +119,18 @@ export async function POST(request: NextRequest) {
       if (orderId) {
         // Could be mandate auth failure or recurring charge failure
         const mandateAuthFail = await prisma.nachMandate.findFirst({
-          where: { razorpayOrderId: orderId },
+          where: { tenantId, razorpayOrderId: orderId },
         });
         if (mandateAuthFail) {
           await rejectMandate({
+            tenantId,
             razorpayOrderId: orderId,
             reason: entity?.error_description ?? 'Authorization declined',
           });
           result = 'mandate_rejected';
         } else if (entity?.id) {
           await handlePresentationFailure({
+            tenantId, razorpayOrderId: orderId,
             razorpayPaymentId: entity.id,
             errorCode: entity.error_code,
             errorDescription: entity.error_description,
@@ -135,9 +139,10 @@ export async function POST(request: NextRequest) {
         }
       }
     }
-  } catch (e) {
-    console.error('[nach-webhook]', event, e);
-    // Still record + return 200 so Razorpay doesn't retry indefinitely
+  } catch {
+    // An unposted payment must remain retryable.
+    console.error('[nach-webhook] settlement pending', event);
+    return NextResponse.json({ error: 'Reconciliation pending' }, { status: 503 });
   }
 
   await prisma.webhookEvent
