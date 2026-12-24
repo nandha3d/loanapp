@@ -162,9 +162,9 @@ test('NidhiCore Phase 3 Chromium Maker/Checker & 18-Screen Browser E2E Suite', a
 
     await loginAs(mkPage, origin, maker.username, pw);
 
-    // Verify Company Hub exposes Phase 3 CTA
+    // Verify Company Hub exposes the shared setup CTA
     await gotoStable(mkPage, `${origin}${NIDHI_CUSTOMER_COMPANY_PATH}?branch=${branch.id}`);
-    await mkPage.waitForSelector('[data-testid="company-phase3-setup-cta"]', { timeout: 60_000 });
+    await mkPage.waitForSelector('[data-testid="company-setup-cta"]', { timeout: 60_000 });
 
     // P3-S01 Readiness Overview (pre-approval hold)
     await gotoStable(mkPage, `${origin}${NIDHI_CUSTOMER_COMPANY_SETUP_PATH}?phase=3&branch=${branch.id}`);
@@ -173,7 +173,8 @@ test('NidhiCore Phase 3 Chromium Maker/Checker & 18-Screen Browser E2E Suite', a
     await mkPage.screenshot({ path: join(SHOT_DIR, 'p3-s01-readiness-held.png'), fullPage: true });
 
     // P3-S03..S06 Deposit Limits draft + submit
-    await mkPage.click('[data-testid="phase3-tab-limits"]');
+    await mkPage.getByTestId('phase3-tab-limits').last().click();
+    await mkPage.getByTestId('open-limits-dialog-btn').click();
     for (const sid of ['screen-p3-s03', 'screen-p3-s04', 'screen-p3-s05', 'screen-p3-s06']) {
       await mkPage.waitForSelector(`[data-testid="${sid}"]`, { timeout: 30_000 });
     }
@@ -184,31 +185,34 @@ test('NidhiCore Phase 3 Chromium Maker/Checker & 18-Screen Browser E2E Suite', a
     await mkPage.waitForTimeout(800);
 
     // P3-S07..S10 Tax Policy submit
-    await mkPage.click('[data-testid="phase3-tab-tax"]');
+    await mkPage.getByTestId('phase3-tab-tax').last().click();
+    await mkPage.getByTestId('open-tax-dialog-btn').click();
     for (const sid of ['screen-p3-s07', 'screen-p3-s08', 'screen-p3-s09', 'screen-p3-s10']) {
       await mkPage.waitForSelector(`[data-testid="${sid}"]`, { timeout: 30_000 });
     }
-    await mkPage.click('[data-testid="submit-tax-policy-btn"]');
-    await mkPage.waitForTimeout(800);
     await mkPage.screenshot({ path: join(SHOT_DIR, 'p3-s08-tax-editor.png'), fullPage: true });
+    await mkPage.click('[data-testid="submit-tax-policy-btn"]');
+    await mkPage.getByTestId('submit-tax-policy-btn').waitFor({ state: 'hidden', timeout: 25_000 });
 
     // P3-S11..S14 Closure Policy submit
-    await mkPage.click('[data-testid="phase3-tab-closure"]');
+    await mkPage.getByTestId('phase3-tab-closure').last().click();
+    await mkPage.getByTestId('open-closure-dialog-btn').click();
     for (const sid of ['screen-p3-s11', 'screen-p3-s12', 'screen-p3-s13', 'screen-p3-s14']) {
       await mkPage.waitForSelector(`[data-testid="${sid}"]`, { timeout: 30_000 });
     }
-    await mkPage.click('[data-testid="submit-closure-policy-btn"]');
-    await mkPage.waitForTimeout(800);
     await mkPage.screenshot({ path: join(SHOT_DIR, 'p3-s12-closure-editor.png'), fullPage: true });
+    await mkPage.click('[data-testid="submit-closure-policy-btn"]');
+    await mkPage.getByTestId('submit-closure-policy-btn').waitFor({ state: 'hidden', timeout: 25_000 });
 
     // P3-S15..S18 Disclosure Template submit
-    await mkPage.click('[data-testid="phase3-tab-disclosures"]');
+    await mkPage.getByTestId('phase3-tab-disclosures').last().click();
+    await mkPage.getByTestId('open-tpl-dialog-btn').click();
     for (const sid of ['screen-p3-s15', 'screen-p3-s16', 'screen-p3-s17', 'screen-p3-s18']) {
       await mkPage.waitForSelector(`[data-testid="${sid}"]`, { timeout: 30_000 });
     }
-    await mkPage.click('[data-testid="submit-disclosure-tpl-btn"]');
-    await mkPage.waitForTimeout(800);
     await mkPage.screenshot({ path: join(SHOT_DIR, 'p3-s16-disclosures-editor.png'), fullPage: true });
+    await mkPage.click('[data-testid="submit-disclosure-tpl-btn"]');
+    await mkPage.getByTestId('submit-disclosure-tpl-btn').waitFor({ state: 'hidden', timeout: 25_000 });
 
     // 1024px tablet + 360px Tamil overflow verification
     await mkPage.setViewportSize({ width: 1024, height: 768 });

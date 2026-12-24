@@ -737,7 +737,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
 
   await checkerPage.goto(home + '&view=review&caseId=' + polCase.id);
   await button(checkerPage, 'View document').click();
-  await expect(checkerPage.getByRole('img', { name: 'TRAINING ONLY - NOT A GOVERNMENT DOCUMENT.png' })).toBeVisible();
+  const policyDocumentPreview = checkerPage.getByRole('img', { name: 'TRAINING ONLY - NOT A GOVERNMENT DOCUMENT.png' });
+  await expect(policyDocumentPreview).toBeVisible();
+  await expect.poll(() => policyDocumentPreview.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await checkerPage.getByLabel(labels.memberOnboarding.verifyPerson).check();
   await checkerPage.getByLabel(labels.memberOnboarding.verifyRef).check();
   await checkerPage.getByLabel('Notes', { exact: true }).fill('Verified PAN evidence against training profile.');
@@ -969,7 +971,9 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
   await waitForMutation(makerPage, () => button(makerPage, 'Submit for Compliance Review').click());
   await checkerPage.goto(home + '&view=review&caseId=' + renewalId);
   await button(checkerPage, 'View document').click();
-  await expect(checkerPage.getByRole('img', { name: 'TRAINING ONLY - NOT A GOVERNMENT DOCUMENT.png' })).toBeVisible();
+  const renewalDocumentPreview = checkerPage.getByRole('img', { name: 'TRAINING ONLY - NOT A GOVERNMENT DOCUMENT.png' });
+  await expect(renewalDocumentPreview).toBeVisible();
+  await expect.poll(() => renewalDocumentPreview.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await checkerPage.getByLabel(labels.memberOnboarding.verifyPerson).check();
   await checkerPage.getByLabel(labels.memberOnboarding.verifyRef).check();
   await checkerPage.getByLabel(labels.notesLabel, { exact: true }).fill('Verified current synthetic KYC evidence for the existing member.');

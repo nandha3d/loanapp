@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 
 const require = createRequire(import.meta.url);
-import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, type BrowserContext, type Page } from '@playwright/test';
 import { hash } from 'bcryptjs';
 import prisma from '../../lib/db';
 import { formatBusinessDate } from '../../lib/businessTime';
@@ -68,15 +68,12 @@ const TINYPNG = Buffer.from(
   'base64',
 );
 
-async function waitForDepositCommand(page: Page, command: string) {
+function waitForDepositCommand(page: Page, command: string) {
   // Match the request as it starts. Chromium can discard POST data after a router refresh.
-  const request = await page.waitForRequest((candidate) =>
+  return page.waitForRequest((candidate) =>
     new URL(candidate.url()).pathname === NIDHI_CUSTOMER_DEPOSITS_API_PATH &&
     candidate.method() === 'POST' && candidate.postDataJSON()?.command === command,
   );
-  const response = await request.response();
-  assert.ok(response, `No response for ${command}`);
-  return response;
 }
 
 async function gotoStable(page: Page, url: string) {
@@ -828,30 +825,28 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
       // Step 2: Terms & Server Quote (match seeded UTR-WP28-FD-10000 credit line)
       await makerSession.page.locator('input[inputmode="decimal"]').fill('10000.00');
-      const [quoteRes] = await Promise.all([
+      const [quoteRequest] = await Promise.all([
         waitForDepositCommand(makerSession.page, 'quoteDeposit'),
         makerSession.page.getByRole('button', { name: labels.dep.getServerQuoteBtn, exact: true }).first().click(),
       ]);
-      assert.equal(quoteRes.status(), 200, `quoteRes returned ${quoteRes.status()}`);
+      const quoteRes = await quoteRequest.response();
+      assert.equal(quoteRes?.status(), 200);
       await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
       // Step 3: Nomination & Payout
       await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
       // Step 4: Disclosures & Submit for Checker review
       await makerSession.page.locator('label.nidhi-checkbox-row input[type="checkbox"]').check();
-      const previousAccountIds = (await prisma.nidhiDepositAccount.findMany({
-        where: { tenantId, appType, branchId: branch.id }, select: { id: true },
-      })).map(account => account.id);
-      const [fdApplyRes] = await Promise.all([
+      const [applicationRequest] = await Promise.all([
         waitForDepositCommand(makerSession.page, 'submitDepositApplication'),
         makerSession.page.getByRole('button', { name: labels.dep.submitApplicationBtn, exact: true }).click(),
       ]);
-      assert.equal(fdApplyRes.status(), 200, `fdApplyRes returned ${fdApplyRes.status()}`);
-      const newFdAccounts = await prisma.nidhiDepositAccount.findMany({
-        where: { tenantId, appType, branchId: branch.id, id: { notIn: previousAccountIds }, kind: 'FD' },
-      });
-      assert.equal(newFdAccounts.length, 1);
-      const [createdFd] = newFdAccounts;
-      assert.equal(createdFd.status, 'approval_pending');
+      const applicationKey = applicationRequest.postDataJSON().draft.requestKey;
+      assert.ok(applicationKey);
+      const newAccountWhere = { tenantId, appType, branchId: branch.id, requestKey: applicationKey, kind: 'FD' };
+      // The submit refresh can discard the response in Chromium after MySQL has committed it.
+      const submittedAccountWhere = { ...newAccountWhere, status: 'approval_pending', workflowRequestId: { not: null } };
+      await expect.poll(() => prisma.nidhiDepositAccount.count({ where: submittedAccountWhere }), { timeout: 30_000 }).toBe(1);
+      const createdFd = await prisma.nidhiDepositAccount.findFirstOrThrow({ where: submittedAccountWhere });
       const createdFdId = createdFd.id;
       const fdWfId = createdFd.workflowRequestId;
       assert.ok(fdWfId);
@@ -862,11 +857,10 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       const fdAccountUrl = `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&accountId=${encodeURIComponent(createdFdId)}&lang=en`;
       await gotoStable(checker1Session.page, fdAccountUrl);
       await checker1Session.page.waitForLoadState('load');
-      const [approveFdRes] = await Promise.all([
+      await Promise.all([
         waitForDepositCommand(checker1Session.page, 'reviewDepositApplication'),
         checker1Session.page.getByRole('button', { name: labels.approveButton, exact: true }).click(),
       ]);
-      assert.equal(approveFdRes.status(), 200, `approveFdRes returned ${approveFdRes.status()}`);
       await checker1Session.page.getByText('funding_pending').first().waitFor();
       await checker1Session.page.screenshot({
         path: join(SCREENSHOT_DIR, 's04-fd-opening-approved.png'),
@@ -958,17 +952,18 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       });
       await fundCard.waitFor();
       await fundCard.locator('select').selectOption(stmtLine.id);
-      const [fundCall1] = await Promise.all([
+      await Promise.all([
         waitForDepositCommand(checker1Session.page, 'confirmAndFundDeposit'),
         fundCard.getByRole('button', { name: labels.dep.confirmFundBtn, exact: true }).click(),
       ]);
-      assert.equal(fundCall1.status(), 200, `fundCall1 returned ${fundCall1.status()}`);
+      const contributionWhere = { accountId: createdFdId, tenantId, appType, branchId: branch.id };
+      await expect.poll(() => prisma.nidhiDepositContribution.count({ where: contributionWhere }), { timeout: 30_000 }).toBe(1);
       const fundCall2 = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
         headers,
         data: { command: 'fundFixedDeposit', accountId: createdFdId, settlementLineId: stmtLine.id, workflowRequestId: fundWfId },
       });
       assert.ok([400, 409].includes(fundCall2.status()), `Expected duplicate funding rejection, got ${fundCall2.status()}`);
-      assert.equal(await prisma.nidhiDepositContribution.count({ where: { accountId: createdFdId, tenantId, appType } }), 1);
+      assert.equal(await prisma.nidhiDepositContribution.count({ where: contributionWhere }), 1);
       const fundingSnapshot = await prisma.nidhiShareRestrictionSnapshot.findFirstOrThrow({ where: snapshotWhere });
       assert.equal(fundingSnapshot.provenance, 'ACTIVATION');
       assert.equal(fundingSnapshot.memberProfileId, createdFd.memberProfileId);
