@@ -192,14 +192,22 @@
     padding: var(--space-sm) var(--space-md);
   }
 
-  .app-layout--workspace .topbar-left .breadcrumb {
-  font-size: 1.15rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--text);
-}
+  .app-layout--workspace .topbar-left {
+    min-width: 0;
+    max-width: 100%;
+  }
 
-.app-layout--workspace .topbar-right {
+  .app-layout--workspace .topbar-left .breadcrumb {
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .app-layout--workspace .topbar-left .breadcrumb > * {
+    min-width: 0;
+  }
+
+  .app-layout--workspace .topbar-right {
     justify-content: flex-start;
   }
 

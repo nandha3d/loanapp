@@ -181,7 +181,7 @@ export async function createCorporateActionDraft(
       },
     });
     if (existing) {
-      if (existing.requestDigest !== requestDigest) {
+      if (existing.branchId !== actor.branchId || existing.makerId !== actor.userId || existing.requestDigest !== requestDigest) {
         throw new Error('NIDHI_IDEMPOTENCY_CONFLICT');
       }
       return { action: existing, replayed: true };

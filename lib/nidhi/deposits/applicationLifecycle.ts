@@ -15,7 +15,6 @@ import { nidhiEvidenceHash, nidhiMoney, nidhiReference } from '../approvalIntent
 import { confirmNidhiSyntheticStatement, previewNidhiSyntheticStatement, stageNidhiSyntheticStatement } from '../banking/syntheticStatements';
 import { requireNidhiBranchAuthority } from '../branchAuthority';
 import { requireNidhiDepositShareEligibility } from '../membership/members';
-import { recordShareRestrictionSnapshotInTx } from '../membership/shareRestrictions';
 import { recordSandboxPolicyDecision, type NidhiPolicyActor } from '../policyStore';
 import {
   applyNidhiDepositAccount,
@@ -233,13 +232,6 @@ export function saveDepositApplicationDraft(
         applicationMetadata: metadata as Prisma.InputJsonValue,
         makerId,
       },
-    });
-    await recordShareRestrictionSnapshotInTx(tx, actor, {
-      memberProfileId: parsed.memberId,
-      obligationType: quoted.kind === 'RD' ? 'RD' : 'FD',
-      obligationId: created.id,
-      inceptionDate: openedOn,
-      shareTermsId: termsId,
     });
     return created;
   });

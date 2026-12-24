@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, type NidhiShareTransfer } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '@/lib/db';
+import { formatBusinessDate } from '@/lib/businessTime';
 import {
   lockSandboxLedger,
   openSandboxLedgerPeriod,
@@ -853,20 +854,25 @@ export async function recordNidhiCertificateDelivery(
 ) {
   const certificateId = nidhiReference.parse(input.certificateId);
   const dispatchEvidenceHash = nidhiEvidenceHash.parse(input.dispatchEvidenceHash);
-  const deliveredDate = input.deliveredAt ? new Date(`${z.iso.date().parse(input.deliveredAt)}T00:00:00.000Z`) : new Date();
+  const deliveredDay = input.deliveredAt ? z.iso.date().parse(input.deliveredAt) : formatBusinessDate(new Date());
+  const deliveredDate = depositCalendarDay(deliveredDay);
   const scope = { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId };
 
   return runNidhiLedgerTransaction(async (tx) => {
     await lockSandboxLedger(tx, actor, 'make');
     const cert = await tx.nidhiShareCertificate.findFirstOrThrow({ where: { ...scope, id: certificateId } });
     if (cert.dispatchEvidenceHash) {
-      if (cert.dispatchEvidenceHash === dispatchEvidenceHash) {
+      if (cert.dispatchEvidenceHash === dispatchEvidenceHash && cert.deliveredAt &&
+          (!input.deliveredAt || formatBusinessDate(cert.deliveredAt) === deliveredDay)) {
         return { certificate: cert, replayed: true };
       }
       throw new Error('NIDHI_SHARE_CERTIFICATE_REQUEST_CONFLICT');
     }
+    if (deliveredDay < formatBusinessDate(cert.issuedAt) || deliveredDay > formatBusinessDate(new Date())) {
+      throw new Error('NIDHI_SHARE_CERTIFICATE_REQUEST_CONFLICT');
+    }
     const evidence = await tx.nidhiEncryptedEvidence.findFirst({
-      where: { ...scope, checksumSha256: dispatchEvidenceHash, sizeBytes: { gt: 0 } },
+      where: { ...scope, category: 'DOCUMENT', subjectRef: cert.id, checksumSha256: dispatchEvidenceHash, sizeBytes: { gt: 0 } },
       select: { id: true },
     });
     if (!evidence) throw new Error('NIDHI_ACTION_EVIDENCE_REQUIRED');

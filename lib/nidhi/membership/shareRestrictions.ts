@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { startOfBusinessDate } from '@/lib/businessTime';
+import { formatBusinessDate } from '@/lib/businessTime';
 import { nidhiMemberShareCount } from './members';
 import { computeRule84TransferCapacity, type Rule84ObligationInput } from './shareClaimsRules';
 
@@ -45,28 +45,26 @@ export async function recordShareRestrictionSnapshotInTx(
     },
   };
   const existing = await tx.nidhiShareRestrictionSnapshot.findUnique({ where: uniqueKey });
-  if (existing) return existing;
+  // Earlier versions captured draft holdings. Keep that history, but do not
+  // treat it as evidence of funded inception or rewrite it on activation.
+  if (existing) return existing.provenance === 'ACTIVATION' ? existing : null;
+
+  // Historical legal inception cannot be established from today's holdings.
+  // Preserve servicing and hold any subsequent transfer for baseline review.
+  if (input.inceptionDate.toISOString().slice(0, 10) !== formatBusinessDate(new Date())) return null;
 
   let minimumShares = input.minimumShares;
-  if (minimumShares === undefined) {
-    if (input.obligationType === 'LOAN') {
-      minimumShares = 0;
-    } else if (input.shareTermsId) {
-      const terms = await tx.nidhiShareTerms.findFirst({
-        where: { id: input.shareTermsId, tenantId: actor.tenantId, appType: actor.appType },
-        select: { minimumFdShares: true, minimumRdShares: true, minimumSavingsShares: true },
-      });
-      minimumShares = terms
-        ? input.obligationType === 'FD'
-          ? terms.minimumFdShares
-          : input.obligationType === 'RD'
-            ? terms.minimumRdShares
-            : terms.minimumSavingsShares
-        : 0;
-    } else {
-      minimumShares = 0;
-    }
+  if (input.obligationType !== 'LOAN') {
+    if (!input.shareTermsId) return null;
+    const terms = await tx.nidhiShareTerms.findFirst({
+      where: { id: input.shareTermsId, tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, approvedAt: { not: null }, checkerId: { not: null } },
+      select: { minimumFdShares: true, minimumRdShares: true, minimumSavingsShares: true },
+    });
+    if (!terms) return null;
+    minimumShares = input.obligationType === 'FD' ? terms.minimumFdShares
+      : input.obligationType === 'RD' ? terms.minimumRdShares : terms.minimumSavingsShares;
   }
+  if (minimumShares === undefined) return null;
 
   const inceptionShares = await nidhiMemberShareCount(tx, actor, input.memberProfileId);
   const inceptionDay = new Date(Date.UTC(
@@ -87,7 +85,7 @@ export async function recordShareRestrictionSnapshotInTx(
       inceptionShares,
       minimumShares: Math.max(0, Math.trunc(minimumShares)),
       shareTermsId: input.shareTermsId ?? null,
-      provenance: 'ORIGINATION',
+      provenance: 'ACTIVATION',
       status: 'ACTIVE',
     },
   });
@@ -101,7 +99,8 @@ function maskObligationRef(id: string): string {
 /**
  * Evaluate company-wide Rule 8(4) transfer capacity for all active deposit and savings obligations
  * belonging to the resolved identity candidates. Active loans are also included for quote transparency.
- * Uses NidhiShareTransfer.createdAt as the outbound effective timestamp (documented limitation).
+ * Uses the captured activation timestamp and NidhiShareTransfer.createdAt for the outbound window.
+ * Legacy or backdated obligations without a verified activation snapshot remain held.
  */
 export async function evaluateEntityRule84TransferCapacityInTx(
   tx: Prisma.TransactionClient,
@@ -132,12 +131,14 @@ export async function evaluateEntityRule84TransferCapacityInTx(
           ...scope,
           memberProfileId: { in: input.profileIds },
           status: 'ACTIVE',
+          provenance: 'ACTIVATION',
           obligationId: { in: activeObligations.map((o) => o.id) },
         },
         select: {
           obligationType: true,
           obligationId: true,
           inceptionDate: true,
+          createdAt: true,
           inceptionShares: true,
           minimumShares: true,
         },
@@ -164,13 +165,12 @@ export async function evaluateEntityRule84TransferCapacityInTx(
       minRequired = snap.minimumShares;
     }
     const isoDate = snap.inceptionDate.toISOString().slice(0, 10);
-    const inceptionStart = startOfBusinessDate(isoDate);
     const outboundAgg = await tx.nidhiShareTransfer.aggregate({
       where: {
         ...scope,
         fromMemberId: { in: input.profileIds },
         status: 'EXECUTED',
-        createdAt: { gte: inceptionStart },
+        createdAt: { gte: snap.createdAt },
       },
       _sum: { shares: true },
     });

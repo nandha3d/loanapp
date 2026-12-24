@@ -253,3 +253,55 @@ test('SH-15/T32: route-level dividend quote rejects statutoryCapPct 99 / rate 26
   const route = fs.readFileSync('app/api/nidhi/customer/shares/route.ts', 'utf8');
   assert.match(route, /NIDHI_DIVIDEND_CAP_EXCEEDED/, 'shares route must enforce NIDHI_DIVIDEND_CAP_EXCEEDED before fact lookup');
 });
+
+
+test('SH-07: only a current activation with approved terms creates a restriction baseline', async () => {
+  const { startOfBusinessDayUtc } = await import('../lib/businessTime');
+  const { recordShareRestrictionSnapshotInTx, evaluateEntityRule84TransferCapacityInTx } = await import('../lib/nidhi/membership/shareRestrictions');
+  const date = startOfBusinessDayUtc();
+  const capturedAt = new Date();
+  let previous: { provenance: string } | null = { provenance: 'ORIGINATION' };
+  let created: Record<string, unknown> | undefined;
+  let query: unknown;
+  const tx = {
+    nidhiShareRestrictionSnapshot: {
+      findUnique: async () => previous,
+      create: async ({ data }: { data: Record<string, unknown> }) => { created = data; return data; },
+      findMany: async (input: unknown) => { query = input; return [{ obligationId: 'fd', obligationType: 'FD', inceptionDate: date, createdAt: capturedAt, inceptionShares: 100, minimumShares: 10 }]; },
+    },
+    nidhiShareTerms: { findFirst: async () => ({ minimumFdShares: 10 }) },
+    nidhiShareTransaction: { aggregate: async () => ({ _sum: { shareCount: 100 } }) },
+    nidhiShareTransfer: { aggregate: async (input: { where: { createdAt?: { gte: Date } } }) => {
+      if (input.where.createdAt) assert.equal(input.where.createdAt.gte, capturedAt);
+      return { _sum: { shares: input.where.createdAt ? 20 : 0 } };
+    } },
+  } as unknown as Prisma.TransactionClient;
+  const input = { memberProfileId: 'member', obligationType: 'FD' as const, obligationId: 'fd', inceptionDate: date, shareTermsId: 'terms' };
+  assert.equal(await recordShareRestrictionSnapshotInTx(tx, actor, input), null);
+  assert.equal(created, undefined);
+  previous = null;
+  assert.equal(await recordShareRestrictionSnapshotInTx(tx, actor, { ...input, inceptionDate: new Date('2000-01-01') }), null);
+  assert.equal(await recordShareRestrictionSnapshotInTx(tx, actor, { ...input, shareTermsId: null }), null);
+  await recordShareRestrictionSnapshotInTx(tx, actor, input);
+  assert.equal(created?.provenance, 'ACTIVATION');
+  assert.equal(created?.inceptionShares, 100);
+  assert.equal(created?.minimumShares, 10);
+  const capacity = await evaluateEntityRule84TransferCapacityInTx(tx, actor, {
+    profileIds: ['member'], customerIds: ['customer'], holding: 110, proposed: 31,
+    activeDeposits: [{ id: 'fd', kind: 'FD', shareTermsId: 'terms' }], activeSavings: [], activeLoans: [],
+  });
+  assert.equal((query as { where: { provenance: string } }).where.provenance, 'ACTIVATION');
+  assert.equal(capacity.statutoryAvailable, 30);
+  assert.equal(capacity.status, 'CAP_EXCEEDED');
+});
+
+
+test('CA-17: large bonus-ratio products keep fractions exact', async () => {
+  const { previewBonus } = await import('../lib/nidhi/membership/corporateActionEngine');
+  const max = 2147483647;
+  const preview = previewBonus({ holdings: [{ ref: 'member', shares: max }], ratioNumerator: max,
+    ratioDenominator: max - 1, nominalPaise: BigInt(1000), eligibleReservePaise: BigInt(100000000000000), reserveKind: 'FREE_RESERVE' });
+  assert.equal(preview.allocations[0].bonusShares, max + 1);
+  assert.equal(preview.allocations[0].fractionNumerator, 1);
+  assert.equal(preview.status, 'HOLD_FRACTION_METHOD');
+});

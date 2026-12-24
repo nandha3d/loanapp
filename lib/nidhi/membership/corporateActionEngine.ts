@@ -6,6 +6,13 @@
 
 export const NIDHI_RULE7_MIN_NOMINAL_PAISE = BigInt(1000); // ₹10.00 minimum per Rule 7 (2014/2019/2022)
 
+function exactShareCount(value: bigint): number {
+  if (value < BigInt(0) || value > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error('NIDHI_CORPORATE_ACTION_INVALID_RATIO');
+  }
+  return Number(value);
+}
+
 export type CorporateActionHolding = {
   ref: string;
   shares: number;
@@ -50,13 +57,14 @@ export function previewBonus(input: {
   let totalBonusShares = 0;
   const allocations: BonusPreviewAllocation[] = input.holdings.map((h) => {
     const shares = Math.max(0, Math.trunc(h.shares));
-    const product = shares * input.ratioNumerator;
-    const bonusShares = Math.floor(product / input.ratioDenominator);
-    const remainder = product % input.ratioDenominator;
+    const product = BigInt(shares) * BigInt(input.ratioNumerator);
+    const denominator = BigInt(input.ratioDenominator);
+    const bonusShares = exactShareCount(product / denominator);
+    const remainder = exactShareCount(product % denominator);
     const hasFraction = remainder !== 0;
     if (hasFraction) hasFractions = true;
-    totalCurrentShares += shares;
-    totalBonusShares += bonusShares;
+    totalCurrentShares = exactShareCount(BigInt(totalCurrentShares) + BigInt(shares));
+    totalBonusShares = exactShareCount(BigInt(totalBonusShares) + BigInt(bonusShares));
     return {
       ref: h.ref,
       currentShares: shares,
@@ -64,7 +72,7 @@ export function previewBonus(input: {
       fractionNumerator: remainder,
       fractionDenominator: input.ratioDenominator,
       hasFraction,
-      newShares: shares + bonusShares,
+      newShares: exactShareCount(BigInt(shares) + BigInt(bonusShares)),
     };
   });
 
@@ -88,7 +96,7 @@ export function previewBonus(input: {
     hasFractions,
     totalCurrentShares,
     totalBonusShares,
-    totalNewShares: totalCurrentShares + totalBonusShares,
+    totalNewShares: exactShareCount(BigInt(totalCurrentShares) + BigInt(totalBonusShares)),
     capitalDeltaPaise: capitalDeltaPaise.toString(),
     reserveDeltaPaise: capitalDeltaPaise.toString(),
     cashMovementPaise: '0',
@@ -124,9 +132,9 @@ export function previewSubdivision(input: {
   let totalNewShares = 0;
   const allocations = input.holdings.map((h) => {
     const shares = Math.max(0, Math.trunc(h.shares));
-    const newShares = Number(BigInt(shares) * factor);
-    totalCurrentShares += shares;
-    totalNewShares += newShares;
+    const newShares = exactShareCount(BigInt(shares) * factor);
+    totalCurrentShares = exactShareCount(BigInt(totalCurrentShares) + BigInt(shares));
+    totalNewShares = exactShareCount(BigInt(totalNewShares) + BigInt(newShares));
     return {
       ref: h.ref,
       currentShares: shares,
@@ -173,19 +181,19 @@ export function previewConsolidation(input: {
   }
 
   const divisor = blockers.length > 0 ? BigInt(1) : input.newNominalPaise / input.oldNominalPaise;
-  const divNum = Number(divisor);
+  const divNum = exactShareCount(divisor);
   let hasFractions = false;
   let totalCurrentShares = 0;
   let totalWholeNewShares = 0;
 
   const allocations = input.holdings.map((h) => {
     const shares = Math.max(0, Math.trunc(h.shares));
-    const wholeNewShares = Math.floor(shares / divNum);
-    const remainder = shares % divNum;
+    const wholeNewShares = exactShareCount(BigInt(shares) / divisor);
+    const remainder = exactShareCount(BigInt(shares) % divisor);
     const hasFraction = remainder !== 0;
     if (hasFraction) hasFractions = true;
-    totalCurrentShares += shares;
-    totalWholeNewShares += wholeNewShares;
+    totalCurrentShares = exactShareCount(BigInt(totalCurrentShares) + BigInt(shares));
+    totalWholeNewShares = exactShareCount(BigInt(totalWholeNewShares) + BigInt(wholeNewShares));
     return {
       ref: h.ref,
       currentShares: shares,

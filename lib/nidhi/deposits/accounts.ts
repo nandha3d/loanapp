@@ -123,13 +123,6 @@ export function applyNidhiDepositAccount(actor: Actor, input: z.input<typeof app
             returnReason: null,
           },
         });
-        await recordShareRestrictionSnapshotInTx(tx, actor, {
-          memberProfileId: application.memberId,
-          obligationType: quoted.kind === 'RD' ? 'RD' : 'FD',
-          obligationId: updated.id,
-          inceptionDate: openedOn,
-          shareTermsId: termsId,
-        });
         return updated;
       }
       if (prior.makerId !== makerId || prior.memberProfileId !== application.memberId || prior.quoteHash !== application.quoteHash ||
@@ -151,13 +144,6 @@ export function applyNidhiDepositAccount(actor: Actor, input: z.input<typeof app
         tenureMonths: application.tenureMonths, contractedAmount: application.amount, annualRate: quoted.quote.annualRate,
         quoteHash: quoted.quoteHash, evidenceHash: application.evidenceHash, makerId, submittedAt: new Date(),
       }
-    });
-    await recordShareRestrictionSnapshotInTx(tx, actor, {
-      memberProfileId: application.memberId,
-      obligationType: quoted.kind === 'RD' ? 'RD' : 'FD',
-      obligationId: created.id,
-      inceptionDate: openedOn,
-      shareTermsId: termsId,
     });
     return created;
   });
@@ -352,6 +338,10 @@ export function fundNidhiFixedDeposit(
       data: {
         tenantId, appType, branchId, accountId: id, requestKey, amount: account.contractedAmount, valueDate: account.openedOn, eventId: event.id,
       }
+    });
+    await recordShareRestrictionSnapshotInTx(tx, actor, {
+      memberProfileId: account.memberProfileId, obligationType: 'FD', obligationId: account.id,
+      inceptionDate: account.openedOn, shareTermsId: account.shareTermsId,
     });
     await tx.nidhiDepositAccount.update({ where: { id, tenantId, appType, branchId }, data: { status: 'active' } });
     const opSetting = await tx.appSetting.findUnique({

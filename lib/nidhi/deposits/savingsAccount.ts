@@ -688,9 +688,9 @@ export async function openSavingsAccount(
       }),
       onboardingEnabled(tx, actor.tenantId),
     ]);
-    if (hasShareTerms || hasOnboarding) {
-      await requireNidhiDepositShareEligibility(tx, actor, parsed.memberProfileId, 'SAVINGS');
-    }
+    const shareEligibility = hasShareTerms || hasOnboarding
+      ? await requireNidhiDepositShareEligibility(tx, actor, parsed.memberProfileId, 'SAVINGS')
+      : null;
 
     const bDateIso = parsed.businessDate ?? formatBusinessDate(new Date());
     const bDate = depositCalendarDay(bDateIso);
@@ -778,18 +778,12 @@ export async function openSavingsAccount(
         approvedById: actor.userId,
       },
     });
-    const savTerms = await tx.nidhiShareTerms.findFirst({
-      where: { tenantId: actor.tenantId, appType: actor.appType, branchId: actor.branchId, approvedAt: { not: null } },
-      orderBy: { approvedAt: 'desc' },
-      select: { id: true, minimumSavingsShares: true },
-    });
     await recordShareRestrictionSnapshotInTx(tx, actor, {
       memberProfileId: parsed.memberProfileId,
       obligationType: 'SAVINGS',
       obligationId: acct.id,
       inceptionDate: bDate,
-      minimumShares: savTerms?.minimumSavingsShares ?? 0,
-      shareTermsId: savTerms?.id ?? null,
+      shareTermsId: shareEligibility?.termsId ?? null,
     });
 
     const txs: Array<{

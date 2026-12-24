@@ -487,6 +487,17 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
     reason: 'Synthetic authorized capital fixture for browser validation',
   });
   await approveAuthorizedCapitalCeiling(checkerActor, cap.approvalId);
+  if (process.env.NIDHI_ONBOARDING_E2E !== '1') {
+    const { createCorporateActionDraft } = await import('../../lib/nidhi/membership/corporateActions');
+    const payload = { kind: 'AUTHORIZED_CAPITAL' as const, effectiveDate: day, proposedShares: 100000 };
+    const idempotencyKey = 'wp28-corporate-other-branch';
+    await prisma.nidhiCorporateAction.create({ data: {
+      tenantId, appType, branchId: otherBranch.id, kind: payload.kind, idempotencyKey,
+      requestDigest: createHash('sha256').update(JSON.stringify([tenantId, appType, payload])).digest('hex'),
+      payload, quoteSnapshot: {}, makerId: maker.id,
+    } });
+    await assert.rejects(createCorporateActionDraft(makerActor, { idempotencyKey, payload }), /NIDHI_IDEMPOTENCY_CONFLICT/);
+  }
   const shareApp = await requestNidhiShares(makerActor, { memberId: member.id, shareCount: 20, idempotencyKey: 'wp28-seed-shares' });
   const passRules = Object.fromEntries(
     Array.from({ length: 13 }, (_, index) => [`N${String(index + 1).padStart(2, '0')}`, 'PASS' as const]),
@@ -834,6 +845,8 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       const createdFdId = createdFd.id;
       const fdWfId = createdFd.workflowRequestId;
       assert.ok(fdWfId);
+      const snapshotWhere = { tenantId, appType, obligationType: 'FD', obligationId: createdFdId };
+      assert.equal(await prisma.nidhiShareRestrictionSnapshot.count({ where: snapshotWhere }), 0);
 
       // Checker executes FD approval without selecting any decisionId in UI
       const fdAccountUrl = `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&accountId=${encodeURIComponent(createdFdId)}&lang=en`;
@@ -946,6 +959,10 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       });
       assert.ok([400, 409].includes(fundCall2.status()), `Expected duplicate funding rejection, got ${fundCall2.status()}`);
       assert.equal(await prisma.nidhiDepositContribution.count({ where: { accountId: createdFdId, tenantId, appType } }), 1);
+      const fundingSnapshot = await prisma.nidhiShareRestrictionSnapshot.findFirstOrThrow({ where: snapshotWhere });
+      assert.equal(fundingSnapshot.provenance, 'ACTIVATION');
+      assert.equal(fundingSnapshot.memberProfileId, createdFd.memberProfileId);
+      assert.equal(fundingSnapshot.inceptionDate.toISOString().slice(0, 10), day);
 
       // Capture after-state Deposits screen showing active funded FD & clean workflow UX
       await gotoStable(makerSession.page, `${origin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${branch.id}&lang=en`);
@@ -1002,7 +1019,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
             if (document.documentElement.scrollWidth <= width + 1) return [];
             return Array.from(document.querySelectorAll('main *')).filter(element =>
               element.getBoundingClientRect().right > width + 1 &&
-              !element.closest('.table-container')).slice(0, 12).map(element => ({
+              !element.closest('.table-container, .nidhi-table-scroll')).slice(0, 12).map(element => ({
                 tag: element.tagName, className: element.getAttribute('class'),
                 right: Math.round(element.getBoundingClientRect().right),
               }));
@@ -1068,13 +1085,21 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
         exitPanel.locator('input[type="file"]').setInputFiles({ name: 'exit.png', mimeType: 'image/png', buffer: TINYPNG }),
       ]);
       assert.equal(proofPreview.status(), 200, `proofPreview returned ${proofPreview.status()}`);
+      const existingExitIds = (await prisma.nidhiWorkflowRequest.findMany({
+        where: { tenantId, appType, branchId: branch.id, operationKind: 'exitMembership', subjectRef: member.id },
+        select: { id: true },
+      })).map(workflow => workflow.id);
       const [exitSub] = await Promise.all([
         makerSession.page.waitForResponse(res => res.url().endsWith(NIDHI_CUSTOMER_WORKFLOWS_API_PATH)
           && res.request().method() === 'POST' && res.request().postDataJSON().command === 'submitWorkflow'),
         exitPanel.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(),
       ]);
       assert.equal(exitSub.status(), 200, `exitSub returned ${exitSub.status()}`);
-      const exitId = (await exitSub.json()).data.id;
+      const submittedExits = await prisma.nidhiWorkflowRequest.findMany({
+        where: { tenantId, appType, branchId: branch.id, operationKind: 'exitMembership', subjectRef: member.id, id: { notIn: existingExitIds } },
+      });
+      assert.equal(submittedExits.length, 1);
+      const exitId = submittedExits[0].id;
       const reviewExit = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         headers, data: { command: 'reviewWorkflow', requestId: exitId, expectedRevision: 1, action: 'APPROVE',
           notes: 'Verified synthetic exit proof for the obligation check' },
@@ -1089,7 +1114,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
         checker1Session.page.waitForResponse(res => res.url().endsWith(NIDHI_CUSTOMER_MEMBERS_API_PATH) && res.request().method() === 'POST'),
         checkerExit.getByRole('button', { name: labels.customerExecuteMemberExitBtn }).click(),
       ]);
-      assert.equal(exitResponse.status(), 400, await exitResponse.text());
+      assert.equal(exitResponse.status(), 400);
       assert.equal((await exitResponse.json()).error, 'NIDHI_MEMBER_EXIT_BLOCKED_ACTIVE_DEPOSITS');
       assert.equal((await prisma.nidhiMemberProfile.findUniqueOrThrow({ where: { id: member.id } })).membershipStatus, 'approved');
 
