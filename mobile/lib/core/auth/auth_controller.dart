@@ -464,9 +464,26 @@ class AuthController extends StateNotifier<AuthState> {
     super.dispose();
   }
 
+  String _sanitizeAuthError(String raw) {
+    final lower = raw.toLowerCase();
+    if (lower.contains('failed to load chunk') ||
+        lower.contains('server/chunks/') ||
+        lower.contains('chunkloaderror') ||
+        lower.contains('cannot find module')) {
+      return 'Service is updating. Please wait a moment and try again.';
+    }
+    if (lower.contains('prismaclient') ||
+        lower.contains('econnrefused') ||
+        lower.contains('internal server error') ||
+        lower.contains('circulardependencyerror')) {
+      return 'Unable to sign in right now. Please try again shortly.';
+    }
+    return raw;
+  }
+
   String _readable(Object e) {
     if (e is ApiException) {
-      return e.message;
+      return _sanitizeAuthError(e.message);
     }
     // Turn raw Dio network failures into a short, actionable message instead
     // of the developer-facing "DioException [connection timeout]: ..." dump.
@@ -482,11 +499,13 @@ class AuthController extends StateNotifier<AuthState> {
           final msg = e.response?.data is Map
               ? (e.response?.data['error']?.toString())
               : null;
-          return msg ?? 'Login failed. Please try again.';
+          return msg != null
+              ? _sanitizeAuthError(msg)
+              : 'Login failed. Please try again.';
       }
     }
     final s = e.toString();
-    return s.startsWith('Exception: ') ? s.substring(11) : s;
+    return _sanitizeAuthError(s.startsWith('Exception: ') ? s.substring(11) : s);
   }
 }
 

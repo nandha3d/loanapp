@@ -576,7 +576,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             SafeArea(
               child: Stack(
                 children: [
-                  if (!kPlayRelease)
+                  if (kDebugMode && !kPlayRelease)
                     Positioned(
                       top: 8,
                       right: 8,
@@ -645,7 +645,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               },
                               onSubmit: _submit,
                               onGoogleSignIn: _handleGoogleSignIn,
-                              onConfigureServer: kPlayRelease ? null : _showServerConfigDialog,
+                              onConfigureServer:
+                                  (kDebugMode && !kPlayRelease)
+                                      ? _showServerConfigDialog
+                                      : null,
                             ),
                           ),
                         ),
@@ -1232,7 +1235,7 @@ class _ErrorBanner extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (isConnectionErr && serverUrl != null) ...[
+                    if (kDebugMode && isConnectionErr && serverUrl != null) ...[
                       const SizedBox(height: 4),
                       Text(
                         'Target: $serverUrl',
@@ -1248,7 +1251,7 @@ class _ErrorBanner extends StatelessWidget {
               ),
             ],
           ),
-          if (isConnectionErr && onConfigureServer != null) ...[
+          if (isConnectionErr && (onRetry != null || onConfigureServer != null)) ...[
             const SizedBox(height: 10),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -1267,28 +1270,30 @@ class _ErrorBanner extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
-                  const SizedBox(width: 8),
                 ],
-                ElevatedButton.icon(
-                  onPressed: onConfigureServer,
-                  icon: const Icon(Icons.tune, size: 14),
-                  label: const Text(
-                    'Change Server / Test',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                if (onConfigureServer != null) ...[
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: onConfigureServer,
+                    icon: const Icon(Icons.tune, size: 14),
+                    label: const Text(
+                      'Change Server / Test',
+                      style: TextStyle(fontSize: 12),
                     ),
-                    visualDensity: VisualDensity.compact,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ],
