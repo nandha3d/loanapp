@@ -8,6 +8,8 @@ class Endpoints {
   static const String dashboard = '/dashboard';
   static const String dashboardChits = '/dashboard/chits';
   static const String dashboardActivities = '/dashboard/activities';
+  static const String actionCenter = '/dashboard/action-center';
+  static const String omniSearch = '/search';
 
   // Upload
   static const String upload = '/upload';
@@ -62,6 +64,7 @@ class Endpoints {
   static const String collectionCollect = '/collection/collect';
   static const String collectionProofPhoto = '/collection/proof/photo';
   static const String collectionProofQr = '/collection/proof/qr';
+  static const String ownerDailySummary = '/collection/owner-summary';
   static String customerCollectionReceipt(String customerId) =>
       '/customers/$customerId/collection-receipt';
 
@@ -81,6 +84,7 @@ class Endpoints {
   static String agentCollections(String agentId) =>
       '/gps/agent/$agentId/collections';
   static String gpsHistory(String agentId) => '/gps/history/$agentId';
+  static const String gpsRouteMap = '/gps/route-map';
 
   // Wallet (agent cash float)
   static const String walletMe = '/wallet/me';
@@ -107,6 +111,8 @@ class Endpoints {
   static const String analyticsSummary = '/analytics/summary';
   static const String analyticsCollections = '/analytics/collections';
   static const String analyticsAgents = '/analytics/agents';
+  static const String analyticsCopilot = '/analytics/copilot';
+  static const String analyticsForecast = '/analytics/forecast';
 
   // Chits
   static const String chits = '/chits';
@@ -175,6 +181,7 @@ class Endpoints {
   static String route(String id) => '/routes/$id';
   static String routeAgents(String id) => '/routes/$id/agents';
   static String routePrimaryAgent(String id) => '/routes/$id/primary-agent';
+  static const String routesSplit = '/routes/split';
   static const String packages = '/packages';
   static String package(String id) => '/packages/$id';
   static const String agents = '/agents';

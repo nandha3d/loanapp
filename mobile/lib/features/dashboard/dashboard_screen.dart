@@ -37,6 +37,9 @@ import 'package:zolofund/shared/widgets/bottom_nav.dart';
 import 'package:zolofund/shared/widgets/empty_state.dart';
 import 'package:zolofund/shared/widgets/skeleton.dart';
 import 'package:zolofund/features/dashboard/widgets/verify_upi_sheet.dart';
+import 'package:zolofund/features/dashboard/widgets/action_center_card.dart';
+import 'package:zolofund/features/collection/widgets/owner_daily_summary_button.dart';
+import 'package:zolofund/features/search/omni_search_sheet.dart';
 import 'package:zolofund/shared/widgets/module_app_bar_title.dart';
 import 'package:zolofund/features/dashboard/widgets/dashboard_gps_widget.dart';
 import 'package:zolofund/data/services/notifications_service.dart';
@@ -115,6 +118,11 @@ class DashboardScreen extends ConsumerWidget {
           onPressed: () => context.push('/more'),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.search),
+            tooltip: 'Search',
+            onPressed: () => OmniSearchSheet.show(context),
+          ),
           IconButton(
             // NOT-03: unread badge, same total as the web bell.
             icon: Badge(
@@ -269,6 +277,15 @@ class _DashboardBody extends ConsumerWidget {
       children: [
         _GreetingRow(name: userName, t: t),
         const SizedBox(height: 14),
+        ActionCenterCard(fmt: fmt),
+        const SizedBox(height: 10),
+        if (!isAgent) ...[
+          const Align(
+            alignment: Alignment.centerRight,
+            child: OwnerDailySummaryButton(),
+          ),
+          const SizedBox(height: 10),
+        ],
         _CollectionBreakdownSection(
           summary: summary,
           fmt: fmt,

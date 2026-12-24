@@ -20,6 +20,7 @@ import 'package:zolofund/data/models/customer.dart';
 import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/features/admin/tracking/agent_customer_map_screen.dart';
 import 'package:zolofund/features/admin/tracking/tracking_provider.dart';
+import 'package:zolofund/features/admin/tracking/ultra_fleet_map_view.dart';
 import 'package:zolofund/shared/widgets/bottom_nav.dart';
 import 'package:zolofund/shared/widgets/empty_state.dart';
 import 'package:zolofund/shared/widgets/osm_attribution.dart';
@@ -37,6 +38,7 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
   Timer? _refreshTimer;
   AgentLocation? _selected;
   bool _mapFull = false;
+  bool _ultraMapMode = false;
 
   // Live GPS Tracking & Map Controls
   bool _liveGpsMode = true;
@@ -216,6 +218,12 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
           },
         ),
         actions: [
+          if (_selected == null)
+            IconButton(
+              icon: Icon(_ultraMapMode ? Icons.list_alt_outlined : Icons.layers_outlined),
+              tooltip: _ultraMapMode ? 'Agent List' : 'Ultra Fleet Map',
+              onPressed: () => setState(() => _ultraMapMode = !_ultraMapMode),
+            ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: () {
@@ -230,7 +238,22 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
           ),
         ],
       ),
-      body: async.when(
+      body: _ultraMapMode && _selected == null
+          ? UltraFleetMapView(
+              onSelectAgentId: (id) {
+                final agents = async.valueOrNull ?? const <AgentLocation>[];
+                for (final a in agents) {
+                  if (a.agentId == id) {
+                    setState(() {
+                      _selected = a;
+                      _ultraMapMode = false;
+                    });
+                    return;
+                  }
+                }
+              },
+            )
+          : async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) => Center(child: EmptyState(icon: Icons.cloud_off, title: err.toString())),
         data: (agents) {

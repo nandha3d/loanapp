@@ -121,6 +121,13 @@ export function isMaskedPan(value: string | null | undefined): boolean {
 
 const FIELD_ENCRYPTION_PREFIX = 'enc:field:v1';
 
+export class PiiDecryptionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PiiDecryptionError';
+  }
+}
+
 export function encryptField(value: string | null | undefined, rawKey?: string): string | null {
   if (!value) return null;
   if (value.startsWith(`${FIELD_ENCRYPTION_PREFIX}:`)) return value;
@@ -145,12 +152,12 @@ export function decryptField(value: string | null | undefined, rawKey?: string):
   }
 
   const parts = value.split(':');
-  if (parts.length < 6 || parts[2] !== 'v1') {
-    return value;
+  if (parts.length !== 6 || parts[2] !== 'v1') {
+    throw new PiiDecryptionError('Malformed encrypted field payload.');
   }
   const [, , , ivValue, tagValue, encryptedValue] = parts;
   if (!ivValue || !tagValue || !encryptedValue) {
-    return value;
+    throw new PiiDecryptionError('Malformed encrypted field payload.');
   }
 
   try {
@@ -169,7 +176,9 @@ export function decryptField(value: string | null | undefined, rawKey?: string):
     return decrypted;
   } catch (err) {
     console.warn('[PII] Failed to decrypt field:', err instanceof Error ? err.message : err);
-    return value;
+    throw new PiiDecryptionError(
+      err instanceof Error ? `Failed to decrypt field: ${err.message}` : 'Failed to decrypt field.',
+    );
   }
 }
 

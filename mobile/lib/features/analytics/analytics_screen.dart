@@ -14,6 +14,7 @@ import 'package:zolofund/core/theme/app_tokens.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/models/analytics.dart';
 import 'package:zolofund/data/services/analytics_service.dart';
+import 'package:zolofund/features/analytics/widgets/ai_copilot_and_forecast_cards.dart';
 import 'package:zolofund/shared/widgets/bottom_nav.dart';
 import 'package:zolofund/shared/widgets/empty_state.dart';
 import 'package:zolofund/shared/widgets/skeleton.dart';
@@ -181,6 +182,11 @@ class AnalyticsScreen extends ConsumerWidget {
                       const SizedBox(height: 16),
                     ],
                     _AdditionalAnalytics(data: data, fmt: fmt),
+                    const SizedBox(height: 16),
+                    RecoveryForecastCard(fmt: fmt),
+                    const SizedBox(height: 16),
+                    const OpsCopilotCard(),
+                    const SizedBox(height: 16),
                   ],
                 );
               },

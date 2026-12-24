@@ -9,6 +9,14 @@ type DigioConfig = {
   clientSecret: string;
 };
 
+export function resolveDigioBaseUrl(env?: string | null, override?: string | null): string {
+  const trimmed = override?.trim();
+  if (trimmed) return trimmed.replace(/\/+$/, '');
+  return (env || '').toLowerCase() === 'production'
+    ? 'https://api.digio.in'
+    : 'https://ext.digio.in:444';
+}
+
 async function resolveDigioConfig(tenantId: string): Promise<DigioConfig> {
   const [clientId, encryptedSecret] = await Promise.all([
     getSetting(tenantId, 'kyc_digio_client_id', ''),
@@ -16,7 +24,7 @@ async function resolveDigioConfig(tenantId: string): Promise<DigioConfig> {
   ]);
 
   return {
-    baseUrl: process.env.DIGIO_BASE_URL || 'https://ext.digio.in:444',
+    baseUrl: resolveDigioBaseUrl(process.env.DIGIO_ENV, process.env.DIGIO_BASE_URL),
     clientId: clientId || process.env.DIGIO_CLIENT_ID || '',
     clientSecret:
       decryptField(encryptedSecret) ||

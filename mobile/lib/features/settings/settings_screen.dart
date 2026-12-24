@@ -17,6 +17,7 @@ import 'package:zolofund/data/models/route_model.dart';
 import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/data/services/settings_service.dart';
 import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
+import 'package:zolofund/features/routes/route_split_sheet.dart';
 import 'package:zolofund/shared/widgets/app_card.dart';
 import 'package:zolofund/shared/widgets/bottom_nav.dart';
 import 'package:zolofund/shared/widgets/skeleton.dart';
@@ -204,10 +205,27 @@ class SettingsScreen extends ConsumerWidget {
             _Section(
               title: t.x('set.routes'),
               trailing: canManageRoutes
-                  ? TextButton.icon(
-                      icon: const Icon(Icons.add, size: 16),
-                      label: Text(t.x('set.add_route')),
-                      onPressed: () => _showAddRoute(context, ref),
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if ((ref.watch(_routesProvider).valueOrNull ?? const <AppRoute>[]).isNotEmpty)
+                          TextButton.icon(
+                            icon: const Icon(Icons.call_split_rounded, size: 16),
+                            label: const Text('Split'),
+                            onPressed: () async {
+                              final routes = ref.read(_routesProvider).valueOrNull ?? const <AppRoute>[];
+                              final changed = await RouteSplitSheet.show(context, routes);
+                              if (changed == true) {
+                                ref.invalidate(_routesProvider);
+                              }
+                            },
+                          ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.add, size: 16),
+                          label: Text(t.x('set.add_route')),
+                          onPressed: () => _showAddRoute(context, ref),
+                        ),
+                      ],
                     )
                   : null,
               child: ref.watch(_routesProvider).when(

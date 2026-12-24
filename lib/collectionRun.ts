@@ -246,11 +246,25 @@ async function refreshRunTotals(tx: Prisma.TransactionClient, runId: string) {
   });
 }
 
+export function buildRunLineIdempotencyKey(
+  runId: string,
+  instalmentId: string,
+  amount: number,
+  paymentMode: string,
+  submissionId?: string | null,
+): string {
+  const base = `run:${runId}:${instalmentId}:${amount}:${paymentMode}`;
+  const cleanSub = submissionId?.trim();
+  return cleanSub ? `${base}:${cleanSub}` : base;
+}
+
 export type RunCollectLine = {
   /** One instalment row — or leave empty and send `loanId` for a loan-level line. */
   instalmentId: string;
   /** DEC-03 (B): loan-level line; the server splits it over the loan's rows (MONEY-10). */
   loanId?: string;
+  /** Optional client submission UUID to allow repeat same-amount partial payments. */
+  submissionId?: string | null;
   receivedAmount: number;
   paymentMode?: string;
   lat?: number | null;
@@ -407,7 +421,13 @@ export async function collectRunLines(
         instalment: instalment as never,
         amount,
         paymentMode,
-        idempotencyKey: `run:${runId}:${line.instalmentId}:${amount}:${paymentMode}`,
+        idempotencyKey: buildRunLineIdempotencyKey(
+          runId,
+          line.instalmentId,
+          amount,
+          paymentMode,
+          line.submissionId,
+        ),
         verificationStatus: isDigital(paymentMode) ? 'verified' : 'pending',
         remarks: line.remarks ?? `Route run collection (#${instalment.instalmentNo})`,
         source: 'route_run',

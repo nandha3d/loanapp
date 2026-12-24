@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Isolated `fieldEnterprise` Android manifest overlay (ILP-REQ-010, ILP-REQ-027).
+      Adds Bluetooth thermal printer permissions strictly for contracted field-enterprise
+      devices using 58mm/80mm ESC/POS hardware. NEVER merged into `play` or `playstore`.
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+</manifest>
