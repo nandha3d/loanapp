@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { hash } from 'bcryptjs';
 import prisma from '../../lib/db';
+import { formatBusinessDate } from '../../lib/businessTime';
 import { ensureNidhiSandboxCoaAndPeriodInTx } from '../../lib/nidhi/activation';
 import { grantNidhiFinancialAuthority } from '../../lib/nidhi/authority';
 import { getDictionarySync } from '../../lib/i18n';
@@ -124,7 +125,7 @@ test('WP29 Statutory Regulatory Engine & S29-01..S29-07 Chromium E2E Suite', asy
   assert.ok(edition);
   const tenantId = edition.tenantId;
   const appType = 'microlending';
-  const day = new Date().toISOString().slice(0, 10);
+  const day = formatBusinessDate(new Date());
   const rule14RefDate = computeRule14ReferenceDate(day);
   const passwordPlain = 'NidhiWp29Pass#2026';
   const passwordHash = await hash(passwordPlain, 10);

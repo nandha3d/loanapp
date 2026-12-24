@@ -163,7 +163,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
   const tenantId = edition.tenantId;
   const appType = 'microlending';
-  const day = new Date().toISOString().slice(0, 10);
+  const day = formatBusinessDate(new Date());
   const date = new Date(`${day}T00:00:00.000Z`);
   const passwordPlain = 'NidhiE2ePass#2026';
   const passwordHash = await hash(passwordPlain, 10);
@@ -312,7 +312,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
           reviewedServicingAuthorized: true,
           directorAuditorCompliant: true,
           statutoryFilingsUpToDate: true,
-          approvedWorkingDays: [refPrev2, nowTs.toISOString().slice(0, 10)],
+          approvedWorkingDays: [refPrev2, day],
           historicalDepositsByDate: { [refPrev2]: '1500000.00' },
           eligibleUnencumberedReserve: '500000.00',
           reserveExcludesEncumbered: true,

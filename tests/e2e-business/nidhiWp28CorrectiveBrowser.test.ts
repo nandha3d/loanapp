@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { hash } from 'bcryptjs';
 import prisma from '../../lib/db';
+import { formatBusinessDate } from '../../lib/businessTime';
 import {
   buildSandboxLedgerMatrixSummary,
   ensureNidhiSandboxCoaAndPeriodInTx,
@@ -144,7 +145,7 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
   assert.ok(edition);
   const tenantId = edition.tenantId;
   const appType = 'microlending';
-  const day = new Date().toISOString().slice(0, 10);
+  const day = formatBusinessDate(new Date());
   const date = new Date(`${day}T00:00:00.000Z`);
   const passwordPlain = 'NidhiWp28Pass#2026';
   const passwordHash = await hash(passwordPlain, 10);
