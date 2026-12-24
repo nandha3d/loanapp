@@ -68,9 +68,15 @@ const TINYPNG = Buffer.from(
   'base64',
 );
 
-function waitForDepositCommand(page: Page, command: string) {
-  return page.waitForResponse((response) => response.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) &&
-    response.request().method() === 'POST' && response.request().postDataJSON()?.command === command);
+async function waitForDepositCommand(page: Page, command: string) {
+  // Match the request as it starts. Chromium can discard POST data after a router refresh.
+  const request = await page.waitForRequest((candidate) =>
+    new URL(candidate.url()).pathname === NIDHI_CUSTOMER_DEPOSITS_API_PATH &&
+    candidate.method() === 'POST' && candidate.postDataJSON()?.command === command,
+  );
+  const response = await request.response();
+  assert.ok(response, `No response for ${command}`);
+  return response;
 }
 
 async function gotoStable(page: Page, url: string) {
