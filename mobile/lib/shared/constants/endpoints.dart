@@ -53,6 +53,7 @@ class Endpoints {
   static const String goldConfig = '/gold/config';
   static const String goldRate = '/gold/rate';
   static const String goldReports = '/gold/reports';
+  static const autoOffice = '/vehicles/office';
   static String goldRepledge(String loanId) => '/gold/loans/$loanId/repledge';
   static String goldServicing(String loanId) => '/gold/loans/$loanId/servicing';
 

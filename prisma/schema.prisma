@@ -3554,3 +3554,21 @@ model ChitGroupForeman {
   @@map("chit_group_foremen")
 }
 
+/// Follow-up on a derived Auto Finance queue item. Completion never edits the source.
+model AutoFollowUp {
+  id        String   @id @default(cuid())
+  tenantId  String   @db.VarChar(100) @map("tenant_id")
+  branchId  String   @db.VarChar(100) @map("branch_id")
+  appType   String   @db.VarChar(100) @map("app_type")
+  kind      String   @db.VarChar(32)
+  subjectId String   @db.VarChar(100) @map("subject_id")
+  ownerId   String   @db.VarChar(100) @map("owner_id")
+  dueDate   DateTime @map("due_date") @db.Date
+  done      Boolean  @default(false)
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, branchId, appType, kind, subjectId], map: "auto_follow_up_subject")
+  @@index([tenantId, branchId, ownerId, dueDate], map: "auto_follow_up_owner")
+  @@map("auto_follow_ups")
+}

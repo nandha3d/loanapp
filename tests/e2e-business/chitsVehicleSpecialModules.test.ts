@@ -336,6 +336,43 @@ test('PF-01 release requires closure, authorized staff and one durable handover'
   assert.equal(await prisma.auditLog.count({ where: { tenantId, entityId: loan.id, action: 'property_release' } }), 1);
 });
 
+test('AF-01 partner and follow-up updates use the active branch and reject stale revisions', async () => {
+  const { setSetting } = await import('../../lib/tenant');
+  const tenantId = scenario.tenantA.id;
+  const call = (kind: string, body?: Record<string, unknown>, token = vehicleAdminToken) =>
+    routeRequest<Envelope<any>>({ importPath: '../../../app/api/v1/vehicles/office/route.ts',
+      method: body ? 'POST' : 'GET', token, tenantSlug: scenario.tenantA.slug, appType: 'autofinance',
+      path: '/api/v1/vehicles/office?kind=' + kind, body });
+  assert.equal((await call('documents')).status, 403);
+  await setSetting(tenantId, 'mobile_auto_office', '1');
+  const other = await issueMobileTokenForSetup({ ...scenario.users.adminA2, appType: 'autofinance' });
+  const agent = await issueMobileTokenForSetup({ ...scenario.users.agentA1, appType: 'autofinance' });
+  assert.equal((await call('documents', undefined, agent)).status, 403);
+  const partner = expectOk(await call('partners', { action: 'partner', type: 'dealer', name: runId + '-dealer' }));
+  try {
+    assert.ok(expectOk(await call('partners')).rows.some((r: any) => r.id === partner.id));
+    assert.equal(expectOk(await call('partners', undefined, other)).rows.length, 0);
+    const loan = await createLoanFixture(scenario, { key: 'auto-follow', customerId: vehicleCustomerId });
+    await prisma.loan.update({ where: { id: loan.id }, data: { appType: 'autofinance' } });
+    const change = { action: 'follow', kind: 'documents', subjectId: loan.id, done: false,
+      due: '2027-01-02', revision: 0 };
+    const attempts = await Promise.all([call('documents', change), call('documents', change)]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409]);
+    const item = expectOk(await call('documents')).rows.find((r: any) => r.id === loan.id);
+    assert.equal(item.task.ownerId, scenario.users.adminA1.id);
+    assert.equal(item.task.due, change.due);
+    assert.equal(expectOk(await call('documents', undefined, other)).rows.length, 0);
+    const finish = { ...change, done: true, revision: 1 };
+    assert.equal((await call('documents', finish)).status, 200);
+    assert.equal((await call('documents', finish)).status, 409);
+    const { followUps } = await import('../../lib/autofinance/followUps');
+    const book = await followUps({ tenantId, appType: 'autofinance', branchId: scenario.branchA1.id }, 'documents', [loan.id]);
+    assert.equal(book.get(loan.id)?.done, true);
+  } finally {
+    await prisma.financePartner.deleteMany({ where: { tenantId, id: partner.id } });
+  }
+});
+
 async function main() {
   try {
     scenario = await seedZoloFundScenario(runId);

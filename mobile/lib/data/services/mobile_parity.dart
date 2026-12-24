@@ -13,6 +13,8 @@ final mobileParityProvider =
       await ref.watch(dioProvider).get<Map<String, dynamic>>(Endpoints.me);
   final flags = response.data?['data']?['mobileParity'] as Map?;
   return {
+    if (user.appType == AppType.autofinance && flags?['office'] == true &&
+        flags?['activeBranch'] == true) 'office',
     if (flags?['imports'] == true &&
         flags?['activeBranch'] == true &&
         !AppType.userIsChit(user))

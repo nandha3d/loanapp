@@ -48,10 +48,11 @@ export async function isBulletTermEnabled(tenantId: string): Promise<boolean> {
 
 // Staff distribution only. Enable individually via the tenant flag script.
 export async function mobileParityFlags(tenantId: string) {
-  const [imports, requests, journals] = await Promise.all([
+  const [imports, requests, journals, office] = await Promise.all([
     getSetting(tenantId, 'mobile_customer_import', '0'),
     getSetting(tenantId, 'mobile_module_requests', '0'),
     getSetting(tenantId, 'mobile_journal_filters', '0'),
+    getSetting(tenantId, 'mobile_auto_office', '0'),
   ]);
-  return { imports: imports === '1', requests: requests === '1', journals: journals === '1' };
+  return { office: office === '1', imports: imports === '1', requests: requests === '1', journals: journals === '1' };
 }

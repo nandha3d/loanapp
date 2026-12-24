@@ -1,3 +1,5 @@
+import 'package:zolofund/data/services/mobile_parity.dart';
+import 'package:zolofund/features/vehicles/auto_office_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -55,6 +57,16 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
           title: 'Auto Finance',
           subtitle: t.x('veh.title'),
         ),
+        actions: [
+          if (ref.watch(mobileParityProvider).asData?.value.contains('office') == true)
+            IconButton(
+              tooltip: t.x('enterprise.autoOffice'),
+              icon: const Icon(Icons.assignment_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AutoOfficeScreen()),
+              ),
+            ),
+        ],
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
