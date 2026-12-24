@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db';
+import { requireMobileContext } from '@/lib/api/v1-auth';
+import { ok } from '@/lib/api/v1-envelope';
 import { requireApiContext } from '@/lib/apiAuth';
 import { loanAccessWhere } from '@/lib/loanPolicy';
 import { getSetting, getTenantName } from '@/lib/tenant';
@@ -36,19 +38,22 @@ export async function GET(
   { params }: { params: Promise<{ id: string; doc: string }> },
 ) {
   const { id, doc } = await params;
-  if (!DOCS.includes(doc as DocKind)) {
+  const mobile = _req.headers.has('authorization');
+  const account = mobile && doc === 'account';
+  if (!account && !DOCS.includes(doc as DocKind)) {
     return NextResponse.json({ error: 'Unknown document' }, { status: 404 });
   }
 
-  const authResult = await requireApiContext();
+  const authResult = mobile ? await requireMobileContext(_req) : await requireApiContext();
   if (authResult.response) return authResult.response;
+  if (authResult.context.appType !== 'autofinance') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   const tenantId = authResult.context.tenantId;
   const loan = await prisma.loan.findFirst({
     // Active branch / agent linkage like the loan page; documents are HP-only.
-    where: { id, ...loanAccessWhere(authResult.context), appType: 'autofinance' },
+    where: { id, ...loanAccessWhere(authResult.context), appType: 'autofinance', deletedAt: null },
     include: {
       customer: { select: { name: true, customerCode: true, phone: true, address: true } },
-      vehicle: { select: { registrationNo: true, make: true, model: true, chassisNo: true, engineNo: true } },
+      vehicle: { select: { id: true, photos: { select: { kind: true, path: true, caption: true } }, registrationNo: true, make: true, model: true, chassisNo: true, engineNo: true } },
       guarantor: { select: { name: true, phone: true } },
       autoFinanceDetail: true,
       instalments: {
@@ -82,6 +87,16 @@ export async function GET(
     : Number(loan.principal);
   const principalPer = financed / (loan.instalments.length || 1);
 
+  const penalties = new Map<string,number>();
+  if (account) {
+    const pending = await prisma.penalty.findMany({ where: { loanId: loan.id, status: 'pending' },
+      select: { instalmentId: true, grossPenalty: true, settledAmount: true, waivedAmount: true } });
+    for (const p of pending) {
+      if (!p.instalmentId) continue;
+      const balance = Math.max(0, Number(p.grossPenalty) - Number(p.settledAmount) - Number(p.waivedAmount));
+      penalties.set(p.instalmentId, (penalties.get(p.instalmentId) ?? 0) + balance);
+    }
+  }
   const rows = buildLedgerRows(loan.instalments.map((i) => {
     const due = Number(i.dueAmount);
     return {
@@ -93,11 +108,21 @@ export async function GET(
       receivedAt: i.receivedAt,
       status: i.status,
       paymentMode: i.paymentMode,
+      penaltyOutstanding: penalties.get(i.id) ?? 0,
       principalComponent: Math.min(due, principalPer),
       interestComponent: Math.max(0, due - principalPer),
     };
   }));
   const totals = summarizeLedger(rows);
+
+  if (account) {
+    const guarantors = await prisma.guarantor.findMany({ where: { customerId: loan.customerId },
+      select: { name: true, phone: true, relation: true, address: true, photo: true } });
+    const vehicle = loan.vehicle;
+    return ok({ rows, totals, guarantors, loanCode: loan.loanCode,
+      vehicleId: vehicle?.id, registrationNo: vehicle?.registrationNo, photos: vehicle?.photos ?? [],
+      canPay: ['admin','superadmin','developer'].includes(authResult.context.role ?? '') && loan.status !== 'closed' });
+  }
 
   const vehicleLine = loan.vehicle
     ? `${loan.vehicle.registrationNo} — ${loan.vehicle.make} ${loan.vehicle.model}`
@@ -252,7 +277,7 @@ export async function GET(
 </style></head>
 <body>
 ${body}
-<script>window.addEventListener('load', () => window.print());</script>
+${mobile ? '' : "<script>window.addEventListener('load', () => window.print());</script>"}
 </body></html>`;
 
   return new NextResponse(html, {

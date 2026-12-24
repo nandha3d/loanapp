@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'package:zolofund/features/vehicles/hp_origination.dart';
+import 'package:zolofund/core/network/dio_client.dart';
+import 'package:zolofund/shared/constants/endpoints.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -89,6 +92,45 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
   List<Map<String, dynamic>> _ornTypes = [];
   List<Map<String, dynamic>> _ornSpecs = [];
   double? _goldRate;
+  num? _ltv;
+  final _storage = TextEditingController();
+  List<Map<String, dynamic>> _banks = [];
+  Map<String, dynamic>? _valuation;
+  int _valuationVersion = 0;
+  bool _valuing = false;
+
+  Future<void> _valueGold() async {
+    final revision = ++_valuationVersion;
+    setState(() {
+      _valuing = true;
+      _valuation = null;
+    });
+    final t = T.of(ref);
+    try {
+      final response = await ref.read(dioProvider).post<Map<String, dynamic>>(
+        Endpoints.termsPreview,
+        data: {'items': _goldCollateralMap()['items']},
+      );
+      final result =
+          unwrapEnvelope(response, (value) => value as Map<String, dynamic>);
+      if (mounted && revision == _valuationVersion) {
+        setState(() => _valuation = result);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.x('common.error'))));
+      }
+    } finally {
+      if (mounted) setState(() => _valuing = false);
+    }
+  }
+
+  void _resetValue() {
+    _valuation = null;
+    _valuationVersion++;
+  }
+
   final List<Map<String, String>> _ornaments = [_blankOrnament()];
 
   static Map<String, String> _blankOrnament() => {
@@ -108,40 +150,43 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
       final cfg = await svc.config();
       if (!mounted) return;
       setState(() {
-        _ornTypes = m.ornamentTypes;
-        _ornSpecs = m.ornamentSpecs;
+        _ornTypes = {for (final row in m.ornamentTypes) row['name']: row}
+            .values
+            .toList();
+        _ornSpecs = {for (final row in m.ornamentSpecs) row['name']: row}
+            .values
+            .toList();
+        _banks =
+            {for (final row in m.bankNames) row['name']: row}.values.toList();
+        _ltv = cfg['defaultLtvPercent'] as num?;
         final r = cfg['goldPureRatePerGram'];
         _goldRate = r is num ? r.toDouble() : null;
         if (_goldRate != null) {
           for (final o in _ornaments) {
-            o['rate'] =
-                o['rate']!.isEmpty ? _goldRate!.toStringAsFixed(0) : o['rate']!;
+            o['rate'] = o['rate']!.isEmpty ? _goldRate!.toString() : o['rate']!;
           }
         }
       });
     } catch (_) {/* tolerate pre-migration */}
   }
 
-  double _ornValue(Map<String, String> o) {
-    final gross = double.tryParse(o['gross'] ?? '') ?? 0;
-    final wastage = double.tryParse(o['wastage'] ?? '') ?? 0;
-    final netEntered = double.tryParse(o['net'] ?? '') ?? 0;
-    final net = netEntered > 0
-        ? netEntered
-        : (gross - wastage > 0 ? gross - wastage : 0);
-    final rate = double.tryParse(o['rate'] ?? '') ?? 0;
-    return (net * rate).roundToDouble();
-  }
-
   Map<String, dynamic> _goldCollateralMap() => {
         'packetNo':
             _goldPacket.text.trim().isEmpty ? null : _goldPacket.text.trim(),
         'marketRatePerGram': _goldRate,
+        if (_storage.text.trim().isNotEmpty)
+          'storageLocation': _storage.text.trim(),
+        if (_ltv != null) 'eligibleLtvPercent': _ltv,
         'items': [
           for (final o in _ornaments)
-            if ((o['type'] ?? '').isNotEmpty || (o['gross'] ?? '').isNotEmpty)
+            if ((o['type'] ?? '').isNotEmpty ||
+                (o['gross'] ?? '').isNotEmpty ||
+                (o['net'] ?? '').isNotEmpty)
               {
                 'ornamentType': o['type'],
+                if ((o['purity'] ?? '').isNotEmpty) 'purityKarat': o['purity'],
+                if ((o['bank'] ?? '').isNotEmpty) 'bankName': o['bank'],
+                if ((o['refNo'] ?? '').isNotEmpty) 'refNo': o['refNo'],
                 'specification': (o['spec'] ?? '').isEmpty ? null : o['spec'],
                 'quantity': int.tryParse(o['qty'] ?? '1') ?? 1,
                 'grossWeightGrams': double.tryParse(o['gross'] ?? '') ?? 0,
@@ -226,11 +271,18 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: AppTypography.caption.copyWith(fontWeight: FontWeight.bold)),
+                Text(
+                  label,
+                  style: AppTypography.caption
+                      .copyWith(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 4),
                 Text(
-                  file != null ? file.path.split(Platform.isWindows ? '\\' : '/').last : 'No file selected',
-                  style: AppTypography.caption.copyWith(color: AppColors.textLight),
+                  file != null
+                      ? file.path.split(Platform.isWindows ? '\\' : '/').last
+                      : 'No file selected',
+                  style: AppTypography.caption
+                      .copyWith(color: AppColors.textLight),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -347,6 +399,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
       final o = _ornaments[i];
       rows.add(
         Container(
+          key: ObjectKey(o),
           margin: const EdgeInsets.only(bottom: 10),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
@@ -363,25 +416,52 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: _ornNum(o, 'gross', 'Gross')),
-                  const SizedBox(width: 8),
-                  Expanded(child: _ornNum(o, 'wastage', 'Wastage')),
-                  const SizedBox(width: 8),
-                  Expanded(child: _ornNum(o, 'rate', 'Rate/g')),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Text(
-                    'Value: ₹${_ornValue(o).toStringAsFixed(0)}',
-                    style: AppTypography.bodyLarge.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryDark,
-                    ),
+              for (final pair in [
+                [('qty', 'hp.qty'), ('gross', 'gold.field.grossWeight')],
+                [('wastage', 'gold.wastage'), ('net', 'gold.field.netWeight')],
+                [('rate', 'gold.gram'), ('purity', 'gold.field.purity')],
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      for (final (key, label) in pair)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: _ornNum(o, key, tr.x(label)),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
+              if (_banks.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  decoration: InputDecoration(labelText: tr.x('fld.bank_name')),
+                  isExpanded: true,
+                  initialValue: o['bank'],
+                  items: [
+                    DropdownMenuItem(
+                      value: '',
+                      child: Text(tr.x('veh.not_set')),
+                    ),
+                    for (final b in _banks)
+                      DropdownMenuItem(
+                        value: b['name'] as String,
+                        child: Text(b['name'].toString()),
+                      ),
+                  ],
+                  onChanged: (v) => o['bank'] = v ?? '',
+                ),
+              TextFormField(
+                initialValue: o['refNo'],
+                decoration: InputDecoration(
+                  labelText: tr.x('enterprise.bankEvidence'),
+                ),
+                onChanged: (v) => o['refNo'] = v.trim(),
+              ),
+              Row(
+                children: [
                   const Spacer(),
                   if (_ornaments.length > 1)
                     IconButton(
@@ -389,7 +469,10 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                         Icons.delete_outline,
                         color: AppColors.danger,
                       ),
-                      onPressed: () => setState(() => _ornaments.removeAt(i)),
+                      onPressed: () => setState(() {
+                        _resetValue();
+                        _ornaments.removeAt(i);
+                      }),
                     ),
                 ],
               ),
@@ -401,14 +484,42 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     rows.add(
       OutlinedButton.icon(
         onPressed: () => setState(
-          () => _ornaments.add(
-            _blankOrnament()..['rate'] = _goldRate?.toStringAsFixed(0) ?? '',
-          ),
+          () {
+            _resetValue();
+            _ornaments.add(
+              _blankOrnament()..['rate'] = _goldRate?.toString() ?? '',
+            );
+          },
         ),
         icon: const Icon(Icons.add),
-        label: const Text('Add ornament'),
+        label: Text(tr.x('hp.addOrnament')),
       ),
     );
+    rows.add(
+      OutlinedButton.icon(
+        onPressed: _valuing ? null : _valueGold,
+        icon: const Icon(Icons.calculate_outlined),
+        label: Text(tr.x('gold.field.assessedValue')),
+      ),
+    );
+    if (_valuation != null) {
+      final money = ref.watch(receiptCurrencyProvider);
+      rows.add(
+        ListTile(
+          title: Text(money.format(_valuation!['totalValue'])),
+          subtitle: Text(
+            '${tr.x('gold.field.netWeight')} · ${_valuation!['totalNetWeight']} g',
+          ),
+        ),
+      );
+      for (final line in _valuation!['lines'] as List) {
+        rows.add(
+          Text(
+            "${line['netWeightGrams']} g · ${money.format(line['value'])}",
+          ),
+        );
+      }
+    }
     return rows;
   }
 
@@ -416,10 +527,10 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     if (_ornTypes.isEmpty) {
       return TextFormField(
         initialValue: o['type'],
-        decoration: const InputDecoration(
-          labelText: 'Ornament',
+        decoration: InputDecoration(
+          labelText: T.of(ref).x('gold.master.types'),
           isDense: true,
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
         ),
         onChanged: (v) => o['type'] = v,
       );
@@ -427,10 +538,10 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     return DropdownButtonFormField<String>(
       initialValue: (o['type'] ?? '').isEmpty ? null : o['type'],
       isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'Ornament',
+      decoration: InputDecoration(
+        labelText: T.of(ref).x('gold.master.types'),
         isDense: true,
-        border: OutlineInputBorder(),
+        border: const OutlineInputBorder(),
       ),
       items: [
         for (final t in _ornTypes)
@@ -447,10 +558,10 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     if (_ornSpecs.isEmpty) {
       return TextFormField(
         initialValue: o['spec'],
-        decoration: const InputDecoration(
-          labelText: 'Spec',
+        decoration: InputDecoration(
+          labelText: T.of(ref).x('gold.master.specs'),
           isDense: true,
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
         ),
         onChanged: (v) => o['spec'] = v,
       );
@@ -458,10 +569,10 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     return DropdownButtonFormField<String>(
       initialValue: (o['spec'] ?? '').isEmpty ? null : o['spec'],
       isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'Spec',
+      decoration: InputDecoration(
+        labelText: T.of(ref).x('gold.master.specs'),
         isDense: true,
-        border: OutlineInputBorder(),
+        border: const OutlineInputBorder(),
       ),
       items: [
         for (final s in _ornSpecs)
@@ -470,20 +581,33 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
             child: Text(s['name'] as String, overflow: TextOverflow.ellipsis),
           ),
       ],
-      onChanged: (v) => setState(() => o['spec'] = v ?? ''),
+      onChanged: (v) => setState(() {
+        o['spec'] = v ?? '';
+        o['purity'] = _ornSpecs
+                .where((s) => s['name'] == v)
+                .firstOrNull?['purityKarat']
+                ?.toString() ??
+            '';
+      }),
     );
   }
 
   Widget _ornNum(Map<String, String> o, String key, String label) =>
       TextFormField(
+        key: ValueKey((key, key == 'purity' ? o['spec'] : null)),
         initialValue: o[key],
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        keyboardType: key == 'purity'
+            ? TextInputType.text
+            : const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
           labelText: label,
           isDense: true,
           border: const OutlineInputBorder(),
         ),
-        onChanged: (v) => setState(() => o[key] = v),
+        onChanged: (v) => setState(() {
+          _resetValue();
+          o[key] = v;
+        }),
       );
 
   @override
@@ -506,6 +630,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
 
   @override
   void dispose() {
+    _storage.dispose();
     _goldPacket.dispose();
     _searchCtrl.dispose();
     for (final c in _cheques) {
@@ -594,7 +719,8 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     String? titleDeedPath,
     String? ecPath,
     String? taxReceiptPath,
-  }) => {
+  }) =>
+      {
         'propertyType': _propertyType,
         'address': _propertyAddress.text.trim().isEmpty
             ? null
@@ -610,7 +736,8 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
   Map<String, dynamic> _productItemMap({
     String? invoicePath,
     String? photoPath,
-  }) => {
+  }) =>
+      {
         'category': _productCategory.text.trim().isEmpty
             ? null
             : _productCategory.text.trim(),
@@ -654,7 +781,9 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
       return;
     }
     try {
-      final f = await ref.read(loanServiceProvider).funding(amount: amount, customerId: _customer?.id);
+      final f = await ref
+          .read(loanServiceProvider)
+          .funding(amount: amount, customerId: _customer?.id);
       if (mounted) setState(() => _funding = f);
     } catch (_) {
       if (mounted) setState(() => _funding = null);
@@ -663,7 +792,9 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
 
   bool get _canMoveCash {
     final role = ref.read(authControllerProvider).user?.role;
-    return role == UserRole.admin || role == UserRole.superadmin || role == UserRole.developer;
+    return role == UserRole.admin ||
+        role == UserRole.superadmin ||
+        role == UserRole.developer;
   }
 
   static const _weekdays = [
@@ -686,7 +817,11 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     final isSingle = _frequency == 'single_payment';
     final isCustom = _frequency == 'custom_duration';
     final tenureVal = isSingle || _isBullet ? 1 : _tenureNum;
-    if (_principalNum <= 0 || tenureVal <= 0 || (_isBullet && _tenureNum <= 0)) return;
+    if (_principalNum <= 0 ||
+        tenureVal <= 0 ||
+        (_isBullet && _tenureNum <= 0)) {
+      return;
+    }
     setState(() => _calculating = true);
     try {
       _calc = await ref.read(loanServiceProvider).calculate(
@@ -696,7 +831,9 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
             tenure: tenureVal,
             frequency: _apiFrequency,
             startDate: _startDate,
-            dueDay: (_frequency == 'daily' || isSingle || isCustom || _isBullet) ? null : _dueDay,
+            dueDay: (_frequency == 'daily' || isSingle || isCustom || _isBullet)
+                ? null
+                : _dueDay,
             endDate: (isSingle || isCustom) ? _customEndDate : null,
             termType: _isBullet ? 'bullet' : null,
             termDays: _isBullet ? _tenureNum : null,
@@ -810,7 +947,9 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
             tenure: tenureVal,
             frequency: _apiFrequency,
             startDate: _startDate,
-            dueDay: (_frequency == 'daily' || isSingle || isCustom || _isBullet) ? null : _dueDay,
+            dueDay: (_frequency == 'daily' || isSingle || isCustom || _isBullet)
+                ? null
+                : _dueDay,
             endDate: (isSingle || isCustom) ? _customEndDate : null,
             penaltyRate: _penaltyRate.text.trim().isEmpty
                 ? null
@@ -842,9 +981,17 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
       ref.invalidate(loansProvider);
       final t = T.of(ref);
       final queued = created.funding;
-      if (loan.status == 'pending_review' && queued != null && !queued.sufficient) {
+      if (loan.status == 'pending_review' &&
+          queued != null &&
+          !queued.sufficient) {
         // FUND-2: queued for approval; show what must be released first.
-        await showFundingDialog(context, ref, queued, canAct: false, submitted: true);
+        await showFundingDialog(
+          context,
+          ref,
+          queued,
+          canAct: false,
+          submitted: true,
+        );
         if (mounted) context.go('/approvals');
       } else if (loan.status == 'pending_review') {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -878,14 +1025,17 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
   @override
   Widget build(BuildContext context) {
     final t = T.of(ref);
-    final canBypass = ref.watch(authControllerProvider).user?.bypassLoanApproval ?? false;
+    final canBypass =
+        ref.watch(authControllerProvider).user?.bypassLoanApproval ?? false;
     return Scaffold(
       appBar: AppBar(
-        title: Text(canBypass ? t.x('title.new_loan') : t.x('title.request_loan')),
+        title:
+            Text(canBypass ? t.x('title.new_loan') : t.x('title.request_loan')),
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/loans'),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/loans'),
         ),
         actions: [
           Padding(
@@ -941,10 +1091,25 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                   ),
                 ),
               if (_step > 0) const SizedBox(width: 12),
+              if (_step == 0 &&
+                  ref.watch(authControllerProvider).user?.appType ==
+                      AppType.autofinance)
+                Expanded(
+                  child: TextButton(
+                    onPressed: _customer == null ? null : () => _go(1),
+                    child: Text(t.x('sec.loan_type')),
+                  ),
+                ),
               Expanded(
                 flex: 2,
                 child: AppButton(
-                  label: _step == 4 ? t.x('btn.create_loan') : t.x('btn.next'),
+                  label: _step == 4
+                      ? t.x('btn.create_loan')
+                      : _step == 0 &&
+                              ref.watch(authControllerProvider).user?.appType ==
+                                  AppType.autofinance
+                          ? t.x('hp.account')
+                          : t.x('btn.next'),
                   expand: true,
                   loading: _submitting || _calculating,
                   onPressed: _onPrimary(),
@@ -957,13 +1122,28 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     );
   }
 
+  void _customerSelected() {
+    if (ref.read(authControllerProvider).user?.appType == AppType.autofinance) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => HpOrigination(customer: _customer!),
+        ),
+      );
+    } else {
+      _go(1);
+    }
+  }
+
   VoidCallback? _onPrimary() {
     if (_submitting) return null;
     switch (_step) {
       case 0:
-        return _customer == null ? null : () => _go(1);
+        return _customer == null ? null : _customerSelected;
       case 1:
-        if ((_frequency == 'weekly' || _frequency == 'biweekly' || _frequency == 'monthly') && _dueDay == null) {
+        if ((_frequency == 'weekly' ||
+                _frequency == 'biweekly' ||
+                _frequency == 'monthly') &&
+            _dueDay == null) {
           return null;
         }
         return () => _go(2);
@@ -1141,7 +1321,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
     if (result is Customer) {
       setState(() => _customer = result);
       _refreshFunding();
-      _go(1);
+      _customerSelected();
     }
   }
 
@@ -1239,9 +1419,13 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
           const SizedBox(height: 16),
         ] else if (_loanType == 'gold') ...[
           AppTextField(
-            label: 'Packet No',
+            label: tr.x('gold.field.packet'),
             controller: _goldPacket,
-            hintText: 'e.g. P-001',
+          ),
+          const SizedBox(height: 12),
+          AppTextField(
+            label: tr.x('hp.storage'),
+            controller: _storage,
           ),
           const SizedBox(height: 12),
           ..._buildOrnamentRows(tr),
@@ -1573,7 +1757,11 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
               for (final opt in [
                 'emi_flat',
                 'emi_floating',
-                if (ref.watch(authControllerProvider).user?.interestOnlyEnabled ?? false)
+                if (ref
+                        .watch(authControllerProvider)
+                        .user
+                        ?.interestOnlyEnabled ??
+                    false)
                   'interest_only',
               ])
                 ChoiceChip(
@@ -1645,7 +1833,8 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                     setState(() => _deductionType = v ?? _deductionType),
               ),
               GestureDetector(
-                onTap: () => setState(() => _deductionType = 'upfront_percentage'),
+                onTap: () =>
+                    setState(() => _deductionType = 'upfront_percentage'),
                 child: Text(
                   tr.x('plan.percentage'),
                   style: TextStyle(
@@ -1687,22 +1876,30 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
           items: [
             DropdownMenuItem(value: 'daily', child: Text(tr.x('plan.daily'))),
             DropdownMenuItem(value: 'weekly', child: Text(tr.x('plan.weekly'))),
-            DropdownMenuItem(value: 'biweekly', child: Text(tr.x('plan.biweekly'))),
-            DropdownMenuItem(value: 'monthly', child: Text(tr.x('plan.monthly'))),
+            DropdownMenuItem(
+              value: 'biweekly',
+              child: Text(tr.x('plan.biweekly')),
+            ),
+            DropdownMenuItem(
+              value: 'monthly',
+              child: Text(tr.x('plan.monthly')),
+            ),
             // LOAN-02 (D3): custom shapes grouped under one header, as on web.
             DropdownMenuItem(
               enabled: false,
               value: '__custom_header',
               child: Text(
                 tr.x('plan.custom_loans'),
-                style: AppTypography.caption.copyWith(fontWeight: FontWeight.w700),
+                style:
+                    AppTypography.caption.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             DropdownMenuItem(
               value: 'single_payment',
               child: Text(tr.x('plan.single_payment')),
             ),
-            if (ref.watch(authControllerProvider).user?.bulletTermEnabled ?? false)
+            if (ref.watch(authControllerProvider).user?.bulletTermEnabled ??
+                false)
               DropdownMenuItem(
                 value: 'bullet',
                 child: Text(tr.x('plan.bullet')),
@@ -1730,7 +1927,9 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
             _recalc();
           },
         ),
-        if (_frequency == 'weekly' || _frequency == 'biweekly' || _frequency == 'monthly') ...[
+        if (_frequency == 'weekly' ||
+            _frequency == 'biweekly' ||
+            _frequency == 'monthly') ...[
           const SizedBox(height: 12),
           Text('${tr.x('fld.due_day')} *', style: AppTypography.label),
           const SizedBox(height: 6),
@@ -1900,8 +2099,17 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(tr.x('rev.net_disbursed'), style: AppTypography.caption),
-                    Text(fmt.format(_netDisbursed()), style: AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w700, color: AppColors.primaryDark)),
+                    Text(
+                      tr.x('rev.net_disbursed'),
+                      style: AppTypography.caption,
+                    ),
+                    Text(
+                      fmt.format(_netDisbursed()),
+                      style: AppTypography.bodyLarge.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
                   ],
                 ),
                 if (funding != null && funding.source != 'none') ...[
@@ -1909,7 +2117,14 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(tr.x(funding.isAgent ? 'loan.agent_float' : 'loan_funding.label_pool'), style: AppTypography.caption),
+                      Text(
+                        tr.x(
+                          funding.isAgent
+                              ? 'loan.agent_float'
+                              : 'loan_funding.label_pool',
+                        ),
+                        style: AppTypography.caption,
+                      ),
                       Text(
                         fmt.format(funding.available),
                         style: AppTypography.bodyLarge.copyWith(
@@ -1925,7 +2140,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
               ],
             ),
           ),
-              if (funding != null && !funding.sufficient) ...[
+          if (funding != null && !funding.sufficient) ...[
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(12),
@@ -1937,11 +2152,22 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    color: AppColors.warning,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      fundingText(tr, funding.isAgent ? 'loan_funding.float_popup_body' : 'loan_funding.capital_popup_body', funding, fmt),
+                      fundingText(
+                        tr,
+                        funding.isAgent
+                            ? 'loan_funding.float_popup_body'
+                            : 'loan_funding.capital_popup_body',
+                        funding,
+                        fmt,
+                      ),
                       style: AppTypography.caption.copyWith(
                         color: AppColors.warning,
                         fontWeight: FontWeight.w600,
@@ -2082,9 +2308,9 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                   ? Image.file(_gPhoto!, fit: BoxFit.cover)
                   : (_existingGuarantorPhotoUrl != null
                       ? Image(
-                          image:
-                              authedImage(ref, _existingGuarantorPhotoUrl!),
-                          fit: BoxFit.cover,)
+                          image: authedImage(ref, _existingGuarantorPhotoUrl!),
+                          fit: BoxFit.cover,
+                        )
                       : Icon(
                           Icons.add_a_photo_outlined,
                           color: AppColors.textLight,
@@ -2198,10 +2424,21 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                 if (_chequeAmount.text.isNotEmpty)
                   _kv(tr.x('fld.amount'), '₹${_chequeAmount.text}'),
               ] else if (_loanType == 'gold') ...[
-                _kv(tr.x('fld.gold_weight'), '${_goldGrams.text} g'),
-                _kv(tr.x('fld.gold_purity'), _goldCarat),
-                if (_goldItems.text.isNotEmpty)
-                  _kv(tr.x('fld.gold_items'), _goldItems.text),
+                _kv(tr.x('gold.field.packet'), _goldPacket.text),
+                _kv(tr.x('hp.storage'), _storage.text),
+                for (final o in _ornaments)
+                  _kv(
+                    o['type'] ?? '',
+                    [o['spec'], o['purity'], o['gross']]
+                        .whereType<String>()
+                        .where((v) => v.isNotEmpty)
+                        .join(' · '),
+                  ),
+                if (_valuation != null)
+                  _kv(
+                    tr.x('gold.field.assessedValue'),
+                    fmt.format(_valuation!['totalValue']),
+                  ),
               ] else if (_loanType == 'property') ...[
                 _kv(tr.x('fld.property_type'), _propertyType),
                 if (_propertyValue.text.isNotEmpty)
@@ -2246,7 +2483,11 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
                 ),
                 if (_funding != null && _funding!.source != 'none')
                   _kv(
-                    tr.x(_funding!.isAgent ? 'loan.agent_float' : 'loan_funding.label_pool'),
+                    tr.x(
+                      _funding!.isAgent
+                          ? 'loan.agent_float'
+                          : 'loan_funding.label_pool',
+                    ),
                     fmt.format(_funding!.available),
                   ),
                 _kv(
@@ -2285,11 +2526,22 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: AppColors.warning,
+                  size: 20,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    fundingText(tr, _funding!.isAgent ? 'loan_funding.float_popup_body' : 'loan_funding.capital_popup_body', _funding!, fmt),
+                    fundingText(
+                      tr,
+                      _funding!.isAgent
+                          ? 'loan_funding.float_popup_body'
+                          : 'loan_funding.capital_popup_body',
+                      _funding!,
+                      fmt,
+                    ),
                     style: AppTypography.caption.copyWith(
                       color: AppColors.warning,
                       fontWeight: FontWeight.w600,

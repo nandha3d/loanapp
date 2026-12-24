@@ -17,7 +17,7 @@ The first run at 35a8eb3b recorded seven known-gap results and four skipped scen
 
 - Review quarantined legacy uploads manually. Older clients without a loan version cannot detect stale schedules. Test offline replay and reassignment on devices.
 - GPS pauses at 1,000 queued points. Verify permission expiry, overnight duty and recovery on devices. Individual rosters, retention approval and background delivery remain open.
-- Review legacy bank custody without maker evidence. Verify partner changes beyond audited dealer and broker renames, and assignment to another staff member before broadening Auto Finance access.
+- Review legacy bank custody without maker evidence. Verify partner archiving, commission changes and assignment to another staff member before broadening Auto Finance access.
 - Rotate the former workflow SMTP password. Its removal leaves repository history intact.
 
 See the [review matrix](IMPLEMENTATION_REPORT.md) for remaining acceptance work.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:zolofund/features/loans/gold_rates_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
@@ -6,7 +7,7 @@ import 'package:zolofund/data/services/gold_service.dart';
 
 final _goldMasterProvider = FutureProvider.autoDispose((ref) {
   ref.watch(authControllerProvider);
-  return ref.watch(goldServiceProvider).master(metal: 'gold');
+  return ref.watch(goldServiceProvider).master();
 });
 
 class GoldMasterScreen extends ConsumerWidget {
@@ -17,6 +18,7 @@ class GoldMasterScreen extends ConsumerWidget {
     final t = T.of(ref);
     var name = row?['name']?.toString() ?? '';
     var purity = row?['purityKarat']?.toString() ?? '';
+    var metal = row?['metal']?.toString() ?? 'gold';
     final sortOrder = row?['sortOrder'] as int?;
     final form = GlobalKey<FormState>();
     final data = await showDialog<Map<String, dynamic>>(
@@ -36,6 +38,17 @@ class GoldMasterScreen extends ConsumerWidget {
                     : t.x('gold.master.name'),
                 onSaved: (value) => name = value!.trim(),
               ),
+              if (kind == 'type')
+                DropdownButtonFormField<String>(
+                  initialValue: metal,
+                  items: [
+                    DropdownMenuItem(
+                        value: 'gold', child: Text(t.x('gold.metal'))),
+                    DropdownMenuItem(
+                        value: 'silver', child: Text(t.x('gold.silver'))),
+                  ],
+                  onChanged: (v) => metal = v ?? metal,
+                ),
               if (kind == 'spec')
                 TextFormField(
                   initialValue: purity,
@@ -66,7 +79,7 @@ class GoldMasterScreen extends ConsumerWidget {
               form.currentState!.save();
               Navigator.pop(dialog, {
                 'kind': kind,
-                if (kind == 'type') 'metal': 'gold',
+                if (kind == 'type') 'metal': metal,
                 if (kind == 'spec') 'purityKarat': purity,
                 if (sortOrder != null) 'sortOrder': sortOrder,
                 if (row != null) 'id': row['id'],
@@ -107,6 +120,15 @@ class GoldMasterScreen extends ConsumerWidget {
             data: (master) => ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                ListTile(
+                  leading: const Icon(Icons.tune),
+                  title: Text(t.x('gold.rates')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const GoldRatesScreen(),
+                  )),
+                ),
                 for (final (kind, labelKey, rows) in [
                   ('type', 'gold.master.types', master.ornamentTypes),
                   ('spec', 'gold.master.specs', master.ornamentSpecs),
@@ -119,6 +141,11 @@ class GoldMasterScreen extends ConsumerWidget {
                       for (final row in rows)
                         ListTile(
                           title: Text(row['name']?.toString() ?? ''),
+                          subtitle: kind == 'type'
+                              ? Text(t.x(row['metal'] == 'silver'
+                                  ? 'gold.silver'
+                                  : 'gold.metal'))
+                              : null,
                           trailing: const Icon(Icons.edit_outlined),
                           onTap: () =>
                               _edit(context, ref, kind, t.x(labelKey), row),

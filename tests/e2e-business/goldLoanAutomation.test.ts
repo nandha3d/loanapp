@@ -314,6 +314,31 @@ test('GOLD-013 receipt handler exists and does not call NextAuth directly', asyn
   assert.equal(/auth\(/.test(source), false, 'receipt route still depends on NextAuth web session');
 });
 
+test('GL-MOBILE admin config and scoped printable pledge receipt', async () => {
+  const scope = { tenantSlug: scenario.tenantA.slug, appType: 'goldloan' };
+  const valuation = expectOk(await routeRequest<Envelope<any>>({ ...scope, method: 'POST', token: adminToken,
+    importPath: '../../../app/api/v1/loans/terms-preview/route.ts', path: '/api/v1/loans/terms-preview',
+    body: { items: [{ grossWeightGrams: 12, wastageGrams: 2, ratePerGram: 5000 }] } }));
+  assert.equal(valuation.totalValue, 50000);
+  assert.equal(valuation.lines[0].netWeightGrams, 10);
+  const config = (token: string, body: object) => routeRequest<Envelope<any>>({ ...scope,
+    importPath: '../../../app/api/v1/gold/config/route.ts', method: 'PATCH', token, path: '/api/v1/gold/config', body });
+  assert.equal((await config(agentToken, { goldPureRatePerGram: 8000 })).status, 403);
+  assert.equal((await config(adminToken, { defaultLtvPercent: 101 })).status, 400);
+  const updated = expectOk(await config(adminToken, { silverRatePerGram: 100.25, autoRateKaratBased: true }));
+  assert.equal(updated.silverRatePerGram, 100.25);
+  assert.equal(updated.autoRateKaratBased, true);
+  const receipt = (token: string) => routeRequest({ ...scope,
+    importPath: '../../../app/api/v1/gold/loans/[id]/receipt/route.ts', method: 'GET', token,
+    path: '/api/v1/gold/loans/' + goldLoanId + '/receipt', params: { id: goldLoanId } });
+  const printed = await receipt(adminToken);
+  assert.equal(printed.status, 200);
+  assert.match(printed.text, /<html/i);
+  assert.doesNotMatch(printed.text, /window.print/);
+  const other = await issueMobileTokenForSetup({ ...scenario.users.adminA2, appType: 'goldloan' });
+  assert.equal((await receipt(other)).status, 404);
+});
+
 async function main() {
   try {
     scenario = await seedZoloFundScenario(runId);

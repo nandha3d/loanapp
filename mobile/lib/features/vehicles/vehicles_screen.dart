@@ -18,10 +18,15 @@ import 'package:zolofund/shared/widgets/module_app_bar_title.dart';
 
 final _vehiclesQueryProvider = StateProvider.autoDispose<String>((ref) => '');
 
-final _vehiclesProvider =
-    FutureProvider.autoDispose<List<Vehicle>>((ref) {
+final _vehicleFilter = StateProvider.autoDispose<String?>((ref) => null);
+final _pages = StateProvider.autoDispose<List<String>>((ref) => []);
+final _vehiclesProvider = FutureProvider.autoDispose((ref) {
   final q = ref.watch(_vehiclesQueryProvider);
-  return ref.watch(vehiclesServiceProvider).fetchVehicles(q: q.isEmpty ? null : q);
+  return ref.watch(vehiclesServiceProvider).vehiclePage(
+        q: q.isEmpty ? null : q,
+        filter: ref.watch(_vehicleFilter),
+        cursor: ref.watch(_pages).lastOrNull,
+      );
 });
 
 // ── Screen ───────────────────────────────────────────────────────────────────
@@ -43,12 +48,16 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
   }
 
   void _onSearch(String value) {
+    ref.read(_pages.notifier).state = [];
     ref.read(_vehiclesQueryProvider.notifier).state = value.trim();
   }
 
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(_vehiclesProvider);
+    final filter = ref.watch(_vehicleFilter);
+    final pages = ref.watch(_pages);
+    final next = async.asData?.value.next;
     final t = T.of(ref);
 
     return Scaffold(
@@ -58,19 +67,27 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
           subtitle: t.x('veh.title'),
         ),
         actions: [
-          if (ref.watch(mobileParityProvider).asData?.value.contains('office') == true)
+          if (ref
+                  .watch(mobileParityProvider)
+                  .asData
+                  ?.value
+                  .contains('office') ==
+              true)
             IconButton(
               tooltip: t.x('enterprise.autoOffice'),
               icon: const Icon(Icons.assignment_outlined),
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const AutoOfficeScreen()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const AutoOfficeScreen(),
+                ),
               ),
             ),
         ],
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard'),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/dashboard'),
         ),
       ),
       body: Column(
@@ -105,6 +122,54 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
               ),
             ),
           ),
+          SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (key, label) in [
+                  (null, 'status.all'),
+                  ('repo', 'veh.repoFlag'),
+                  ('insurance_expiring', 'veh.insuranceExpiring30d'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(t.x(label)),
+                      selected: filter == key,
+                      onSelected: (_) {
+                        ref.read(_pages.notifier).state = [];
+                        ref.read(_vehicleFilter.notifier).state = key;
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (next != null || pages.isNotEmpty)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip:
+                      MaterialLocalizations.of(context).previousPageTooltip,
+                  onPressed: pages.isEmpty
+                      ? null
+                      : () => ref.read(_pages.notifier).state =
+                          pages.sublist(0, pages.length - 1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text((pages.length + 1).toString()),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+                  onPressed: next == null
+                      ? null
+                      : () =>
+                          ref.read(_pages.notifier).state = [...pages, next],
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
           Expanded(
             child: async.when(
               loading: () => ListView.separated(
@@ -119,7 +184,7 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
                 title: t.x('err.failed_to_load'),
                 subtitle: e.toString(),
               ),
-              data: (vehicles) => vehicles.isEmpty
+              data: (page) => page.vehicles.isEmpty
                   ? EmptyState(
                       icon: Icons.directions_car_outlined,
                       title: t.x('veh.noVehicles'),
@@ -129,15 +194,17 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
                       onRefresh: () async =>
                           ref.refresh(_vehiclesProvider.future),
                       child: ListView.separated(
-                        padding:
-                            const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                        itemCount: vehicles.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(height: 8),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        key: ValueKey((filter, pages.lastOrNull)),
+                        itemCount: page.vehicles.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
                         itemBuilder: (_, i) => _VehicleTile(
-                          vehicle: vehicles[i],
-                          onTap: () =>
-                              context.push('/vehicles/${vehicles[i].id}'),
+                          vehicle: page.vehicles[i],
+                          onTap: () async {
+                            await context
+                                .push('/vehicles/${page.vehicles[i].id}');
+                            if (mounted) ref.invalidate(_vehiclesProvider);
+                          },
                         ),
                       ),
                     ),
@@ -239,7 +306,7 @@ class _VehicleTile extends ConsumerWidget {
                     const SizedBox(height: 2),
                     Text(
                       '${vehicle.make} ${vehicle.model}'
-                          '${vehicle.year != null ? ' (${vehicle.year})' : ''}',
+                      '${vehicle.year != null ? ' (${vehicle.year})' : ''}',
                       style: AppTypography.caption,
                     ),
                     if (vehicle.customer != null) ...[

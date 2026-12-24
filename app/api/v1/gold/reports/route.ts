@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
-import { requireMobileContext, scopedBranchWhere } from '@/lib/api/v1-auth';
+import { requireMobileContext } from '@/lib/api/v1-auth';
+import { loanAccessWhere } from '@/lib/loanPolicy';
 import { getGoldConfig } from '@/lib/gold/settings';
 import { computeServicing } from '@/lib/gold/servicing';
 
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
   const ctx = auth.context;
   const type = new URL(req.url).searchParams.get('type') || 'summary';
 
-  const scope = { tenantId: ctx.tenantId, appType: ctx.appType, ...scopedBranchWhere(ctx) };
+  const scope = { ...loanAccessWhere(ctx), deletedAt: null };
   const config = await getGoldConfig(ctx.tenantId);
   const ratePercent = config.goldInterestPercent ?? 0;
   const now = new Date();

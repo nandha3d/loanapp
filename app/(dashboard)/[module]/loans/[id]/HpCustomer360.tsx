@@ -8,7 +8,7 @@
  * the bulk-allocation EMI receipt modal.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Modal from '@/components/Modal';
 import { buildLedgerRows, summarizeLedger, type LedgerInstalment } from '@/lib/autofinance/ledger';
@@ -66,6 +66,9 @@ export default function HpCustomer360({
   const router = useRouter();
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('ledger');
   const [receiptOpen, setReceiptOpen] = useState(false);
+  useEffect(() => {
+    if (canRecordReceipt && new URLSearchParams(window.location.search).get('receipt') === '1') setReceiptOpen(true);
+  }, [canRecordReceipt]);
   const [amount, setAmount] = useState('');
   const [penaltyOverride, setPenaltyOverride] = useState('');
   const [plan, setPlan] = useState<{ lines: PlanLine[]; duePaid: number; penaltyPaid: number; unapplied: number; instalmentsCleared: number } | null>(null);

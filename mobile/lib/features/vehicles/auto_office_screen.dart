@@ -86,26 +86,126 @@ class _BookState extends ConsumerState<_Book> {
 
   Future<void> partner(String type, [Map<String, dynamic>? row]) async {
     final t = T.of(ref);
-    String name = row?['name'] as String? ?? '';
+    final form = GlobalKey<FormState>();
+    final values = <String, dynamic>{'type': type};
     final result = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
         scrollable: true,
-        title: Text(t.x('enterprise.$type')),
-        content: TextFormField(
-          initialValue: name,
-          maxLength: 190,
-          onChanged: (value) => name = value.trim(),
-          decoration: InputDecoration(labelText: t.x('enterprise.partnerName')),
+        title: Text(t.x('enterprise.partners')),
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: type,
+                items: [
+                  for (final v in ['broker', 'dealer'])
+                    DropdownMenuItem(
+                      value: v,
+                      child: Text(t.x('enterprise.$v')),
+                    ),
+                ],
+                onChanged: (v) => values['type'] = v,
+              ),
+              for (final (key, label) in [
+                ('name', 'enterprise.partnerName'),
+                ('phone', 'fld.phone'),
+                ('address', 'fld.address'),
+                ('commissionRate', 'hp.commission'),
+                ('notes', 'loan.remarks'),
+              ])
+                TextFormField(
+                  initialValue: row?[key]?.toString() ?? '',
+                  keyboardType: key == 'commissionRate'
+                      ? const TextInputType.numberWithOptions(
+                          decimal: true,
+                        )
+                      : key == 'phone'
+                          ? TextInputType.phone
+                          : null,
+                  maxLength: key == 'name'
+                      ? 190
+                      : key == 'phone'
+                          ? 40
+                          : 2000,
+                  decoration: InputDecoration(
+                    labelText: t.x(label),
+                    counterText: '',
+                  ),
+                  validator: (s) {
+                    final raw = s!.trim();
+                    if (key == 'name' && raw.isEmpty) return t.x(label);
+                    if (key == 'commissionRate' && raw.isNotEmpty) {
+                      final n = num.tryParse(raw);
+                      if (n == null || !n.isFinite || n < 0 || n > 100) {
+                        return t.x('err.enter_valid_amount');
+                      }
+                    }
+                    return null;
+                  },
+                  onSaved: (s) => values[key] = key == 'commissionRate'
+                      ? num.tryParse(s!.trim())
+                      : s!.trim().isEmpty
+                          ? null
+                          : s.trim(),
+                ),
+              if (row != null)
+                DropdownButtonFormField<String>(
+                  initialValue: row['status'] as String,
+                  items: [
+                    for (final v in ['active', 'inactive'])
+                      DropdownMenuItem(
+                        value: v,
+                        child: Text(t.x('status.$v')),
+                      ),
+                  ],
+                  onChanged: (v) => values['status'] = v,
+                ),
+            ],
+          ),
         ),
         actions: [
+          if (row != null)
+            IconButton(
+              tooltip: t.x('act.delete'),
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () async {
+                final confirmed = await showDialog<bool>(
+                  context: dialog,
+                  builder: (c) => AlertDialog(
+                    title: Text(t.x('act.delete')),
+                    content: Text(row['name'].toString()),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(c, false),
+                        child: Text(t.x('common.cancel')),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: Text(t.x('coll.confirm')),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed == true && dialog.mounted) {
+                  Navigator.pop(dialog, 'archive');
+                }
+              },
+            ),
           TextButton(
             onPressed: () => Navigator.pop(dialog),
             child: Text(t.x('common.cancel')),
           ),
           FilledButton(
             onPressed: () {
-              if (name.isNotEmpty) Navigator.pop(dialog, name);
+              if (!form.currentState!.validate()) return;
+              form.currentState!.save();
+              Navigator.pop(
+                dialog,
+                row == null ? 'partner' : 'rename',
+              );
             },
             child: Text(t.x('common.save')),
           ),
@@ -113,17 +213,13 @@ class _BookState extends ConsumerState<_Book> {
       ),
     );
     if (mounted && result != null) {
-      await load(change: {
-        'name': result,
-        if (row == null) ...{
-          'action': 'partner',
-          'type': type
-        } else ...{
-          'action': 'rename',
-          'id': row['id'],
-          'updatedAt': row['updatedAt']
+      await load(
+        change: {
+          if (result != 'archive') ...values,
+          'action': result,
+          if (row != null) ...{'id': row['id'], 'updatedAt': row['updatedAt']},
         },
-      });
+      );
     }
   }
 
@@ -263,7 +359,13 @@ class _BookState extends ConsumerState<_Book> {
         ),
         Text(
           kind == 'partners'
-              ? t.x('enterprise.${row['type']}')
+              ? [
+                  t.x('enterprise.${row['type']}'),
+                  t.x('status.${row['status']}'),
+                  row['phone'],
+                  if (row['commissionRate'] != null)
+                    '${row['commissionRate']}%',
+                ].whereType<String>().join(' · ')
               : row['code'].toString(),
         ),
         if (kind == 'partners')

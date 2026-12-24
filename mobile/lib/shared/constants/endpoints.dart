@@ -43,6 +43,8 @@ class Endpoints {
   static String customerLoans(String id) => '/customers/$id/loans';
 
   // Loans
+  static const termsPreview = '/loans/terms-preview';
+  static const guarantorCheck = '/guarantors/check-aadhaar';
   static const String loans = '/loans';
   static String loan(String id) => '/loans/$id';
   static String loanInstalments(String id) => '/loans/$id/instalments';
@@ -55,6 +57,7 @@ class Endpoints {
   static const String goldReports = '/gold/reports';
   static const autoOffice = '/vehicles/office';
   static String goldRepledge(String loanId) => '/gold/loans/$loanId/repledge';
+  static String goldReceipt(String loanId) => '/gold/loans/$loanId/receipt';
   static String goldServicing(String loanId) => '/gold/loans/$loanId/servicing';
 
   // Collection
@@ -219,6 +222,8 @@ class Endpoints {
 
   // Vehicles
   static const String vehicles = '/vehicles';
+  static String hpDocument(String id, String doc) => '/loans/$id/print/$doc';
+  static String recovery(String id) => '/vehicles/$id/recovery';
   static String vehicle(String id) => '/vehicles/$id';
 
   // Accounting

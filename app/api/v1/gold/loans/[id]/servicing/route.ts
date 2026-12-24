@@ -3,7 +3,8 @@ import prisma from '@/lib/db';
 import type { Prisma } from '@prisma/client';
 import { getSetting } from '@/lib/tenant';
 import { ok, fail } from '@/lib/api/v1-envelope';
-import { requireMobileContext, scopedBranchWhere } from '@/lib/api/v1-auth';
+import { requireMobileContext } from '@/lib/api/v1-auth';
+import { loanAccessWhere } from '@/lib/loanPolicy';
 import { writeAudit } from '@/lib/audit';
 import { getGoldConfig } from '@/lib/gold/settings';
 import { computeServicing, monthsCoveredByPayment, advanceByMonths } from '@/lib/gold/servicing';
@@ -19,7 +20,7 @@ async function loadPledge(
 ) {
   if (ctx.appType !== 'goldloan') return null;
   const loan = await prisma.loan.findFirst({
-    where: { id, deletedAt: null, tenantId: ctx.tenantId, appType: ctx.appType, ...scopedBranchWhere(ctx) },
+    where: { id, deletedAt: null, ...loanAccessWhere(ctx) },
   });
   if (!loan) return null;
   const collateral = await prisma.goldLoanCollateral.findUnique({ where: { loanId: loan.id } });

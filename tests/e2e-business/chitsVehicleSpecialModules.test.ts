@@ -359,6 +359,13 @@ test('AF-01 partner and follow-up updates use the active branch and reject stale
     assert.equal((await call('partners', rename)).status, 409);
     assert.equal(expectOk(await call('partners')).rows.find((r: any) => r.id === partner.id).name, rename.name);
     assert.equal(expectOk(await call('partners', undefined, other)).rows.length, 0);
+    const edited = expectOk(await call('partners')).rows.find((r: any) => r.id === partner.id);
+    expectOk(await call('partners', { ...rename, updatedAt: edited.updatedAt, commissionRate: 2.25, status: 'inactive' }));
+    const inactive = expectOk(await call('partners')).rows.find((r: any) => r.id === partner.id);
+    assert.equal(inactive.status, 'inactive');
+    assert.equal(Number(inactive.commissionRate), 2.25);
+    expectOk(await call('partners', { action: 'archive', id: partner.id, updatedAt: inactive.updatedAt }));
+    assert.ok(!expectOk(await call('partners')).rows.some((r: any) => r.id === partner.id));
     const loan = await createLoanFixture(scenario, { key: 'auto-follow', customerId: vehicleCustomerId });
     await prisma.loan.update({ where: { id: loan.id }, data: { appType: 'autofinance' } });
     const change = { action: 'follow', kind: 'documents', subjectId: loan.id, done: false,
@@ -378,6 +385,78 @@ test('AF-01 partner and follow-up updates use the active branch and reject stale
   } finally {
     await prisma.financePartner.deleteMany({ where: { tenantId, id: partner.id } });
   }
+});
+
+test('AF-REC recovery checks scope, stale revisions and concurrent charges', async () => {
+  const loan = await createLoanFixture(scenario, { key: 'native-recovery', customerId: vehicleCustomerId });
+  await prisma.loan.update({ where: { id: loan.id }, data: { appType: 'autofinance', status: 'active' } });
+  const call = (body?: Record<string, unknown>, token = vehicleAdminToken) =>
+    routeRequest<Envelope<any>>({ importPath: '../../../app/api/v1/vehicles/[id]/recovery/route.ts',
+      method: body ? 'POST' : 'GET', token, tenantSlug: scenario.tenantA.slug, appType: 'autofinance',
+      path: '/api/v1/vehicles/' + vehicleId + '/recovery', params: { id: vehicleId }, body });
+  const other = await issueMobileTokenForSetup({ ...scenario.users.adminA2, appType: 'autofinance' });
+  const agent = await issueMobileTokenForSetup({ ...scenario.users.agentA1, appType: 'autofinance' });
+  assert.equal((await call(undefined, other)).status, 404);
+  assert.equal((await call(undefined, agent)).status, 403);
+  const state = async () => expectOk(await call());
+  const change = async (data: Record<string, unknown>) => expectOk(await call({ ...data, updatedAt: (await state()).updatedAt }));
+  const preview = (body: object) => routeRequest<Envelope<any>>({
+    importPath: '../../../app/api/v1/loans/terms-preview/route.ts', method: 'POST',
+    path: '/api/v1/loans/terms-preview', appType: 'autofinance', token: vehicleAdminToken, tenantSlug: scenario.tenantA.slug, body });
+  const terms = { vehicleValue: 100000, downPayment: 10000, tenureMonths: 12, interestRate: 10,
+    interestMethod: 'flat', roundOffEmi: false, startDate: '2026-01-31', documentCharge: 1000 };
+  const quote = expectOk(await preview(terms));
+  assert.equal(quote.principal, 90000);
+  assert.equal(quote.netPayout, 89000);
+  assert.equal(quote.schedule.length, 12);
+  assert.equal((await preview({ ...terms, payoutMode1: 'cash', payoutAmount1: 50 })).status, 400);
+  const options = expectOk(await routeRequest<Envelope<any>>({ importPath: routes.vehicles,
+    method: 'GET', token: vehicleAdminToken, tenantSlug: scenario.tenantA.slug, appType: 'autofinance',
+    path: '/api/v1/vehicles?unlinkedFor=' + vehicleCustomerId }));
+  assert.ok(options.some((row: any) => row.id === loan.id));
+  await change({ action: 'link', loanId: loan.id });
+  await change({ action: 'flag', reason: 'Review' });
+  assert.equal((await state()).repoFlag, true);
+  await change({ action: 'clear' });
+  const print = (doc: string, token = vehicleAdminToken) => routeRequest<Envelope<any>>({
+    importPath: '../../../app/api/v1/loans/[id]/print/[doc]/route.ts', method: 'GET', token,
+    path: '/api/v1/loans/' + loan.id + '/print/' + doc, tenantSlug: scenario.tenantA.slug,
+    appType: 'autofinance', params: { id: loan.id, doc } });
+  assert.equal(expectOk(await print('account')).vehicleId, vehicleId);
+  assert.equal((await print('account', other)).status, 404);
+  for (const doc of ['ledger-sheet','due-card','noc','seizing-letter']) {
+    const file = await print(doc);
+    assert.equal(file.status, 200);
+    assert.match(file.text, /<html/i);
+    assert.doesNotMatch(file.text, /window.print/);
+  }
+  const { updatedAt, today } = await state();
+  const seize = { updatedAt, action: 'seize', seizedAt: today, yardLocation: 'Yard 1', seizingCharges: '123.45' };
+  assert.equal((await call({ ...seize, seizedById: scenario.users.adminA2.id })).status, 400);
+  assert.equal((await call({ ...seize, seizingCharges: '-1' })).status, 400);
+  const attempts = await Promise.all([call(seize), call(seize)]);
+  assert.deepEqual(attempts.map(r => r.status).sort(), [200,409]);
+  const current = await state();
+  assert.equal(current.episodes.length, 1);
+  assert.equal(current.loan.status, 'seized');
+  const flagged = expectOk(await routeRequest<Envelope<any>>({ importPath: routes.vehicles,
+    method: 'GET', token: vehicleAdminToken, tenantSlug: scenario.tenantA.slug, appType: 'autofinance',
+    path: '/api/v1/vehicles?filter=repo' }));
+  assert.ok(flagged.some((row: any) => row.id === vehicleId));
+  assert.equal((await routeRequest({ importPath: routes.vehicleById, method: 'PATCH',
+    token: vehicleAdminToken, tenantSlug: scenario.tenantA.slug, appType: 'autofinance',
+    path: '/api/v1/vehicles/' + vehicleId, params: { id: vehicleId }, body: { status: 'active' } })).status, 409);
+  const release = { updatedAt: current.updatedAt, action: 'release', recoveryId: current.episodes[0].id,
+    chargesCollected: '99.50', paymentMode: 'upi', releasedAt: today };
+  assert.equal((await call({ ...release, releasedAt: '2020-01-01' })).status, 400);
+  const releases = await Promise.all([call(release), call(release)]);
+  assert.deepEqual(releases.map(r => r.status).sort(), [200,409]);
+  const final = await state();
+  assert.equal(final.loan.status, 'active');
+  assert.equal(final.repoFlag, false);
+  assert.equal(final.episodes[0].status, 'released');
+  assert.equal(Number(final.episodes[0].payment.amount), 99.5);
+  assert.equal(await prisma.payment.count({ where: { loanId: loan.id, paymentType: 'charges' } }), 1);
 });
 
 async function main() {

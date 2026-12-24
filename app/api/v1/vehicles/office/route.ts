@@ -8,9 +8,14 @@ import { followUps, officeBlocked, queueConditions } from '@/lib/autofinance/fol
 import { writeAudit } from '@/lib/audit';
 
 const kindSchema = z.enum(['documents', 'gps', 'termination', 'dormant']);
+const partnerFields = {
+  phone: z.string().trim().max(40).nullish(), address: z.string().trim().max(2000).nullish(),
+  notes: z.string().trim().max(2000).nullish(), commissionRate: z.number().min(0).max(100).nullish(),
+};
 const changes = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('partner'), type: z.enum(['dealer', 'broker']), name: z.string().trim().min(1).max(190) }),
-  z.object({ action: z.literal('rename'), id: z.string().min(1).max(191),
+  z.object({ ...partnerFields, action: z.literal('partner'), type: z.enum(['dealer', 'broker']), name: z.string().trim().min(1).max(190) }),
+  z.object({ action: z.literal('archive'), id: z.string().min(1), updatedAt: z.iso.datetime() }),
+  z.object({ ...partnerFields, type: z.enum(['broker','dealer']).optional(), status: z.enum(['active','inactive']).optional(), action: z.literal('rename'), id: z.string().min(1).max(191),
     updatedAt: z.iso.datetime(), name: z.string().trim().min(1).max(190) }),
   z.object({ action: z.literal('follow'), kind: kindSchema, subjectId: z.string().min(1).max(100),
     due: z.iso.date(), done: z.boolean(), revision: z.int().nonnegative(), months: z.union([z.literal(6), z.literal(12)]).default(6) }),
@@ -38,7 +43,7 @@ export async function GET(req: NextRequest) {
   if (tab === 'partners') {
     const partners = await prisma.financePartner.findMany({
       where: { ...scope, deletedAt: null, ...page }, ...options,
-      select: { id: true, name: true, type: true, status: true, updatedAt: true },
+      select: { id: true, name: true, type: true, status: true, updatedAt: true, address: true, phone: true, notes: true, commissionRate: true },
     });
     return ok({ rows: partners.slice(0, limit), next: partners.length > limit ? partners[limit - 1].id : null });
   }
@@ -70,23 +75,28 @@ export async function POST(req: NextRequest) {
   const input = parsed.data;
   const actor = { tenantId: scope.tenantId, userId };
   try {
-    if (input.action === 'rename') {
+    if (input.action === 'rename' || input.action === 'archive') {
+      const archive = input.action === 'archive';
+      const update = archive ? { deletedAt: new Date(), status: 'inactive' } : {
+        name: input.name, type: input.type, status: input.status, phone: input.phone,
+        address: input.address, notes: input.notes, commissionRate: input.commissionRate,
+      };
       return await prisma.$transaction(async tx => {
         const where = { ...scope, id: input.id, deletedAt: null };
-        const prior = await tx.financePartner.findFirst({ where, select: { name: true } });
+        const prior = await tx.financePartner.findFirst({ where, select: { name: true, type: true, status: true, commissionRate: true } });
         if (!prior) return fail('Not found', 404);
         const updated = await tx.financePartner.updateMany({
-          where: { ...where, updatedAt: new Date(input.updatedAt) }, data: { name: input.name },
+          where: { ...where, updatedAt: new Date(input.updatedAt) }, data: update,
         });
         if (!updated.count) return fail('Conflict', 409);
-        await writeAudit({ ...actor, action: 'update', entityType: 'finance_partner',
-          entityId: input.id, oldValue: prior, newValue: { name: input.name } }, tx);
+        await writeAudit({ ...actor, action: archive ? 'delete' : 'update', entityType: 'finance_partner',
+          entityId: input.id, oldValue: prior, newValue: update }, tx);
         return ok({ id: input.id });
       });
     }
     if (input.action === 'partner') {
       return await prisma.$transaction(async tx => {
-        const row = await tx.financePartner.create({ data: { ...scope, type: input.type, name: input.name } });
+        const row = await tx.financePartner.create({ data: { ...scope, type: input.type, name: input.name, phone: input.phone, address: input.address, notes: input.notes, commissionRate: input.commissionRate } });
         await writeAudit({ ...actor, action: 'create', entityType: 'finance_partner', entityId: row.id, newValue: input }, tx);
         return ok({ id: row.id });
       });

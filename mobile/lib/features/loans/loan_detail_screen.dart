@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:zolofund/features/vehicles/hire_purchase_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:printing/printing.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
@@ -96,12 +97,15 @@ class LoanDetailScreen extends ConsumerWidget {
             IconButton(
               icon: const Icon(Icons.workspace_premium_outlined),
               tooltip: t.x('gold.servicing'),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => GoldServicingSheet(loanId: loaded.id),
-              ),
+              onPressed: () async {
+                await showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => GoldServicingSheet(loanId: loaded.id),
+                );
+                if (context.mounted) ref.invalidate(loanDetailProvider(loaded.id));
+              },
             ),
           if (loaded != null && loaded.loanType == 'property')
             IconButton(
@@ -281,6 +285,18 @@ class _LoanBodyState extends ConsumerState<_LoanBody> {
         // the session — Loan itself does not carry appType.
         if (ref.watch(authControllerProvider).user?.appType ==
             AppType.autofinance) ...[
+          ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: Text(T.of(ref).x('hp.account')),
+            subtitle: Text(T.of(ref).x('hp.documents')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => HirePurchaseScreen(loanId: loan.id),
+              ));
+              if (mounted) ref.invalidate(loanDetailProvider(loan.id));
+            },
+          ),
           QuickPutBillCard(
             loan: loan,
             dueNow: _dueNowForLoan(loan),

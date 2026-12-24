@@ -3,6 +3,7 @@ import prisma from '@/lib/db';
 import { getDefaultTenantId, getSetting, getUserAppType } from '@/lib/tenant';
 import { formatDate } from '@/lib/utils';
 import { notFound } from 'next/navigation';
+import { buildAgentCustomerAccessWhere } from '@/lib/loanPolicy';
 import { auth } from '@/lib/auth';
 import Link from '@/components/layout/DashboardLink';
 import VehicleDetailClient from './VehicleDetailClient';
@@ -25,7 +26,8 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
     // a superadmin could open a vehicle belonging to a branch they had not
     // selected, straight from a guessed or stale URL.
     vehicle = await prisma.vehicle.findFirst({
-      where: { id, tenantId, ...branchScopeWhere(activeBranchId) },
+      where: { id, tenantId, appType, deletedAt: null,
+        customer: isAgent ? buildAgentCustomerAccessWhere({ userId: session!.user.id! }) : branchScopeWhere(activeBranchId) },
       include: {
         customer: { select: { id: true, name: true, customerCode: true } },
         loan: { select: { id: true, loanCode: true, status: true } },

@@ -215,7 +215,7 @@ export async function flagForRepo(vehicleId: string, reason: string) {
   if (!vehicle) throw new Error('Vehicle not found or not in your tenant');
 
   await prisma.vehicle.update({
-    where: { id: vehicleId, tenantId },
+    where: { id: vehicleId, tenantId, status: { not: 'seized' } },
     data: {
       repoFlag: true,
       repoFlaggedAt: new Date(),
@@ -258,7 +258,7 @@ export async function clearRepoFlag(vehicleId: string) {
   if (!vehicle) throw new Error('Vehicle not found or not in your tenant');
 
   await prisma.vehicle.update({
-    where: { id: vehicleId, tenantId },
+    where: { id: vehicleId, tenantId, status: { not: 'seized' } },
     data: {
       repoFlag: false,
       repoFlaggedAt: null,
