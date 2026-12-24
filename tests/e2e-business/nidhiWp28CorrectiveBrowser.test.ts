@@ -78,8 +78,12 @@ async function gotoStable(page: Page, url: string) {
     return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes('ERR_ABORTED')) throw err;
-    await new Promise((r) => setTimeout(r, 300));
+    const transientNavigation = (err instanceof Error && err.name === 'TimeoutError') ||
+      /ERR_ABORTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/.test(msg);
+    if (!transientNavigation) throw err;
+    // Read-only page navigation may be interrupted by the development server.
+    // Retry once, keeping every downstream business and status assertion.
+    await new Promise((r) => setTimeout(r, 500));
     return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
   }
 }

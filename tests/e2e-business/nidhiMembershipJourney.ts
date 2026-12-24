@@ -316,9 +316,11 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
         ledgerAccountId: bankCoa.id, openingBalance: opening, openingAsOf: new Date(day + 'T00:00:00.000Z'),
       },
     });
-    await makerPage.goto(origin + NIDHI_CUSTOMER_ACCOUNTING_PATH + branchQuery);
-    await makerPage.getByRole('tab', { name: labels.customerBankSplitTitle }).click();
+    const bankUrl = origin + NIDHI_CUSTOMER_ACCOUNTING_PATH + branchQuery + '&tab=bank';
+    await makerPage.goto(bankUrl, { waitUntil: 'load' });
+    await expect(makerPage.getByRole('tab', { name: labels.customerBankSplitTitle })).toHaveAttribute('aria-selected', 'true');
     const form = makerPage.locator('section[aria-labelledby="customer-bank-statement-import"]');
+    await expect(form).toBeVisible();
     await form.getByLabel(labels.customerBankAccountLabel).selectOption({ label: bankName });
     await form.getByLabel(labels.customerPeriodFromLabel).fill(day);
     await form.getByLabel(labels.customerPeriodToLabel).fill(day);
@@ -329,9 +331,10 @@ export async function exerciseMembershipJourney(t: TestContext, options: {
       buffer: Buffer.from(['date,reference,debit,credit', [day, reference, '0.00', amount].join(',')].join(String.fromCharCode(10))),
     });
     await waitForMutation(makerPage, () => form.getByRole('button', { name: labels.customerStatementValidate }).click(), financeApi, 'previewSyntheticStatement', false);
+    await expect(form.getByRole('cell', { name: reference, exact: true })).toBeVisible();
     await waitForMutation(makerPage, () => form.getByRole('button', { name: labels.customerEvidenceSubmit }).click(), financeApi, 'stageSyntheticStatement', false);
-    await checkerPage.goto(origin + NIDHI_CUSTOMER_ACCOUNTING_PATH + branchQuery);
-    await checkerPage.getByRole('tab', { name: labels.customerBankSplitTitle }).click();
+    await checkerPage.goto(bankUrl, { waitUntil: 'load' });
+    await expect(checkerPage.getByRole('tab', { name: labels.customerBankSplitTitle })).toHaveAttribute('aria-selected', 'true');
     const entry = checkerPage.locator('section[aria-labelledby="customer-bank-statement-import"] details')
       .filter({ has: checkerPage.locator('summary', { hasText: bankName }) });
     await entry.locator('summary').click();
