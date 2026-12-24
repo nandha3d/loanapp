@@ -311,3 +311,7 @@
 ### 2026-12-24 — Enterprise plan, review branch only
 
 User requested a new branch from merged-all-branches, excluding Nidhi and requiring approval before merge. Isolated feature/enterprise-non-nidhi at 296bc110, implementation 35a8eb3b. Changed API, web, Flutter, GPS, accounting, Chits, collateral, localization, CI, migration, tests and engineering reference. See docs/enterprise/IMPLEMENTATION_REPORT.md and DEFECT_REGISTER.md for evidence and outstanding work. Calculations 185/185, database harness 108 passes with 7 gaps and 4 skips, web build and Android debug build passed. Mobile opt-ins default off. Pending credential rotation, migration rehearsal, provider/device, privacy and finance acceptance. No push, merge or deployment.
+
+### 2026-12-24 — Enterprise continuation
+
+Continued feature/enterprise-non-nidhi without Nidhi, push, merge or deployment. cde85ba4 and 106c55ff changed API, web, Flutter, translations, CI, tests, engineering reference and Auto Finance migration for branch approvals, NPA, enrollment, offline collections, GPS, NACH, reminders, custody and vehicle follow-ups. f64c5300 isolates notification tests. Strict database run 123 passes with zero gaps or skips. Calculations 185/185, Flutter 95 plus 4 Play, TypeScript, web and debug APK passed. See docs/enterprise for switches, two migrations, remaining product acceptance, SMTP rotation and staging, provider and device checks. Explicit approval required before merge.

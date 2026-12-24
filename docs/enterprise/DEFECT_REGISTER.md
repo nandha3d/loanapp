@@ -1,18 +1,23 @@
-# Open defects and verification gaps
+# Enterprise regression register
 
-The synthetic harness exits successfully for registered gaps and skips. They remain open.
+The first run at 35a8eb3b recorded seven known-gap results and four skipped scenarios. These scenarios now run as assertions. The strict gate covers the enterprise suite. The remaining acceptance work below still applies.
 
-| Evidence | Owner and required action |
-| --- | --- |
-| MM-GAP-001 in two suites | Finance must confirm whether direct branch-cash disbursement requires separate approval. Preserve existing semantics pending review. |
-| RISK-GAP-003 | Lending must verify write-off exclusion from active collection lists. |
-| CRON-GAP-001 | Operations must verify reminder idempotency across duplicate runs. |
-| PROVIDER-GAP-001 in two suites | Payments needs isolated provider adapters for mandate presentation and its cron. |
-| PAY-GAP-005 | Payments must resolve the posting actor for signed success notifications and retest replay. |
-| AUTH-012 | Check disabled modules across all endpoints. New checks cover selected Chit and vehicle routes. |
-| CUST-006 | Confirm identity duplicate policy and test approved KYC behavior. |
-| LOAN-001 and LOAN-014 skipped cases | Exercise package creation through a real web session and verify editing restrictions after financial activity. |
-| GPS | Tenant windows are not individual rosters. Acquisition stops on expiry without renewed permission. Legacy unowned batches stay quarantined. The queue caps at 1,000 and can discard oldest points. No historic duty labels were rewritten. Confirm retention, accuracy, alert escalation and device behavior. |
-| Mail | The old workflow contained a plaintext credential. Removing it leaves history intact. Mail administrator must rotate it before rollout. |
+| Previous result | Implemented behavior and test scope | Further validation |
+| --- | --- | --- |
+| MM-GAP-001 twice | Independent approval for opted-in branch cash. Concurrent approval produces one disbursement and a balanced premium journal. | Finance sign-off. Agent and hire-purchase flows retain existing rules. |
+| RISK-GAP-003 | Authorized independent loss classification records provision and history. Active collection and allocation exclude written-off loans. | Review reports with finance. The receivable remains and classification makes no GL charge-off. |
+| CRON-GAP-001 | Workers claim a reminder per tenant, installment and due day before sending. | Monitor provider delivery and recovery after a worker interruption. |
+| PROVIDER-GAP-001 twice | Manual and scheduled NACH use simulated provider responses and reserve presentations before dispatch. | Reconcile uncertain submissions with the provider before any retry. |
+| PAY-GAP-005 | Signed capture verifies tenant, order, amount and payment. Staff attribution, settlement and receipt commit together. Replays and delayed failure leave posted amounts intact. | Sandbox settlement, mismatches and operational review. The scoped reconciliation API still needs a staff screen. |
+| AUTH-012 | Shared mobile business context rechecks active branch and subscription. Recovery routes remain available. | Complete route and role matrix review. |
+| CUST-006 | Opt-in v1 enrollment compares normalized PAN and Aadhaar across branches within the tenant and module. | Import and editing parity, large tenant performance. |
+| LOAN-001 and LOAN-014 | Package origination checks admin and agent outcomes. Rescheduling after payment returns conflict. | Browser and device acceptance. |
 
-See the [review matrix](IMPLEMENTATION_REPORT.md) for other incomplete acceptance scenarios. No live provider, production scheduler or device results are inferred from these tests.
+## Operational follow-up
+
+- Review quarantined legacy uploads manually. Older clients without a loan version cannot detect stale schedules. Test offline replay and reassignment on devices.
+- GPS pauses at 1,000 queued points. Verify permission expiry, overnight duty and recovery on devices. Individual rosters, retention approval and background delivery remain open.
+- Review legacy bank custody without maker evidence. Verify partner changes beyond creation and assignment to another staff member before broadening Auto Finance access.
+- Rotate the former workflow SMTP password. Its removal leaves repository history intact.
+
+See the [review matrix](IMPLEMENTATION_REPORT.md) for remaining acceptance work.
