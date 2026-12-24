@@ -39,6 +39,7 @@ class MyBranches {
 
 /// Rebuilds on every auth state change, so a switch refetches the active branch.
 final myBranchesProvider = FutureProvider<MyBranches>((ref) async {
+  ref.watch(authCacheEpochProvider);
   final user = ref.watch(authControllerProvider).user;
   if (user == null || user.role != UserRole.superadmin) return const MyBranches.none();
   final res = await ref.watch(dioProvider).get<dynamic>(Endpoints.myBranches);

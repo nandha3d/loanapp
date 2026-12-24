@@ -53,6 +53,7 @@ final loanListFilterProvider =
     StateProvider<LoanListFilter>((ref) => const LoanListFilter());
 
 final loansProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+  ref.watch(authCacheEpochProvider);
   final f = ref.watch(loanListFilterProvider);
   return ref.watch(loanServiceProvider).list(
         q: f.q,

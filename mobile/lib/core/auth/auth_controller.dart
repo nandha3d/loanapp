@@ -11,13 +11,12 @@ import 'package:zolofund/core/network/api_exception.dart';
 import 'package:zolofund/core/network/dio_client.dart';
 import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/data/repositories/auth_repository.dart';
-import 'package:zolofund/data/repositories/customer_repository.dart';
-import 'package:zolofund/data/repositories/dashboard_repository.dart';
 import 'package:zolofund/data/services/auth_service.dart';
 import 'package:zolofund/data/services/fcm_service.dart';
-import 'package:zolofund/features/collection/collection_screen.dart';
-import 'package:zolofund/features/loans/loans_screen.dart';
-import 'package:zolofund/shared/widgets/branch_switcher.dart';
+import 'package:zolofund/data/repositories/dashboard_repository.dart'
+    show DashboardRepository;
+import 'package:zolofund/features/collection/collection_screen.dart'
+    show clearCollectionTodayCache;
 
 enum AuthStage { unknown, unauthenticated, pendingTotp, locked, authenticated }
 
@@ -27,18 +26,21 @@ class AuthState {
     this.user,
     this.error,
     this.tenantChoices = const [],
+    this.cacheEpoch = 0,
   });
 
   final AuthStage stage;
   final User? user;
   final String? error;
   final List<Map<String, String>> tenantChoices;
+  final int cacheEpoch;
 
   AuthState copyWith({
     AuthStage? stage,
     User? user,
     String? error,
     List<Map<String, String>>? tenantChoices,
+    int? cacheEpoch,
     bool clearError = false,
   }) {
     return AuthState(
@@ -47,6 +49,7 @@ class AuthState {
       error: clearError ? null : (error ?? this.error),
       tenantChoices:
           clearError ? const [] : (tenantChoices ?? this.tenantChoices),
+      cacheEpoch: cacheEpoch ?? this.cacheEpoch,
     );
   }
 }
@@ -55,9 +58,8 @@ class AuthController extends StateNotifier<AuthState> {
   AuthController(
     this._repo,
     this._fcm,
-    Stream<void> unauthorizedStream, [
-    this._ref,
-  ]) : super(const AuthState(stage: AuthStage.unknown)) {
+    Stream<void> unauthorizedStream,
+  ) : super(const AuthState(stage: AuthStage.unknown)) {
     _unauthorizedSub = unauthorizedStream.listen((_) => logout());
     _bootstrap();
   }
@@ -65,24 +67,19 @@ class AuthController extends StateNotifier<AuthState> {
   final AuthRepository _repo;
   final FcmService _fcm;
   final LocalAuthentication _localAuth = LocalAuthentication();
-  final Ref? _ref;
   late final StreamSubscription<void> _unauthorizedSub;
   bool _loggingOut = false;
   String? _pendingTotpTenantSlug;
+  int _cacheEpoch = 0;
 
-  void clearDomainCaches() {
+  /// Clears in-memory/disk domain caches and bumps [_cacheEpoch] so dependent
+  /// providers refetch reactively without calling `ref.invalidate` back into
+  /// providers that watch [authControllerProvider] (which throws
+  /// `CircularDependencyError` in Riverpod 2.x).
+  int clearDomainCaches() {
     DashboardRepository.clearCache();
     clearCollectionTodayCache();
-    final r = _ref;
-    if (r != null) {
-      r.invalidate(dashboardSummaryProvider);
-      r.invalidate(chitDashboardSummaryProvider);
-      r.invalidate(collectionDashboardProvider);
-      r.invalidate(collectionTodayProvider);
-      r.invalidate(loansProvider);
-      r.invalidate(customerListProvider);
-      r.invalidate(myBranchesProvider);
-    }
+    return ++_cacheEpoch;
   }
 
   Future<void> _bootstrap() async {
@@ -137,8 +134,12 @@ class AuthController extends StateNotifier<AuthState> {
         state = state.copyWith(stage: AuthStage.pendingTotp);
       } else {
         _pendingTotpTenantSlug = null;
-        clearDomainCaches();
-        state = AuthState(stage: AuthStage.authenticated, user: user);
+        final epoch = clearDomainCaches();
+        state = AuthState(
+          stage: AuthStage.authenticated,
+          user: user,
+          cacheEpoch: epoch,
+        );
         _fcm.startTokenSync();
         unawaited(refreshUser());
       }
@@ -187,8 +188,12 @@ class AuthController extends StateNotifier<AuthState> {
         return res;
       }
       if (res.user != null) {
-        clearDomainCaches();
-        state = AuthState(stage: AuthStage.authenticated, user: res.user);
+        final epoch = clearDomainCaches();
+        state = AuthState(
+          stage: AuthStage.authenticated,
+          user: res.user,
+          cacheEpoch: epoch,
+        );
         _fcm.startTokenSync();
         unawaited(refreshUser());
       }
@@ -204,8 +209,12 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final user = await _repo.verify2fa(code, tenantSlug: _pendingTotpTenantSlug);
       _pendingTotpTenantSlug = null;
-      clearDomainCaches();
-      state = AuthState(stage: AuthStage.authenticated, user: user);
+      final epoch = clearDomainCaches();
+      state = AuthState(
+        stage: AuthStage.authenticated,
+        user: user,
+        cacheEpoch: epoch,
+      );
       _fcm.startTokenSync();
       unawaited(refreshUser());
     } on Object catch (e) {
@@ -228,8 +237,12 @@ class AuthController extends StateNotifier<AuthState> {
         return res;
       }
       if (!res.needsRegistration && res.user != null) {
-        clearDomainCaches();
-        state = AuthState(stage: AuthStage.authenticated, user: res.user);
+        final epoch = clearDomainCaches();
+        state = AuthState(
+          stage: AuthStage.authenticated,
+          user: res.user,
+          cacheEpoch: epoch,
+        );
         _fcm.startTokenSync();
         unawaited(refreshUser());
       }
@@ -264,8 +277,12 @@ class AuthController extends StateNotifier<AuthState> {
         referralCode: referralCode,
       );
       if (res.user != null) {
-        clearDomainCaches();
-        state = AuthState(stage: AuthStage.authenticated, user: res.user);
+        final epoch = clearDomainCaches();
+        state = AuthState(
+          stage: AuthStage.authenticated,
+          user: res.user,
+          cacheEpoch: epoch,
+        );
         _fcm.startTokenSync();
       } else {
         throw Exception('Failed to register Google account');
@@ -303,8 +320,12 @@ class AuthController extends StateNotifier<AuthState> {
         referralCode: referralCode,
         whatsappVerificationToken: whatsappVerificationToken,
       );
-      clearDomainCaches();
-      state = AuthState(stage: AuthStage.authenticated, user: user);
+      final epoch = clearDomainCaches();
+      state = AuthState(
+        stage: AuthStage.authenticated,
+        user: user,
+        cacheEpoch: epoch,
+      );
       _fcm.startTokenSync();
       unawaited(refreshUser());
     } on Object catch (e) {
@@ -326,8 +347,11 @@ class AuthController extends StateNotifier<AuthState> {
     final user = state.user;
     if (user == null || user.appType == appType) return;
     await _repo.setActiveAppType(appType);
-    clearDomainCaches();
-    state = state.copyWith(user: user.copyWith(appType: appType));
+    final epoch = clearDomainCaches();
+    state = state.copyWith(
+      user: user.copyWith(appType: appType),
+      cacheEpoch: epoch,
+    );
   }
 
   /// Superadmin branch switcher. Every request then carries the new
@@ -337,8 +361,8 @@ class AuthController extends StateNotifier<AuthState> {
     final user = state.user;
     if (user == null) return;
     await _repo.setActiveBranch(branchId);
-    clearDomainCaches();
-    state = AuthState(stage: state.stage, user: user);
+    final epoch = clearDomainCaches();
+    state = AuthState(stage: state.stage, user: user, cacheEpoch: epoch);
   }
 
   /// Refreshes user profile and tenant subscription from server (/auth/me).
@@ -394,11 +418,10 @@ class AuthController extends StateNotifier<AuthState> {
       _pendingTotpTenantSlug = null;
       final oldToken = await _repo.readStoredToken();
       await _repo.clearLocalSession();
-      // Transition to unauthenticated BEFORE clearing caches or revoking
-      // remotely so active dashboard widgets do not refetch and trigger 401
-      // storms that race with the next login.
-      state = const AuthState(stage: AuthStage.unauthenticated);
-      clearDomainCaches();
+      // Transition to unauthenticated and bump cacheEpoch atomically so
+      // dependent providers reset without circular invalidation or 401 storms.
+      final epoch = clearDomainCaches();
+      state = AuthState(stage: AuthStage.unauthenticated, cacheEpoch: epoch);
       try {
         await _fcm.dispose();
       } on Object catch (_) {}
@@ -472,6 +495,12 @@ final authControllerProvider =
     ref.watch(authRepositoryProvider),
     ref.watch(fcmServiceProvider),
     ref.watch(unauthorizedStreamProvider),
-    ref,
   );
+});
+
+/// Monotonic epoch bumped whenever auth session/module/branch caches must
+/// refetch. Watching this avoids circular `ref.invalidate` calls from inside
+/// [AuthController].
+final authCacheEpochProvider = Provider<int>((ref) {
+  return ref.watch(authControllerProvider.select((s) => s.cacheEpoch));
 });

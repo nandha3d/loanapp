@@ -90,6 +90,7 @@ void clearCollectionTodayCache() {
 /// Invalidate this one to refresh; [collectionTodayProvider] follows it.
 final collectionDashboardProvider =
     FutureProvider<CollectionDashboard>((ref) async {
+  ref.watch(authCacheEpochProvider);
   final scopeKey = ref.watch(dashboardScopeKeyProvider);
   void remember(CollectionDashboard dash, [Map<String, dynamic>? raw]) {
     _cachedCollectionDashboard = dash;

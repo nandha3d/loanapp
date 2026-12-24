@@ -178,6 +178,7 @@ final dashboardScopeKeyProvider = Provider<String?>((ref) {
 /// Watches [dashboardScopeKeyProvider] so that tenant/user changes immediately
 /// invalidate and re-evaluate with the active session's scope key.
 final dashboardSummaryProvider = FutureProvider<DashboardSummary>((ref) {
+  ref.watch(authCacheEpochProvider);
   final scopeKey = ref.watch(dashboardScopeKeyProvider);
   return ref.watch(dashboardRepositoryProvider).getSummary(scopeKey: scopeKey);
 });
@@ -186,6 +187,7 @@ final dashboardSummaryProvider = FutureProvider<DashboardSummary>((ref) {
 /// signed-in user is a chit tenant (AppType.userIsChit).
 final chitDashboardSummaryProvider =
     FutureProvider<ChitDashboardSummary>((ref) {
+  ref.watch(authCacheEpochProvider);
   final scopeKey = ref.watch(dashboardScopeKeyProvider);
   return ref.watch(dashboardRepositoryProvider).getChitSummary(scopeKey: scopeKey);
 });

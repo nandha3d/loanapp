@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/data/models/customer.dart';
 import 'package:zolofund/data/services/customer_service.dart';
 
@@ -94,6 +95,7 @@ final customerFilterProvider = StateProvider.autoDispose<CustomerListFilter>(
 
 final customerListProvider =
     FutureProvider<List<Customer>>((ref) async {
+  ref.watch(authCacheEpochProvider);
   final filter = ref.watch(customerFilterProvider);
   // Status and route filter on the server, same as web (CUST-03).
   final all = await ref.watch(customerRepositoryProvider).list(
