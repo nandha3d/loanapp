@@ -68,6 +68,11 @@ const TINYPNG = Buffer.from(
   'base64',
 );
 
+function waitForDepositCommand(page: Page, command: string) {
+  return page.waitForResponse((response) => response.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.command === command);
+}
+
 async function gotoStable(page: Page, url: string) {
   try {
     return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -803,23 +808,31 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       // Step 2: Terms & Server Quote (match seeded UTR-WP28-FD-10000 credit line)
       await makerSession.page.locator('input[inputmode="decimal"]').fill('10000.00');
       const [quoteRes] = await Promise.all([
-        makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
+        waitForDepositCommand(makerSession.page, 'quoteDeposit'),
         makerSession.page.getByRole('button', { name: labels.dep.getServerQuoteBtn, exact: true }).first().click(),
       ]);
-      assert.equal(quoteRes.status(), 200, await quoteRes.text());
+      assert.equal(quoteRes.status(), 200, `quoteRes returned ${quoteRes.status()}`);
       await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
       // Step 3: Nomination & Payout
       await makerSession.page.getByRole('button', { name: labels.dep.nextBtn, exact: true }).click();
       // Step 4: Disclosures & Submit for Checker review
       await makerSession.page.locator('label.nidhi-checkbox-row input[type="checkbox"]').check();
+      const previousAccountIds = (await prisma.nidhiDepositAccount.findMany({
+        where: { tenantId, appType, branchId: branch.id }, select: { id: true },
+      })).map(account => account.id);
       const [fdApplyRes] = await Promise.all([
-        makerSession.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
+        waitForDepositCommand(makerSession.page, 'submitDepositApplication'),
         makerSession.page.getByRole('button', { name: labels.dep.submitApplicationBtn, exact: true }).click(),
       ]);
-      assert.equal(fdApplyRes.status(), 200, await fdApplyRes.text());
-      const fdApplyData = (await fdApplyRes.json()).data;
-      const createdFdId = String(fdApplyData.account.id);
-      const fdWfId = String(fdApplyData.workflowRequestId);
+      assert.equal(fdApplyRes.status(), 200, `fdApplyRes returned ${fdApplyRes.status()}`);
+      const newFdAccounts = await prisma.nidhiDepositAccount.findMany({
+        where: { tenantId, appType, branchId: branch.id, id: { notIn: previousAccountIds }, kind: 'FD' },
+      });
+      assert.equal(newFdAccounts.length, 1);
+      const [createdFd] = newFdAccounts;
+      assert.equal(createdFd.status, 'approval_pending');
+      const createdFdId = createdFd.id;
+      const fdWfId = createdFd.workflowRequestId;
       assert.ok(fdWfId);
 
       // Checker executes FD approval without selecting any decisionId in UI
@@ -827,10 +840,10 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       await gotoStable(checker1Session.page, fdAccountUrl);
       await checker1Session.page.waitForLoadState('load');
       const [approveFdRes] = await Promise.all([
-        checker1Session.page.waitForResponse((res) => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && res.request().method() === 'POST'),
+        waitForDepositCommand(checker1Session.page, 'reviewDepositApplication'),
         checker1Session.page.getByRole('button', { name: labels.approveButton, exact: true }).click(),
       ]);
-      assert.equal(approveFdRes.status(), 200, await approveFdRes.text());
+      assert.equal(approveFdRes.status(), 200, `approveFdRes returned ${approveFdRes.status()}`);
       await checker1Session.page.getByText('funding_pending').first().waitFor();
       await checker1Session.page.screenshot({
         path: join(SCREENSHOT_DIR, 's04-fd-opening-approved.png'),
@@ -923,11 +936,10 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
       await fundCard.waitFor();
       await fundCard.locator('select').selectOption(stmtLine.id);
       const [fundCall1] = await Promise.all([
-        checker1Session.page.waitForResponse(res => res.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH)
-          && res.request().method() === 'POST'),
+        waitForDepositCommand(checker1Session.page, 'confirmAndFundDeposit'),
         fundCard.getByRole('button', { name: labels.dep.confirmFundBtn, exact: true }).click(),
       ]);
-      assert.equal(fundCall1.status(), 200, await fundCall1.text());
+      assert.equal(fundCall1.status(), 200, `fundCall1 returned ${fundCall1.status()}`);
       const fundCall2 = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
         headers,
         data: { command: 'fundFixedDeposit', accountId: createdFdId, settlementLineId: stmtLine.id, workflowRequestId: fundWfId },
@@ -985,8 +997,18 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
           await main.waitFor();
           await makerSession.page.getByText(screen.label ? localeCopy[screen.label] : getDictionarySync(locale).sidebar.dashboard, { exact: true }).first().waitFor({ state: 'attached' });
           assert.equal(await main.locator('input[name$="Key"], select[name="decisionId"], input[name="evidenceHash"]').count(), 0);
+          const overflow = await main.evaluate(() => {
+            const width = document.documentElement.clientWidth;
+            if (document.documentElement.scrollWidth <= width + 1) return [];
+            return Array.from(document.querySelectorAll('main *')).filter(element =>
+              element.getBoundingClientRect().right > width + 1 &&
+              !element.closest('.table-container')).slice(0, 12).map(element => ({
+                tag: element.tagName, className: element.getAttribute('class'),
+                right: Math.round(element.getBoundingClientRect().right),
+              }));
+          });
           assert.ok(await main.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
-            screen.path + ' overflow in ' + locale);
+            `${screen.path} overflow in ${locale}: ${JSON.stringify(overflow)}`);
         }
       }
 
@@ -1045,13 +1067,13 @@ test('WP28 Corrective Business-First Browser, Concurrency, Security & Fixture Re
           && res.request().postDataJSON().evidenceArtifactIds.length === 1),
         exitPanel.locator('input[type="file"]').setInputFiles({ name: 'exit.png', mimeType: 'image/png', buffer: TINYPNG }),
       ]);
-      assert.equal(proofPreview.status(), 200, await proofPreview.text());
+      assert.equal(proofPreview.status(), 200, `proofPreview returned ${proofPreview.status()}`);
       const [exitSub] = await Promise.all([
         makerSession.page.waitForResponse(res => res.url().endsWith(NIDHI_CUSTOMER_WORKFLOWS_API_PATH)
           && res.request().method() === 'POST' && res.request().postDataJSON().command === 'submitWorkflow'),
         exitPanel.getByRole('button', { name: labels.wp28SubmitForReviewBtn, exact: true }).click(),
       ]);
-      assert.equal(exitSub.status(), 200, await exitSub.text());
+      assert.equal(exitSub.status(), 200, `exitSub returned ${exitSub.status()}`);
       const exitId = (await exitSub.json()).data.id;
       const reviewExit = await checker1Session.ctx.request.post(origin + NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         headers, data: { command: 'reviewWorkflow', requestId: exitId, expectedRevision: 1, action: 'APPROVE',
