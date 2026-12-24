@@ -1,3 +1,7 @@
+import 'package:url_launcher/url_launcher.dart';
+import 'package:zolofund/core/auth/auth_controller.dart';
+import 'package:zolofund/core/network/dio_client.dart';
+import 'package:zolofund/data/models/user.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -116,7 +120,7 @@ class _VehicleBody extends ConsumerWidget {
                         ),
                         Text(
                           '${vehicle.make} ${vehicle.model}'
-                              '${vehicle.year != null ? ' • ${vehicle.year}' : ''}',
+                          '${vehicle.year != null ? ' • ${vehicle.year}' : ''}',
                           style: AppTypography.caption,
                         ),
                       ],
@@ -244,8 +248,7 @@ class _VehicleBody extends ConsumerWidget {
                 const SizedBox(height: 8),
                 InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () =>
-                      context.push('/loans/${vehicle.loan!.id}'),
+                  onTap: () => context.push('/loans/${vehicle.loan!.id}'),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -281,6 +284,29 @@ class _VehicleBody extends ConsumerWidget {
             ),
           ),
         if (vehicle.loan != null) const SizedBox(height: 12),
+        if (vehicle.loan != null &&
+            ref.watch(authControllerProvider).user?.appType ==
+                AppType.autofinance &&
+            const {UserRole.admin, UserRole.superadmin}
+                .contains(ref.watch(authControllerProvider).user?.role))
+          OutlinedButton.icon(
+            icon: const Icon(Icons.open_in_new),
+            label: Text(t.x('veh.detail')),
+            onPressed: () async {
+              final origin = Uri.parse(ref.read(mediaBaseUrlProvider));
+              final uri = origin.replace(
+                  pathSegments: [AppType.autofinance, 'vehicles', vehicle.id]);
+              try {
+                if (!await launchUrl(uri, mode: LaunchMode.externalApplication))
+                  throw StateError('launch');
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(t.x('common.error'))));
+                }
+              }
+            },
+          ),
 
         // ── Repo info ─────────────────────────────────────────────────────
         if (vehicle.repoFlag)
@@ -311,7 +337,8 @@ class _VehicleBody extends ConsumerWidget {
                 if (vehicle.repoFlaggedBy != null)
                   _DetailRow(
                     label: t.x('veh.by'),
-                    value: vehicle.repoFlaggedBy!.name ?? vehicle.repoFlaggedBy!.id,
+                    value: vehicle.repoFlaggedBy!.name ??
+                        vehicle.repoFlaggedBy!.id,
                   ),
               ],
             ),

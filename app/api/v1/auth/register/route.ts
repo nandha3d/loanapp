@@ -1,3 +1,4 @@
+import { registrationPlanWhere } from '@/lib/planCatalogScope';
 import crypto from 'node:crypto';
 import { planFeatureUpdate } from '@/lib/planFeatures';
 import { NextRequest } from 'next/server';
@@ -80,8 +81,8 @@ export async function POST(req: NextRequest) {
     const slug = await generateTenantSlug(businessName, finalModules);
 
     // Fetch plan details from catalog
-    const planCatalog = await prisma.subscriptionPlanCatalog.findUnique({
-      where: { plan: selectedPlan }
+    const planCatalog = await prisma.subscriptionPlanCatalog.findFirst({
+      where: registrationPlanWhere(selectedPlan, finalModules)
     });
 
     if (!planCatalog) {

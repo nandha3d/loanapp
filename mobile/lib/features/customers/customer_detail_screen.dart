@@ -1812,7 +1812,7 @@ class _LoanRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => context.go('/loans/${loan.id}'),
+      onTap: () => context.push('/loans/${loan.id}'),
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.all(12),

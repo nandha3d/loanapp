@@ -1,3 +1,4 @@
+import { resolveChitPlanQuotas } from '@/lib/chits/planEntitlements';
 import { yearlySavingsPercent } from '@/lib/pricing';
 import { parseFeatureKeys } from '@/lib/planFeatures';
 import { normalizeRazorpayPlanId } from '@/lib/razorpay';
@@ -13,6 +14,8 @@ export type PlanCatalogRow = {
   maxBranches: number;
   maxAgents: number;
   maxActiveLoans: number;
+  maxActiveChitGroups?: number | null;
+  maxMembersPerChit?: number | null;
   features: string;
   includedFeatures: string | null;
   sortOrder: number;
@@ -34,6 +37,7 @@ export type PlanCatalogCard = {
   maxBranches: number;
   maxAgents: number;
   maxActiveLoans: number;
+  chitLimits?: { groups: number | null; members: number | null };
   /** Server-decided, so clients never compare a limit against a magic number. */
   unlimited: { branches: boolean; agents: boolean; activeLoans: boolean };
   /** Free-text bullet list the developer typed for the plan. */
@@ -62,12 +66,14 @@ function parseBullets(raw: string): string[] {
 export function buildPlanCatalogView(
   catalog: readonly PlanCatalogRow[],
   currentPlan: string | null | undefined,
+  standaloneChits = false,
 ): PlanCatalogCard[] {
   const current = (currentPlan ?? '').toLowerCase();
   const paidByPrice = catalog.filter((p) => p.monthlyPrice > 0).sort((a, b) => a.monthlyPrice - b.monthlyPrice);
   return [...catalog]
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((cp) => {
+      const quotas = standaloneChits || cp.plan.startsWith('chit-') ? resolveChitPlanQuotas(cp) : null;
       const i = paidByPrice.findIndex((p) => p.plan === cp.plan);
       const yearlyOffered = (cp.yearlyPrice ?? 0) > 0 && normalizeRazorpayPlanId(cp.razorpayYearlyPlanId) !== null;
       return {
@@ -80,6 +86,10 @@ export function buildPlanCatalogView(
         maxBranches: cp.maxBranches,
         maxAgents: cp.maxAgents,
         maxActiveLoans: cp.maxActiveLoans,
+        ...(quotas ? { chitLimits: {
+          groups: quotas.maxActiveChitGroups,
+          members: quotas.maxMembersPerChit,
+        } } : {}),
         unlimited: {
           branches: cp.maxBranches >= UNLIMITED_BRANCHES_AGENTS,
           agents: cp.maxAgents >= UNLIMITED_BRANCHES_AGENTS,

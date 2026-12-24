@@ -2830,7 +2830,23 @@ export const kn = {
       detail: { entryDetails: 'ನಮೂದು ವಿವರಗಳು', postedBy: 'ಪೋಸ್ಟ್ ಮಾಡಿದವರು', reversedBy: 'ರಿವರ್ಸ್ ಮಾಡಿದವರು', reverseEntry: 'ನಮೂದು ರಿವರ್ಸ್ ಮಾಡಿ', auditTrail: 'ಆಡಿಟ್ ಟ್ರೇಲ್', noAuditTrail: 'ಆಡಿಟ್ ಟ್ರೇಲ್ ಇಲ್ಲ' },
     },
   },
+  nachReview: {
+    title: "NACH ಹೊಂದಾಣಿಕೆ",
+    submitted: "ಸಲ್ಲಿಸಲಾಗಿದೆ",
+    failed: "ಡೆಬಿಟ್ ವಿಫಲ",
+    bounced: "ಹಿಂತಿರುಗಿದೆ",
+    success: "ದಾಖಲೆ ಬಾಕಿ ಇದೆ",
+  },
+  mobileGoldSettings: {
+    title: "ಚಿನ್ನದ ಸಾಲದ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
+    types: "ಆಭರಣದ ವಿಧಗಳು",
+    specs: "ಆಭರಣದ ವಿವರಗಳು",
+    banks: "ಬ್ಯಾಂಕ್ ಹೆಸರುಗಳು",
+    name: "ಹೆಸರು",
+  },
   subscription: {
+    maxActiveChitGroups: "ಸಕ್ರಿಯ ಚಿಟ್ ಗುಂಪುಗಳು",
+    maxMembersPerChit: "ಪ್ರತಿ ಚಿಟ್‌ನ ಸದಸ್ಯರು",
     title: 'ನನ್ನ ಚಂದಾದಾರಿಕೆ',
     subtitle: 'ಪ್ರಸ್ತುತ ಯೋಜನೆ ಮತ್ತು ಸಕ್ರಿಯ ಶಾಖೆ ಮಾಡ್ಯೂಲ್ ಪ್ರವೇಶ',
     currentPlan: 'ಪ್ರಸ್ತುತ ಯೋಜನೆ',

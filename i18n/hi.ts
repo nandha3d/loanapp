@@ -2964,7 +2964,23 @@ export const hi = {
       reviewNote: 'Review Note',
     },
   },
+  nachReview: {
+    title: "NACH मिलान",
+    submitted: "प्रस्तुत",
+    failed: "डेबिट विफल",
+    bounced: "वापस आया",
+    success: "प्रविष्टि लंबित",
+  },
+  mobileGoldSettings: {
+    title: "स्वर्ण ऋण सेटिंग",
+    types: "आभूषण के प्रकार",
+    specs: "आभूषण विनिर्देश",
+    banks: "बैंकों के नाम",
+    name: "नाम",
+  },
   subscription: {
+    maxActiveChitGroups: "सक्रिय चिट समूह",
+    maxMembersPerChit: "प्रति चिट सदस्य",
     title: 'मेरी सदस्यता',
     subtitle: 'वर्तमान योजना और सक्रिय शाखा मॉड्यूल पहुँच',
     currentPlan: 'वर्तमान योजना',

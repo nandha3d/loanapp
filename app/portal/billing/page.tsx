@@ -1,3 +1,6 @@
+import { getDictionary } from '@/lib/i18n';
+import { getChitPlanEntitlements, resolveChitPlanQuotas } from '@/lib/chits/planEntitlements';
+import { planCatalogScope, standaloneChitWorkspace } from '@/lib/planCatalogScope';
 import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { getDefaultTenantId } from '@/lib/tenant';
@@ -28,6 +31,8 @@ export default async function PortalBillingPage({
   const sub = await getSubscription(tenantId);
 
   const plan = sub?.plan || 'trial';
+  const chitLabels = standaloneChitWorkspace(sub?.enabledModules) ? (await getDictionary(tenantId)).subscription : null;
+  const currentChit = chitLabels ? await getChitPlanEntitlements(prisma, tenantId) : null;
   const enabledModulesList = normalizeEnabledModules(sub?.enabledModules);
   const access = getTenantSubscriptionAccessState(sub);
   const effectiveTrialEndsAt = getEffectiveTrialEndsAt(sub);
@@ -56,7 +61,7 @@ export default async function PortalBillingPage({
 
   // Fetch subscription plans catalog from DB
   const catalogPlans = await prisma.subscriptionPlanCatalog.findMany({
-    where: { isActive: true },
+    where: { isActive: true, ...planCatalogScope(sub?.enabledModules) },
     orderBy: { sortOrder: 'asc' }
   });
 
@@ -119,9 +124,9 @@ export default async function PortalBillingPage({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', padding: '8px 0' }}>
           <div className="stat-item" style={{ textAlign: 'center', padding: '12px', background: 'var(--bg)', borderRadius: 'var(--radius)' }}>
             <div style={{ fontSize: '1.6rem', fontWeight: 700 }}>
-              {sub?.maxActiveLoans === 999999 ? 'Unlimited' : (sub?.maxActiveLoans ?? 50)}
+              {currentChit && chitLabels ? (currentChit.maxActiveChitGroups ?? chitLabels.unlimited) : sub?.maxActiveLoans === 999999 ? 'Unlimited' : (sub?.maxActiveLoans ?? 50)}
             </div>
-            <div style={{ fontSize: '.8rem', color: 'var(--text-secondary)' }}>Max Active Loans</div>
+            <div style={{ fontSize: '.8rem', color: 'var(--text-secondary)' }}>{chitLabels?.maxActiveChitGroups ?? 'Max Active Loans'}</div>
           </div>
           <div className="stat-item" style={{ textAlign: 'center', padding: '12px', background: 'var(--bg)', borderRadius: 'var(--radius)' }}>
             <div style={{ fontSize: '1.6rem', fontWeight: 700 }}>
@@ -198,6 +203,7 @@ export default async function PortalBillingPage({
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '32px' }}>
             {catalogPlans.map((p) => {
+              const quota = chitLabels ? resolveChitPlanQuotas(p) : null;
               const isPopular = p.plan === 'business';
               const isCurrent = p.plan === plan && sub?.currentPeriodEnd && sub.currentPeriodEnd >= new Date();
               const isFree = p.monthlyPrice === 0;
@@ -248,7 +254,11 @@ export default async function PortalBillingPage({
                     </div>
                     <div style={{ backgroundColor: '#f8fafc', borderRadius: '8px', padding: '12px 8px', marginBottom: '14px', border: '1px solid #e2e8f0' }}>
                       <div style={{ fontSize: '.92rem', fontWeight: 700, color: '#0f172a', marginBottom: '6px' }}>
-                        {p.maxActiveLoans === 999999 ? 'Unlimited' : p.maxActiveLoans} active loans
+                        {quota && chitLabels ? <>
+                          {chitLabels.maxActiveChitGroups} {quota.maxActiveChitGroups ?? chitLabels.unlimited}
+                          <br />
+                          {chitLabels.maxMembersPerChit} {quota.maxMembersPerChit ?? chitLabels.unlimited}
+                        </> : <>{p.maxActiveLoans === 999999 ? 'Unlimited' : p.maxActiveLoans} active loans</>}
                       </div>
                       <div style={{ fontSize: '.88rem', fontWeight: 600, color: '#334155' }}>
                         {p.maxAgents === 999 ? 'Unlimited' : p.maxAgents} staff / agents

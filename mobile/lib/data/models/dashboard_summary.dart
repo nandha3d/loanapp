@@ -271,6 +271,7 @@ class DashboardSummary {
   final int pendingApprovals;
   final double pendingFieldFloat;
   final bool upiManualVerification;
+
   /// routeId → amount collected today (server figure, DASH-10).
   final Map<String, double> routeCollections;
   final MonthToDate monthToDate;
@@ -331,7 +332,8 @@ class DashboardSummary {
         pct: toNum((json['monthToDate'] as Map?)?['pct']),
       ),
       routeCollections: {
-        for (final r in (json['routeCollections'] as List<dynamic>? ?? const []))
+        for (final r
+            in (json['routeCollections'] as List<dynamic>? ?? const []))
           if (r is Map<String, dynamic> && r['routeId'] is String)
             r['routeId'] as String: toNum(r['collected']),
       },
@@ -612,6 +614,7 @@ class TodayActivity {
 
 class DefaulterAlert {
   const DefaulterAlert({
+    this.loanCode = '',
     required this.id,
     required this.dueAmount,
     required this.overdueAmount,
@@ -627,6 +630,8 @@ class DefaulterAlert {
   final String customerCode;
   final String? customerPhoto;
 
+  final String loanCode;
+
   factory DefaulterAlert.fromJson(Map<String, dynamic> json) {
     double toNum(dynamic v) => v == null
         ? 0
@@ -634,6 +639,7 @@ class DefaulterAlert {
     final loan = (json['loan'] as Map<String, dynamic>?) ?? const {};
     final customer = (loan['customer'] as Map<String, dynamic>?) ?? const {};
     return DefaulterAlert(
+      loanCode: loan['loanCode']?.toString() ?? '',
       id: json['id'] as String,
       dueAmount: toNum(json['dueAmount']),
       overdueAmount: toNum(json['overdueAmount']),

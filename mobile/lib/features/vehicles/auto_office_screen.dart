@@ -84,15 +84,16 @@ class _BookState extends ConsumerState<_Book> {
     }
   }
 
-  Future<void> partner(String type) async {
+  Future<void> partner(String type, [Map<String, dynamic>? row]) async {
     final t = T.of(ref);
-    String name = '';
+    String name = row?['name'] as String? ?? '';
     final result = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
         scrollable: true,
         title: Text(t.x('enterprise.$type')),
-        content: TextField(
+        content: TextFormField(
+          initialValue: name,
           maxLength: 190,
           onChanged: (value) => name = value.trim(),
           decoration: InputDecoration(labelText: t.x('enterprise.partnerName')),
@@ -112,7 +113,17 @@ class _BookState extends ConsumerState<_Book> {
       ),
     );
     if (mounted && result != null) {
-      await load(change: {'action': 'partner', 'type': type, 'name': result});
+      await load(change: {
+        'name': result,
+        if (row == null) ...{
+          'action': 'partner',
+          'type': type
+        } else ...{
+          'action': 'rename',
+          'id': row['id'],
+          'updatedAt': row['updatedAt']
+        },
+      });
     }
   }
 
@@ -255,6 +266,12 @@ class _BookState extends ConsumerState<_Book> {
               ? t.x('enterprise.${row['type']}')
               : row['code'].toString(),
         ),
+        if (kind == 'partners')
+          IconButton(
+            tooltip: t.x('enterprise.partnerName'),
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: busy ? null : () => partner(row['type'] as String, row),
+          ),
         if (task != null)
           Text(
             [

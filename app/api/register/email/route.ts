@@ -1,3 +1,4 @@
+import { registrationPlanWhere } from '@/lib/planCatalogScope';
 import { DEFAULT_TRIAL_DAYS, planFeatureUpdate } from '@/lib/planFeatures';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
@@ -97,7 +98,7 @@ export async function POST(request: Request) {
     // Standalone claims don't use the catalog (lifetime, all modules, no billing).
     const planCatalog = standaloneClaim
       ? null
-      : await prisma.subscriptionPlanCatalog.findUnique({ where: { plan: selectedPlan } });
+      : await prisma.subscriptionPlanCatalog.findFirst({ where: registrationPlanWhere(selectedPlan, finalModules) });
 
     if (!standaloneClaim && (!planCatalog || !planCatalog.isActive || planCatalog.monthlyPrice < 0)) {
       return NextResponse.json(

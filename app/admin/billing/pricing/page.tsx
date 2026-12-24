@@ -1,3 +1,5 @@
+import { getDefaultTenantId } from '@/lib/tenant';
+import { getDictionary } from '@/lib/i18n';
 import prisma from '@/lib/db';
 import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
@@ -37,6 +39,7 @@ export default async function AdminPricingPage() {
 
   return (
     <PricingClient
+      labels={(await getDictionary(await getDefaultTenantId())).subscription}
       initialPlans={formattedPlans}
       initialModules={withStandardVerticalBases(modules)}
       initialAddons={addons}

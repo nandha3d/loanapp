@@ -2964,7 +2964,23 @@ export const ta = {
       reviewNote: 'Review Note',
     },
   },
+  nachReview: {
+    title: "NACH சரிபார்ப்பு",
+    submitted: "சமர்ப்பிக்கப்பட்டது",
+    failed: "பற்று தோல்வி",
+    bounced: "திரும்பியது",
+    success: "பதிவு நிலுவையில் உள்ளது",
+  },
+  mobileGoldSettings: {
+    title: "தங்கக் கடன் அமைப்புகள்",
+    types: "நகை வகைகள்",
+    specs: "நகை விவரக்குறிப்புகள்",
+    banks: "வங்கிகளின் பெயர்கள்",
+    name: "பெயர்",
+  },
   subscription: {
+    maxActiveChitGroups: "செயலில் உள்ள சீட்டுக் குழுக்கள்",
+    maxMembersPerChit: "ஒரு சீட்டுக்கான உறுப்பினர்கள்",
     title: 'என் சந்தா',
     subtitle: 'தற்போதைய திட்டம் மற்றும் செயலில் உள்ள கிளை தொகுதி அணுகல்',
     currentPlan: 'தற்போதைய திட்டம்',

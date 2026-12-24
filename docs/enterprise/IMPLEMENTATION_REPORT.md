@@ -6,12 +6,12 @@ Review only. Base merged-all-branches at 296bc110f703911ed2f538ee4385fdbf56eb94d
 
 | Tickets | Implemented or exercised | Remaining acceptance |
 | --- | --- | --- |
-| REL-01–03, REL-05 | Deployment branch guard, CI checks and calculation artifact, SDK alignment, service error handling and isolated builds. Removed the SMTP override. | Hosted CI, clean signed builds, installed navigation and review of optional features already on the base. No alternate edition build. |
+| REL-01–03, REL-05 | Deployment branch guard, CI checks and calculation artifact, SDK alignment, service error handling and isolated builds. Removed the SMTP override. | Hosted CI, clean signed builds, installed navigation and review of optional features already on the base. Separate Chit debug preview available. Firebase registration is pending. |
 | REL-04, CH-01 | Shared summary regression for lending and Chits, server date metrics, disabled-module checks, cancelled contribution protection, lifecycle tests including arrears and net payout. | Compare visible ledger and exports to an approved book. Exercise reconnect and concurrent finalization. |
 | GPS-01–04 | Short server permission leases, tenant-local overnight windows, owner-bound durable queue, retry acknowledgements, duty-filtered history, reports and maps, configurable gaps and identity-based idle suppression. Stale and paused queue states are visible. Concurrent tests verify one persisted retry and one alert. | Privacy approval, physical device matrix, alert delivery and scheduler evidence. GPS-05 remains discovery. |
 | PAR-01–05 | Extended dashboard checks, import navigation and failed-row retry, requester history and submission, server journal filters. Mobile opt-ins default off. | Full business-day and ordered export comparison, individual row retries on devices, postings, statements and reversal comparison. |
 | PAR-06–08, ADM-01, INT-01 | Staff and Play separation, translation validation, API role, branch, tenant and selected subscription checks. | Approved action matrix, borrower deep links, upload interruption, provider tests and device accessibility across locales. |
-| ML-01, AF-01, GL-01 | Versioned offline payment replay, customer enrollment, origination, loss classification, vehicle partner creation, shared follow-ups and independent bank return controls. | Exercise offline recovery and physical custody on devices. Review auction, partner editing, hire-purchase disposal and dealer reconciliation. |
+| ML-01, AF-01, GL-01 | Versioned offline payment replay, customer enrollment, origination, loss classification, vehicle partner creation, shared follow-ups and independent bank return controls. | Exercise offline recovery and physical custody on devices. Review auction, partner changes beyond renaming, hire-purchase disposal and dealer reconciliation. |
 | PF-01, PR-01 | Transactional collateral controls and audit. Open loans reject release. Two simultaneous releases produce one transition. Recovery reason persists. | Review closure as the authoritative eligibility signal, partial release, handover documents, warranty, resale and dealer ledger exceptions. |
 | FIN-01, PAY-01, OPS-01, EXT-01 | Independent branch cash approval, reminder replay, NACH reservation and signed settlement checks, corrected trial expiry workflow command. Existing GPS purge schedule retained. | Finance-approved reconciliation, provider sandbox, monitored jobs and restart drills, recovery and load tests, separate opt-in approval for each extension. |
 
@@ -47,3 +47,13 @@ Each tenant setting defaults off. Set the value to `1` only after review. Valida
 | mobile_auto_office | Staff vehicle partners and branch follow-ups with day-close and revision checks |
 
 The two additive migrations were exercised only on disposable MySQL. Review deployment order and existing data in staging. See the [regression register](DEFECT_REGISTER.md) for boundaries of the automated results.
+
+## Mobile and pricing follow-up, 24 December 2026
+
+Lending combines Micro Lending, Auto Finance and Gold Loan. Chit uses a separate Android package. See [Android setup](../../mobile/android/app/CHIT_BUILD.md). The local Chit preview excludes Firebase. Verify Google sign-in and notifications with the registered client.
+
+- Check the at-risk list against loan balances, including two loans for one customer. Confirm cadence filters, authenticated photos, location permission fallback and recentering on a device.
+- Exercise back navigation through each dashboard to the portal. Verify Gold settings, ornaments and reports. Check dealer and broker renames with a stale edit. Vehicle seizure and release open the website. NACH review is read-only.
+- Apply the Chit catalog migration before testing paid upgrades. Confirm free registration, selected plan and cycle at web checkout, provider callback and entitlement changes. Check existing mixed workspaces retain their catalog. Review default rates in developer pricing before publication.
+
+Local checks include TypeScript, production web compilation, local CI, 185 calculation cases, 98 Flutter tests and two debug APK signature and package checks. Migration rehearsal used synthetic MySQL data with a repeated catalog seed and a separate restore database. Production and device checks remain outstanding.

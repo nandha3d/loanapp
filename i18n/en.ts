@@ -2974,7 +2974,23 @@ export const en = {
       reviewNote: 'Review Note',
     },
   },
+  nachReview: {
+    title: "NACH reconciliation",
+    submitted: "Submitted",
+    failed: "Debit failed",
+    bounced: "Returned",
+    success: "Awaiting posting",
+  },
+  mobileGoldSettings: {
+    title: "Gold settings",
+    types: "Ornament types",
+    specs: "Ornament specifications",
+    banks: "Bank names",
+    name: "Name",
+  },
   subscription: {
+    maxActiveChitGroups: "Active chit groups",
+    maxMembersPerChit: "Members per chit",
     title: 'My Subscription',
     subtitle: 'Current plan and active branch module access for',
     currentPlan: 'Current Plan',

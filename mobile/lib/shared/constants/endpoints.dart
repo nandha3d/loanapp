@@ -274,6 +274,7 @@ class Endpoints {
 
   // NACH (e-mandate auto-debit)
   static String nachLoan(String loanId) => '/nach/loan/$loanId';
+  static const nachReview = '/nach/reconciliation';
   static const String nachMandate = '/nach/mandate';
   static String nachMandateCancel(String id) => '/nach/mandate/$id';
 

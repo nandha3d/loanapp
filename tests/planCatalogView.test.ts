@@ -45,4 +45,22 @@ assert.deepEqual(unl.unlimited, { branches: true, agents: false, activeLoans: tr
 assert.equal(buildPlanCatalogView(catalog, null).some((c) => c.isCurrent), false, 'no subscription = no current plan');
 assert.deepEqual(buildPlanCatalogView([], 'basic'), [], 'empty catalog = no plans');
 
+
+import { registrationPlanWhere, planCatalogScope } from '../lib/planCatalogScope';
+
+assert.deepEqual(planCatalogScope('["chitfunds"]'), {
+  OR: [{ plan: { startsWith: 'chit-' } }, { plan: 'free' }],
+});
+assert.deepEqual(planCatalogScope('["microlending","chitfunds"]'), {
+  NOT: { plan: { startsWith: 'chit-' } },
+});
+
+assert.deepEqual(buildPlanCatalogView([row({ plan: 'free' })], 'free', true)[0].chitLimits,
+  { groups: 1, members: null });
+assert.deepEqual(buildPlanCatalogView([row({ plan: 'chit-growth', maxActiveChitGroups: 20, maxMembersPerChit: 250 })], 'free', true)[0].chitLimits,
+  { groups: 20, members: 250 });
+
+assert.equal(registrationPlanWhere('chit-growth', ['chitfunds']).monthlyPrice, 0);
+assert.equal(registrationPlanWhere('free', ['chitfunds']).AND?.[0].plan, 'free');
+assert.equal(registrationPlanWhere('basic', ['microlending']).monthlyPrice, undefined);
 console.log('planCatalogView: ok');

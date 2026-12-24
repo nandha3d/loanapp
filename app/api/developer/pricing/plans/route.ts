@@ -48,6 +48,8 @@ export async function POST(request: Request) {
       maxBranches,
       maxAgents,
       maxActiveLoans,
+      maxActiveChitGroups,
+      maxMembersPerChit,
       features = [],
       razorpayPlanId,
       yearlyPrice,
@@ -92,6 +94,12 @@ export async function POST(request: Request) {
 
     // Build base data without trialDays first; add it only if the Prisma
     // client knows about the column (guard against stale generated client).
+    const quotas = { maxActiveChitGroups, maxMembersPerChit };
+    for (const value of Object.values(quotas)) {
+      if (value != null && (!Number.isSafeInteger(value) || value < 0)) {
+        return NextResponse.json({ success: false, error: 'Invalid Chit quota' }, { status: 400 });
+      }
+    }
     const planData: Record<string, unknown> = {
       plan,
       displayName,
@@ -100,6 +108,7 @@ export async function POST(request: Request) {
       maxBranches: Number(maxBranches),
       maxAgents: Number(maxAgents),
       maxActiveLoans: Number(maxActiveLoans),
+      ...Object.fromEntries(Object.entries(quotas).filter(([, value]) => value !== undefined)),
       features: JSON.stringify(features),
       razorpayPlanId: razorpayPlanId || null,
       yearlyPrice: yearlyPriceNum,

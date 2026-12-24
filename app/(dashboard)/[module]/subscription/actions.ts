@@ -1,4 +1,6 @@
 'use server';
+import { planCatalogScope } from '@/lib/planCatalogScope';
+
 
 import { auth } from '@/lib/auth';
 import prisma from '@/lib/db';
@@ -55,7 +57,7 @@ export async function simulatePlanUpgrade(planId: string) {
   if (!current) return { error: 'No subscription found for this workspace.' };
 
   const catalog = await prisma.subscriptionPlanCatalog.findFirst({
-    where: { plan: planId, isActive: true },
+    where: { plan: planId, isActive: true, AND: [planCatalogScope(current.enabledModules)] },
   });
   if (!catalog) return { error: 'Selected subscription plan is not available.' };
 

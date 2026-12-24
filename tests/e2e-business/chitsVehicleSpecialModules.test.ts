@@ -350,7 +350,14 @@ test('AF-01 partner and follow-up updates use the active branch and reject stale
   assert.equal((await call('documents', undefined, agent)).status, 403);
   const partner = expectOk(await call('partners', { action: 'partner', type: 'dealer', name: runId + '-dealer' }));
   try {
-    assert.ok(expectOk(await call('partners')).rows.some((r: any) => r.id === partner.id));
+    const original = expectOk(await call('partners')).rows.find((r: any) => r.id === partner.id);
+    assert.ok(original);
+    const rename = { action: 'rename', id: partner.id, updatedAt: original.updatedAt, name: runId + '-renamed' };
+    assert.equal((await call('partners', rename, other)).status, 404);
+    assert.equal((await call('partners', rename, agent)).status, 403);
+    expectOk(await call('partners', rename));
+    assert.equal((await call('partners', rename)).status, 409);
+    assert.equal(expectOk(await call('partners')).rows.find((r: any) => r.id === partner.id).name, rename.name);
     assert.equal(expectOk(await call('partners', undefined, other)).rows.length, 0);
     const loan = await createLoanFixture(scenario, { key: 'auto-follow', customerId: vehicleCustomerId });
     await prisma.loan.update({ where: { id: loan.id }, data: { appType: 'autofinance' } });

@@ -48,7 +48,9 @@ const String _kCollectionCacheBox = 'collection_cache';
 
 List<CollectionRow>? cachedCollectionTodayFor(String? scopeKey) {
   if (_cachedCollectionToday != null) {
-    if (scopeKey == null || _cachedCollectionScopeKey == scopeKey || _cachedCollectionScopeKey == null) {
+    if (scopeKey == null ||
+        _cachedCollectionScopeKey == scopeKey ||
+        _cachedCollectionScopeKey == null) {
       return _cachedCollectionToday;
     }
   }
@@ -99,7 +101,8 @@ final collectionDashboardProvider =
       if (raw != null) {
         try {
           if (Hive.isBoxOpen(_kCollectionCacheBox)) {
-            Hive.box<dynamic>(_kCollectionCacheBox).put('dash_$scopeKey', jsonEncode(raw));
+            Hive.box<dynamic>(_kCollectionCacheBox)
+                .put('dash_$scopeKey', jsonEncode(raw));
           }
         } catch (_) {}
       }
@@ -113,8 +116,11 @@ final collectionDashboardProvider =
 
   try {
     final dash = await ref.watch(collectionServiceProvider).dashboard(
-      onRawData: (rawMap) => remember(_cachedCollectionDashboard ?? CollectionDashboard.fromJson(rawMap), rawMap),
-    );
+          onRawData: (rawMap) => remember(
+              _cachedCollectionDashboard ??
+                  CollectionDashboard.fromJson(rawMap),
+              rawMap),
+        );
     remember(dash);
     return dash;
   } catch (e) {
@@ -129,8 +135,11 @@ final collectionDashboardProvider =
     try {
       await Future<void>.delayed(const Duration(milliseconds: 700));
       final dash = await ref.watch(collectionServiceProvider).dashboard(
-        onRawData: (rawMap) => remember(_cachedCollectionDashboard ?? CollectionDashboard.fromJson(rawMap), rawMap),
-      );
+            onRawData: (rawMap) => remember(
+                _cachedCollectionDashboard ??
+                    CollectionDashboard.fromJson(rawMap),
+                rawMap),
+          );
       remember(dash);
       return dash;
     } catch (_) {
@@ -152,27 +161,36 @@ final _selfPayQueueProvider = FutureProvider<List<SelfPayQueueItem>>((ref) {
 
 /// All geotagged customer locations — used by the collection map to show
 /// customers that don't have today's dues (matching the dashboard map).
-final _allGeoCustomersProvider =
-    FutureProvider.autoDispose<List<({String id, LatLng point})>>((ref) async {
-  final customers = await ref.read(customerServiceProvider).list(
-        limit: 100,
-        hasActiveLoan: true,
-      );
-  final results = <({String id, LatLng point})>[];
-  for (final c in customers) {
-    if (!c.hasActiveLoan) continue;
-    if (c.lat != null && c.lng != null) {
-      results.add((id: c.id, point: LatLng(c.lat!, c.lng!)));
-    } else {
-      for (final cp in c.collectionPoints) {
-        if (cp.latitude != null && cp.longitude != null) {
-          results.add((id: c.id, point: LatLng(cp.latitude!, cp.longitude!)));
-          break;
-        }
-      }
-    }
-  }
-  return results;
+final _allGeoCustomersProvider = FutureProvider.autoDispose((ref) async {
+  ref.watch(authControllerProvider);
+  final customers =
+      await ref.watch(customerServiceProvider).list(hasActiveLoan: true);
+  return [
+    for (final c in customers)
+      if (collectionLocation({
+        'lat': c.lat,
+        'lng': c.lng,
+        'collectionPoints': [
+          for (final p in c.collectionPoints)
+            {
+              'latitude': p.latitude,
+              'longitude': p.longitude,
+              'isPrimary': p.isPrimary
+            }
+        ],
+      })
+          case final location?)
+        (
+          id: c.id,
+          name: c.name,
+          photo: c.photoUrl,
+          point: LatLng(location.lat, location.lng),
+          cadences: c.loans
+              .where((l) => l.status == 'active' || l.status == 'overdue')
+              .map((l) => CollectionRow.cadenceOf(l.frequency))
+              .toSet()
+        ),
+  ];
 });
 
 final _filterProvider = StateProvider.autoDispose<String>((_) => 'pending');
@@ -551,7 +569,8 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                   child: ColoredBox(
                     color: AppColors.warningBg,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       child: Row(children: [
                         const Icon(Icons.location_off_outlined),
                         const SizedBox(width: 8),
@@ -604,11 +623,12 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
             ),
           if (ref.watch(authControllerProvider).user?.role == UserRole.agent)
             const LocationStatusBanner(),
-          if (isMicrolending && async.valueOrNull != null)
+          if ((isMicrolending || _showMap) && async.valueOrNull != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: _CadencePills(
                 current: _cadence,
+                showCounts: !_showMap,
                 rows: async.valueOrNull!.rows,
                 onTap: (value) => setState(() => _cadence = value),
                 t: t,
@@ -629,25 +649,25 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
               ),
               data: (dash) {
                 final rows = dash.rows;
-                if (rows.isEmpty) {
+                if (rows.isEmpty && !_showMap) {
                   return EmptyState(
                     icon: Icons.calendar_today_outlined,
                     title: t.x('dash.no_schedule'),
                   );
                 }
-                final cadenceRows = isMicrolending && _cadence != 'all'
-                    ? rows.where((r) => r.cadence == _cadence).toList()
-                    : rows;
+                final cadenceRows =
+                    (isMicrolending || _showMap) && _cadence != 'all'
+                        ? rows.where((r) => r.cadence == _cadence).toList()
+                        : rows;
                 // Route options come from the cadence-scoped rows so every
                 // route pill shows how many rows it would list.
                 final routeOptions = _routeOptions(
                   cadenceRows,
                   t.x('coll.unassigned'),
                 );
-                final activeRoute =
-                    routeOptions.any((o) => o.key == _routeKey)
-                        ? _routeKey
-                        : null;
+                final activeRoute = routeOptions.any((o) => o.key == _routeKey)
+                    ? _routeKey
+                    : null;
                 final scopedRows = _scopeRows(cadenceRows, activeRoute);
                 final allGroups =
                     _groupCollectionRows(scopedRows, byLoan: isMicrolending);
@@ -661,7 +681,9 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                 // ── Map view ────────────────────────────────────────────────────────
                 if (_showMap) {
                   return _CollectionMap(
-                    rows: filteredGroups.expand((g) => g.rows).toList(),
+                    rows: scopedRows,
+                    cadence: _cadence,
+                    includeOthers: activeRoute == null,
                     agentLat: _agentLat,
                     agentLng: _agentLng,
                     fmt: fmt,
@@ -1227,7 +1249,11 @@ class _MiniChip extends StatelessWidget {
 }
 
 class _CollectionMap extends ConsumerWidget {
+  final bool includeOthers;
+  final String cadence;
   const _CollectionMap({
+    required this.includeOthers,
+    required this.cadence,
     required this.rows,
     required this.fmt,
     required this.t,
@@ -1263,36 +1289,44 @@ class _CollectionMap extends ConsumerWidget {
     final seenIds = customerPins.map((p) => p.customerId).toSet();
     final allGeo = ref.watch(_allGeoCustomersProvider).valueOrNull ?? [];
     final extraPins = allGeo
-        .where((g) => !seenIds.contains(g.id))
-        .map((g) => g.point)
+        .where((p) =>
+            includeOthers &&
+            !seenIds.contains(p.id) &&
+            (cadence == 'all' || p.cadences.contains(cadence)))
         .toList();
+    final points = [
+      for (final pin in customerPins) LatLng(pin.lat, pin.lng),
+      for (final pin in extraPins) pin.point
+    ];
     final livePos = ref.watch(devicePositionProvider).valueOrNull;
-    final effectiveLat = agentLat ?? livePos?.latitude;
-    final effectiveLng = agentLng ?? livePos?.longitude;
+    final effectiveLat = livePos?.latitude ?? agentLat;
+    final effectiveLng = livePos?.longitude ?? agentLng;
     final hasAgent = effectiveLat != null && effectiveLng != null;
 
-    // Centre on agent or centroid of pins, fallback India.
-    LatLng center;
-    double zoom;
-    if (hasAgent) {
-      center = LatLng(effectiveLat, effectiveLng);
-      zoom = 14.5;
-    } else if (customerPins.isNotEmpty) {
-      final avgLat = customerPins.map((p) => p.lat).reduce((a, b) => a + b) /
-          customerPins.length;
-      final avgLng = customerPins.map((p) => p.lng).reduce((a, b) => a + b) /
-          customerPins.length;
-      center = LatLng(avgLat, avgLng);
-      zoom = 13.0;
-    } else {
-      center = const LatLng(20.5937, 78.9629);
-      zoom = 4.5;
-    }
-
+    final here = hasAgent ? LatLng(effectiveLat, effectiveLng) : null;
+    final fit = points.isEmpty
+        ? null
+        : CameraFit.bounds(
+            bounds: LatLngBounds.fromPoints(points),
+            padding: const EdgeInsets.all(60),
+            maxZoom: 16);
     return Stack(
       children: [
         FlutterMap(
-          options: MapOptions(initialCenter: center, initialZoom: zoom),
+          key: ValueKey((
+            hasAgent,
+            cadence,
+            points.isEmpty,
+            hasAgent ? null : allGeo.length,
+            livePos != null &&
+                DateTime.now().difference(livePos.timestamp).inMinutes.abs() < 2
+          )),
+          options: MapOptions(
+            initialCenter:
+                here ?? points.firstOrNull ?? const LatLng(20.5937, 78.9629),
+            initialZoom: hasAgent ? 15 : 5,
+            initialCameraFit: hasAgent ? null : fit,
+          ),
           children: [
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -1335,60 +1369,78 @@ class _CollectionMap extends ConsumerWidget {
                       child: CustomerPhotoMapPin(pin: pin),
                     ),
                   ),
-                // Extra geotagged customers (no dues today) — grey pins
-                for (final pt in extraPins)
+                for (final pin in extraPins)
                   Marker(
-                    point: pt,
-                    width: 28,
-                    height: 28,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.textLight.withAlpha(180),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: const Icon(
-                        Icons.person,
-                        size: 14,
-                        color: Colors.white,
-                      ),
-                    ),
+                    point: pin.point,
+                    width: 40,
+                    height: 40,
+                    child: Tooltip(
+                        message: pin.name,
+                        child: GestureDetector(
+                          onTap: () => context.push('/customers/' + pin.id),
+                          child: CircleAvatar(
+                            foregroundImage: pin.photo?.isNotEmpty == true
+                                ? authedImage(ref, pin.photo!)
+                                : null,
+                            child: const Icon(Icons.person_outline),
+                          ),
+                        )),
                   ),
               ],
             ),
+            Positioned(
+                right: 12,
+                bottom: 84,
+                child: Builder(builder: (ctx) {
+                  final controller = MapController.of(ctx);
+                  return Material(
+                      color: AppColors.surface,
+                      elevation: 3,
+                      borderRadius: BorderRadius.circular(20),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        if (here != null)
+                          IconButton(
+                              tooltip: t.x('map.my_location'),
+                              icon: const Icon(Icons.my_location),
+                              onPressed: () => controller.move(here, 16)),
+                        if (fit != null)
+                          IconButton(
+                              tooltip: t.x('map.customer_locations'),
+                              icon: const Icon(Icons.zoom_out_map),
+                              onPressed: () => controller.fitCamera(fit)),
+                      ]));
+                })),
           ],
         ),
-        // Legend
         Positioned(
           top: 10,
           left: 10,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withAlpha(230),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _dot(AppColors.success),
-                const SizedBox(width: 4),
-                const Text('Paid', style: TextStyle(fontSize: 11)),
-                const SizedBox(width: 8),
-                _dot(AppColors.warning),
-                const SizedBox(width: 4),
-                const Text('Due', style: TextStyle(fontSize: 11)),
-                const SizedBox(width: 8),
-                _dot(AppColors.danger),
-                const SizedBox(width: 4),
-                const Text('Overdue', style: TextStyle(fontSize: 11)),
-                const SizedBox(width: 8),
-                _dot(AppColors.textLight),
-                const SizedBox(width: 4),
-                const Text('My customers', style: TextStyle(fontSize: 11)),
-              ],
-            ),
-          ),
+          right: 10,
+          child: Align(
+              alignment: AlignmentDirectional.topStart,
+              child: Material(
+                borderRadius: BorderRadius.circular(12),
+                color: AppColors.surface.withAlpha(240),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Wrap(spacing: 10, runSpacing: 6, children: [
+                    for (final (color, key) in [
+                      (AppColors.success, 'map.paid_filter'),
+                      (AppColors.warning, 'map.due_filter'),
+                      (AppColors.danger, 'map.overdue_filter'),
+                      (AppColors.textLight, 'map.active_customers'),
+                    ])
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        _dot(color),
+                        const SizedBox(width: 4),
+                        Flexible(
+                            child:
+                                Text(t.x(key), style: AppTypography.caption)),
+                      ]),
+                  ]),
+                ),
+              )),
         ),
         if (customerPins.isEmpty && extraPins.isEmpty && hasAgent)
           Positioned(
@@ -1487,7 +1539,8 @@ class _CollectionMenuItem extends StatelessWidget {
 /// Agent's end-of-day handover, same states and action as web Collection
 /// Entry: open → Submit handover; pending_handover / settled → badge (COL-03).
 class _DailyHandoverBar extends ConsumerStatefulWidget {
-  const _DailyHandoverBar({required this.dash, required this.fmt, required this.t});
+  const _DailyHandoverBar(
+      {required this.dash, required this.fmt, required this.t});
   final CollectionDashboard dash;
   final NumberFormat fmt;
   final T t;
@@ -1512,7 +1565,8 @@ class _DailyHandoverBarState extends ConsumerState<_DailyHandoverBar> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+          SnackBar(
+              content: Text(e.toString()), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -1791,12 +1845,14 @@ class _CollectionSummaryHeader extends StatelessWidget {
 class _CadencePills extends StatelessWidget {
   const _CadencePills({
     required this.current,
+    required this.showCounts,
     required this.rows,
     required this.onTap,
     required this.t,
   });
 
   final String current;
+  final bool showCounts;
   final List<CollectionRow> rows;
   final ValueChanged<String> onTap;
   final T t;
@@ -1828,14 +1884,22 @@ class _CadencePills extends StatelessWidget {
         children: [
           _Pill(
             label: t.x('coll.filter_all'),
-            count: rows.length,
+            count: showCounts
+                ? rows.map((r) => r.customerId).toSet().length
+                : null,
             active: current == 'all',
             onTap: () => onTap('all'),
           ),
           for (final cadence in cadences)
             _Pill(
               label: t.x(labels[cadence]!),
-              count: rows.where((r) => r.cadence == cadence).length,
+              count: showCounts
+                  ? rows
+                      .where((r) => r.cadence == cadence)
+                      .map((r) => r.customerId)
+                      .toSet()
+                      .length
+                  : null,
               active: current == cadence,
               onTap: () => onTap(cadence),
             ),
@@ -1982,9 +2046,8 @@ class _AgePills extends StatelessWidget {
                 showCheckmark: false,
                 selectedColor: AppColors.danger,
                 labelStyle: TextStyle(
-                  color: current == value
-                      ? Colors.white
-                      : AppColors.textPrimary,
+                  color:
+                      current == value ? Colors.white : AppColors.textPrimary,
                   fontWeight: FontWeight.w600,
                   fontSize: 12,
                 ),
@@ -2050,7 +2113,7 @@ class _Pill extends StatelessWidget {
     this.color,
   });
   final String label;
-  final int count;
+  final int? count;
   final bool active;
   final VoidCallback onTap;
   final Color? color;
@@ -2083,23 +2146,24 @@ class _Pill extends StatelessWidget {
                     color: active ? Colors.white : AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: active ? Colors.white24 : AppColors.background,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$count',
-                    style: AppTypography.tiny.copyWith(
-                      color: active ? Colors.white : AppColors.textSecondary,
+                if (count != null) const SizedBox(width: 6),
+                if (count != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: active ? Colors.white24 : AppColors.background,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '$count',
+                      style: AppTypography.tiny.copyWith(
+                        color: active ? Colors.white : AppColors.textSecondary,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -2120,6 +2184,7 @@ class _RouteHeader extends StatelessWidget {
   });
   final String routeName;
   final int count;
+
   /// Server per-route totals (collectionSummaryByRoute).
   final CollectionSummary? summary;
   final NumberFormat? fmt;

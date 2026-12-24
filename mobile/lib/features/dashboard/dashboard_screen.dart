@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:zolofund/core/network/authed_image.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:zolofund/data/services/mobile_parity.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -61,6 +62,10 @@ class DashboardScreen extends ConsumerWidget {
     // — the lending dashboard talks about loans/routes they don't have. Only
     // one of the two providers is watched, so only one API call fires.
     final isChit = AppType.userIsChit(user);
+    if (user?.appType == AppType.autofinance ||
+        user?.appType == AppType.goldloan) {
+      return _SecuredLendingHome(appType: user!.appType);
+    }
     final summary = isChit ? null : ref.watch(dashboardSummaryProvider);
 
     // First-run tour (U1) - no-ops once the seen flag is stored.
@@ -86,7 +91,8 @@ class DashboardScreen extends ConsumerWidget {
     final chitSummary = isChit ? ref.watch(chitDashboardSummaryProvider) : null;
 
     final announcementsAsync = ref.watch(activeAnnouncementsProvider);
-    final scrollingList = announcementsAsync.asData?.value.scrolling ?? const [];
+    final scrollingList =
+        announcementsAsync.asData?.value.scrolling ?? const [];
     final popupList = announcementsAsync.asData?.value.popups ?? const [];
 
     if (popupList.isNotEmpty && !_announcementPopupShown) {
@@ -106,7 +112,7 @@ class DashboardScreen extends ConsumerWidget {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: ModuleAppBarTitle(
-          title: isChit ? 'Chit Funds' : 'Micro Lending',
+          title: AppType.label(user?.appType ?? AppType.microlending),
           subtitle: t.x('dash.title'),
         ),
         centerTitle: true,
@@ -126,8 +132,12 @@ class DashboardScreen extends ConsumerWidget {
           IconButton(
             // NOT-03: unread badge, same total as the web bell.
             icon: Badge(
-              isLabelVisible: (ref.watch(unreadNotificationsCountProvider).asData?.value ?? 0) > 0,
-              label: Text('${ref.watch(unreadNotificationsCountProvider).asData?.value ?? 0}'),
+              isLabelVisible:
+                  (ref.watch(unreadNotificationsCountProvider).asData?.value ??
+                          0) >
+                      0,
+              label: Text(
+                  '${ref.watch(unreadNotificationsCountProvider).asData?.value ?? 0}'),
               child: const Icon(Icons.notifications_outlined),
             ),
             onPressed: () async {
@@ -147,99 +157,107 @@ class DashboardScreen extends ConsumerWidget {
             ),
           Expanded(
             child: RefreshIndicator(
-        color: AppColors.primary,
-        onRefresh: () async {
-          ref.invalidate(dailyCollectionHeatMapPointsProvider);
-          ref.invalidate(mapPinsProvider);
-          ref.invalidate(activeAnnouncementsProvider);
-          ref.invalidate(unreadNotificationsCountProvider);
-          await ref.read(authControllerProvider.notifier).refreshProfile();
-          return isChit
-              ? ref.refresh(chitDashboardSummaryProvider.future)
-              : ref.refresh(dashboardSummaryProvider.future);
-        },
-        child: isChit
-            ? chitSummary!.when(
-                loading: () {
-                  final scopeKey =
-                      user != null ? '${user.tenantSlug}_${user.id}' : null;
-                  final cached =
-                      DashboardRepository.cachedChitSummaryFor(scopeKey) ??
-                          DashboardRepository.cachedChitSummary;
-                  if (cached != null) {
-                    return ChitDashboardBody(
-                      summary: cached,
-                      fmt: fmt,
-                      userName: user?.name ?? '',
-                      t: t,
-                    );
-                  }
-                  return const _LoadingSkeleton();
-                },
-                error: (err, _) {
-                  final scopeKey =
-                      user != null ? '${user.tenantSlug}_${user.id}' : null;
-                  final cached =
-                      DashboardRepository.cachedChitSummaryFor(scopeKey) ??
-                          DashboardRepository.cachedChitSummary;
-                  if (cached != null) {
-                    return ChitDashboardBody(
-                      summary: cached,
-                      fmt: fmt,
-                      userName: user?.name ?? '',
-                      t: t,
-                    );
-                  }
-                  return _ErrorState(message: err.toString());
-                },
-                data: (s) => ChitDashboardBody(
-                  summary: s,
-                  fmt: fmt,
-                  userName: user?.name ?? '',
-                  t: t,
-                ),
-              )
-            : summary!.when(
-                loading: () {
-                  final scopeKey =
-                      user != null ? '${user.tenantSlug}_${user.id}' : null;
-                  final cached = DashboardRepository.cachedSummaryFor(scopeKey) ??
-                      DashboardRepository.cachedSummary;
-                  if (cached != null) {
-                    return _DashboardBody(
-                      summary: cached,
-                      fmt: fmt,
-                      userName: user?.name ?? '',
-                      t: t,
-                      responsive: user?.appType == AppType.microlending,
-                    );
-                  }
-                  return const _LoadingSkeleton();
-                },
-                error: (err, _) {
-                  final scopeKey =
-                      user != null ? '${user.tenantSlug}_${user.id}' : null;
-                  final cached = DashboardRepository.cachedSummaryFor(scopeKey) ??
-                      DashboardRepository.cachedSummary;
-                  if (cached != null) {
-                    return _DashboardBody(
-                      summary: cached,
-                      fmt: fmt,
-                      userName: user?.name ?? '',
-                      t: t,
-                      responsive: user?.appType == AppType.microlending,
-                    );
-                  }
-                  return _ErrorState(message: err.toString());
-                },
-                data: (s) => _DashboardBody(
-                  summary: s,
-                  fmt: fmt,
-                  userName: user?.name ?? '',
-                  t: t,
-                  responsive: user?.appType == AppType.microlending,
-                ),
-              ),
+              color: AppColors.primary,
+              onRefresh: () async {
+                ref.invalidate(dailyCollectionHeatMapPointsProvider);
+                ref.invalidate(mapPinsProvider);
+                ref.invalidate(activeAnnouncementsProvider);
+                ref.invalidate(unreadNotificationsCountProvider);
+                await ref
+                    .read(authControllerProvider.notifier)
+                    .refreshProfile();
+                return isChit
+                    ? ref.refresh(chitDashboardSummaryProvider.future)
+                    : ref.refresh(dashboardSummaryProvider.future);
+              },
+              child: isChit
+                  ? chitSummary!.when(
+                      loading: () {
+                        final scopeKey = user != null
+                            ? '${user.tenantSlug}_${user.id}'
+                            : null;
+                        final cached = DashboardRepository.cachedChitSummaryFor(
+                                scopeKey) ??
+                            DashboardRepository.cachedChitSummary;
+                        if (cached != null) {
+                          return ChitDashboardBody(
+                            summary: cached,
+                            fmt: fmt,
+                            userName: user?.name ?? '',
+                            t: t,
+                          );
+                        }
+                        return const _LoadingSkeleton();
+                      },
+                      error: (err, _) {
+                        final scopeKey = user != null
+                            ? '${user.tenantSlug}_${user.id}'
+                            : null;
+                        final cached = DashboardRepository.cachedChitSummaryFor(
+                                scopeKey) ??
+                            DashboardRepository.cachedChitSummary;
+                        if (cached != null) {
+                          return ChitDashboardBody(
+                            summary: cached,
+                            fmt: fmt,
+                            userName: user?.name ?? '',
+                            t: t,
+                          );
+                        }
+                        return _ErrorState(message: err.toString());
+                      },
+                      data: (s) => ChitDashboardBody(
+                        summary: s,
+                        fmt: fmt,
+                        userName: user?.name ?? '',
+                        t: t,
+                      ),
+                    )
+                  : summary!.when(
+                      loading: () {
+                        final scopeKey = user != null
+                            ? '${user.tenantSlug}_${user.id}'
+                            : null;
+                        final cached =
+                            DashboardRepository.cachedSummaryFor(scopeKey) ??
+                                DashboardRepository.cachedSummary;
+                        if (cached != null) {
+                          return _DashboardBody(
+                            summary: cached,
+                            fmt: fmt,
+                            userName: user?.name ?? '',
+                            t: t,
+                            responsive: user?.appType == AppType.microlending,
+                          );
+                        }
+                        return const _LoadingSkeleton();
+                      },
+                      error: (err, _) {
+                        final scopeKey = user != null
+                            ? '${user.tenantSlug}_${user.id}'
+                            : null;
+                        final cached =
+                            DashboardRepository.cachedSummaryFor(scopeKey) ??
+                                DashboardRepository.cachedSummary;
+                        if (cached != null) {
+                          return _DashboardBody(
+                            summary: cached,
+                            fmt: fmt,
+                            userName: user?.name ?? '',
+                            t: t,
+                            responsive: user?.appType == AppType.microlending,
+                          );
+                        }
+                        return _ErrorState(message: err.toString());
+                      },
+                      data: (s) => _DashboardBody(
+                        summary: s,
+                        fmt: fmt,
+                        userName: user?.name ?? '',
+                        t: t,
+                        responsive: user?.appType == AppType.microlending,
+                      ),
+                    ),
             ),
           ),
         ],
@@ -294,7 +312,9 @@ class _DashboardBody extends ConsumerWidget {
         ),
         const SizedBox(height: 14),
         DashboardGpsWidget(
-          isSubscribed: ref.watch(authControllerProvider).user?.gpsTrackingEnabled ?? false,
+          isSubscribed:
+              ref.watch(authControllerProvider).user?.gpsTrackingEnabled ??
+                  false,
           onTapSubscribe: () => showGpsAddonSubscribeSheet(context, ref),
         ),
         const SizedBox(height: 14),
@@ -449,7 +469,7 @@ class _CollectionBreakdownSectionState
     super.initState();
     _pageController = PageController(
       initialPage: _tab,
-      viewportFraction: 0.94,
+      viewportFraction: 1,
     );
   }
 
@@ -1636,7 +1656,8 @@ class _UpNextPagerState extends ConsumerState<_UpNextPager> {
                     ),
                   ),
                   ElevatedButton(
-                    onPressed: () => ref.invalidate(collectionDashboardProvider),
+                    onPressed: () =>
+                        ref.invalidate(collectionDashboardProvider),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
                       foregroundColor: Colors.white,
@@ -3414,7 +3435,8 @@ class _AgentMetricsRow extends StatelessWidget {
                 iconBg: AppColors.successBg,
                 label: t.x('an.hit_rate'),
                 value: '${summary.hitRate.round()}%',
-                sub: '${fmt.format(summary.todayPending)} ${t.x('dash.remaining')}',
+                sub:
+                    '${fmt.format(summary.todayPending)} ${t.x('dash.remaining')}',
               ),
             ),
           ],
@@ -3494,7 +3516,9 @@ class _DefaulterAlerts extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          alert.customerCode,
+                          [alert.customerCode, alert.loanCode]
+                              .where((s) => s.isNotEmpty)
+                              .join(' · '),
                           style: AppTypography.caption,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -3954,6 +3978,130 @@ class _ErrorState extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SecuredLendingHome extends ConsumerWidget {
+  const _SecuredLendingHome({required this.appType});
+  final String appType;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = T.of(ref);
+    final auto = appType == AppType.autofinance;
+    final user = ref.watch(authControllerProvider).user;
+    final canManage = user?.role != UserRole.agent;
+    final portfolio = ref.watch(dashboardSummaryProvider);
+    final theme = Theme.of(context);
+    final shortcuts = [
+      (Icons.add_circle_outline, 'title.new_loan', '/loans/new'),
+      (Icons.folder_open_outlined, 'title.loans', '/loans'),
+      (Icons.people_outline, 'title.customers', '/customers'),
+      (Icons.payments_outlined, 'coll.title', '/collection'),
+      if (auto) (Icons.directions_car_outlined, 'title.vehicles', '/vehicles'),
+      if (auto &&
+          canManage &&
+          ref.watch(mobileParityProvider).asData?.value.contains('office') ==
+              true)
+        (
+          Icons.storefront_outlined,
+          'enterprise.autoOffice',
+          '/vehicles/office'
+        ),
+      if (!auto && canManage)
+        (Icons.tune_outlined, 'gold.master.title', '/gold-settings'),
+      if (!auto && canManage)
+        (Icons.assessment_outlined, 'gold.pledge_report', '/gold-reports'),
+    ];
+    return PopScope(
+      canPop: context.canPop() || !canManage,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && canManage) context.go('/portal');
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: canManage
+              ? BackButton(onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go('/portal');
+                  }
+                })
+              : null,
+          title: ModuleAppBarTitle(
+              title: t.x('staff.module.' + appType),
+              subtitle: t.x('dash.title')),
+        ),
+        body: RefreshIndicator(
+          onRefresh: () async {
+            ref.invalidate(dashboardSummaryProvider);
+            await ref.read(dashboardSummaryProvider.future);
+          },
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(24)),
+                child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                            auto
+                                ? Icons.directions_car_outlined
+                                : Icons.diamond_outlined,
+                            size: 34,
+                            color: theme.colorScheme.onPrimaryContainer),
+                        const SizedBox(height: 16),
+                        portfolio.when(
+                          loading: () => const LinearProgressIndicator(),
+                          error: (_, __) => TextButton(
+                            onPressed: () =>
+                                ref.invalidate(dashboardSummaryProvider),
+                            child: Text(MaterialLocalizations.of(context)
+                                .refreshIndicatorSemanticLabel),
+                          ),
+                          data: (data) =>
+                              Wrap(spacing: 32, runSpacing: 12, children: [
+                            for (final metric in [
+                              ('dash.active_loans', data.activeLoans),
+                              ('dash.overdue_loans', data.overdueLoans)
+                            ])
+                              Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(t.x(metric.$1),
+                                        style: theme.textTheme.labelLarge),
+                                    Text(metric.$2.toString(),
+                                        style: theme.textTheme.headlineMedium),
+                                  ]),
+                          ]),
+                        ),
+                      ],
+                    )),
+              ),
+              const SizedBox(height: 18),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: [
+                  for (final (icon, label, route) in shortcuts)
+                    ListTile(
+                        leading: Icon(icon, color: theme.colorScheme.primary),
+                        title: Text(t.x(label)),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push(route)),
+                ]),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -885,7 +885,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.go('/loans'),
+          onPressed: () => context.canPop() ? context.pop() : context.go('/loans'),
         ),
         actions: [
           Padding(

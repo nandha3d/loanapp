@@ -14,6 +14,8 @@ type PlanCatalogItem = {
   maxBranches: number;
   maxAgents: number;
   maxActiveLoans: number;
+  maxActiveChitGroups?: number | null;
+  maxMembersPerChit?: number | null;
   features: string[];
   razorpayPlanId: string | null;
   yearlyPrice?: number | null;
@@ -45,12 +47,14 @@ type AddonCatalogItem = {
 };
 
 type Props = {
+  labels: { maxActiveChitGroups: string; maxMembersPerChit: string };
   initialPlans: PlanCatalogItem[];
   initialModules: ModuleCatalogItem[];
   initialAddons: AddonCatalogItem[];
 };
 
 export default function PricingClient({
+  labels,
   initialPlans,
   initialModules,
   initialAddons,
@@ -118,6 +122,10 @@ export default function PricingClient({
           maxBranches,
           maxAgents,
           maxActiveLoans,
+          ...Object.fromEntries(['maxActiveChitGroups', 'maxMembersPerChit'].map(key => {
+            const value = String(formData.get(key) ?? '').trim();
+            return [key, value === '' ? null : Number(value)];
+          })),
           features,
           razorpayPlanId,
           yearlyPrice,
@@ -512,11 +520,22 @@ export default function PricingClient({
               <input
                 type="number"
                 name="maxActiveLoans"
-                className="form-control"
+                 className="form-control"
                 defaultValue={editingPlan?.maxActiveLoans ?? 50}
                 required
               />
             </div>
+                <div>
+                  <label htmlFor="maxActiveChitGroups">{labels.maxActiveChitGroups}</label>
+                  <input id="maxActiveChitGroups" name="maxActiveChitGroups" type="number" min="0"
+                    className="form-control" defaultValue={editingPlan?.maxActiveChitGroups ?? ''} />
+                </div>
+                <div>
+                  <label htmlFor="maxMembersPerChit">{labels.maxMembersPerChit}</label>
+                  <input id="maxMembersPerChit" name="maxMembersPerChit" type="number" min="0"
+                    className="form-control" defaultValue={editingPlan?.maxMembersPerChit ?? ''} />
+                </div>
+
           </div>
 
           <div className="form-group">

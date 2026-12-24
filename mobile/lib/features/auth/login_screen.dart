@@ -1033,7 +1033,7 @@ class _LoginCard extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: 18),
-          if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) ...[
+          if (!kChitPreview && (kIsWeb || defaultTargetPlatform != TargetPlatform.windows)) ...[
             Row(
               children: [
                 Expanded(child: Divider(color: AppColors.border)),

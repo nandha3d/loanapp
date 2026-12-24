@@ -1,3 +1,4 @@
+import { planCatalogScope, standaloneChitWorkspace } from '@/lib/planCatalogScope';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { ok, fail } from '@/lib/api/v1-envelope';
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: 'desc' },
     });
     const catalog = await prisma.subscriptionPlanCatalog.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...planCatalogScope(subscription?.enabledModules) },
       select: {
         plan: true,
         displayName: true,
@@ -43,6 +44,8 @@ export async function GET(req: NextRequest) {
         maxBranches: true,
         maxAgents: true,
         maxActiveLoans: true,
+        maxActiveChitGroups: true,
+        maxMembersPerChit: true,
         features: true,
         includedFeatures: true,
         sortOrder: true,
@@ -54,7 +57,7 @@ export async function GET(req: NextRequest) {
       invoices,
       featurePlans: cheapestPlanByFeature(catalog),
       // Every plan the developer offers, priced from the catalog, for "View plans".
-      plans: buildPlanCatalogView(catalog, subscription?.plan),
+      plans: buildPlanCatalogView(catalog, subscription?.plan, standaloneChitWorkspace(subscription?.enabledModules)),
     });
   } catch (e: any) {
     return fail(e.message, 500);

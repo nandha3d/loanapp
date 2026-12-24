@@ -45,6 +45,8 @@ import 'package:zolofund/data/repositories/customer_repository.dart';
 import 'package:zolofund/features/dashboard/dashboard_screen.dart';
 import 'package:zolofund/features/loans/edit_loan_screen.dart';
 import 'package:zolofund/features/loans/gold_reports_screen.dart';
+import 'package:zolofund/features/loans/gold_master_screen.dart';
+import 'package:zolofund/features/loans/nach_review.dart';
 import 'package:zolofund/features/loans/loan_detail_screen.dart';
 import 'package:zolofund/features/loans/loans_screen.dart';
 import 'package:zolofund/features/loans/new_loan_screen.dart';
@@ -59,6 +61,7 @@ import 'package:zolofund/features/reports/reports_screen.dart';
 import 'package:zolofund/features/wallet/wallet_screen.dart';
 import 'package:zolofund/features/settings/settings_screen.dart';
 import 'package:zolofund/features/vehicles/vehicles_screen.dart';
+import 'package:zolofund/features/vehicles/auto_office_screen.dart';
 import 'package:zolofund/features/vehicles/vehicle_detail_screen.dart';
 import 'package:zolofund/features/vehicles/new_vehicle_screen.dart';
 import 'package:zolofund/features/kyc/kyc_review_screen.dart';
@@ -148,6 +151,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Authenticated redirect.
       final user = auth.user;
       if (user != null) {
+        if (user.role != UserRole.developer &&
+            !AppType.isSupported(user.appType)) {
+          if (user.role == UserRole.agent) {
+            return loc == '/unavailable' || loc == '/profile' ? null : '/unavailable';
+          }
+          return loc == '/portal' || loc == '/profile' ? null : '/portal';
+        }
+        if (!kChitApp && (loc == '/chits' || loc.startsWith('/chits/'))) {
+          return user.role == UserRole.agent ? '/dashboard' : '/portal';
+        }
         if (atLogin ||
             atRegister ||
             atTotp ||
@@ -212,6 +225,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
       GoRoute(path: '/lock', builder: (_, __) => const BiometricLockScreen()),
       GoRoute(path: '/dashboard', builder: (_, __) => const DashboardScreen()),
+      GoRoute(
+        path: '/nach-review',
+        builder: (_, state) => NachReview(cursor: state.uri.queryParameters['cursor']),
+      ),
+      GoRoute(
+        path: '/gold-settings',
+        builder: (_, __) => const GoldMasterScreen(),
+      ),
       GoRoute(
         path: '/gold-reports',
         builder: (_, __) => const GoldReportsScreen(),
@@ -361,7 +382,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/penalties', builder: (_, __) => const PenaltiesScreen()),
       GoRoute(
         path: '/wallet',
-        builder: (_, s) => WalletScreen(prefill: WalletPrefill.fromQuery(s.uri.queryParameters)),
+        builder: (_, s) => WalletScreen(
+            prefill: WalletPrefill.fromQuery(s.uri.queryParameters)),
       ),
       GoRoute(
         path: '/approvals',
@@ -496,6 +518,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const VehiclesScreen(),
         routes: [
           GoRoute(path: 'new', builder: (_, __) => const NewVehicleScreen()),
+          GoRoute(path: 'office', builder: (_, __) => const AutoOfficeScreen()),
           GoRoute(
             path: ':id',
             builder: (_, state) =>
@@ -510,6 +533,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 });
 
 bool _moduleBlocked(String location, User user) {
+  if (location == '/nach-review') {
+    return !user.nachEnabled || AppType.userIsChit(user) || user.role == UserRole.agent;
+  }
+  if (location.startsWith('/vehicles') && user.appType != AppType.autofinance) {
+    return true;
+  }
+  if ((location == '/gold-reports' || location == '/gold-settings') &&
+      (user.appType != AppType.goldloan || user.role == UserRole.agent)) {
+    return true;
+  }
   if (AppType.userIsChit(user)) {
     const blockedForChits = [
       '/loans',
@@ -528,7 +561,8 @@ bool _moduleBlocked(String location, User user) {
       '/settings/bureau',
       '/settings/npa',
     ];
-    if (blockedForChits.any((p) => location == p || location.startsWith('$p/'))) {
+    if (blockedForChits
+        .any((p) => location == p || location.startsWith('$p/'))) {
       return true;
     }
     if (location.startsWith('/chits')) {
@@ -692,7 +726,8 @@ String? mobilePathForWebLink(Uri uri) {
     '/microlending/branches',
   ];
   final path = uri.path;
-  if (explicitMobile.any((p) => path == p || path.startsWith('$p/'))) return null;
+  if (explicitMobile.any((p) => path == p || path.startsWith('$p/')))
+    return null;
   var segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
   var changed = false;
   if (segments.isNotEmpty && AppType.all.contains(segments.first)) {

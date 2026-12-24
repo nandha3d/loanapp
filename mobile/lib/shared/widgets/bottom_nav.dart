@@ -135,7 +135,13 @@ class _NavTab extends StatelessWidget {
     final color = active ? AppColors.accent : AppColors.textLight;
     return Expanded(
       child: InkWell(
-        onTap: () => context.go(item.route),
+        onTap: active ? null : () {
+          if (item.route == '/dashboard') {
+            context.go(item.route);
+          } else {
+            context.push(item.route);
+          }
+        },
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

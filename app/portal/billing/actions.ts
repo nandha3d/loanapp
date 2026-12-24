@@ -1,4 +1,6 @@
 'use server';
+import { planCatalogScope } from '@/lib/planCatalogScope';
+
 
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
@@ -83,6 +85,11 @@ export async function initiateCheckout(planId: string, cycle: string = 'monthly'
     return { error: 'A recurring subscription is already active for this plan.' };
   }
 
+  const catalog = await prisma.subscriptionPlanCatalog.findFirst({
+    where: { plan: planId, isActive: true, AND: [planCatalogScope(current.enabledModules)], monthlyPrice: { gt: 0 } },
+  });
+  if (!catalog) return { error: 'That paid plan is no longer available.' };
+
   let checkoutUrl: string | null = null;
   try {
     // Reuse an unfinished Razorpay subscription so retries for the same plan do not create
@@ -104,11 +111,6 @@ export async function initiateCheckout(planId: string, cycle: string = 'monthly'
     }
 
     if (!checkoutUrl) {
-      const catalog = await prisma.subscriptionPlanCatalog.findFirst({
-        where: { plan: planId, isActive: true, monthlyPrice: { gt: 0 } },
-      });
-      if (!catalog) return { error: 'That paid plan is no longer available.' };
-
       // A plan pinned by an operator wins — first the one saved against this
       // catalog row in Developer → Billing → Pricing, then the environment.
       // Both name an existing, immutable Razorpay plan, so checkout needs no

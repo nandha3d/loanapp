@@ -2866,7 +2866,23 @@ export const te = {
       detail: { entryDetails: 'నమోదు వివరాలు', postedBy: 'పోస్ట్ చేసినవారు', reversedBy: 'రివర్స్ చేసినవారు', reverseEntry: 'నమోదు రివర్స్ చేయి', auditTrail: 'ఆడిట్ ట్రైల్', noAuditTrail: 'ఆడిట్ ట్రైల్ లేదు' },
     },
   },
+  nachReview: {
+    title: "NACH సయోధ్య",
+    submitted: "సమర్పించబడింది",
+    failed: "డెబిట్ విఫలమైంది",
+    bounced: "తిరిగి వచ్చింది",
+    success: "నమోదు పెండింగ్‌లో ఉంది",
+  },
+  mobileGoldSettings: {
+    title: "బంగారు రుణ సెట్టింగ్‌లు",
+    types: "ఆభరణాల రకాలు",
+    specs: "ఆభరణాల వివరాలు",
+    banks: "బ్యాంకుల పేర్లు",
+    name: "పేరు",
+  },
   subscription: {
+    maxActiveChitGroups: "క్రియాశీల చిట్ సమూహాలు",
+    maxMembersPerChit: "ఒక్కో చిట్‌లో సభ్యులు",
     title: 'నా చందా',
     subtitle: 'ప్రస్తుత ప్లాన్ మరియు యాక్టివ్ బ్రాంచ్ మాడ్యూల్ యాక్సెస్',
     currentPlan: 'ప్రస్తుత ప్లాన్',

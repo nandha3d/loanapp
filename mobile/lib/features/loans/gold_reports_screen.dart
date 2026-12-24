@@ -20,6 +20,7 @@ class GoldReportsScreen extends ConsumerStatefulWidget {
 class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
   Map<String, dynamic>? _summary;
   Map<String, dynamic>? _pending;
+  List<Map<String, dynamic>> _ornaments = const [];
   bool _loading = true;
   String? _error;
   final _fmt =
@@ -40,10 +41,12 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
       final svc = ref.read(goldServiceProvider);
       final s = await svc.reports('summary');
       final p = await svc.reports('pending');
+      final items = await svc.reports('ornaments');
       if (mounted) {
         setState(() {
           _summary = s;
           _pending = p;
+          _ornaments = (items['rows'] as List).cast<Map<String, dynamic>>();
           _loading = false;
         });
       }
@@ -99,6 +102,21 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
             ),
           ],
         ),
+        if (_ornaments.isNotEmpty)
+          ExpansionTile(
+            title: Text(t.x('gold.master.types')),
+            children: [
+              for (final item in _ornaments)
+                ListTile(
+                  title: Text('${item['ornamentType']} × ${item['quantity']}'),
+                  subtitle: Text([
+                    '${t.x('gold.field.grossWeight')}  ${item['grossWeight']} g',
+                    '${t.x('gold.field.netWeight')}  ${item['netWeight']} g',
+                    '${t.x('gold.field.assessedValue')}  ${_fmt.format(item['value'])}',
+                  ].join('\n')),
+                ),
+            ],
+          ),
         const SizedBox(height: 18),
         Text(
           'Pending Interests (${rows.length})',

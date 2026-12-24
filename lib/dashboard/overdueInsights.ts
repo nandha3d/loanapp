@@ -108,3 +108,20 @@ export function topOverdueCustomers(rows: OverdueRow[], limit: number, now: Date
     .sort((a, b) => b.amount - a.amount || b.maxDaysOverdue - a.maxDaysOverdue)
     .slice(0, Math.max(0, limit));
 }
+
+// The distributed schedule arrives oldest first. Apply the limit after grouping.
+export function overdueLoanAlerts(rows: readonly {
+  loanId: string; dueDate: Date | string; dueAmount: unknown; overdueAmount: number;
+}[], limit: number) {
+  const loans = new Map<string, { id: string; dueDate: Date | string; dueAmount: number; overdueAmount: number }>();
+  for (const row of rows) {
+    if (!(row.overdueAmount > 0)) continue;
+    const alert = loans.get(row.loanId) ?? {
+      id: row.loanId, dueDate: row.dueDate, dueAmount: 0, overdueAmount: 0,
+    };
+    alert.dueAmount += Number(row.dueAmount);
+    alert.overdueAmount += row.overdueAmount;
+    loans.set(row.loanId, alert);
+  }
+  return [...loans.values()].slice(0, limit);
+}

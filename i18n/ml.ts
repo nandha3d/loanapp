@@ -2830,7 +2830,23 @@ export const ml = {
       detail: { entryDetails: 'എൻട്രി വിശദാംശങ്ങൾ', postedBy: 'പോസ്റ്റ് ചെയ്തത്', reversedBy: 'റിവേഴ്സ് ചെയ്തത്', reverseEntry: 'എൻട്രി റിവേഴ്സ് ചെയ്യുക', auditTrail: 'ഓഡിറ്റ് ട്രെയ്ൽ', noAuditTrail: 'ഓഡിറ്റ് ട്രെയ്ൽ ഇല്ല' },
     },
   },
+  nachReview: {
+    title: "NACH പൊരുത്തപ്പെടുത്തൽ",
+    submitted: "സമർപ്പിച്ചു",
+    failed: "ഡെബിറ്റ് പരാജയപ്പെട്ടു",
+    bounced: "മടങ്ങി",
+    success: "രേഖപ്പെടുത്താൻ ബാക്കി",
+  },
+  mobileGoldSettings: {
+    title: "സ്വർണ വായ്പാ ക്രമീകരണങ്ങൾ",
+    types: "ആഭരണ തരങ്ങൾ",
+    specs: "ആഭരണ സവിശേഷതകൾ",
+    banks: "ബാങ്കുകളുടെ പേരുകൾ",
+    name: "പേര്",
+  },
   subscription: {
+    maxActiveChitGroups: "സജീവ ചിട്ടി ഗ്രൂപ്പുകൾ",
+    maxMembersPerChit: "ഓരോ ചിട്ടിയിലെയും അംഗങ്ങൾ",
     title: 'എന്റെ സബ്‌സ്‌ക്രിപ്ഷൻ',
     subtitle: 'നിലവിലെ പ്ലാനും സജീവ ബ്രാഞ്ച് മൊഡ്യൂൾ ആക്‌സസും',
     currentPlan: 'നിലവിലെ പ്ലാൻ',

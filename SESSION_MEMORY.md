@@ -315,3 +315,19 @@ User requested a new branch from merged-all-branches, excluding Nidhi and requir
 ### 2026-12-24 — Enterprise continuation
 
 Continued feature/enterprise-non-nidhi without Nidhi, push, merge or deployment. cde85ba4 and 106c55ff changed API, web, Flutter, translations, CI, tests, engineering reference and Auto Finance migration for branch approvals, NPA, enrollment, offline collections, GPS, NACH, reminders, custody and vehicle follow-ups. f64c5300 isolates notification tests. Strict database run 123 passes with zero gaps or skips. Calculations 185/185, Flutter 95 plus 4 Play, TypeScript, web and debug APK passed. See docs/enterprise for switches, two migrations, remaining product acceptance, SMTP rotation and staging, provider and device checks. Explicit approval required before merge.
+
+
+### 2026-12-24 — Lending mobile dashboards and standalone Chit catalog
+
+Work continued in the zolofund-enterprise worktree. The dashboard API now groups at-risk balances by loan from the distributed schedule. Collection maps use stored collection points, authenticated customer photos, cadence filters and a device-location camera with a customer-bounds fallback.
+
+Flutter adds Auto Finance and Gold Loan homes with pushed workflow routes and a portal return path. Native Gold settings use the existing master-data API. Android uses the regular Lending edition for Micro Lending, Auto Finance and Gold Loan and provides a separate com.zolofund.chits package. Chit Firebase registration and Android device acceptance are pending.
+
+The pricing migration seeds editable monthly Chit Starter (₹499, five active groups, 100 members per group) and Chit Growth (₹999, twenty active groups, 250 members per group). Dedicated Chit workspaces use these catalog tiers. Mixed workspaces keep their existing billing model. Mobile opens the selected tier and billing period on the web subscription page. Staging migration and live checkout verification are pending.
+Verification passed locally: 185 calculation cases, 95 Flutter suite tests, two focused map-coordinate tests, dashboard and plan catalog checks, TypeScript, all six locales, and the Lending debug APK build. No test device was connected. Full web-to-mobile parity was not certified.
+
+
+### 2026-12-24 — Enterprise mobile completion and validation
+
+User requested remaining work on zolofund-enterprise only. Updated Flutter screens, Android build configuration, registration and subscription routes, pricing scope, dealer and broker editing, tests, translations and docs/enterprise. Chit registration starts free. Paid upgrades and vehicle recovery use the website. Added read-only NACH review and Gold ornament detail. Both APKs passed debug package and signature checks. Chit preview omits Firebase.
+Strict MySQL rerun passed 123/123 after disposable migration, repeat seed and restore. Local CI, web build, typecheck, 185 calculations, 98 Flutter tests and flavor checks passed. Pending registered Chit Firebase client, signed builds, device and provider checks, staging migration, finance and privacy review and SMTP rotation. See docs/enterprise/IMPLEMENTATION_REPORT.md. No push, merge or deployment.

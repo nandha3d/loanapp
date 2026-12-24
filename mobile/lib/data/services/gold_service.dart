@@ -86,6 +86,15 @@ class GoldService {
     return unwrapEnvelope(res, (d) => GoldMaster.fromJson((d as Map).cast<String, dynamic>()));
   }
 
+  Future<void> saveMaster(Map<String, dynamic> data) async {
+    final response = await _dio.request<Map<String, dynamic>>(
+      Endpoints.goldMaster,
+      data: data,
+      options: Options(method: data.containsKey('id') ? 'PATCH' : 'POST'),
+    );
+    unwrapEnvelope(response, (_) => null);
+  }
+
   Future<Map<String, dynamic>> config() async {
     final res = await _dio.get<Map<String, dynamic>>(Endpoints.goldConfig);
     return unwrapEnvelope(res, (d) => (d as Map).cast<String, dynamic>());

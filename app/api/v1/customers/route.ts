@@ -98,6 +98,7 @@ export async function GET(req: NextRequest) {
               select: {
                 id: true,
                 loanCode: true,
+                frequency: true,
                 principal: true,
                 status: true,
                 tenure: true,
@@ -143,6 +144,7 @@ export async function GET(req: NextRequest) {
             select: {
               id: true,
               loanCode: true,
+              frequency: true,
               principal: true,
               status: true,
               tenure: true,

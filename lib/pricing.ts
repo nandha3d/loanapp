@@ -81,6 +81,13 @@ export function normalizeSelectedModules(selectedModules: unknown): string[] {
   return modules.length > 0 ? Array.from(new Set(modules)) : ['microlending'];
 }
 
+/** Registration review by selected module count, using the same quote as registration. */
+export function registrationMonthlyTotals(price: number, available: string[]) {
+  return Object.fromEntries(available.map((_, index) => [
+    index + 1, calculateVerticalSubscriptionPricing(price, available.slice(0, index + 1)).totalMonthlyPrice,
+  ]));
+}
+
 export function calculateVerticalSubscriptionPricing(
   planMonthlyPrice: number,
   selectedModules: string[],

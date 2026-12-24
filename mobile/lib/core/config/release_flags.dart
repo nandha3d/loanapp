@@ -3,7 +3,11 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-/// True only for the Google Play build.
+/// Local debug preview without the Chit Firebase client.
+const bool kChitPreview =
+    kDebugMode && bool.fromEnvironment('CHIT_LOCAL_PREVIEW') && kChitApp;
+const bool kChitApp = bool.fromEnvironment('CHIT_APP');
+
 const bool kPlayRelease = bool.fromEnvironment('PLAY_RELEASE');
 
 /// Internal debug entry point for a separately configured staging backend.

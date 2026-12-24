@@ -1,3 +1,5 @@
+import { resolveChitPlanQuotas, getChitPlanEntitlements } from '@/lib/chits/planEntitlements';
+import { planCatalogScope, standaloneChitWorkspace } from '@/lib/planCatalogScope';
 import prisma from '@/lib/db';
 import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
@@ -28,10 +30,10 @@ function parseStringList(value: unknown): string[] {
 export default async function MySubscriptionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ feature?: string }>;
+  searchParams: Promise<{ feature?: string; plan?: string; cycle?: string }>;
 }) {
   // Optional deep link from a locked-feature prompt: highlights that feature's card.
-  const highlightFeature = (await searchParams).feature;
+  const { feature: highlightFeature, plan: requestedPlan, cycle: requestedCycle } = await searchParams;
   const session = await auth();
   const user = session?.user as { id?: string; role?: string } | undefined;
   const userRole = user?.role || '';
@@ -48,10 +50,12 @@ export default async function MySubscriptionPage({
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
   const userId = user.id;
 
+  const chitsOnly = standaloneChitWorkspace(sub?.enabledModules);
+  const currentChit = chitsOnly ? await getChitPlanEntitlements(prisma, tenantId) : null;
   const [activeBranchCount, catalogPlans] = await Promise.all([
     prisma.branch.count({ where: { tenantId, status: 'active' } }),
     prisma.subscriptionPlanCatalog.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...planCatalogScope(sub?.enabledModules) },
       orderBy: { sortOrder: 'asc' },
     }),
   ]);
@@ -105,6 +109,7 @@ export default async function MySubscriptionPage({
   // names the plan below it, so higher plans visibly include the lower ones.
   const paidByPrice = [...catalogPlans].filter((p) => p.monthlyPrice > 0).sort((x, y) => x.monthlyPrice - y.monthlyPrice);
   const formattedPlans = catalogPlans.map((cp) => {
+    const quotas = chitsOnly ? resolveChitPlanQuotas(cp) : null;
     const pricing = calculateVerticalSubscriptionPricing(
       cp.monthlyPrice,
       enabledTenantModules,
@@ -125,6 +130,7 @@ export default async function MySubscriptionPage({
       maxBranches: cp.maxBranches,
       maxAgents: cp.maxAgents,
       maxActiveLoans: cp.maxActiveLoans,
+      chitLimits: quotas ? { groups: quotas.maxActiveChitGroups, members: quotas.maxMembersPerChit } : null,
       features: featuresList,
       razorpayPlanId: cp.razorpayPlanId,
       // Yearly is offered only when a price AND a Razorpay yearly plan are set.
@@ -227,13 +233,13 @@ export default async function MySubscriptionPage({
         {/* Loan limit */}
         <div className="card" style={{ padding: '20px' }}>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '8px' }}>
-            {d.maxActiveLoans || 'Max Active Loans'}
+            {currentChit ? d.maxActiveChitGroups : (d.maxActiveLoans || 'Max Active Loans')}
           </div>
           <div style={{ fontSize: '1.8rem', fontWeight: 700 }}>
-            {(sub?.maxActiveLoans ?? 0) >= 999999 ? (d.unlimited || 'Unlimited') : (sub?.maxActiveLoans ?? '—')}
+            {currentChit ? (currentChit.maxActiveChitGroups ?? d.unlimited) : (sub?.maxActiveLoans ?? 0) >= 999999 ? (d.unlimited || 'Unlimited') : (sub?.maxActiveLoans ?? '—')}
           </div>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-light)', marginTop: '4px' }}>
-            {d.loansAllowedAtOnce || 'loans allowed at once'}
+            {currentChit ? [d.maxMembersPerChit, currentChit.maxMembersPerChit ?? d.unlimited].join(' · ') : (d.loansAllowedAtOnce || 'loans allowed at once')}
           </div>
         </div>
 
@@ -270,6 +276,8 @@ export default async function MySubscriptionPage({
 
       {/* Available Plans & Upgrades Section with Razorpay Pipeline */}
       <SubscriptionPlansClient
+        requestedPlan={canManageBilling ? requestedPlan : undefined}
+        requestedCycle={requestedCycle}
         plans={formattedPlans}
         currentPlanKey={planKey}
         currentStatus={sub?.status || 'inactive'}

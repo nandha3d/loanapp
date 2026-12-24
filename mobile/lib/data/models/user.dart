@@ -54,7 +54,9 @@ class AppType {
   /// Known vertical allowed by this distribution's build policy.
   static bool isSupported(String module) {
     final m = normalize(module);
-    return all.contains(m) &&
+    return (kChitApp
+            ? m == chitfunds
+            : m == microlending || m == autofinance || m == goldloan) &&
         (!kPlayRelease || playStaffCapabilityCeiling.containsKey(m));
   }
 
@@ -80,7 +82,8 @@ class AppType {
   static String landingRoute(String module) {
     switch (normalize(module)) {
       case autofinance:
-        return '/vehicles';
+      case goldloan:
+        return '/dashboard';
       case chitfunds:
         return '/chits';
       default:
@@ -133,9 +136,11 @@ class User {
   final String status; // "active" | "suspended"
   final bool totpEnabled;
   final bool bypassLoanApproval;
+
   /// Tenant offers Bullet loans (feature flag bullet_term_enabled, LOAN-02).
   final bool bulletTermEnabled;
   final bool interestOnlyEnabled;
+
   /// SET-02: plan allows receipt / document PDFs.
   final bool receiptPdfAllowed;
 
@@ -163,6 +168,7 @@ class User {
   final bool npaEnabled;
   final bool kycEnabled;
   final String kycMethod;
+
   /// Country code for wa.me links (setting phone_country_code).
   final String phoneCountryCode;
   final bool bureauEnabled;
@@ -291,13 +297,13 @@ class User {
           (json['enabledModules'] as List<dynamic>? ?? const <dynamic>[])
               .map((dynamic e) => e as String)
               .toList(growable: false),
-      verticals:
-          (json['verticals'] as List<dynamic>? ?? const <dynamic>[])
-              .map((dynamic e) => e.toString())
-              .toList(growable: false),
+      verticals: (json['verticals'] as List<dynamic>? ?? const <dynamic>[])
+          .map((dynamic e) => e.toString())
+          .toList(growable: false),
       tenantSlug: json['tenantSlug'] as String?,
       biometricLockRequired: (json['biometricLockRequired'] as bool?) ?? false,
-      appLockTimeoutMinutes: (json['appLockTimeoutMinutes'] as num?)?.toInt() ?? 1,
+      appLockTimeoutMinutes:
+          (json['appLockTimeoutMinutes'] as num?)?.toInt() ?? 1,
       gpsTrackingEnabled: (json['gpsTrackingEnabled'] as bool?) ?? false,
       npaEnabled: (json['npaEnabled'] as bool?) ?? false,
       kycEnabled: (json['kycEnabled'] as bool?) ?? false,
@@ -312,8 +318,8 @@ class User {
       bulletTermEnabled: json['bulletTermEnabled'] == true,
       interestOnlyEnabled: json['interestOnlyEnabled'] == true,
       receiptPdfAllowed: json['receiptPdfAllowed'] == true,
-      bypassLoanApproval: (json['bypassLoanApproval'] as bool?) ??
-          (json['role'] != 'agent'),
+      bypassLoanApproval:
+          (json['bypassLoanApproval'] as bool?) ?? (json['role'] != 'agent'),
     );
   }
 

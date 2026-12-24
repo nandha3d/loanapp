@@ -11,7 +11,7 @@ import { startOfBusinessToday, startOfBusinessTomorrow, startOfBusinessDayUtc } 
 import { getDueMetricsForRange, startOfBusinessMonth } from '@/lib/dashboard/todayMetrics';
 import { getDashboardBookTotals } from '@/lib/dashboard/bookTotals';
 import { ensurePendingPenaltiesForMissedLoans } from '@/lib/penalties';
-import { buildOverdueAgeing, parseAgeingEdges, topOverdueCustomers, DEFAULT_AGEING_BUCKETS } from '@/lib/dashboard/overdueInsights';
+import { overdueLoanAlerts, buildOverdueAgeing, parseAgeingEdges, topOverdueCustomers, DEFAULT_AGEING_BUCKETS } from '@/lib/dashboard/overdueInsights';
 import { COLLECTIBLE_LOAN_STATUSES } from '@/lib/collectionPolicy';
 import { getSetting } from '@/lib/tenant';
 
@@ -104,7 +104,6 @@ export async function GET(req: NextRequest) {
       activeAgents,
       recentLoans,
       allInstalmentsForMetrics,
-      overdueDefaulterRows,
       paymentsToday,
       routes,
       routeOverdueRows,
@@ -209,16 +208,6 @@ export async function GET(req: NextRequest) {
           instalmentNo: true,
           loan: { select: { id: true, frequency: true, status: true, customerId: true } },
         },
-      }),
-      // Top overdue instalments for defaulter alerts (only need 10).
-      prisma.instalment.findMany({
-        where: { loan: { ...baseLoan, status: { in: ['active', 'overdue'] } }, dueDate: { lt: today }, status: { in: ['upcoming', 'missed', 'partial'] } },
-        select: {
-          id: true, dueDate: true, dueAmount: true, receivedAmount: true,
-          loan: { select: { id: true, loanCode: true, customer: { select: { id: true, name: true, customerCode: true, profilePhoto: true } } } },
-        },
-        orderBy: { dueDate: 'asc' },
-        take: 10,
       }),
       prisma.payment.findMany({
         where: {
@@ -816,9 +805,17 @@ export async function GET(req: NextRequest) {
       breakdown: overdueFrequencyBreakdown,
     };
 
-    const defaulterAlerts = overdueDefaulterRows
-      .map((item) => ({ ...item, overdueAmount: outstanding(item) }))
-      .filter((item) => item.overdueAmount > 0);
+    const alerts = overdueLoanAlerts(overdueForTotals, 10);
+    const alertLoans = alerts.length ? await prisma.loan.findMany({
+      where: { ...baseLoan, id: { in: alerts.map(a => a.id) }, status: { in: ['active', 'overdue'] } },
+      select: { id: true, loanCode: true, customer: { select: {
+        id: true, name: true, customerCode: true, profilePhoto: true,
+      } } },
+    }) : [];
+    const defaulterAlerts = alerts.flatMap(alert => {
+      const loan = alertLoans.find(l => l.id === alert.id);
+      return loan ? [{ ...alert, loan }] : [];
+    });
 
     const overdueByRoute = new Map<string, number>();
     for (const item of routeOverdueRows) {
