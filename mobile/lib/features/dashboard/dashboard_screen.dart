@@ -1,6 +1,7 @@
 // ignore_for_file: require_trailing_commas
 
 import 'dart:math' as math;
+import 'widgets/collection_overview.dart';
 import 'package:zolofund/core/network/authed_image.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
@@ -297,13 +298,6 @@ class _DashboardBody extends ConsumerWidget {
         const SizedBox(height: 14),
         ActionCenterCard(fmt: fmt),
         const SizedBox(height: 10),
-        if (!isAgent) ...[
-          const Align(
-            alignment: Alignment.centerRight,
-            child: OwnerDailySummaryButton(),
-          ),
-          const SizedBox(height: 10),
-        ],
         _CollectionBreakdownSection(
           summary: summary,
           fmt: fmt,
@@ -409,11 +403,11 @@ class _GreetingRow extends StatelessWidget {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: AppColors.primaryLight,
-            borderRadius: BorderRadius.circular(12),
+            color: AppColors.accentSoft,
+            shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: Icon(icon, color: AppColors.primaryDark, size: 22),
+          child: Icon(icon, color: AppColors.accent, size: 22),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -422,22 +416,25 @@ class _GreetingRow extends StatelessWidget {
             children: [
               Text(
                 '${t.x('dash.hello')}, ${name.isEmpty ? '-' : name.split(' ').first}',
-                style: AppTypography.nameLg,
+                style: AppTypography.nameLg.copyWith(fontSize: 19),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               Text(dateStr, style: AppTypography.caption),
             ],
           ),
         ),
+        const SizedBox(width: 6),
+        ConstrainedBox(
+            constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * .40),
+            child: OwnerDailySummaryButton(
+                compactLabel: t.x('dash.daily_report'))),
       ],
     );
   }
 }
 
-/// Interactive collection breakdown section — replaces the old static
-/// `_CollectionPager`. Mirrors the web dashboard `CollectionBreakdownCards.tsx`
-/// with tab toggle, loan-status and frequency filters, 3 KPI boxes, progress
-/// bar, and a breakdown-by-frequency list.  Fully mobile-friendly: compact
-/// touch targets, FittedBox for currency, responsive wrap for small screens.
 class _CollectionBreakdownSection extends ConsumerStatefulWidget {
   const _CollectionBreakdownSection({
     required this.summary,
@@ -462,24 +459,6 @@ class _CollectionBreakdownSectionState
   // 'all' | 'daily' | 'weekly' | 'monthly' | 'custom'
   String _frequency = 'all';
 
-  late final PageController _pageController;
-
-  @override
-  void initState() {
-    super.initState();
-    _pageController = PageController(
-      initialPage: _tab,
-      viewportFraction: 1,
-    );
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  // ── Helpers to resolve the correct metrics for the current filters ──────
   StatusSubMetrics _todayMetrics() {
     final td = widget.summary.todayBreakdown;
     final source = _frequency == 'all'
@@ -504,583 +483,32 @@ class _CollectionBreakdownSectionState
     return fm.total;
   }
 
-  double _overdueRecoveryPct() {
-    final m = _overdueMetrics();
-    return m.totalOverdue <= 0
-        ? 0.0
-        : (m.collectedToday / m.totalOverdue).clamp(0.0, 1.0);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final fmt = widget.fmt;
-    final td = widget.summary.todayBreakdown;
-    final od = widget.summary.overdueBreakdown;
     return Column(
       children: [
-        // ── Tab toggle: Today / Overdue ─────────────────────────────────
-        _TabToggle(
-          labels: const [
-            "Today's Collection",
-            'Overdue Collection',
-          ],
-          icons: const [
-            Icons.calendar_today_rounded,
-            Icons.warning_amber_rounded,
-          ],
-          selected: _tab.clamp(0, 1),
-          onChanged: (i) {
-            setState(() {
-              _tab = i;
-              _frequency = 'all';
-            });
-            _pageController.animateToPage(
-              i,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeInOutCubic,
-            );
-          },
-        ),
-        const SizedBox(height: 10),
-
-        // ── Swipable Cards Carousel (Compact height starting from frequency pills) ─
-        SizedBox(
-          height: 205,
-          child: PageView(
-            controller: _pageController,
-            clipBehavior: Clip.none,
-            onPageChanged: (i) {
-              if (_tab != i) {
-                setState(() => _tab = i);
-              }
-            },
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: _buildTodayCard(fmt, td),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: _buildOverdueCard(fmt, od),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        // ── Carousel dot indicator (2 cards) ────────────────────────────
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(2, (index) {
-            final isSel = _tab == index;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: isSel ? 20 : 6,
-              height: 5,
-              decoration: BoxDecoration(
-                color:
-                    isSel ? AppColors.primary : AppColors.border.withAlpha(140),
-                borderRadius: BorderRadius.circular(3),
-              ),
-            );
+        CollectionOverview(
+          today: _todayMetrics(),
+          overdue: _overdueMetrics(),
+          fmt: widget.fmt,
+          label: widget.t.x,
+          tab: _tab,
+          frequency: _frequency,
+          onTab: (index, {required reset}) => setState(() {
+            _tab = index;
+            if (reset) _frequency = 'all';
           }),
+          onFrequency: (value) => setState(() => _frequency = value),
         ),
-        const SizedBox(height: 14),
-
-        // ── Up Next Section for Collection (Filtered by frequency & tab) ──
+        const SizedBox(height: 12),
         _UpNextPager(
-          fmt: fmt,
+          fmt: widget.fmt,
           t: widget.t,
           frequency: _frequency,
           tab: _tab,
           onResetFrequency: () => setState(() => _frequency = 'all'),
         ),
       ],
-    );
-  }
-
-  Widget _buildTodayCard(NumberFormat fmt, TodayCollectionBreakdown td) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.heroDarkFrom, AppColors.heroDarkTo],
-        ),
-        boxShadow: AppTokens.shadowLg,
-      ),
-      padding: const EdgeInsets.all(13),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _FrequencyPills(
-            selected: _frequency,
-            onChanged: (v) => setState(() => _frequency = v),
-          ),
-          const SizedBox(height: 12),
-          _buildTodayKPIs(fmt),
-          const SizedBox(height: 12),
-          _buildProgressBar(0),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOverdueCard(NumberFormat fmt, OverdueCollectionBreakdown od) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(
-              const Color(0xFFB91C1C),
-              const Color(0xFF15803D),
-              _overdueRecoveryPct(),
-            )!,
-            Color.lerp(
-              const Color(0xFF7F1D1D),
-              const Color(0xFF14532D),
-              _overdueRecoveryPct(),
-            )!,
-          ],
-        ),
-        boxShadow: AppTokens.shadowLg,
-      ),
-      padding: const EdgeInsets.all(13),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _FrequencyPills(
-            selected: _frequency,
-            onChanged: (v) => setState(() => _frequency = v),
-          ),
-          const SizedBox(height: 12),
-          _buildOverdueKPIs(fmt),
-          const SizedBox(height: 12),
-          _buildProgressBar(1),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTodayKPIs(NumberFormat fmt) {
-    final m = _todayMetrics();
-    return Row(
-      children: [
-        Expanded(
-          child: _KpiBox(
-            icon: Icons.event_note_rounded,
-            label: 'EXPECTED',
-            value: fmt.format(m.expected),
-            sub: '${m.loanCount} loans',
-            tone: Colors.white,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _KpiBox(
-            icon: Icons.check_circle_outline_rounded,
-            label: 'COLLECTED',
-            value: fmt.format(m.collected),
-            sub: '${m.pct.round()}% collected',
-            tone: const Color(0xFF34D399),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _KpiBox(
-            icon: Icons.hourglass_bottom_rounded,
-            label: 'REMAINING',
-            value: fmt.format(m.remaining),
-            sub: '',
-            tone: const Color(0xFFFF8674),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildOverdueKPIs(NumberFormat fmt) {
-    final m = _overdueMetrics();
-    return Row(
-      children: [
-        Expanded(
-          child: _KpiBox(
-            icon: Icons.warning_amber_rounded,
-            label: 'TOTAL OVERDUE',
-            value: fmt.format(m.totalOverdue),
-            sub: '${m.loanCount} loans',
-            tone: Colors.white,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _KpiBox(
-            icon: Icons.check_circle_outline_rounded,
-            label: 'COLLECTED TODAY',
-            value: fmt.format(m.collectedToday),
-            sub: '${m.pct.round()}% recovered',
-            tone: const Color(0xFF34D399),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _KpiBox(
-            icon: Icons.hourglass_bottom_rounded,
-            label: 'REMAINING',
-            value: fmt.format(m.remaining),
-            sub: '${m.customerCount} customers',
-            tone: const Color(0xFFFF8674),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProgressBar(int tabIndex) {
-    double pct;
-    if (tabIndex == 0) {
-      final m = _todayMetrics();
-      pct = m.expected > 0 ? (m.collected / m.expected).clamp(0.0, 1.0) : 0.0;
-    } else {
-      final m = _overdueMetrics();
-      pct = m.totalOverdue > 0
-          ? (m.collectedToday / m.totalOverdue).clamp(0.0, 1.0)
-          : 0.0;
-    }
-    final barColor = _progressColor(pct);
-    final pctInt = (pct * 100).round();
-    return Column(
-      children: [
-        _CollectionBar(pct: pct, color: barColor),
-        const SizedBox(height: 5),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '₹0',
-              style: AppTypography.extraTiny
-                  .copyWith(color: Colors.white38, fontSize: 8.5),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: barColor.withAlpha(36),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: barColor.withAlpha(80), width: 1),
-              ),
-              child: Text(
-                '$pctInt% ${tabIndex == 0 ? 'collected' : 'recovered'}',
-                style: AppTypography.extraTiny.copyWith(
-                  color: barColor,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 8.5,
-                ),
-              ),
-            ),
-            Text(
-              tabIndex == 0 ? 'Expected' : 'Total due',
-              style: AppTypography.extraTiny
-                  .copyWith(color: Colors.white38, fontSize: 8.5),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Continuous red → amber → green accent for collection progress.
-Color _progressColor(double pct) {
-  const red = Color(0xFFFF8674);
-  const amber = Color(0xFFFBBF24);
-  const green = Color(0xFF34D399);
-  final p = pct.clamp(0.0, 1.0);
-  return p < 0.5
-      ? Color.lerp(red, amber, p * 2)!
-      : Color.lerp(amber, green, (p - 0.5) * 2)!;
-}
-
-// ── Tab toggle ───────────────────────────────────────────────────────────────
-class _TabToggle extends StatelessWidget {
-  const _TabToggle({
-    required this.labels,
-    required this.icons,
-    required this.selected,
-    required this.onChanged,
-  });
-  final List<String> labels;
-  final List<IconData> icons;
-  final int selected;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 40,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border, width: 1),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => onChanged(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  margin: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color:
-                        selected == i ? AppColors.primary : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        icons[i],
-                        size: 14,
-                        color: selected == i
-                            ? Colors.white
-                            : AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          labels[i],
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.tiny.copyWith(
-                            color: selected == i
-                                ? Colors.white
-                                : AppColors.textSecondary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Frequency Filter Pills (Prominent, large touch targets) ───────────────────
-class _FrequencyPills extends StatelessWidget {
-  const _FrequencyPills({
-    required this.selected,
-    required this.onChanged,
-  });
-
-  final String selected;
-  final ValueChanged<String> onChanged;
-
-  static const _options = ['All', 'Daily', 'Weekly', 'Monthly', 'Custom'];
-  static const _values = ['all', 'daily', 'weekly', 'monthly', 'custom'];
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Colors.white.withAlpha(14),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withAlpha(20), width: 1),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < _options.length; i++)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => onChanged(_values[i]),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  decoration: BoxDecoration(
-                    color: selected == _values[i]
-                        ? AppColors.primary
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
-                    boxShadow: selected == _values[i]
-                        ? [
-                            BoxShadow(
-                              color: AppColors.primary.withAlpha(140),
-                              blurRadius: 6,
-                              offset: const Offset(0, 1.5),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    _options[i],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selected == _values[i]
-                          ? Colors.white
-                          : Colors.white70,
-                      fontWeight: selected == _values[i]
-                          ? FontWeight.w700
-                          : FontWeight.w600,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── KPI metric box ───────────────────────────────────────────────────────────
-class _KpiBox extends StatelessWidget {
-  const _KpiBox({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.sub,
-    required this.tone,
-  });
-  final IconData icon;
-  final String label, value, sub;
-  final Color tone;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withAlpha(10),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withAlpha(15), width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 10, color: tone.withAlpha(180)),
-              const SizedBox(width: 3),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.extraTiny.copyWith(
-                    color: Colors.white38,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.3,
-                    fontSize: 8,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: AppTypography.bodyLarge.copyWith(
-                color: tone,
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-              ),
-            ),
-          ),
-          if (sub.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              sub,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.extraTiny.copyWith(
-                color: Colors.white38,
-                fontSize: 9,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ── Collection progress bar ──────────────────────────────────────────────────
-class _CollectionBar extends StatelessWidget {
-  const _CollectionBar({required this.pct, required this.color});
-  final double pct;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: pct),
-      duration: const Duration(milliseconds: 900),
-      curve: Curves.easeOutCubic,
-      builder: (_, value, __) {
-        return Stack(
-          children: [
-            // Track
-            Container(
-              height: 10,
-              decoration: BoxDecoration(
-                color: Colors.white.withAlpha(18),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            // Fill
-            FractionallySizedBox(
-              widthFactor: value.clamp(0.0, 1.0),
-              child: Container(
-                height: 10,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(99),
-                  gradient: LinearGradient(
-                    colors: [color.withAlpha(180), color],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withAlpha(100),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // Milestone ticks at 25%, 50%, 75%
-            for (final tick in [0.25, 0.5, 0.75])
-              FractionallySizedBox(
-                widthFactor: tick,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    width: 1.5,
-                    height: 10,
-                    color: Colors.white.withAlpha(40),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }
@@ -1536,13 +964,14 @@ class _UpNextPager extends ConsumerStatefulWidget {
 }
 
 class _UpNextPagerState extends ConsumerState<_UpNextPager> {
-  final _ctrl = PageController(viewportFraction: 0.94);
   int _idx = 0;
-
   @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
+  void didUpdateWidget(_UpNextPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab != widget.tab ||
+        oldWidget.frequency != widget.frequency) {
+      _idx = 0;
+    }
   }
 
   @override
@@ -1559,25 +988,17 @@ class _UpNextPagerState extends ConsumerState<_UpNextPager> {
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
             children: [
-              Text(
-                widget.frequency == 'all'
-                    ? t.x('dash.up_next').toUpperCase()
-                    : '${t.x('dash.up_next').toUpperCase()} \u2022 ${widget.frequency.toUpperCase()}',
-                style: AppTypography.tiny.copyWith(
-                  color: widget.frequency == 'all'
-                      ? AppColors.textSecondary
-                      : AppColors.primary,
-                  letterSpacing: 1,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              Flexible(
+                  child: Text(t.x('dash.up_next'),
+                      style: AppTypography.nameLg.copyWith(fontSize: 18))),
               const SizedBox(width: 8),
               GpsHeaderBadge(
                 isSubscribed: isGpsSubscribed,
                 onTapSubscribe: () => showGpsAddonSubscribeSheet(context, ref),
               ),
               const Spacer(),
-              GestureDetector(
+              Flexible(
+                  child: GestureDetector(
                 onTap: () {
                   final freqParam = widget.frequency != 'all'
                       ? '?frequency=${widget.frequency}'
@@ -1585,13 +1006,11 @@ class _UpNextPagerState extends ConsumerState<_UpNextPager> {
                   context.go('/collection$freqParam');
                 },
                 child: Text(
-                  '${t.x('common.see_all')} \u2192',
+                  '${t.x('common.see_all')} →',
                   style: AppTypography.caption.copyWith(
-                    color: AppColors.textLight,
-                    fontWeight: FontWeight.w600,
-                  ),
+                      color: AppColors.accent, fontWeight: FontWeight.w700),
                 ),
-              ),
+              )),
             ],
           ),
         ),
@@ -1833,53 +1252,40 @@ class _UpNextPagerState extends ConsumerState<_UpNextPager> {
         ),
       );
     }
-    return Column(
-      children: [
-        SizedBox(
-          height: 228,
-          child: PageView.builder(
-            controller: _ctrl,
-            itemCount: pending.length,
-            onPageChanged: (i) => setState(() => _idx = i),
-            itemBuilder: (_, i) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+    final index = _idx.clamp(0, pending.length - 1);
+    final entry = pending[index];
+    void move(int delta) =>
+        setState(() => _idx = (index + delta).clamp(0, pending.length - 1));
+    return Column(children: [
+      GestureDetector(
+          onHorizontalDragEnd: (details) {
+            final speed = details.primaryVelocity ?? 0;
+            if (speed.abs() > 60) move(speed < 0 ? 1 : -1);
+          },
+          child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
               child: _UpNextCard(
-                row: pending[i].row,
-                scopeRows: pending[i].rows,
-                fmt: widget.fmt,
-                todayDue: pending[i].todayTotal,
-                overdueDue: pending[i].overdueTotal,
-                dueCount: pending[i].count,
-              ),
-            ),
-          ),
-        ),
-        if (pending.length > 1) ...[
-          const SizedBox(height: 10),
-          Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 4,
-              ),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Text(
-                '${_idx + 1}/${pending.length}',
-                style: AppTypography.caption.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
+                  key: ValueKey(entry.row.instalmentId),
+                  row: entry.row,
+                  scopeRows: entry.rows,
+                  fmt: widget.fmt,
+                  todayDue: entry.todayTotal,
+                  overdueDue: entry.overdueTotal,
+                  dueCount: entry.count))),
+      if (pending.length > 1)
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(
+              tooltip: MaterialLocalizations.of(context).previousPageTooltip,
+              onPressed: index > 0 ? () => move(-1) : null,
+              icon: const Icon(Icons.chevron_left_rounded)),
+          Text('${index + 1} / ${pending.length}',
+              style: AppTypography.caption),
+          IconButton(
+              tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+              onPressed: index < pending.length - 1 ? () => move(1) : null,
+              icon: const Icon(Icons.chevron_right_rounded)),
+        ]),
+    ]);
   }
 }
 
@@ -1901,6 +1307,7 @@ class _UpNextEntry {
 
 class _UpNextCard extends ConsumerWidget {
   const _UpNextCard({
+    super.key,
     required this.row,
     required this.scopeRows,
     required this.fmt,
@@ -1983,338 +1390,29 @@ class _UpNextCard extends ConsumerWidget {
     final time = TimeOfDay.fromDateTime(row.dueDate).format(context);
     final route = row.routeName;
     final due = todayDue + overdueDue;
-    final statusLabel = overdueDue > 0 && todayDue > 0
-        ? 'MIXED DUES'
-        : overdueDue > 0
-            ? t.x('coll.filter_overdue').toUpperCase()
-            : 'TODAY SCHEDULED';
-    final Color statusAccent =
-        overdueDue > 0 ? AppColors.danger : AppColors.primary;
-
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(8),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-          BoxShadow(
-            color: AppColors.primary.withAlpha(15),
-            blurRadius: 12,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: AppColors.primary.withAlpha(35),
-              width: 1.2,
-            ),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                AppColors.surface,
-                AppColors.primary.withAlpha(10),
-              ],
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _Avatar(
-                      name: row.customerName,
-                      size: 44,
-                      image: row.customerPhoto != null &&
-                              row.customerPhoto!.isNotEmpty
-                          ? authedImage(ref, row.customerPhoto!)
-                          : null,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            row.customerName,
-                            style: AppTypography.bodyLarge.copyWith(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.access_time_rounded,
-                                size: 11,
-                                color: AppColors.textLight,
-                              ),
-                              const SizedBox(width: 3),
-                              Flexible(
-                                child: Text(
-                                  [
-                                    time,
-                                    if (row.loanCode.isNotEmpty) row.loanCode,
-                                    if (route != null && route.isNotEmpty)
-                                      route,
-                                    if (dueCount > 1)
-                                      '$dueCount ${t.x('dash.dues')}',
-                                  ].join(' · '),
-                                  style: AppTypography.caption.copyWith(
-                                    fontSize: 11,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusAccent.withAlpha(24),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            statusLabel,
-                            style: AppTypography.extraTiny.copyWith(
-                              color: statusAccent,
-                              letterSpacing: 0,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 9.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          fmt.format(due),
-                          style: AppTypography.moneyLg.copyWith(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                if (todayDue > 0 || overdueDue > 0) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (todayDue > 0)
-                        _DueChip(
-                          icon: Icons.today_rounded,
-                          label: 'Today',
-                          value: fmt.format(todayDue),
-                          color: AppColors.primary,
-                        ),
-                      if (overdueDue > 0)
-                        _DueChip(
-                          icon: Icons.history_rounded,
-                          label: 'Overdue',
-                          value: fmt.format(overdueDue),
-                          color: AppColors.danger,
-                        ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Material(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(10),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _openCollect(context, ref),
-                          child: Container(
-                            height: 38,
-                            alignment: Alignment.center,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.payments_rounded,
-                                  color: Colors.white,
-                                  size: 16,
-                                ),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Collect now',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Tooltip(
-                      message: 'Location / Navigation',
-                      child: Material(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(10),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _openLocation(context),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: const Color(0xFF2563EB).withAlpha(45),
-                              ),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(
-                              Icons.near_me_rounded,
-                              size: 17,
-                              color: Color(0xFF2563EB),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (row.customerPhone.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'WhatsApp',
-                        child: Material(
-                          color: const Color(0xFFF0FDF4),
-                          borderRadius: BorderRadius.circular(10),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () => _openWhatsApp(context),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: const Color(0xFF16A34A).withAlpha(45),
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                size: 17,
-                                color: Color(0xFF16A34A),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Call customer',
-                        child: Material(
-                          color: const Color(0xFFECFDF5),
-                          borderRadius: BorderRadius.circular(10),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: _callPhone,
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: AppColors.success.withAlpha(45),
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Icon(
-                                Icons.call_rounded,
-                                size: 17,
-                                color: AppColors.success,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DueChip extends StatelessWidget {
-  const _DueChip({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withAlpha(24),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withAlpha(48)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 5),
-          Text(
-            '$label $value',
-            style: AppTypography.extraTiny.copyWith(
-              color: color,
-              fontWeight: FontWeight.w700,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
+    return CollectionStop(
+      name: row.customerName,
+      avatar: _Avatar(
+          name: row.customerName,
+          size: 46,
+          image: row.customerPhoto?.isNotEmpty == true
+              ? authedImage(ref, row.customerPhoto!)
+              : null),
+      details: [
+        time,
+        if (row.loanCode.isNotEmpty) row.loanCode,
+        if (route != null && route.isNotEmpty) route,
+        if (dueCount > 1) '$dueCount ${t.x('dash.dues')}'
+      ].join(' · '),
+      amount: fmt.format(due),
+      today: todayDue > 0 ? fmt.format(todayDue) : null,
+      overdue: overdueDue > 0 ? fmt.format(overdueDue) : null,
+      label: t.x,
+      onCollect: () => _openCollect(context, ref),
+      onDirections: () => _openLocation(context),
+      onMessage:
+          row.customerPhone.isEmpty ? null : () => _openWhatsApp(context),
+      onCall: row.customerPhone.isEmpty ? null : _callPhone,
     );
   }
 }

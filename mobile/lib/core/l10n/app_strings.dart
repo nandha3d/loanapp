@@ -2312,6 +2312,14 @@ const Map<String, Map<String, String>> kStrings = {
     'kn': 'ನಮಸ್ಕಾರ',
     'ml': 'നമസ്കാരം',
   },
+  'dash.daily_report': {
+    'en': 'Daily report',
+    'ta': 'தின அறிக்கை',
+    'hi': 'दैनिक रिपोर्ट',
+    'kn': 'ದೈನಂದಿನ ವರದಿ',
+    'te': 'రోజువారీ నివేదిక',
+    'ml': 'ദിന റിപ്പോർട്ട്',
+  },
   'dash.today_collected': {
     'en': "Today's Collection",
     'ta': 'இன்றைய வசூல்',

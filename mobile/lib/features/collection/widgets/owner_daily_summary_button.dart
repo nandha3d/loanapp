@@ -14,7 +14,8 @@ import 'package:zolofund/shared/constants/endpoints.dart';
 /// Button that previews and shares the non-PII Owner Daily Collection Summary
 /// (`GET/POST /api/v1/collection/owner-summary`, ILP-REQ-014).
 class OwnerDailySummaryButton extends ConsumerWidget {
-  const OwnerDailySummaryButton({super.key});
+  const OwnerDailySummaryButton({super.key, this.compactLabel});
+  final String? compactLabel;
 
   Future<void> _openSheet(BuildContext context, WidgetRef ref) async {
     await showModalBottomSheet<void>(
@@ -33,6 +34,17 @@ class OwnerDailySummaryButton extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).user;
     if (user == null || user.role == UserRole.agent) {
       return const SizedBox.shrink();
+    }
+    if (compactLabel != null) {
+      return FilledButton.tonalIcon(
+        onPressed: () => _openSheet(context, ref),
+        style: FilledButton.styleFrom(
+            backgroundColor: AppColors.accentSoft,
+            foregroundColor: AppColors.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 12)),
+        icon: const Icon(Icons.summarize_outlined, size: 19),
+        label: Text(compactLabel!, textAlign: TextAlign.center),
+      );
     }
     return OutlinedButton.icon(
       onPressed: () => _openSheet(context, ref),
@@ -104,8 +116,7 @@ class _OwnerSummarySheetState extends ConsumerState<_OwnerSummarySheet> {
         Endpoints.ownerDailySummary,
         data: {'date': _summary?['date']},
       );
-      final uri =
-          Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}');
+      final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}');
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
       }
@@ -162,8 +173,8 @@ class _OwnerSummarySheetState extends ConsumerState<_OwnerSummarySheet> {
                   Expanded(
                     child: Text(
                       _error!,
-                      style: AppTypography.body
-                          .copyWith(color: AppColors.danger),
+                      style:
+                          AppTypography.body.copyWith(color: AppColors.danger),
                     ),
                   ),
                   TextButton(onPressed: _load, child: const Text('Retry')),
