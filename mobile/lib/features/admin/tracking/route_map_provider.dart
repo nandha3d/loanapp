@@ -15,6 +15,8 @@ class RouteMapFilter {
     this.status = 'all',
     this.locationStatus = 'all',
     this.paymentMode = 'all',
+    this.frequency = 'all',
+    this.paymentStatus = 'all',
     this.q = '',
   });
 
@@ -26,6 +28,8 @@ class RouteMapFilter {
   final String status; // all | online | offline | alerts
   final String locationStatus; // all | verified | mismatch | not_captured
   final String paymentMode; // all | cash | upi | bank
+  final String frequency; // all | daily | weekly | biweekly | monthly
+  final String paymentStatus; // all | paid | unpaid | overdue
   final String q;
 
   RouteMapFilter copyWith({
@@ -39,6 +43,8 @@ class RouteMapFilter {
     String? status,
     String? locationStatus,
     String? paymentMode,
+    String? frequency,
+    String? paymentStatus,
     String? q,
   }) =>
       RouteMapFilter(
@@ -50,6 +56,8 @@ class RouteMapFilter {
         status: status ?? this.status,
         locationStatus: locationStatus ?? this.locationStatus,
         paymentMode: paymentMode ?? this.paymentMode,
+        frequency: frequency ?? this.frequency,
+        paymentStatus: paymentStatus ?? this.paymentStatus,
         q: q ?? this.q,
       );
 
@@ -88,6 +96,8 @@ class RouteMapFilter {
       'status': status,
       'locationStatus': locationStatus,
       'paymentMode': paymentMode,
+      'frequency': frequency,
+      'paymentStatus': paymentStatus,
       if (q.trim().isNotEmpty) 'q': q.trim(),
     };
   }
@@ -104,6 +114,8 @@ class RouteMapFilter {
           status == other.status &&
           locationStatus == other.locationStatus &&
           paymentMode == other.paymentMode &&
+          frequency == other.frequency &&
+          paymentStatus == other.paymentStatus &&
           q == other.q;
 
   @override
@@ -116,6 +128,8 @@ class RouteMapFilter {
         status,
         locationStatus,
         paymentMode,
+        frequency,
+        paymentStatus,
         q,
       );
 }
@@ -150,6 +164,14 @@ class RouteMapSummary {
     this.totalDistanceKm = 0,
     this.totalStopsCount = 0,
     this.totalPendingCustomers = 0,
+    this.totalCustomersCount = 0,
+    this.totalCustomersCollected = 0,
+    this.totalCustomersPending = 0,
+    this.totalCustomersOverdue = 0,
+    this.collectionProgressPct = 0,
+    this.totalPendingAmount = 0,
+    this.totalOverdueAmount = 0,
+    this.frequencyCounts = const {},
     this.mockedPings = 0,
   });
 
@@ -166,6 +188,14 @@ class RouteMapSummary {
   final double totalDistanceKm;
   final int totalStopsCount;
   final int totalPendingCustomers;
+  final int totalCustomersCount;
+  final int totalCustomersCollected;
+  final int totalCustomersPending;
+  final int totalCustomersOverdue;
+  final int collectionProgressPct;
+  final double totalPendingAmount;
+  final double totalOverdueAmount;
+  final Map<String, int> frequencyCounts;
   final int mockedPings;
 
   factory RouteMapSummary.fromJson(Map<String, dynamic> j) => RouteMapSummary(
@@ -182,6 +212,22 @@ class RouteMapSummary {
         totalDistanceKm: _toDouble(j['totalDistanceKm']),
         totalStopsCount: (j['totalStopsCount'] as num?)?.toInt() ?? 0,
         totalPendingCustomers: (j['totalPendingCustomers'] as num?)?.toInt() ?? 0,
+        totalCustomersCount: (j['totalCustomersCount'] as num?)?.toInt() ?? 0,
+        totalCustomersCollected:
+            (j['totalCustomersCollected'] as num?)?.toInt() ?? 0,
+        totalCustomersPending:
+            (j['totalCustomersPending'] as num?)?.toInt() ?? 0,
+        totalCustomersOverdue:
+            (j['totalCustomersOverdue'] as num?)?.toInt() ?? 0,
+        collectionProgressPct:
+            (j['collectionProgressPct'] as num?)?.toInt() ?? 0,
+        totalPendingAmount: _toDouble(j['totalPendingAmount']),
+        totalOverdueAmount: _toDouble(j['totalOverdueAmount']),
+        frequencyCounts: (j['frequencyCounts'] is Map)
+            ? (j['frequencyCounts'] as Map).map(
+                (k, v) => MapEntry('$k', (v as num?)?.toInt() ?? 0),
+              )
+            : const {},
         mockedPings: (j['mockedPings'] as num?)?.toInt() ?? 0,
       );
 }
@@ -246,6 +292,7 @@ class RouteMapData {
     this.agents = const [],
     this.collections = const [],
     this.pendingCustomers = const [],
+    this.customers = const [],
     this.stops = const [],
     this.availableRoutes = const [],
     this.availableAgents = const [],
@@ -257,6 +304,7 @@ class RouteMapData {
   final List<Map<String, dynamic>> agents;
   final List<Map<String, dynamic>> collections;
   final List<Map<String, dynamic>> pendingCustomers;
+  final List<Map<String, dynamic>> customers;
   final List<Map<String, dynamic>> stops;
   final List<({String id, String name, Color color})> availableRoutes;
   final List<({String id, String name})> availableAgents;
@@ -281,6 +329,10 @@ class RouteMapData {
             .map((e) => Map<String, dynamic>.from(e))
             .toList(growable: false),
         pendingCustomers: (j['pendingCustomers'] as List<dynamic>? ?? const [])
+            .whereType<Map<dynamic, dynamic>>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList(growable: false),
+        customers: (j['customers'] as List<dynamic>? ?? const [])
             .whereType<Map<dynamic, dynamic>>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList(growable: false),

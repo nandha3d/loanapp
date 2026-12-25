@@ -63,6 +63,8 @@ export async function GET(req: NextRequest) {
     const filterLocStatus = (searchParams.get('locationStatus') || 'all').toLowerCase();
     const filterPayMode = (searchParams.get('paymentMode') || 'all').toLowerCase();
     const filterStatus = (searchParams.get('status') || 'all').toLowerCase();
+    const filterFrequency = (searchParams.get('frequency') || 'all').toLowerCase();
+    const filterPaymentStatus = (searchParams.get('paymentStatus') || 'all').toLowerCase();
     const searchQ = (searchParams.get('q') || '').trim().toLowerCase();
 
     const thresholdSetting = await getSetting(
@@ -168,7 +170,7 @@ export async function GET(req: NextRequest) {
               route: { select: { id: true, name: true } },
             },
           },
-          loan: { select: { loanCode: true } },
+          loan: { select: { loanCode: true, frequency: true, status: true } },
         },
         orderBy: { submittedAt: 'desc' },
         take: 2000,
@@ -180,8 +182,6 @@ export async function GET(req: NextRequest) {
           status: 'active',
           ...scopedBranchWhere(ctx),
           ...(filterRouteId ? { routeId: filterRouteId } : {}),
-          lat: { not: null },
-          lng: { not: null },
           loans: { some: { status: { in: ['active', 'overdue'] } } },
         },
         select: {
@@ -195,6 +195,26 @@ export async function GET(req: NextRequest) {
           routeId: true,
           agentId: true,
           route: { select: { name: true } },
+          loans: {
+            where: { status: { in: ['active', 'overdue'] } },
+            select: {
+              id: true,
+              loanCode: true,
+              frequency: true,
+              status: true,
+              instalments: {
+                where: {
+                  dueDate: { lt: to },
+                  status: { in: ['upcoming', 'missed', 'partial'] },
+                },
+                select: {
+                  dueDate: true,
+                  dueAmount: true,
+                  receivedAmount: true,
+                },
+              },
+            },
+          },
         },
         take: 1000,
       }),
@@ -221,54 +241,179 @@ export async function GET(req: NextRequest) {
       );
     });
 
-    const collectedCustomerIds = new Set(filteredEntries.map((e) => e.customerId));
+    // Compute per-customer paid/unpaid/overdue/frequency rollups on the server (STABLE-8).
+    const paidByCustomer = new Map<string, number>();
+    const paidCountByCustomer = new Map<string, number>();
+    for (const e of filteredEntries) {
+      paidByCustomer.set(
+        e.customerId,
+        (paidByCustomer.get(e.customerId) ?? 0) + Number(e.receivedAmount),
+      );
+      paidCountByCustomer.set(
+        e.customerId,
+        (paidCountByCustomer.get(e.customerId) ?? 0) + 1,
+      );
+    }
 
-    const collections = filteredEntries.map((e) => {
-      const custLat = e.customer?.lat ?? null;
-      const custLng = e.customer?.lng ?? null;
-      const distanceMeters =
-        onDuty(e.gpsCapturedAt ?? e.submittedAt) && e.lat != null && e.lng != null && custLat != null && custLng != null
-          ? Math.round(haversineMeters(e.lat, e.lng, custLat, custLng))
-          : null;
-      const rId = e.customer?.routeId ?? null;
-      return {
-        id: e.id,
-        agentId: e.agentId,
-        agentName: e.agent?.name ?? '—',
-        customerId: e.customerId,
-        customerName: e.customer?.name ?? '—',
-        customerCode: e.customer?.customerCode ?? '',
-        customerPhoto: e.customer?.profilePhoto ?? null,
-        loanCode: e.loan?.loanCode ?? '',
-        routeId: rId,
-        routeName: e.customer?.route?.name ?? null,
-        routeColor: rId ? routeColorMap.get(rId) ?? '#7c3aed' : '#64748b',
-        dueAmount: Number(e.dueAmount),
-        receivedAmount: Number(e.receivedAmount),
-        paymentMode: e.paymentMode,
-        submittedAt: e.submittedAt.toISOString(),
-        lat: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lat : null,
-        lng: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lng : null,
-        customerLat: custLat,
-        customerLng: custLng,
-        distanceMeters,
-        locationStatus: e.locationStatus || 'not_captured',
-      };
-    });
-
-    const pendingCustomers = activeCustomers
+    const baseCustomerRows = activeCustomers
       .filter((c) => {
-        if (collectedCustomerIds.has(c.id)) return false;
         if (filterAgentId && c.agentId && c.agentId !== filterAgentId) return false;
         if (searchQ) {
           return (
             c.name.toLowerCase().includes(searchQ) ||
             (c.customerCode || '').toLowerCase().includes(searchQ) ||
-            (c.route?.name || '').toLowerCase().includes(searchQ)
+            (c.route?.name || '').toLowerCase().includes(searchQ) ||
+            c.loans.some((l) => l.loanCode.toLowerCase().includes(searchQ))
           );
         }
         return true;
       })
+      .map((c) => {
+        const frequencies = Array.from(
+          new Set(c.loans.map((l) => (l.frequency || '').toLowerCase()).filter(Boolean)),
+        );
+        let dueTodayAmount = 0;
+        let overdueAmount = 0;
+        let hasOverdueLoan = false;
+        for (const l of c.loans) {
+          if (l.status === 'overdue') hasOverdueLoan = true;
+          for (const inst of l.instalments) {
+            const rem = Math.max(0, Number(inst.dueAmount) - Number(inst.receivedAmount || 0));
+            if (rem <= 0) continue;
+            if (inst.dueDate < from) {
+              overdueAmount += rem;
+            } else {
+              dueTodayAmount += rem;
+            }
+          }
+        }
+        const paidAmount = paidByCustomer.get(c.id) ?? 0;
+        const isPaid = paidAmount > 0;
+        const hasOverdue = hasOverdueLoan || overdueAmount > 0;
+        const pendingAmount = Math.round((dueTodayAmount + overdueAmount) * 100) / 100;
+        return {
+          id: c.id,
+          name: c.name,
+          customerCode: c.customerCode,
+          phone: c.phone,
+          profilePhoto: c.profilePhoto,
+          lat: c.lat,
+          lng: c.lng,
+          hasGps: c.lat != null && c.lng != null,
+          routeId: c.routeId,
+          routeName: c.route?.name ?? null,
+          routeColor: c.routeId ? routeColorMap.get(c.routeId) ?? '#7c3aed' : '#64748b',
+          agentId: c.agentId,
+          frequencies,
+          loanCodes: c.loans.map((l) => l.loanCode),
+          isPaid,
+          hasOverdue,
+          paidAmount: Math.round(paidAmount * 100) / 100,
+          paidCount: paidCountByCustomer.get(c.id) ?? 0,
+          dueTodayAmount: Math.round(dueTodayAmount * 100) / 100,
+          overdueAmount: Math.round(overdueAmount * 100) / 100,
+          pendingAmount,
+        };
+      });
+
+    // Frequency chip counts calculated over route/agent/date scope (before cadence/payment pills).
+    const frequencyCounts = {
+      all: baseCustomerRows.length,
+      overdue: baseCustomerRows.filter((c) => c.hasOverdue).length,
+      daily: baseCustomerRows.filter((c) => c.frequencies.includes('daily')).length,
+      weekly: baseCustomerRows.filter((c) => c.frequencies.includes('weekly')).length,
+      biweekly: baseCustomerRows.filter((c) => c.frequencies.includes('biweekly')).length,
+      monthly: baseCustomerRows.filter((c) => c.frequencies.includes('monthly')).length,
+    };
+
+    const customerById = new Map(baseCustomerRows.map((c) => [c.id, c]));
+
+    const matchesFrequency = (freqs: string[]) =>
+      filterFrequency === 'all' || freqs.includes(filterFrequency);
+
+    // Scoped customer universe after frequency filter (used for Paid/Unpaid KPI progress).
+    const freqScopedCustomers = baseCustomerRows.filter((c) => matchesFrequency(c.frequencies));
+    const totalCustomersCount = freqScopedCustomers.length;
+    const totalCustomersCollected = freqScopedCustomers.filter((c) => c.isPaid).length;
+    const totalCustomersPending = freqScopedCustomers.filter((c) => !c.isPaid).length;
+    const totalCustomersOverdue = freqScopedCustomers.filter((c) => c.hasOverdue).length;
+    const collectionProgressPct =
+      totalCustomersCount > 0
+        ? Math.round((totalCustomersCollected / totalCustomersCount) * 100)
+        : 0;
+    const totalPendingAmount =
+      Math.round(
+        freqScopedCustomers
+          .filter((c) => !c.isPaid)
+          .reduce((s, c) => s + c.pendingAmount, 0) * 100,
+      ) / 100;
+    const totalOverdueAmount =
+      Math.round(
+        freqScopedCustomers.reduce((s, c) => s + c.overdueAmount, 0) * 100,
+      ) / 100;
+
+    // Customer list filtered by BOTH frequency and paymentStatus (all | paid | unpaid | overdue).
+    const customers = freqScopedCustomers.filter((c) => {
+      if (filterPaymentStatus === 'paid') return c.isPaid;
+      if (filterPaymentStatus === 'unpaid') return !c.isPaid;
+      if (filterPaymentStatus === 'overdue') return c.hasOverdue;
+      return true;
+    });
+
+    const collections = filteredEntries
+      .filter((e) => {
+        if (filterPaymentStatus === 'unpaid') return false;
+        const meta = customerById.get(e.customerId);
+        const loanFreq = (e.loan?.frequency || '').toLowerCase();
+        if (filterFrequency !== 'all') {
+          if (loanFreq !== filterFrequency && !(meta?.frequencies.includes(filterFrequency))) {
+            return false;
+          }
+        }
+        if (filterPaymentStatus === 'overdue' && !(meta?.hasOverdue || e.loan?.status === 'overdue')) {
+          return false;
+        }
+        return true;
+      })
+      .map((e) => {
+        const custLat = e.customer?.lat ?? null;
+        const custLng = e.customer?.lng ?? null;
+        const meta = customerById.get(e.customerId);
+        const distanceMeters =
+          onDuty(e.gpsCapturedAt ?? e.submittedAt) && e.lat != null && e.lng != null && custLat != null && custLng != null
+            ? Math.round(haversineMeters(e.lat, e.lng, custLat, custLng))
+            : null;
+        const rId = e.customer?.routeId ?? null;
+        return {
+          id: e.id,
+          agentId: e.agentId,
+          agentName: e.agent?.name ?? '—',
+          customerId: e.customerId,
+          customerName: e.customer?.name ?? '—',
+          customerCode: e.customer?.customerCode ?? '',
+          customerPhoto: e.customer?.profilePhoto ?? null,
+          loanCode: e.loan?.loanCode ?? '',
+          frequency: (e.loan?.frequency || '').toLowerCase(),
+          hasOverdue: Boolean(meta?.hasOverdue || e.loan?.status === 'overdue'),
+          routeId: rId,
+          routeName: e.customer?.route?.name ?? null,
+          routeColor: rId ? routeColorMap.get(rId) ?? '#7c3aed' : '#64748b',
+          dueAmount: Number(e.dueAmount),
+          receivedAmount: Number(e.receivedAmount),
+          paymentMode: e.paymentMode,
+          submittedAt: e.submittedAt.toISOString(),
+          lat: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lat : null,
+          lng: onDuty(e.gpsCapturedAt ?? e.submittedAt) ? e.lng : null,
+          customerLat: custLat,
+          customerLng: custLng,
+          distanceMeters,
+          locationStatus: e.locationStatus || 'not_captured',
+          isPaid: true,
+        };
+      });
+
+    const pendingCustomers = customers
+      .filter((c) => !c.isPaid && c.lat != null && c.lng != null)
       .map((c) => ({
         id: c.id,
         name: c.name,
@@ -278,9 +423,16 @@ export async function GET(req: NextRequest) {
         lat: c.lat!,
         lng: c.lng!,
         routeId: c.routeId,
-        routeName: c.route?.name ?? null,
-        routeColor: c.routeId ? routeColorMap.get(c.routeId) ?? '#7c3aed' : '#64748b',
+        routeName: c.routeName,
+        routeColor: c.routeColor,
         agentId: c.agentId,
+        frequencies: c.frequencies,
+        loanCodes: c.loanCodes,
+        hasOverdue: c.hasOverdue,
+        dueTodayAmount: c.dueTodayAmount,
+        overdueAmount: c.overdueAmount,
+        pendingAmount: c.pendingAmount,
+        isPaid: false,
       }));
 
     // Build agent telemetry + trails + stops
@@ -416,13 +568,22 @@ export async function GET(req: NextRequest) {
         totalDistanceKm:
           Math.round(agentRows.reduce((s, a) => s + a.stats.totalDistanceKm, 0) * 100) / 100,
         totalStopsCount: stops.length,
-        totalPendingCustomers: pendingCustomers.length,
+        totalPendingCustomers: totalCustomersPending,
+        totalCustomersCount,
+        totalCustomersCollected,
+        totalCustomersPending,
+        totalCustomersOverdue,
+        collectionProgressPct,
+        totalPendingAmount,
+        totalOverdueAmount,
+        frequencyCounts,
         mockedPings: agentRows.reduce((s, a) => s + a.stats.mockedCount, 0),
       },
       routes: routeRollups,
       agents: agentRows,
       collections,
       pendingCustomers,
+      customers,
       stops,
       availableRoutes: routes.map((r, idx) => ({
         id: r.id,

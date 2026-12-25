@@ -38,7 +38,7 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
   Timer? _refreshTimer;
   AgentLocation? _selected;
   bool _mapFull = false;
-  bool _ultraMapMode = false;
+  bool _ultraMapMode = true;
 
   // Live GPS Tracking & Map Controls
   bool _liveGpsMode = true;
