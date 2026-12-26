@@ -1935,8 +1935,11 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     assert.equal(workspaceData.activeBranch.id, branch.id);
     assert.equal(workspaceData.role, 'admin');
     assert.deepEqual(workspaceData.financialAuthority, {
-      reviewer: 'maker', teller: false, delegatedSourceApproval: false,
-      designations: [], verifiedDesignations: [],
+      reviewer: 'maker',
+      teller: false,
+      delegatedSourceApproval: false,
+      designations: [],
+      verifiedDesignations: [],
     });
     assert.deepEqual(workspaceData.capabilities, {
       viewDashboard: true,
