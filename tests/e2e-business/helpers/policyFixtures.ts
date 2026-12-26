@@ -16,6 +16,7 @@ export async function seedSyntheticDepositCompliance(
   maker: NidhiPolicyActor,
   checker: NidhiPolicyActor,
   today: Date,
+  effectiveTo?: string,
 ) {
   const monthDates = Array.from({ length: 14 }, (_, index) =>
     new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - index, 1)).toISOString().slice(0, 10));
@@ -41,6 +42,7 @@ export async function seedSyntheticDepositCompliance(
     highestOfferedDepositRatePct: '12.50',
     savingsBenchmarkRatePct: '3.50',
     isSyntheticTraining: true,
+    effectiveTo,
     effectiveFrom: monthDates[monthDates.length - 1],
     governanceRecordsJson: {
       isPublicCompany: true,

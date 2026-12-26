@@ -1,3 +1,4 @@
+import { requireCustomFdApproval } from './customFdApproval';
 import { Prisma, type NidhiDepositLimits, type NidhiDepositProductVersion } from '@prisma/client';
 import { z } from 'zod';
 import { lockSandboxLedger, requireNidhiSandboxDecision, runNidhiLedgerTransaction } from '@/lib/accounting/nidhiLedger';
@@ -303,6 +304,8 @@ export function approveNidhiDepositProduct(actor: Actor, id: string, decisionId:
       depositProductIntent(actor, version, version.product.code, version.product.kind));
     if (makerId !== version.makerId) throw new Error('NIDHI_DEPOSIT_VERSION_MAKER');
     if (version.approvedAt) return version;
+    await requireCustomFdApproval(tx, actor, version.product.kind, version.id,
+      depositTerms.parse(version.terms).settlementPolicy?.prematureClosure, version.effectiveFrom.toISOString().slice(0, 10), limits.policyVersionId);
     const overlap = await tx.nidhiDepositProductVersion.count({
       where: { tenantId, appType, branchId, productId: version.productId, approvedAt: { not: null },
         effectiveFrom: { lt: version.effectiveTo }, effectiveTo: { gt: version.effectiveFrom } },
@@ -332,6 +335,8 @@ export async function quoteNidhiDepositInTx(
   const terms = depositTerms.parse(version.terms);
   const kind = depositKind.parse(version.product.kind);
   validateDepositTerms(kind, terms, limits);
+  // Shared by opening, approval, first funding and renewal.
+  await requireCustomFdApproval(tx, actor, kind, version.id, terms.settlementPolicy?.prematureClosure, input.openedOn, limits.policyVersionId);
   const quote = calculateDepositPreview(terms, input);
   return {
     kind,

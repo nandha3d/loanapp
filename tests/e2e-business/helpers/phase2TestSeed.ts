@@ -49,6 +49,7 @@ export async function seedPhase2DocumentEvidence(actor: NidhiPolicyActor, subjec
 export async function seedPhase2TenantWithCompletedPhase1(opts?: {
   prefix?: string;
   businessDate?: string;
+  reserveEffectiveFrom?: string;
   password?: string;
 }) {
   const prefix = opts?.prefix ?? 'ph2-db';
@@ -326,7 +327,7 @@ export async function seedPhase2TenantWithCompletedPhase1(opts?: {
     lastWorkingDay,
     workingDays: [lastWorkingDay],
     rationale: 'Rule 14 month-end working day schedule',
-    effectiveFrom: '2026-04-01',
+    effectiveFrom: opts?.reserveEffectiveFrom ?? '2026-04-01',
     effectiveTo: '2027-03-31',
   });
   await reviewWorkingDayCalendar(checkerActor, { calendarId: calProp.id, action: 'APPROVE', notes: 'Approved working day calendar.' });
@@ -336,7 +337,7 @@ export async function seedPhase2TenantWithCompletedPhase1(opts?: {
   const statPass = await saveOrSubmitFinancialReserveRevision(makerActor, {
     submit: true,
     asOfDate: businessDate,
-    effectiveFrom: '2026-04-01',
+    effectiveFrom: opts?.reserveEffectiveFrom ?? '2026-04-01',
     effectiveTo: '2027-03-31',
     statementPeriodFrom: '2025-04-01',
     statementPeriodTo: '2026-03-31',

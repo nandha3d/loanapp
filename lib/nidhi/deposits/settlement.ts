@@ -1,3 +1,4 @@
+import { requireCustomFdApproval } from './customFdApproval';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ import {
 import type { NidhiPostingMatrix } from '@/lib/accounting/nidhiPostingPlan';
 import { nidhiApprovalIntentRef, nidhiEvidenceHash, nidhiReference } from '../approvalIntent';
 import { requireCurrentPolicyVersion, requireNidhiDepositShareEligibility, requireNidhiMember } from '../membership/members';
+import { recordShareRestrictionSnapshotInTx } from '../membership/shareRestrictions';
 import {
   computeDeceasedClaimInterestRate,
   deceasedClaimSpecialRuleSchema,
@@ -192,6 +194,9 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
           : [],
       }
     : pos.terms.settlementPolicy?.prematureClosure;
+  const customApproval = input.settlementType === 'PREMATURE_CLOSURE'
+    ? await requireCustomFdApproval(tx, actor, pos.account.kind, pos.account.productVersionId, resolvedClosure, input.requestedDate, governance.id)
+    : undefined;
   const policy = pos.terms.settlementPolicy;
   let taxWithheld = new DepositDecimal(0);
   const interestAlreadyPaid = new DepositDecimal(pos.interestAlreadyPaid);
@@ -360,6 +365,7 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       requestKey: input.requestKey,
       evidenceHash: input.evidenceHash,
       governance: governance.id,
+      customApproval,
       productVersionId: pos.account.productVersionId,
       settlementPolicyEvidence: policy?.evidenceHash,
       contributions: pos.contributions.map(({ id }) => id).sort(),
@@ -931,6 +937,13 @@ export async function executeNidhiDepositRenewalInTx(
       checkerId: actor.userId,
       approvedAt: new Date(),
     },
+  });
+  await recordShareRestrictionSnapshotInTx(tx, actor, {
+    memberProfileId: oldAccount.memberProfileId,
+    obligationType: 'FD',
+    obligationId: newAccount.id,
+    inceptionDate: bDate,
+    shareTermsId: termsId,
   });
 
   await tx.nidhiDepositContribution.create({

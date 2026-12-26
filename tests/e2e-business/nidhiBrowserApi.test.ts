@@ -57,15 +57,22 @@ import { depositTerms } from '../../lib/nidhi/deposits/terms';
 import { buildNidhiLoanFundingApprovalIntent, buildNidhiLoanSanctionIntent } from '../../lib/nidhi/lending';
 import { recordSandboxPolicyDecision } from '../../lib/nidhi/policyStore';
 import { CUSTOMER_POLICY_TARGET_RULES, type CustomerDecisionTargetKind } from '../../lib/nidhi/customerPolicyDecision';
+import { formatBusinessDate } from '../../lib/businessTime';
+import { buildNidhiReportFilename } from '../../lib/nidhi/reportFilename';
+import { buildPendingSourceRegister } from '../../lib/nidhi/regulatorySourceCatalogue';
 
 async function gotoStable(page: import('@playwright/test').Page, url: string) {
   try {
-    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes('ERR_ABORTED')) throw err;
-    await new Promise((r) => setTimeout(r, 300));
-    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    const transientNavigation = (err instanceof Error && err.name === 'TimeoutError') ||
+      /ERR_ABORTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/.test(msg);
+    if (!transientNavigation) throw err;
+    // Read-only page navigation may be interrupted by the development server.
+    // Retry once, keeping every downstream business and status assertion.
+    await new Promise((r) => setTimeout(r, 500));
+    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 });
   }
 }
 
@@ -160,7 +167,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
 
   const tenantId = edition.tenantId;
   const appType = 'microlending';
-  const day = new Date().toISOString().slice(0, 10);
+  const day = formatBusinessDate(new Date());
   const date = new Date(`${day}T00:00:00.000Z`);
   const passwordPlain = 'NidhiE2ePass#2026';
   const passwordHash = await hash(passwordPlain, 10);
@@ -309,7 +316,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
           reviewedServicingAuthorized: true,
           directorAuditorCompliant: true,
           statutoryFilingsUpToDate: true,
-          approvedWorkingDays: [refPrev2, nowTs.toISOString().slice(0, 10)],
+          approvedWorkingDays: [refPrev2, day],
           historicalDepositsByDate: { [refPrev2]: '1500000.00' },
           eligibleUnencumberedReserve: '500000.00',
           reserveExcludesEncumbered: true,
@@ -336,11 +343,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
         versionCode: 'E2E-POL-V2',
         legalEntityRef: 'e2e-nidhi',
         legalRegime: 'NIDHI_RULES_2014',
-        sourceRegister: Array.from({ length: 13 }, (_, i) => ({
-          ruleId: `N${String(i + 1).padStart(2, '0')}`,
-          url: 'https://example.invalid/synthetic',
-          section: 'Synthetic rule evidence',
-        })),
+        sourceRegister: buildPendingSourceRegister(),
         evidenceHash: '1'.repeat(64),
         appliesFrom: new Date(Date.now() - 86_400_000),
         appliesUntil: new Date(Date.now() + 365 * 86_400_000),
@@ -2150,18 +2153,25 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
     // Propose & reject a pending policy version (maker proposes, checker reviews & rejects with recorded reason)
     const { customerContext: makerContext } = await loginCustomer('e2e_maker', undefined, 'MakerUpdatedPass#2026');
     const wp27RejectCode = `WP27-REJ-${Date.now()}`;
+    const pendingPolicyInput = {
+      command: 'proposePolicyVersion',
+      versionCode: wp27RejectCode,
+      legalEntityRef: 'e2e-nidhi-entity',
+      legalRegime: 'NIDHI_RULES_2014',
+      evidenceHash: 'e'.repeat(64),
+      appliesFrom: '2029-01-01',
+      appliesUntil: '2029-12-31',
+    };
+    const incompletePolicy = await makerContext.request.post(governanceUrl, {
+      headers: { origin: customerOrigin, 'x-branch-id': branch.id },
+      data: { ...pendingPolicyInput, sourceRegister: [{ ruleId: 'N01', url: 'https://www.indiacode.nic.in/handle/123456789/2114', section: 'Section 406 Companies Act' }] },
+    });
+    assert.equal(incompletePolicy.status(), 400);
+    assert.equal((await incompletePolicy.json()).error, 'NIDHI_POLICY_INCOMPLETE_FAMILIES');
+    // Use the server's complete pending source catalogue for the independent rejection workflow.
     const proposeRejRes = await makerContext.request.post(governanceUrl, {
       headers: { origin: customerOrigin, 'x-branch-id': branch.id },
-      data: {
-        command: 'proposePolicyVersion',
-        versionCode: wp27RejectCode,
-        legalEntityRef: 'e2e-nidhi-entity',
-        legalRegime: 'NIDHI_RULES_2014',
-        evidenceHash: 'e'.repeat(64),
-        appliesFrom: '2029-01-01',
-        appliesUntil: '2029-12-31',
-        sourceRegister: [{ ruleId: 'N01', url: 'https://www.indiacode.nic.in/handle/123456789/2114', section: 'Section 406 Companies Act' }],
-      },
+      data: pendingPolicyInput,
     });
     assert.equal(proposeRejRes.status(), 200, await proposeRejRes.text());
     await customerPage.reload({ waitUntil: 'networkidle' });
@@ -2234,7 +2244,15 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       customerPage.waitForEvent('download'),
       customerPage.getByRole('link', { name: getDictionarySync('en').nidhi.customerDownloadTallyFile }).first().click(),
     ]);
-    assert.equal(tallyDownload.suggestedFilename(), 'nidhi-tally-sandbox.xml');
+    const expectedTallyFilename = buildNidhiReportFilename({
+      reportKey: 'tally-vouchers',
+      entityRef: String(tally.manifestId).slice(-8),
+      branchCode: branch.code ?? branch.name,
+      asOf: formatBusinessDate(new Date()),
+      ext: 'xml',
+    });
+    assert.equal(download.headers()['content-disposition'], `attachment; filename="${expectedTallyFilename}"`);
+    assert.equal(tallyDownload.suggestedFilename(), expectedTallyFilename);
 
     const wp05Username = 'wp05_customer_staff';
     const syntheticInbox = `wp05-${randomUUID().slice(0, 8)}@synthetic.test`;
@@ -2386,10 +2404,23 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       data: Record<string, unknown>,
       branchId = branch.id,
     ) => {
-      const res = await ctx.request.post(customerOrigin + apiPath, {
-        headers: { origin: customerOrigin, 'content-type': 'application/json', 'x-branch-id': branchId },
-        data,
-      });
+      const headers = { origin: customerOrigin, 'content-type': 'application/json', 'x-branch-id': branchId };
+      let res;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          res = await ctx.request.post(customerOrigin + apiPath, {
+            headers: attempt === 0 ? headers : { ...headers, connection: 'close' },
+            data,
+            timeout: 60_000,
+          });
+          break;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (attempt === 2 || !/socket hang up|ECONNRESET/i.test(msg)) throw err;
+          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        }
+      }
+      if (!res) throw new Error(`postCustomer failed without response for ${apiPath}`);
       return { status: res.status(), body: await res.json().catch(() => ({})) };
     };
     const recordDecision = async (
@@ -2686,6 +2717,15 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       });
       assert.equal(verifyNomRes.status, 200, JSON.stringify(verifyNomRes.body));
 
+      const capitalProposal = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'proposeAuthorizedCapital', authorizedShares: 100000, nominalValue: '10.00', effectiveFrom: day,
+        reason: 'Synthetic approved capital for browser share application',
+      });
+      assert.equal(capitalProposal.status, 200, JSON.stringify(capitalProposal.body));
+      const capitalApproved = await postCustomer(customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
+        command: 'approveAuthorizedCapital', approvalId: capitalProposal.body.data.approvalId,
+      });
+      assert.equal(capitalApproved.status, 200, JSON.stringify(capitalApproved.body));
       const shareAppRes = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_SHARES_API_PATH, {
         command: 'requestShares',
         memberId: m2Id,
@@ -2918,17 +2958,18 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       assert.equal(approveRdRes.status, 200, JSON.stringify(approveRdRes.body));
 
       const depositsUrl = `${customerOrigin}${NIDHI_CUSTOMER_DEPOSITS_PATH}?branch=${encodeURIComponent(branch.id)}&lang=en`;
-      await gotoStable(makerPage, depositsUrl);
+      const rdAccountUrl = `${depositsUrl}&accountId=${encodeURIComponent(newRdId)}`;
+      await gotoStable(makerPage, rdAccountUrl);
       await makerPage.waitForLoadState('load');
-      await makerPage.locator('button:enabled', { hasText: labels.customerApplyDepositTitle }).waitFor();
-      const rdPolicy = makerPage.locator('section[aria-labelledby="customer-deposit-maker-submit-title"]');
-      await rdPolicy.locator('select[name="decisionAccountId"]').selectOption(newRdId);
-      assert.equal(await rdPolicy.locator('input[name="rdKey"]').count(), 0);
-      await rdPolicy.locator('input[name="rdDate"]').fill(day);
-      await rdPolicy.locator('input[name="rdAmount"]').fill('1000.00');
+      const rdPolicy = makerPage.locator('.dep-card').filter({
+        has: makerPage.getByRole('button', { name: labels.dep.quoteInstallmentBtn, exact: true }),
+      });
+      await rdPolicy.waitFor();
+      await rdPolicy.locator('input[type="date"]').fill(day);
+      await rdPolicy.locator('input.nidhi-input-amount').fill('1000.00');
       const [rdQuoteResponse] = await Promise.all([
         makerPage.waitForResponse((response) => response.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && response.request().method() === 'POST'),
-        rdPolicy.getByRole('button', { name: labels.customerCollectionQuoteTitle, exact: true }).click(),
+        rdPolicy.getByRole('button', { name: labels.dep.quoteInstallmentBtn, exact: true }).click(),
       ]);
       assert.equal(rdQuoteResponse.status(), 200, await rdQuoteResponse.text());
       const rdReqKey = rdQuoteResponse.request().postDataJSON().requestKey;
@@ -2936,7 +2977,7 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       const quotedRd = (await rdQuoteResponse.json()).data;
       assert.equal(quotedRd.draft.components.principal, '1000.00');
       assert.ok(quotedRd.allocation.length > 0);
-      await rdPolicy.getByRole('status').filter({ hasText: '1000.00' }).waitFor();
+      await rdPolicy.locator('.dep-callout').filter({ hasText: '1000.00' }).waitFor();
       const rdEvidence = await postCustomer(makerWf.customerContext, NIDHI_CUSTOMER_WORKFLOWS_API_PATH, {
         command: 'attachEvidence',
         category: 'DOCUMENT',
@@ -2962,34 +3003,42 @@ test('Authenticated browser & API E2E for Nidhi V3 operations (/nidhi/* and /api
       });
       assert.equal(rdAppRes.status, 200, JSON.stringify(rdAppRes.body));
       const rdDecId = String(rdAppRes.body.data.policyDecisionId);
-      await gotoStable(customerPage, depositsUrl);
+      assert.ok(rdDecId);
+      await gotoStable(customerPage, rdAccountUrl);
       await customerPage.waitForLoadState('load');
-      const rdRow = customerPage.getByRole('row').filter({ hasText: applyRdRes.body.data.accountNumber });
-      assert.equal(await rdRow.locator('input[name="requestKey"]').count(), 0);
-      await rdRow.locator('input[name="valueDate"]').fill(day);
-      await rdRow.locator('input[name="amount"]').fill('1000.00');
+      const rdRow = customerPage.locator('.dep-card').filter({
+        has: customerPage.getByRole('button', { name: labels.dep.collectInstallmentBtn, exact: true }),
+      });
+      await rdRow.waitFor();
+      await rdRow.locator('input[type="date"]').fill(day);
+      await rdRow.locator('input.nidhi-input-amount').fill('1000.00');
       const [rdPostResponse] = await Promise.all([
         customerPage.waitForResponse((response) => response.url().endsWith(NIDHI_CUSTOMER_DEPOSITS_API_PATH) && response.request().method() === 'POST'),
-        rdRow.getByRole('button', { name: labels.customerPostRdReceiptBtn, exact: true }).click(),
+        rdRow.getByRole('button', { name: labels.dep.collectInstallmentBtn, exact: true }).click(),
       ]);
       assert.equal(rdPostResponse.status(), 200, await rdPostResponse.text());
+      const postedRdReqKey = String(rdPostResponse.request().postDataJSON().requestKey);
       const rdReceipt = (await rdPostResponse.json()).data;
+      const uiRdEvent = await prisma.nidhiFinancialEvent.findUniqueOrThrow({
+        where: { id: rdReceipt.eventId },
+        select: { policyDecisionId: true },
+      });
       const replayRd = await postCustomer(customerContext, NIDHI_CUSTOMER_DEPOSITS_API_PATH, {
         command: 'postRdReceipt',
         accountId: newRdId,
-        requestKey: rdReqKey,
+        requestKey: postedRdReqKey,
         valueDate: day,
         amount: '1000.00',
-        decisionId: rdDecId,
+        decisionId: uiRdEvent.policyDecisionId,
       });
-      assert.equal(replayRd.status, 200, JSON.stringify(replayRd.body));
-      assert.equal(replayRd.body.data.eventId, rdReceipt.eventId);
+      assert.equal(replayRd.status, 400, JSON.stringify(replayRd.body));
+      assert.equal(replayRd.body.error, 'NIDHI_WORKFLOW_INVALID_STAGE', JSON.stringify(replayRd.body));
       const savedAllocations = await prisma.nidhiDepositAllocation.findMany({
         where: { tenantId, appType, branchId: branch.id, contributionId: rdReceipt.id },
       });
       assert.deepEqual(savedAllocations.map((row) => [row.installmentId, row.amount.toFixed(2)]).sort(),
         quotedRd.allocation.map((row: { installmentId: string; amount: string }) => [row.installmentId, row.amount]).sort());
-      await customerPage.getByRole('status').filter({ hasText: labels.dividendSaved }).waitFor();
+      await customerPage.getByRole('status').filter({ hasText: labels.dep.approvalRecordedBadge }).waitFor();
       if (evidenceDir) await customerPage.screenshot({ path: join(evidenceDir, 'b06-rd-receipt-posted.png'), animations: 'disabled' });
       assert.equal(
         await prisma.nidhiDepositContribution.count({ where: { accountId: newRdId, tenantId, appType } }),

@@ -1,4 +1,9 @@
 import './helpers/apiClient';
+import { seedSyntheticDepositCompliance } from './helpers/policyFixtures';
+import { proposeWorkingDayCalendar, reviewWorkingDayCalendar } from '../../lib/nidhi/phase1Setup';
+import { deriveSecondPrecedingYearMonth } from '../../lib/nidhi/phase1Calculators';
+import { computeRule14ReferenceDate } from '../../lib/nidhi/reports';
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -64,6 +69,18 @@ function h(val: string) {
   return createHash('sha256').update(val).digest('hex');
 }
 
+async function approveFundingCalendar(ctx: Awaited<ReturnType<typeof seedPhase2TenantWithCompletedPhase1>>, valueDate: string) {
+  const lastWorkingDay = computeRule14ReferenceDate(valueDate);
+  const calendar = await proposeWorkingDayCalendar(ctx.makerActor, {
+    yearMonth: deriveSecondPrecedingYearMonth(valueDate),
+    lastWorkingDay,
+    workingDays: [lastWorkingDay],
+    rationale: 'Reserve reference for the FD opening date',
+    effectiveFrom: valueDate,
+  });
+  await reviewWorkingDayCalendar(ctx.checkerActor, { calendarId: calendar.id, action: 'APPROVE', notes: 'Verified synthetic funding calendar.' });
+}
+
 function makeAuthorizers(ctx: Awaited<ReturnType<typeof seedPhase2TenantWithCompletedPhase1>>, day: string, pvId: string) {
   const { makerActor, checkerActor } = ctx;
   const { matrix } = buildSandboxLedgerMatrixSummary();
@@ -102,6 +119,7 @@ test('Phase 3 P3-08 & P3-00: rate-source expiry, pending reservation dedup, futu
   const day = '2026-05-15';
   const date = new Date(`${day}T00:00:00.000Z`);
   const ctx = await seedPhase2TenantWithCompletedPhase1({ prefix: 'p3-edge-08', businessDate: day });
+  await approveFundingCalendar(ctx, '2026-06-01');
   const { tenantId, brHo, brMadurai, maker, checker, viewerActor, makerActor, makerMduActor, checkerActor, baseline } = ctx;
   const pv = baseline.activePol;
   const member = baseline.mem1;
@@ -692,7 +710,8 @@ test('Phase 3 P3-09B: elapsed gap review, prior payout recovery, negative block,
   const openedOn = '2025-06-15';
   const openedDate = new Date(`${openedOn}T00:00:00.000Z`);
   const bDate = new Date(`${day}T00:00:00.000Z`);
-  const ctx = await seedPhase2TenantWithCompletedPhase1({ prefix: 'p3-edge-09b', businessDate: day });
+  const ctx = await seedPhase2TenantWithCompletedPhase1({ prefix: 'p3-edge-09b', businessDate: day, reserveEffectiveFrom: day });
+  await seedSyntheticDepositCompliance(ctx.makerActor, ctx.checkerActor, bDate, day);
   const { tenantId, brHo, maker, checker, makerActor, makerMduActor, checkerActor, baseline } = ctx;
   const pv = baseline.activePol;
   const member = baseline.mem1;
