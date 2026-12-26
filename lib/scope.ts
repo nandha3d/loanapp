@@ -60,6 +60,7 @@ export const SCOPED_MODELS = [
   'NidhiOnboardingCase',
   'NidhiRegulatorySourceArtifact',
   'NidhiStatutoryClauseRevision',
+  'NidhiStatutoryOverride',
   'NidhiRegulatoryBundle',
   'NidhiCompanyApplicabilityProfile',
   'NidhiComplianceEvaluationSnapshot',

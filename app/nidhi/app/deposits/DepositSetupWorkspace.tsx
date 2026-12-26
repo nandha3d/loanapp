@@ -416,13 +416,16 @@ export default function DepositSetupWorkspace({
                 </thead>
                 <tbody>
                   {data.readiness.rows.map((chk) => {
+                    const customFd = chk.titleKey === 'depCustomFdBase' || chk.titleKey === 'depCustomFdExceptions';
                     const titleText = (d as Record<string, string>)[chk.titleKey] ?? chk.code;
                     return (
                       <tr key={chk.code}>
                         <td>
                           <div className="workspace-cell-primary">{titleText}</div>
                           {chk.explanation && <div className="workspace-cell-secondary">{chk.explanation}</div>}
-                          <div className="workspace-cell-secondary"><strong>{d.observedLabel}:</strong> {chk.observedValue} · <strong>{d.requiredLabel}:</strong> {chk.requiredValue}</div>
+                          {customFd ? (
+                            <div className="workspace-cell-secondary">{chk.observedValue} · {chk.requiredValue}</div>
+                          ) : <div className="workspace-cell-secondary"><strong>{d.observedLabel}:</strong> {chk.observedValue} · <strong>{d.requiredLabel}:</strong> {chk.requiredValue}</div>}
                           {chk.missingInfo && chk.missingInfo.length > 0 && (
                             <div className="workspace-cell-secondary nidhi-text-danger">
                               <strong>{d.missingInfoLabel}:</strong> {chk.missingInfo.join(' · ')}

@@ -1,3 +1,4 @@
+import { requireCustomFdApproval } from './customFdApproval';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -455,6 +456,8 @@ export async function reviewDepositSchemeVersion(
       }
     }
 
+    await requireCustomFdApproval(tx, actor, version.product.kind, version.id,
+      depositTerms.parse(version.terms).settlementPolicy?.prematureClosure, version.effectiveFrom.toISOString().slice(0, 10), limits.policyVersionId);
     const updated = await tx.nidhiDepositProductVersion.update({
       where: { id: version.id },
       data: {

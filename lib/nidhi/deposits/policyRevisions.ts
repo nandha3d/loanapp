@@ -13,7 +13,8 @@ import { depositCalendarDay } from './calculation';
 import { computeCompanyDepositsAsOfDateInTx } from '../companyDepositAsOf';
 import { deriveRule14ReferenceFromCalendars, evaluateReserveInvestmentSchedule } from '../phase1Calculators';
 import { depositLimitsIntent } from './products';
-import { DepositDecimal, depositMonths } from './terms';
+import { customFdReadiness } from './customFdApproval';
+import { DepositDecimal, depositMonths, depositTerms } from './terms';
 
 type Tx = Prisma.TransactionClient;
 type Actor = NidhiPolicyActor;
@@ -1295,6 +1296,8 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
   const activeProductVersions = productVersions.filter(
     (v) => Boolean(v.approvedAt) && !retiredSet.has(v.id) && v.effectiveFrom <= bDate && v.effectiveTo > bDate,
   );
+  const customFdRows: DepositReadinessRow[] = [];
+  let blockedCustomFds = 0;
   const closureIssues: string[] = [];
   let customSlabCount = 0;
   if (activeProductVersions.length === 0) {
@@ -1340,6 +1343,25 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     actionRoute: '/nidhi/app/deposits?tab=schemes&sub=builder',
     actionLabelKey: 'depActionReviewClosurePolicy',
   };
+
+  for (const version of activeProductVersions) {
+    if (version.product.kind !== 'FD') continue;
+    const parsed = depositTerms.safeParse(version.terms);
+    const closure = parsed.success && parsed.data.settlementPolicy?.prematureClosure;
+    if (!closure || closure.policyMode !== 'CLIENT_CUSTOM_SLAB') continue;
+    const state = await customFdReadiness(prisma, actor, version.id, closure, businessDateIso, policyVersion?.id);
+    if (!state.sourceVerified || !state.overridesVerified) blockedCustomFds++;
+    for (const [titleKey, passed] of [['depCustomFdBase', state.sourceVerified], ['depCustomFdExceptions', state.overridesVerified]] as const) {
+      customFdRows.push({
+        code: [titleKey, version.product.code, version.versionCode].join('-'), titleKey,
+        status: passed ? 'ACTIVE' : 'NEEDS_RECONCILIATION',
+        observedValue: version.product.code, requiredValue: version.versionCode,
+        effectiveOrSourceDate: version.effectiveFrom.toISOString().slice(0, 10),
+        responsibleRole: passed ? 'NONE' : 'CHECKER',
+        actionRoute: closureRow.actionRoute, actionLabelKey: closureRow.actionLabelKey,
+      });
+    }
+  }
 
   // Separate evaluation: Customer Disclosure Templates (Rule 12)
   const disclosureIssues: string[] = [];
@@ -1509,13 +1531,17 @@ export async function getDepositReadiness(actor: Actor, businessDateIso: string)
     bankLedgerRow,
     taxRow,
     closureRow,
+    ...customFdRows,
     disclosureRow,
   ];
 
   const fdConfigReady = fdState.status === 'ACTIVE' && limitsStatus === 'ACTIVE';
   const rdConfigReady = rdState.status === 'ACTIVE' && limitsStatus === 'ACTIVE';
   const commonEligibilityRows = [applicabilityRow, rule14Row, limitsRow, shareRow, bankLedgerRow, closureRow, disclosureRow];
+  // A blocked exception must not shut down other approved statutory FDs or RDs.
+  const allFdsBlocked = blockedCustomFds > 0 && blockedCustomFds === activeProductVersions.filter(v => v.product.kind === 'FD').length;
   const fdBlockingReasons = [
+    ...(allFdsBlocked ? customFdRows.filter(r => r.status !== 'ACTIVE').map(r => r.code) : []),
     ...(fdState.status === 'ACTIVE' ? [] : [`FD_SCHEME:${fdState.status}`]),
     ...commonEligibilityRows.filter((r) => r.status !== 'ACTIVE').map((r) => `${r.code}:${r.status}`),
   ];

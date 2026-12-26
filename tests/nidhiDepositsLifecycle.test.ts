@@ -468,3 +468,91 @@ test('FD & RD Deposit Lifecycle Pure Calculation & Governance Rules (DEP-AC)', a
     assert.ok(setupSrc.includes('renderReadinessAction(chk)'));
   });
 });
+
+test('Custom FD requires independent professional sources and exact, scoped live overrides', async () => {
+  const { customFdReadiness, requireCustomFdApproval } = await import('../lib/nidhi/deposits/customFdApproval');
+  const { formatBusinessDate } = await import('../lib/businessTime');
+  const actor = { tenantId: 'tenant', branchId: 'branch', appType: 'microlending', userId: 'maker', role: 'admin' };
+  const now = new Date();
+  const day = formatBusinessDate(now);
+  const closure = { policyMode: 'CLIENT_CUSTOM_SLAB' as const, minLockInMonths: 1, noInterestBeforeMonths: 1,
+    penaltyRateReductionPct: '0.000000', elapsedRates: [
+      { fromMonths: 1, toMonths: 3, annualRate: '2.550000' }, { fromMonths: 4, toMonths: 6, annualRate: '5.100000' },
+    ] };
+  const reviews = ['CS', 'CA'].map(discipline => ({ discipline, reviewerUserId: discipline,
+    slot: discipline === 'CA' ? 'CA' : 'CS_OR_LEGAL', mode: 'IN_APP_REVIEWER',
+    decision: 'APPROVED', opinionSupportsLegality: true, evidenceHash: 'a'.repeat(64) }));
+  const rates = [{ fromMonths: 1, toMonths: 3, annualRatePct: '2.55' }, { fromMonths: 3, toMonths: 6, annualRatePct: '5.10' }];
+  const reduction = { penaltyRateReductionPct: '0.00' };
+  const rows = Object.entries({
+    MIN_LOCK_IN: { minLockInMonths: 1 }, ZERO_INTEREST_PERIOD: { noInterestBeforeMonths: 1 },
+    RATE_REDUCTION: reduction,
+    PRECLOSURE_SLAB_CHART: { slabs: rates, rateInterpretation: 'FINAL_ANNUAL_PCT', boundaryConvention: 'INCLUSIVE_LOWER_FIRST' },
+  }).map(([key, proposedOverrideValueJson]) => ({
+    id: key, statutoryRuleCode: 'RULE_13_6_' + key, proposedOverrideValueJson, branchId: null,
+    scopeTargetRef: null, scopeType: 'COMPANY', applicableProductTypesJson: ['FD'], applicableBranchesJson: [actor.branchId],
+    authorityEvidenceHash: 'a'.repeat(64), companyAuthorityApproverId: 'board', checkerApproverId: 'checker',
+    initiatorId: 'maker', requiredReviewsJson: ['CS_OR_LEGAL','CA'], professionalReviewsJson: reviews, canonicalDigest: key,
+  }));
+  let published = false;
+  let verified = false;
+  let registryReads = 0;
+  const profile = { id: 'company', cohort: 'cohort', effectiveFrom: now, approvedAt: now };
+  const tx = {
+    nidhiPolicyVersion: { findMany: async () => [{ id: 'policy', versionCode: 'v1', legalEntityRef: 'entity',
+      appliesFrom: new Date(0), appliesUntil: new Date(now.getTime() + 864000000), approval: { approvedAt: now },
+      sourceRegister: [{ ruleId: 'N06', reviewStatus: 'OFFICIAL_ARCHIVE_VERIFIED' }] }] },
+    auditLog: { findMany: async () => [] },
+    nidhiRegulatoryBundle: {
+      findMany: async () => published ? [{ id: 'bundle', reviewStatus: 'PUBLISHED_PROFESSIONAL', effectiveFrom: now,
+        clauseRevisionIdsJson: ['clause'], bundleDigest: 'digest' }] : [],
+      findFirst: async () => ({ publisherId: 'CS' }),
+    },
+    nidhiCompanyApplicabilityProfile: { findFirst: async () => profile },
+    nidhiStatutoryClauseRevision: { findMany: async () => [{ id: 'clause', applicableCohortsJson: ['cohort'],
+      sourceArtifactId: 'source', sourcePage: 'p.7', reviewerId: 'CS' }] },
+    nidhiRegulatorySourceArtifact: { findFirst: async () => ({ reviewerId: 'CA', contentType: 'application/pdf', checksumSha256: 'hash' }) },
+    appSetting: { findUnique: async () => ({ value: JSON.stringify(reviews.map(r => ({ userId: r.discipline, branchId: actor.branchId,
+      designation: r.discipline === 'CA' ? 'chartered_accountant' : 'company_secretary', credentialStatus: verified ? 'VERIFIED' : 'SYNTHETIC' }))) }) },
+    nidhiStatutoryOverride: { findMany: async ({ where }: { where: Record<string, unknown> }) => {
+      registryReads++;
+      assert.equal(where.tenantId, actor.tenantId);
+      assert.equal(where.appType, actor.appType);
+      assert.equal(where.workflowStatus, 'ACTIVE');
+      assert.equal(where.complianceStatus, 'VERIFIED_STATUTORY_EXCEPTION');
+      assert.equal(where.liveTransactionEligible, true);
+      assert.equal(where.revokedAt, null);
+      assert.ok(where.effectiveFrom && where.OR);
+      return rows;
+    } },
+  } as unknown as import('@prisma/client').Prisma.TransactionClient;
+  const check = () => requireCustomFdApproval(tx, actor, 'FD', 'version', closure, day, 'policy');
+  assert.equal(await requireCustomFdApproval(tx, actor, 'FD', 'version', undefined, day), undefined);
+  await assert.rejects(check, /SOURCE_UNVERIFIED/);
+  published = true;
+  await assert.rejects(check, /SOURCE_UNVERIFIED/);
+  assert.equal(registryReads, 0);
+  verified = true;
+  assert.equal((await check())?.length, 5);
+  published = false;
+  assert.deepEqual(await customFdReadiness(tx, actor, 'version', closure, day, 'policy'),
+    { sourceVerified: false, overridesVerified: true });
+  published = true;
+  reviews[1].decision = 'RETURNED';
+  await assert.rejects(check, /OVERRIDE_REQUIRED/);
+  reviews[1].decision = 'APPROVED';
+  reduction.penaltyRateReductionPct = '1.00';
+  await assert.rejects(check, /OVERRIDE_REQUIRED/);
+  reduction.penaltyRateReductionPct = '0.00';
+  rates[1].annualRatePct = '5.11';
+  await assert.rejects(check, /OVERRIDE_REQUIRED/);
+  rates[1].annualRatePct = '5.10';
+  rows[0].applicableBranchesJson = ['other'];
+  await assert.rejects(check, /OVERRIDE_REQUIRED/);
+  rows[0].applicableBranchesJson = [actor.branchId];
+  rows.push(rows[0]);
+  await assert.rejects(check, /OVERRIDE_REQUIRED/);
+  rows.pop();
+  rows.pop();
+  await assert.rejects(check, /OVERRIDE_REQUIRED/);
+});

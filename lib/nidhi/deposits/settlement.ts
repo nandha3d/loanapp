@@ -1,3 +1,4 @@
+import { requireCustomFdApproval } from './customFdApproval';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -193,6 +194,9 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
           : [],
       }
     : pos.terms.settlementPolicy?.prematureClosure;
+  const customApproval = input.settlementType === 'PREMATURE_CLOSURE'
+    ? await requireCustomFdApproval(tx, actor, pos.account.kind, pos.account.productVersionId, resolvedClosure, input.requestedDate, governance.id)
+    : undefined;
   const policy = pos.terms.settlementPolicy;
   let taxWithheld = new DepositDecimal(0);
   const interestAlreadyPaid = new DepositDecimal(pos.interestAlreadyPaid);
@@ -361,6 +365,7 @@ async function computeSettlementQuote(tx: Tx, actor: Actor, input: z.infer<typeo
       requestKey: input.requestKey,
       evidenceHash: input.evidenceHash,
       governance: governance.id,
+      customApproval,
       productVersionId: pos.account.productVersionId,
       settlementPolicyEvidence: policy?.evidenceHash,
       contributions: pos.contributions.map(({ id }) => id).sort(),

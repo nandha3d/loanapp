@@ -115,7 +115,11 @@ export default function CustomerDepositsClient({
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || copy.readError);
+      if (!res.ok) {
+        if (json?.error === 'NIDHI_CUSTOM_SLAB_SOURCE_UNVERIFIED') throw new Error(copy.uiCustomFdSourceBlocked);
+        if (json?.error === 'NIDHI_CUSTOM_SLAB_OVERRIDE_REQUIRED') throw new Error(copy.uiCustomFdOverrideBlocked);
+        throw new Error(json?.error || copy.readError);
+      }
       if (options?.successMessage) {
         setNotice({ error: false, message: options.successMessage });
       }
