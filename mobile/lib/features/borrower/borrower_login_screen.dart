@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,7 +60,7 @@ class _BorrowerLoginScreenState extends ConsumerState<BorrowerLoginScreen> {
       if (mounted) context.go('/borrower/dashboard');
       return;
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = customerError(context, e, signingIn: true));
     }
     setState(() => _loading = false);
   }
@@ -78,7 +79,7 @@ class _BorrowerLoginScreenState extends ConsumerState<BorrowerLoginScreen> {
       await ref.read(borrowerServiceProvider).login(phone);
       setState(() => _otpSent = true);
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = customerError(context, e, signingIn: true));
     }
     setState(() => _loading = false);
   }
@@ -100,7 +101,7 @@ class _BorrowerLoginScreenState extends ConsumerState<BorrowerLoginScreen> {
       if (mounted) context.go('/borrower/dashboard');
       return;
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = customerError(context, e, signingIn: true));
     }
     setState(() => _loading = false);
   }

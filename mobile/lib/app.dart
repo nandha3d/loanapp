@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -46,7 +47,32 @@ class App extends ConsumerWidget {
             child: AppLockObserver(
               child: _BackButtonGuard(
                 router: router,
-                child: child ?? const SizedBox.shrink(),
+                child: Column(children: [
+                  Expanded(
+                      child: MediaQuery(
+                          data: mq.copyWith(
+                              textScaler: TextScaler.linear(effective),
+                              padding: mq.viewInsets.bottom == 0
+                                  ? mq.padding.copyWith(bottom: 0)
+                                  : mq.padding),
+                          child: child ?? const SizedBox.shrink())),
+                  if (mq.viewInsets.bottom == 0)
+                    Material(
+                        color: AppColors.surface,
+                        child: SafeArea(
+                            top: false,
+                            child: SizedBox(
+                                width: double.infinity,
+                                child: Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 4),
+                                    child: Text(T.of(ref).x('portal.powered'),
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: AppColors.textSecondary,
+                                            fontWeight: FontWeight.w500)))))),
+                ]),
               ),
             ),
           ),

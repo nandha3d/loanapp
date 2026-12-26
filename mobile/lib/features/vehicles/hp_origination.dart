@@ -1,3 +1,4 @@
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -334,8 +335,24 @@ class _OriginationState extends ConsumerState<HpOrigination> {
             }
           },
         );
-    Widget header(String key) =>
-        Text(t.x(key), style: Theme.of(context).textTheme.titleLarge);
+    Widget header(String key) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(children: [
+          FinanceIcon(switch (key) {
+            'veh.detail' => Icons.directions_car_outlined,
+            'hp.terms' => Icons.description_outlined,
+            'hp.charges' => Icons.receipt_long_outlined,
+            'hp.net' => Icons.payments_outlined,
+            _ => Icons.people_outline
+          }),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Text(t.x(key),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700)))
+        ]));
     return PopScope(
       canPop: !busy && step == 0,
       onPopInvokedWithResult: (popped, result) {

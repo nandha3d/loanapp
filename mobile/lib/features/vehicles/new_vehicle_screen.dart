@@ -1,3 +1,5 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:zolofund/data/services/upload_service.dart';
@@ -116,7 +118,7 @@ class _NewVehicleScreenState extends ConsumerState<NewVehicleScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = customerError(context, e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -149,6 +151,15 @@ class _NewVehicleScreenState extends ConsumerState<NewVehicleScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
+          ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const FinanceIcon(Icons.directions_car_outlined),
+              title: Text(t.x('veh.detail'),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700))),
+          const SizedBox(height: 12),
           customers.when(
             loading: () => const LinearProgressIndicator(),
             error: (e, _) => Text(

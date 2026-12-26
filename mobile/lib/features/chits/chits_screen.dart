@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,7 +88,7 @@ class ChitsScreen extends ConsumerWidget {
         loading: () => const _LoadingSkeleton(),
         error: (e, _) => _ErrorView(
           title: t.x('err.could_not_load_chits'),
-          message: e.toString(),
+          message: customerError(context, e),
         ),
         data: (all) {
           final filtered = filter == 'all'
@@ -747,7 +748,7 @@ class _GroupDetailSheetState extends ConsumerState<_GroupDetailSheet> {
                             if (snap.hasError) {
                               return Center(
                                 child: Text(
-                                  snap.error.toString(),
+                                  customerError(context, snap.error),
                                   style: AppTypography.body,
                                 ),
                               );
@@ -834,7 +835,7 @@ class _GroupDetailSheetState extends ConsumerState<_GroupDetailSheet> {
                             if (snap.hasError) {
                               return Center(
                                 child: Text(
-                                  snap.error.toString(),
+                                  customerError(context, snap.error),
                                   style: AppTypography.body,
                                 ),
                               );

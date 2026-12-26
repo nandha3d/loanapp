@@ -1,3 +1,5 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,7 +53,7 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = customerError(context, e);
           _loading = false;
         });
       }
@@ -351,23 +353,21 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
           ],
         ),
         const SizedBox(height: 14),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            _kpi(
+        FinanceMetrics(
+          items: [
+            (
               t.x('gold.outstanding'),
               _money().format(s.outstandingPrincipal),
             ),
-            _kpi(
+            (
               t.x('gold.monthly_interest'),
               _money().format(s.monthlyInterest),
             ),
-            _kpi(
+            (
               '${t.x('gold.interest_due')} (${s.monthsDue} ${t.x('loan.val_months')})',
               _money().format(s.interestDue),
             ),
-            _kpi(t.x('gold.redemption'), _money().format(s.redemptionAmount)),
+            (t.x('gold.redemption'), _money().format(s.redemptionAmount)),
           ],
         ),
         if (!s.isClosed && s.canManage) ...[
@@ -459,32 +459,6 @@ class _GoldServicingSheetState extends ConsumerState<GoldServicingSheet> {
       ],
     );
   }
-
-  Widget _kpi(String label, String value) => Container(
-        width: 150,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.background,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: AppTypography.caption
-                  .copyWith(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style:
-                  AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w800),
-            ),
-          ],
-        ),
-      );
 
   Widget _actionBtn(
     String label,

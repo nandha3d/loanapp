@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,7 +78,7 @@ class _RouteSplitSheetState extends ConsumerState<RouteSplitSheet> {
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _loadingCustomers = false;
       });
     }
@@ -127,7 +128,7 @@ class _RouteSplitSheetState extends ConsumerState<RouteSplitSheet> {
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.message;
+        _error = customerError(context, e);
         _submitting = false;
       });
     } on Object {

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -105,7 +106,7 @@ class RouteCustomersScreen extends ConsumerWidget {
         error: (e, _) => EmptyState(
           icon: Icons.cloud_off,
           title: t.x('err.failed_to_load'),
-          subtitle: '$e',
+          subtitle: customerError(context, e),
         ),
         data: (rows) {
           final open = rows.where(_isOpen).toList();

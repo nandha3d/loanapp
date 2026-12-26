@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -141,9 +142,9 @@ final agentCustomerPinsProvider =
   // 2. Fetch remaining geotagged customers belonging to the agent who borrowed and currently have an active loan
   try {
     final customers = await ref.read(customerServiceProvider).list(
-      limit: 100,
-      hasActiveLoan: true,
-    );
+          limit: 100,
+          hasActiveLoan: true,
+        );
     for (final c in customers) {
       if (seenCustomerIds.contains(c.id)) continue;
       // Strictly filter: only include customers who borrowed and currently have an active loan. Never show closed loan customers.
@@ -191,12 +192,13 @@ final agentCustomerPinsProvider =
 final unpinnedActiveCustomersProvider =
     FutureProvider.autoDispose<List<Customer>>((ref) async {
   final customers = await ref.read(customerServiceProvider).list(
-    limit: 100,
-    hasActiveLoan: true,
-  );
+        limit: 100,
+        hasActiveLoan: true,
+      );
   return customers.where((c) {
     if (c.lat != null && c.lng != null) return false;
-    return !c.collectionPoints.any((cp) => cp.latitude != null && cp.longitude != null);
+    return !c.collectionPoints
+        .any((cp) => cp.latitude != null && cp.longitude != null);
   }).toList(growable: false);
 });
 
@@ -223,7 +225,6 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
   bool _followAgent = false;
   bool _satelliteMode = false;
   bool _showRadarRings = true;
-  bool _showSmartTour = false;
   String _filter = 'all'; // 'all' | 'nearby' | 'due' | 'overdue' | 'paid'
   String _searchQuery = '';
   bool _searchOpen = false;
@@ -544,6 +545,16 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.route_outlined),
+            tooltip: t.x('set.routes'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => const CollectionScreen(initialMap: true),
+              ),
+            ),
+          ),
+          IconButton(
             icon: const Icon(Icons.add_location_alt_outlined),
             tooltip: t.x('map.geotag_customer'),
             onPressed: () => _openGeotaggerSheet(t),
@@ -591,7 +602,7 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
           child: EmptyState(
             icon: Icons.cloud_off,
             title: t.x('err.could_not_load'),
-            subtitle: err.toString(),
+            subtitle: customerError(context, err),
           ),
         ),
         data: (allPins) {
@@ -655,7 +666,8 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
           }
 
           // Auto-fit on first load (fits pins + agent, or zooms onto agent)
-          if (!_initialFitted && (filteredPins.isNotEmpty || _agentLocation != null)) {
+          if (!_initialFitted &&
+              (filteredPins.isNotEmpty || _agentLocation != null)) {
             _initialFitted = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
@@ -675,27 +687,6 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
           final dueCount =
               allPins.where((p) => !p.isPaid && p.dueAmount > 0).length;
           final overdueCount = allPins.where((p) => p.isOverdue).length;
-
-          // Compute Smart Route Tour
-          final tour = _showSmartTour
-              ? _computeSmartTour(filteredPins)
-              : (stops: const <CustomerMapPin>[], totalMeters: 0.0);
-          final tourIndexByCustomerId = <String, int>{
-            for (var i = 0; i < tour.stops.length; i++)
-              tour.stops[i].customerId: i + 1,
-          };
-
-          // Polyline routes (selected direct route + smart multi-stop tour)
-          final routePoints = <LatLng>[];
-          if (_selectedCustomer != null && _agentLocation != null) {
-            routePoints.add(_agentLocation!);
-            routePoints.add(_selectedCustomer!.point);
-          }
-          final tourPoints = <LatLng>[
-            if (_showSmartTour && _agentLocation != null && tour.stops.isNotEmpty)
-              _agentLocation!,
-            if (_showSmartTour) ...tour.stops.map((s) => s.point),
-          ];
 
           final tileUrl = _satelliteMode
               ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
@@ -767,50 +758,6 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                       ],
                     ),
 
-                  // Smart Collection Tour Polyline
-                  if (tourPoints.length >= 2)
-                    PolylineLayer(
-                      polylines: [
-                        Polyline(
-                          points: tourPoints,
-                          color: AppColors.primary.withAlpha(80),
-                          strokeWidth: 7,
-                          strokeCap: StrokeCap.round,
-                          strokeJoin: StrokeJoin.round,
-                        ),
-                        Polyline(
-                          points: tourPoints,
-                          color: AppColors.primary,
-                          strokeWidth: 3.5,
-                          strokeCap: StrokeCap.round,
-                          strokeJoin: StrokeJoin.round,
-                        ),
-                      ],
-                    ),
-
-                  // Selected Customer Direct Route Polyline
-                  if (routePoints.length >= 2)
-                    PolylineLayer(
-                      polylines: [
-                        // Soft glow underlay
-                        Polyline(
-                          points: routePoints,
-                          color: const Color(0xFF2563EB).withAlpha(80),
-                          strokeWidth: 8,
-                          strokeCap: StrokeCap.round,
-                          strokeJoin: StrokeJoin.round,
-                        ),
-                        // Main direct route line
-                        Polyline(
-                          points: routePoints,
-                          color: const Color(0xFF2563EB),
-                          strokeWidth: 4,
-                          strokeCap: StrokeCap.round,
-                          strokeJoin: StrokeJoin.round,
-                        ),
-                      ],
-                    ),
-
                   // Markers
                   MarkerLayer(
                     markers: [
@@ -860,8 +807,9 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                                         ),
                                         child: Center(
                                           child: Transform.rotate(
-                                            angle: ((_headingDeg ?? 0) * math.pi) /
-                                                180.0,
+                                            angle:
+                                                ((_headingDeg ?? 0) * math.pi) /
+                                                    180.0,
                                             child: const Icon(
                                               Icons.navigation_rounded,
                                               size: 13,
@@ -878,7 +826,8 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                                         ),
                                         decoration: BoxDecoration(
                                           color: const Color(0xFF1E3A8A),
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
                                           border: Border.all(
                                             color: Colors.white,
                                             width: 1,
@@ -925,34 +874,6 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                                   isSelected: _selectedCustomer?.customerId ==
                                       pin.customerId,
                                 ),
-                                if (tourIndexByCustomerId
-                                    .containsKey(pin.customerId))
-                                  Positioned(
-                                    top: 0,
-                                    right: 4,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primary,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        '#${tourIndexByCustomerId[pin.customerId]}',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
                               ],
                             ),
                           ),
@@ -1079,7 +1000,8 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                       child: Row(
                         children: [
                           _FilterPill(
-                            label: '${t.x('map.all_filter')} (${allPins.length})',
+                            label:
+                                '${t.x('map.all_filter')} (${allPins.length})',
                             selected: _filter == 'all',
                             onTap: () => setState(() => _filter = 'all'),
                           ),
@@ -1099,7 +1021,8 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                           ),
                           const SizedBox(width: 6),
                           _FilterPill(
-                            label: '${t.x('map.overdue_filter')} ($overdueCount)',
+                            label:
+                                '${t.x('map.overdue_filter')} ($overdueCount)',
                             selected: _filter == 'overdue',
                             activeColor: const Color(0xFFEF4444),
                             onTap: () => setState(() => _filter = 'overdue'),
@@ -1128,7 +1051,8 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                                 );
                                 Clipboard.setData(ClipboardData(text: coords));
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(t.x('map.coords_copied'))),
+                                  SnackBar(
+                                      content: Text(t.x('map.coords_copied'))),
                                 );
                               } else {
                                 _fetchAgentLocation(promptIfDisabled: true);
@@ -1178,9 +1102,7 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                         ),
                         const SizedBox(width: 6),
                         GestureDetector(
-                          onTap: () => isAlways
-                              ? null
-                              : _upgradeToAlwaysGps(t),
+                          onTap: () => isAlways ? null : _upgradeToAlwaysGps(t),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -1215,55 +1137,6 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                         ),
                       ],
                     ),
-                    if (_showSmartTour && tour.stops.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: AppTokens.shadow,
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.route_rounded,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                '${t.x('map.smart_tour')}: ${tour.stops.length} ${t.x('map.tour_stops')} · ${GpsGeo.formatDistance(tour.totalMeters)} · ${GpsGeo.formatEta(tour.totalMeters)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            GestureDetector(
-                              onTap: () => _selectCustomer(tour.stops.first),
-                              child: Text(
-                                t.x('map.nearest_stop'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w900,
-                                  decoration: TextDecoration.underline,
-                                  decorationColor: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -1314,8 +1187,8 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                           icon: Icons.radar_rounded,
                           label: t.x('map.radar_rings'),
                           active: _showRadarRings,
-                          onTap: () =>
-                              setState(() => _showRadarRings = !_showRadarRings),
+                          onTap: () => setState(
+                              () => _showRadarRings = !_showRadarRings),
                         ),
                       ),
                     // Smart Route Tour toggle
@@ -1326,9 +1199,12 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                         child: _MapToolPill(
                           icon: Icons.alt_route_rounded,
                           label: t.x('map.smart_tour'),
-                          active: _showSmartTour,
-                          onTap: () =>
-                              setState(() => _showSmartTour = !_showSmartTour),
+                          active: false,
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                  builder: (_) => const CollectionScreen(
+                                      initialMap: true))),
                         ),
                       ),
                     // Nearest Stop quick jump
@@ -1342,8 +1218,7 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                           foregroundColor: const Color(0xFF2563EB),
                           elevation: 3,
                           onPressed: () {
-                            final stops =
-                                _computeSmartTour(filteredPins).stops;
+                            final stops = _computeSmartTour(filteredPins).stops;
                             if (stops.isNotEmpty) {
                               _selectCustomer(stops.first);
                             }
@@ -1493,7 +1368,8 @@ class _AgentCustomerMapScreenState extends ConsumerState<AgentCustomerMapScreen>
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
                               onPressed: () => context.go('/collection'),
-                              icon: const Icon(Icons.list_alt_rounded, size: 16),
+                              icon:
+                                  const Icon(Icons.list_alt_rounded, size: 16),
                               label: Text(t.x('nav.collection')),
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
@@ -1626,7 +1502,7 @@ class _GeotagCustomerSheetState extends ConsumerState<_GeotagCustomerSheet> {
       if (!mounted) return;
       setState(() => _savingCustomerId = null);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }
@@ -1658,7 +1534,8 @@ class _GeotagCustomerSheetState extends ConsumerState<_GeotagCustomerSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(t.x('map.geotag_customer'), style: AppTypography.sectionTitle),
+              Text(t.x('map.geotag_customer'),
+                  style: AppTypography.sectionTitle),
               const SizedBox(height: 8),
               TextField(
                 decoration: InputDecoration(
@@ -1669,13 +1546,15 @@ class _GeotagCustomerSheetState extends ConsumerState<_GeotagCustomerSheet> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                onChanged: (v) =>
+                    setState(() => _query = v.trim().toLowerCase()),
               ),
               const SizedBox(height: 10),
               Expanded(
                 child: async.when(
-                  loading: () => const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => Center(child: Text(e.toString())),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text(customerError(context, e))),
                   data: (customers) {
                     final filtered = _query.isEmpty
                         ? customers
@@ -1740,7 +1619,8 @@ class _GeotagCustomerSheetState extends ConsumerState<_GeotagCustomerSheet> {
                                 const SizedBox(
                                   width: 22,
                                   height: 22,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
                                 )
                               else ...[
                                 if (widget.agentLocation != null)
@@ -1772,14 +1652,17 @@ class _GeotagCustomerSheetState extends ConsumerState<_GeotagCustomerSheet> {
                                       context,
                                       MaterialPageRoute(
                                         builder: (_) => LocationPickerScreen(
-                                          initialLat: widget.agentLocation?.latitude,
-                                          initialLng: widget.agentLocation?.longitude,
+                                          initialLat:
+                                              widget.agentLocation?.latitude,
+                                          initialLng:
+                                              widget.agentLocation?.longitude,
                                           title: c.name,
                                         ),
                                       ),
                                     );
                                     if (picked != null && mounted) {
-                                      await _saveLatLng(c, picked.lat, picked.lng);
+                                      await _saveLatLng(
+                                          c, picked.lat, picked.lng);
                                     }
                                   },
                                 ),
@@ -2142,8 +2025,7 @@ class _SelectedCustomerCard extends ConsumerWidget {
             children: [
               // Status Badge
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: statusColor.withAlpha(25),
                   borderRadius: BorderRadius.circular(6),

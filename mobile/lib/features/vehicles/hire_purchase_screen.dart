@@ -1,3 +1,4 @@
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -177,7 +178,9 @@ class _HirePurchaseState extends ConsumerState<HirePurchaseScreen> {
                     subtitle: d['vehicleId'] == null
                         ? null
                         : Text(d['registrationNo'].toString()),
-                    leading: const Icon(Icons.directions_car_outlined),
+                    tileColor:
+                        Theme.of(context).colorScheme.surfaceContainerLow,
+                    leading: const FinanceIcon(Icons.directions_car_outlined),
                     trailing: d['vehicleId'] == null
                         ? null
                         : const Icon(Icons.chevron_right),
@@ -186,6 +189,12 @@ class _HirePurchaseState extends ConsumerState<HirePurchaseScreen> {
                         : () => context.push('/vehicles/${d['vehicleId']}'),
                   ),
                   TabBar(
+                    indicatorSize: TabBarIndicatorSize.label,
+                    dividerHeight: 0,
+                    labelStyle: Theme.of(context)
+                        .textTheme
+                        .labelLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
                     labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                     tabs: [
                       for (final label in [

@@ -1,3 +1,5 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:printing/printing.dart';
@@ -63,7 +65,7 @@ class _VehicleDetailScreenState extends ConsumerState<VehicleDetailScreen> {
         error: (e, _) => EmptyState(
           icon: Icons.cloud_off,
           title: t.x('err.failed_to_load'),
-          subtitle: e.toString(),
+          subtitle: customerError(context, e),
         ),
         data: (vehicle) => _VehicleBody(vehicle: vehicle),
       ),
@@ -145,23 +147,11 @@ class _VehicleBody extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: vehicle.repoFlag
-                          ? AppColors.dangerBg
-                          : AppColors.primaryLight,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      Icons.directions_car,
-                      color: vehicle.repoFlag
-                          ? AppColors.danger
-                          : AppColors.primary,
-                      size: 26,
-                    ),
-                  ),
+                  FinanceIcon(
+                      vehicle.repoFlag
+                          ? Icons.local_shipping_outlined
+                          : Icons.directions_car_rounded,
+                      tone: vehicle.repoFlag ? AppColors.danger : null),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -418,7 +408,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppTokens.radius),

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:zolofund/features/admin/workspace_identity.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
-import 'package:zolofund/core/network/dio_client.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/models/user.dart';
@@ -52,7 +51,7 @@ class PlanLockBadge extends ConsumerWidget {
 /// as separate add-ons, so there is nothing to purchase here — only a path to
 /// the plans. What the viewer can do depends on role, mirroring the route
 /// guards: superadmin / admin can open the in-app plans screen, only superadmin
-/// can open the web subscription page; everyone else is told to ask the owner.
+/// can start Razorpay checkout; everyone else is told to ask the owner.
 /// [onActivated] is accepted for call-site compatibility and is never invoked
 /// (nothing activates from this sheet).
 Future<void> showPlanUpgradeSheet(
@@ -61,31 +60,26 @@ Future<void> showPlanUpgradeSheet(
   required String featureKey,
   VoidCallback? onActivated,
 }) {
-  final t = T.of(ref);
+  final t = T.read(ref);
   final featureName = t.x('plan.feature.$featureKey');
   final user = ref.read(authControllerProvider).user;
   // Play build is consumption-only (Payments policy): no plan screen, no web
   // checkout link — everyone gets the "ask your account owner" text.
   final canViewPlans = !kPlayRelease &&
       (user?.role == UserRole.superadmin || user?.role == UserRole.admin);
-  final canOpenWeb = !kPlayRelease && user?.role == UserRole.superadmin;
+  final isOwner = !kPlayRelease && user?.role == UserRole.superadmin;
   final bodyKey = kPlayRelease
       ? 'play.plan_feature_locked'
-      : (canOpenWeb ? 'plan.upgrade_body_owner' : 'plan.upgrade_body_staff');
-  final webUri = Uri.parse(
-    '${ref.read(mediaBaseUrlProvider)}'
-    '/${AppType.normalize(user?.appType ?? AppType.microlending)}'
-    '/subscription?feature=$featureKey#feature-$featureKey',
-  );
-
+      : (isOwner ? 'sub.upgrade_hint' : 'plan.upgrade_body_staff');
   return showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -96,17 +90,38 @@ Future<void> showPlanUpgradeSheet(
                 const Icon(Icons.lock_outline, color: AppColors.warning),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(t.x('plan.upgrade_title'), style: AppTypography.sectionTitle),
+                  child: Text(t.x('plan.upgrade_title'),
+                      style: AppTypography.sectionTitle),
                 ),
               ],
             ),
             const SizedBox(height: 12),
             Text(featureName, style: AppTypography.bodyLarge),
             const SizedBox(height: 8),
-            Text(
-              t.x(bodyKey),
-              style: AppTypography.caption.copyWith(color: AppColors.textPrimary, height: 1.35),
-            ),
+            Consumer(builder: (_, sheetRef, __) {
+              final info = canViewPlans
+                  ? sheetRef.watch(menuBillingProvider).asData?.value
+                  : null;
+              final current = (info?['plans'] as List<dynamic>? ?? const [])
+                  .whereType<Map<String, dynamic>>()
+                  .where((p) => p['isCurrent'] == true)
+                  .firstOrNull;
+              final name = (info?['planName'] ?? current?['displayName'])
+                  ?.toString()
+                  .trim();
+              final named = name != null && name.isNotEmpty;
+              final reason = named && isOwner
+                  ? t
+                      .x('feedback.plan')
+                      .replaceAll('{plan}', name)
+                      .replaceAll('{feature}', featureName)
+                  : t.x(bodyKey);
+              return Text(
+                named && !isOwner ? '$name\n$reason' : reason,
+                style: AppTypography.body
+                    .copyWith(color: AppColors.textPrimary, height: 1.4),
+              );
+            }),
             const SizedBox(height: 18),
             if (canViewPlans) ...[
               SizedBox(
@@ -114,43 +129,12 @@ Future<void> showPlanUpgradeSheet(
                 child: FilledButton(
                   onPressed: () {
                     Navigator.of(ctx).pop();
-                    GoRouter.of(context).push(planSubscriptionRoute(featureKey));
+                    GoRouter.of(context)
+                        .push(planSubscriptionRoute(featureKey));
                   },
                   child: Text(t.x('plan.upgrade_view_plans')),
                 ),
               ),
-              if (canOpenWeb) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () async {
-                      final messenger = ScaffoldMessenger.maybeOf(context);
-                      Navigator.of(ctx).pop();
-                      try {
-                        final opened = await launchUrl(
-                          webUri,
-                          mode: LaunchMode.externalApplication,
-                        );
-                        if (!opened) {
-                          messenger?.showSnackBar(
-                            SnackBar(
-                              content: Text('Could not open browser. Visit: $webUri'),
-                            ),
-                          );
-                        }
-                      } catch (_) {
-                        messenger?.showSnackBar(
-                          SnackBar(
-                            content: Text('Could not open browser. Visit: $webUri'),
-                          ),
-                        );
-                      }
-                    },
-                    child: Text(t.x('plan.upgrade_open_web')),
-                  ),
-                ),
-              ],
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
@@ -172,4 +156,68 @@ Future<void> showPlanUpgradeSheet(
       ),
     ),
   );
+}
+
+/// A locked feature never mounts its protected child or subscribes to its data.
+class PlanGate extends ConsumerWidget {
+  const PlanGate({super.key, required this.feature, required this.child});
+  final String feature;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider).user;
+    final allowed = feature == 'gps_tracking'
+        ? user?.gpsTrackingEnabled == true
+        : user?.isAddonSubscribed(feature) == true;
+    if (allowed) return child;
+    return Scaffold(
+      appBar: AppBar(title: Text(T.of(ref).x('plan.feature.$feature'))),
+      body: Center(
+          child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: LockedFeature(feature)),
+      )),
+    );
+  }
+}
+
+class LockedFeature extends ConsumerWidget {
+  const LockedFeature(this.feature, {super.key, this.detail});
+  final String? detail;
+  final String feature;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = T.of(ref);
+    return Material(
+      color: AppColors.accentSoft,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => showPlanUpgradeSheet(context, ref, featureKey: feature),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(children: [
+            Icon(Icons.lock_outline_rounded, color: AppColors.accent),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(t.x('plan.feature.$feature'),
+                      style: AppTypography.bodyLarge
+                          .copyWith(color: AppColors.accent)),
+                  const SizedBox(height: 4),
+                  Text(detail ?? t.x('plan.upgrade_title'),
+                      style: AppTypography.bodySmall),
+                ])),
+            Icon(Icons.chevron_right, color: AppColors.accent),
+          ]),
+        ),
+      ),
+    );
+  }
 }

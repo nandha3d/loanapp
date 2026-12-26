@@ -1,3 +1,5 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'dart:convert';
 import 'package:zolofund/features/vehicles/hp_origination.dart';
 import 'package:zolofund/core/network/dio_client.dart';
@@ -400,11 +402,12 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
       rows.add(
         Container(
           key: ObjectKey(o),
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(10),
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            border: Border.all(color: AppColors.border),
-            borderRadius: BorderRadius.circular(12),
+            color: AppColors.surface,
+            border: Border.all(color: AppColors.accent.withAlpha(40)),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
             children: [
@@ -496,7 +499,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
       ),
     );
     rows.add(
-      OutlinedButton.icon(
+      FilledButton.icon(
         onPressed: _valuing ? null : _valueGold,
         icon: const Icon(Icons.calculate_outlined),
         label: Text(tr.x('gold.field.assessedValue')),
@@ -506,6 +509,9 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
       final money = ref.watch(receiptCurrencyProvider);
       rows.add(
         ListTile(
+          leading:const FinanceIcon(Icons.diamond_outlined),
+          shape: RoundedRectangleBorder(borderRadius:BorderRadius.circular(18)),
+          tileColor:AppColors.accentSoft,
           title: Text(money.format(_valuation!['totalValue'])),
           subtitle: Text(
             '${tr.x('gold.field.netWeight')} · ${_valuation!['totalNetWeight']} g',
@@ -839,7 +845,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
             termDays: _isBullet ? _tenureNum : null,
           );
     } catch (e) {
-      _error = e.toString();
+      _error = customerError(context, e);
     } finally {
       if (mounted) setState(() => _calculating = false);
     }
@@ -1009,7 +1015,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
         context.go('/loans');
       }
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
       // FUND-2: the MONEY-16 409 carries the server figures.
       final blocked = e is ApiException && e.isConflict && e.data is Map
           ? LoanFunding.tryParse((e.data as Map)['funding'])
@@ -1208,7 +1214,7 @@ class _NewLoanScreenState extends ConsumerState<NewLoanScreen> {
         Expanded(
           child: async.when(
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text(e.toString())),
+            error: (e, _) => Center(child: Text(customerError(context, e))),
             data: (customers) {
               if (customers.isEmpty) {
                 return Center(

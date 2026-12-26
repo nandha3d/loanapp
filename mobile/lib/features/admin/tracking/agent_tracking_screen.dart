@@ -1,4 +1,7 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
+import 'package:zolofund/features/admin/tracking/route_map_provider.dart';
 import 'dart:ui' as ui;
 
 import 'package:zolofund/core/currency/currency_controller.dart';
@@ -114,7 +117,7 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
   void _startRefreshTimer() {
     _refreshTimer?.cancel();
     final user = ref.read(authControllerProvider).user;
-    if (user?.role == UserRole.agent) return;
+    if (user == null || user.role == UserRole.agent || !user.gpsTrackingEnabled) return;
     final interval = _liveGpsMode ? const Duration(seconds: 5) : const Duration(seconds: 30);
     _refreshTimer = Timer.periodic(interval, (_) {
       ref.invalidate(liveAgentLocationsProvider);
@@ -190,7 +193,11 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
-    if (user?.role == UserRole.agent) {
+    if(user==null)return const SizedBox.shrink();
+    if (!user.gpsTrackingEnabled) {
+      return const PlanGate(feature: 'gps_tracking', child: SizedBox.shrink());
+    }
+    if (user.role == UserRole.agent) {
       return const AgentCustomerMapScreen();
     }
 
@@ -228,6 +235,7 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
             icon: const Icon(Icons.refresh),
             onPressed: () {
               ref.invalidate(liveAgentLocationsProvider);
+              if (_ultraMapMode && _selected==null) ref.invalidate(routeMapDataProvider);
               if (_selected != null) {
                 final range = _resolveRange();
                 final q = (agentId: _selected!.agentId, from: range.from, to: range.to);
@@ -255,7 +263,7 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
             )
           : async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(child: EmptyState(icon: Icons.cloud_off, title: err.toString())),
+        error: (err, _) => Center(child: EmptyState(icon: Icons.cloud_off, title: customerError(context, err))),
         data: (agents) {
           if (agents.isEmpty) {
             return Center(child: EmptyState(icon: Icons.person_off_outlined, title: t.x('admin.no_agents_active')));
@@ -1191,7 +1199,7 @@ class _AgentTrackingScreenState extends ConsumerState<AgentTrackingScreen>
             ),
             error: (e, _) => Padding(
               padding: const EdgeInsets.all(16),
-              child: Text(e.toString(), style: AppTypography.caption),
+              child: Text(customerError(context, e), style: AppTypography.caption),
             ),
             data: (rows) {
               if (rows.isEmpty) {
@@ -1429,7 +1437,7 @@ class _AgentCard extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(t.x('rte.alert_$a'),
-                                  style: AppTypography.extraTiny.copyWith(color: AppColors.dangerText)),
+                                  style: AppTypography.extraTiny.copyWith(color: AppColors.dangerText),),
                             ),
                         ],
                       ),

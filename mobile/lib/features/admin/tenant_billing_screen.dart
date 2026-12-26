@@ -1,6 +1,9 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/features/admin/workspace_identity.dart';
+import 'package:zolofund/features/admin/module_keys.dart';
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -9,7 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:zolofund/core/network/api_exception.dart';
-import 'package:zolofund/core/network/dio_client.dart';
+import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
@@ -34,7 +37,8 @@ class TenantBillingScreen extends ConsumerStatefulWidget {
       _TenantBillingScreenState();
 }
 
-class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
+class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen>
+    with WidgetsBindingObserver {
   bool _isLoading = true;
   String _error = '';
   Map<String, dynamic> _billingData = {};
@@ -44,6 +48,7 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _fetchBilling();
   }
 
@@ -60,36 +65,78 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     });
   }
 
-  String _readableBillingError(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is DioException) {
-      if (e.response?.statusCode == 401) {
-        return 'Your session has expired. Please sign in again.';
-      }
-      final serverMsg = e.response?.data is Map
-          ? (e.response?.data['error']?.toString())
-          : null;
-      if (serverMsg != null && serverMsg.trim().isNotEmpty) return serverMsg;
-      return 'Unable to load billing info. Check your connection and try again.';
-    }
-    final s = e.toString();
-    return s.startsWith('Exception: ') ? s.substring(11) : s;
+  String _readableBillingError(Object e) => customerError(context, e);
+
+  String? _openingPlan;
+  String? _waitingPlan;
+  Timer? _retry;
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
-  Future<void> _openWebUri(Uri uri) async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _waitingPlan != null &&
+        !kPlayRelease) {
+      _retry?.cancel();
+      unawaited(_refreshAfterCheckout(_waitingPlan!, 0));
+    }
+  }
+
+  // Returning from Razorpay is not proof of payment. Wait for the webhook.
+  Future<void> _refreshAfterCheckout(String plan, int attempt) async {
+    if (!mounted || plan != _waitingPlan) return;
     try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!opened && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open browser. Visit: $uri')),
-        );
+      final data = await ref.read(adminServiceProvider).getBilling();
+      if (!mounted || plan != _waitingPlan) return;
+      final sub = data['subscription'] as Map<String, dynamic>?;
+      if (sub?['plan'] == plan && sub?['status'] == 'active') {
+        _waitingPlan = null;
+        ref.invalidate(menuBillingProvider);
+        setState(() => _billingData = data);
+        await ref.read(authControllerProvider.notifier).refreshProfile();
+        return;
       }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open browser. Visit: $uri')),
-        );
+    } on Object {
+      // A later refresh can recover from a short network interruption.
+    }
+    if (mounted && plan == _waitingPlan && attempt < 4) {
+      _retry = Timer(const Duration(seconds: 3),
+          () => _refreshAfterCheckout(plan, attempt + 1));
+    }
+  }
+
+  Future<void> _checkout(String plan, String cycle) async {
+    if (kPlayRelease ||
+        _openingPlan != null ||
+        ref.read(authControllerProvider).user?.role != UserRole.superadmin)
+      return;
+    setState(() => _openingPlan = plan);
+    _retry?.cancel();
+    try {
+      final url = await ref
+          .read(adminServiceProvider)
+          .startCheckout(plan: plan, cycle: cycle);
+      if (!mounted) return;
+      _waitingPlan = plan;
+      if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        throw StateError('checkout');
       }
+    } catch (error) {
+      _waitingPlan = null;
+      if (!mounted) return;
+      final key = error is ApiException && error.statusCode == 409
+          ? 'sub.checkout_existing'
+          : 'sub.checkout_failed';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(T.of(ref).x(key))));
+    } finally {
+      if (mounted) setState(() => _openingPlan = null);
     }
   }
 
@@ -100,6 +147,7 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     });
     try {
       final data = await ref.read(adminServiceProvider).getBilling();
+      if (!mounted) return;
       setState(() {
         _billingData = data;
         _isLoading = false;
@@ -107,6 +155,7 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
       unawaited(ref.read(authControllerProvider.notifier).refreshProfile());
       _scrollToHighlight();
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = _readableBillingError(e);
         _isLoading = false;
@@ -116,6 +165,12 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (kPlayRelease &&
+        ref.watch(authControllerProvider).user?.role != UserRole.developer) {
+      return Scaffold(
+          appBar: AppBar(),
+          body: Center(child: Text(T.of(ref).x('play.plan_feature_locked'))));
+    }
     final role = _billingData['role'] as String? ?? 'admin';
     final isDev = role == 'developer';
 
@@ -141,10 +196,12 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text('Error loading billing: $_error',
+                          Text(_error,
                               style: const TextStyle(color: AppColors.danger)),
                           const SizedBox(height: 16),
-                          AppButton(label: 'Retry', onPressed: _fetchBilling),
+                          AppButton(
+                              label: T.of(ref).x('common.retry'),
+                              onPressed: _fetchBilling),
                         ],
                       ),
                     ),
@@ -212,7 +269,7 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                   style: AppTypography.caption,
                 ),
               ],
-              const Divider(height: 24),
+              const SizedBox(height: 4),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
@@ -236,92 +293,175 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
 
     final plan = sub?['plan'] as String? ?? 'trial';
     final t = T.of(ref);
-    final scheme = Theme.of(context).colorScheme;
+
     final current = (_billingData['plans'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
         .where((p) => p['isCurrent'] == true)
         .firstOrNull;
-    final trial = sub?['status'] == 'trial';
-    final end = DateTime.tryParse(
-        sub?[trial ? 'trialEndsAt' : 'currentPeriodEnd']?.toString() ?? '');
+    final modules =
+        moduleKeys(sub?['enabledModules']).where(AppType.isSupported).toList();
+    final trial = _billingData['inTrial'] as bool? ??
+        (sub?['status'] == 'trial' || plan == 'trial');
+    final end = DateTime.tryParse((trial
+                ? (_billingData['trialEndsAt'] ?? sub?['trialEndsAt'])
+                : sub?['currentPeriodEnd'])
+            ?.toString() ??
+        '');
     final user = ref.watch(authControllerProvider).user;
     final role = _billingData['role'] as String? ?? 'admin';
     final isDev = role == 'developer' || user?.role == UserRole.developer;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      // Keep the feature cards built so a highlighted one can be scrolled to.
-      cacheExtent: 4000,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: scheme.primaryContainer,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(t.x('sub.current_plan_badge'),
-                style: Theme.of(context)
-                    .textTheme
-                    .labelLarge
-                    ?.copyWith(color: scheme.onPrimaryContainer)),
-            const SizedBox(height: 6),
-            Text(current?['displayName']?.toString() ?? plan.toUpperCase(),
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(color: scheme.onPrimaryContainer)),
-            if (end != null && (trial || sub?['status'] == 'active')) ...[
-              const SizedBox(height: 10),
-              Text(
-                  [
-                    t.x(trial ? 'sub.trial_ends' : 'sub.renews_on'),
-                    MaterialLocalizations.of(context)
-                        .formatMediumDate(end.toLocal())
-                  ].join(' · '),
-                  style: TextStyle(color: scheme.onPrimaryContainer)),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1160),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+          // Keep the feature cards built so a highlighted one can be scrolled to.
+          cacheExtent: 4000,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.primary, AppColors.primaryDark],
+                ),
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [
+                  BoxShadow(
+                      color: AppColors.primary.withAlpha(42),
+                      offset: const Offset(0, 7),
+                      blurRadius: 18),
+                ],
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.onPrimary.withAlpha(35),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Icon(Icons.workspace_premium_outlined,
+                            color: AppColors.onPrimary, size: 28),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(t.x('sub.current_plan_badge'),
+                                style: AppTypography.bodySmall.copyWith(
+                                    color: AppColors.onPrimary.withAlpha(225))),
+                            Text(
+                                trial
+                                    ? t.x('portal.trial')
+                                    : current?['displayName']?.toString() ??
+                                        plan.toUpperCase(),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium
+                                    ?.copyWith(
+                                        color: AppColors.onPrimary,
+                                        fontWeight: FontWeight.w800)),
+                          ])),
+                    ]),
+                    if (end != null &&
+                        (trial || sub?['status'] == 'active')) ...[
+                      const SizedBox(height: 14),
+                      Row(children: [
+                        const Icon(Icons.event_repeat_rounded,
+                            size: 18, color: AppColors.onPrimary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: Text(
+                                [
+                                  t.x(trial
+                                      ? 'sub.trial_ends'
+                                      : 'sub.renews_on'),
+                                  MaterialLocalizations.of(context)
+                                      .formatMediumDate(end.toLocal())
+                                ].join('  '),
+                                style: AppTypography.bodySmall
+                                    .copyWith(color: AppColors.onPrimary))),
+                      ]),
+                    ],
+                    if (modules.isNotEmpty) ...[
+                      Divider(
+                          height: 28, color: AppColors.onPrimary.withAlpha(56)),
+                      LayoutBuilder(builder: (context, box) {
+                        final textSize =
+                            MediaQuery.textScalerOf(context).scale(12);
+                        final cols = (box.maxWidth / (textSize * 10))
+                            .floor()
+                            .clamp(1, modules.length);
+                        return Wrap(spacing: 8, runSpacing: 8, children: [
+                          for (final key in modules)
+                            SizedBox(
+                              width: (box.maxWidth - (cols - 1) * 8) / cols,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: AppColors.onPrimary.withAlpha(32),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 11, vertical: 7),
+                                    child: Text(t.x('staff.module.$key'),
+                                        textAlign: TextAlign.center,
+                                        style: AppTypography.bodySmall.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.onPrimary))),
+                              ),
+                            ),
+                        ]);
+                      }),
+                    ],
+                  ]),
+            ),
+            const SizedBox(height: 26),
+            // Every plan the developer offers (prices/limits/features from the catalog).
+            ..._buildPlansSection(user),
+
+            // Plan features (bundled into plans; no separate purchase)
+            if (!AppType.userIsChit(user)) ...[
+              Text(t.x('sub.plan_features'), style: AppTypography.sectionTitle),
+              const SizedBox(height: 12),
+              ..._buildAddonList(user, isDev),
             ],
-          ]),
+            const SizedBox(height: 16),
+
+            if (!widget.isSubscriptionOnly) ...[
+              Text('Billing Statements', style: AppTypography.sectionTitle),
+              const SizedBox(height: 12),
+              if (invoices.isEmpty)
+                const Center(child: Text('No billing invoices found.'))
+              else
+                ...invoices.map((inv) {
+                  final id = inv['id'] as String? ?? '';
+                  final amt = num.tryParse('${inv['amount']}') ?? 0;
+                  final invStatus = inv['status'] as String? ?? 'paid';
+                  final createdAtStr = inv['createdAt'] as String?;
+                  final invDate = createdAtStr != null
+                      ? DateTime.parse(createdAtStr)
+                          .toLocal()
+                          .toString()
+                          .split(' ')[0]
+                      : 'N/A';
+                  return _InvoiceRow(
+                    invoiceId: id.substring(0, Math.min(id.length, 12)),
+                    date: invDate,
+                    amount: '₹$amt',
+                    status: invStatus,
+                  );
+                }),
+            ],
+          ],
         ),
-        const SizedBox(height: 24),
-        // Every plan the developer offers (prices/limits/features from the catalog).
-        ..._buildPlansSection(user),
-
-        // Plan features (bundled into plans; no separate purchase)
-        if (!AppType.userIsChit(user)) ...[
-          Text(t.x('sub.plan_features'), style: AppTypography.sectionTitle),
-          const SizedBox(height: 12),
-          ..._buildAddonList(user, isDev),
-        ],
-        const SizedBox(height: 16),
-
-        if (!widget.isSubscriptionOnly) ...[
-          Text('Billing Statements', style: AppTypography.sectionTitle),
-          const SizedBox(height: 12),
-          if (invoices.isEmpty)
-            const Center(child: Text('No billing invoices found.'))
-          else
-            ...invoices.map((inv) {
-              final id = inv['id'] as String? ?? '';
-              final amt = num.tryParse('${inv['amount']}') ?? 0;
-              final invStatus = inv['status'] as String? ?? 'paid';
-              final createdAtStr = inv['createdAt'] as String?;
-              final invDate = createdAtStr != null
-                  ? DateTime.parse(createdAtStr)
-                      .toLocal()
-                      .toString()
-                      .split(' ')[0]
-                  : 'N/A';
-              return _InvoiceRow(
-                invoiceId: id.substring(0, Math.min(id.length, 12)),
-                date: invDate,
-                amount: '₹$amt',
-                status: invStatus,
-              );
-            }),
-        ],
-      ],
+      ),
     );
   }
 
@@ -472,9 +612,7 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
                         setState(() => _isLoading = false);
                         if (!mounted) return;
                         messenger.showSnackBar(
-                          SnackBar(
-                              content: Text(
-                                  'Failed to update subscription config: $e')),
+                          SnackBar(content: Text(customerError(context, e))),
                         );
                       }
                     },
@@ -499,12 +637,18 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     final plans = [
       for (final e in raw) Map<String, dynamic>.from(e as Map),
     ];
+    final upgrades = _billingData['upgradeOptions'] as List<dynamic>?;
+    final next = plans
+        .where((p) =>
+            p['plan'] == _billingData['nextPlan'] && p['isCurrent'] != true)
+        .firstOrNull;
+    if (next != null) {
+      plans.remove(next);
+      plans.insert(0, next);
+    }
     final yearlyOffered = plans.any((p) => p['yearlyPrice'] != null);
     final isOwner = user?.role == UserRole.superadmin;
-    final webUri = Uri.parse(
-      '${ref.read(mediaBaseUrlProvider)}'
-      '/${AppType.normalize(user?.appType ?? AppType.microlending)}/subscription',
-    );
+    if (kPlayRelease) return const [];
 
     return [
       Text(t.x('sub.available_plans'), style: AppTypography.sectionTitle),
@@ -513,6 +657,18 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
       const SizedBox(height: 12),
       if (yearlyOffered) ...[
         SegmentedButton<bool>(
+          style: SegmentedButton.styleFrom(
+            minimumSize: const Size(0, 46),
+            textStyle:
+                AppTypography.bodySmall.copyWith(fontWeight: FontWeight.w700),
+            backgroundColor: AppColors.surface,
+            foregroundColor: AppColors.textSecondary,
+            selectedBackgroundColor: AppColors.primary,
+            selectedForegroundColor: AppColors.onPrimary,
+            side: BorderSide(color: AppColors.border),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
           segments: [
             ButtonSegment(value: false, label: Text(t.x('sub.cycle_monthly'))),
             ButtonSegment(value: true, label: Text(t.x('sub.cycle_yearly'))),
@@ -530,21 +686,39 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
               child: Text(t.x('sub.no_plans'), style: AppTypography.caption)),
         )
       else
-        for (final p in plans) ...[
-          _PlanCard(
-            plan: p,
-            yearlyView: _yearlyView,
-            isOwner: isOwner,
-            t: t,
-            onUpgrade: () => _openWebUri(webUri.replace(queryParameters: {
-              'plan': p['plan'] as String,
-              'cycle': _yearlyView && p['yearlyPrice'] != null
-                  ? 'yearly'
-                  : 'monthly',
-            })),
-          ),
-          const SizedBox(height: 12),
-        ],
+        LayoutBuilder(builder: (context, box) {
+          final columns = box.maxWidth >= 1050
+              ? 3
+              : box.maxWidth >= 700
+                  ? 2
+                  : 1;
+          const gap = 14.0;
+          final width = (box.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(spacing: gap, runSpacing: gap, children: [
+            for (final p in plans)
+              SizedBox(
+                width: width,
+                child: _PlanCard(
+                  recommended: identical(p, next),
+                  plan: p,
+                  isUpgrade: upgrades?.contains(p['plan']) ?? true,
+                  yearlyView: _yearlyView,
+                  isOwner: isOwner,
+                  t: t,
+                  loading: _openingPlan == p['plan'],
+                  onUpgrade: _openingPlan != null
+                      ? null
+                      : () => _checkout(
+                            p['plan'] as String,
+                            _yearlyView && p['yearlyPrice'] != null
+                                ? 'yearly'
+                                : 'monthly',
+                          ),
+                ),
+              ),
+          ]);
+        }),
+      const SizedBox(height: 12),
       const SizedBox(height: 12),
     ];
   }
@@ -561,66 +735,47 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     final addons = [
       _BillingAddonItem(
         key: 'npa',
-        name: 'NPA Monitoring & Provisioning',
-        desc:
-            'Overdue classification (SMA 0/1/2/NPA) & RBI provisioning engine',
         icon: Icons.health_and_safety_outlined,
         isSubscribed: flag('npaEnabled', user?.npaEnabled),
       ),
       _BillingAddonItem(
         key: 'gps_tracking',
-        name: 'GPS Live Tracking',
-        desc: 'Real-time agent location, geotagged collections & route audit',
         icon: Icons.gps_fixed_rounded,
         isSubscribed: flag('gpsTrackingEnabled', user?.gpsTrackingEnabled),
       ),
       _BillingAddonItem(
         key: 'kyc',
-        name: 'KYC Verification Suite',
-        desc: 'Instant Aadhaar OTP verification, document OCR & Video KYC',
         icon: Icons.verified_user_outlined,
         isSubscribed: flag('kycEnabled', user?.kycEnabled),
       ),
       _BillingAddonItem(
         key: 'bureau',
-        name: 'Credit Bureau Integration',
-        desc: 'Instant CRIF High Mark credit reports and risk scoring',
         icon: Icons.assignment_ind_outlined,
         isSubscribed: flag('bureauEnabled', user?.bureauEnabled),
       ),
       _BillingAddonItem(
         key: 'premium_accounting',
-        name: 'Premium Ledger & Accounting',
-        desc: 'Automated double-entry journals, trial balance & P&L exports',
         icon: Icons.account_balance_outlined,
         isSubscribed:
             flag('premiumAccountingEnabled', user?.premiumAccountingEnabled),
       ),
       _BillingAddonItem(
         key: 'whatsapp_sms',
-        name: 'WhatsApp & SMS Notifications',
-        desc: 'Instant collection receipts and automated repayment reminders',
         icon: Icons.chat_bubble_outline_rounded,
         isSubscribed: flag('whatsappSmsEnabled', user?.whatsappSmsEnabled),
       ),
       _BillingAddonItem(
         key: 'foreclosure',
-        name: t.x('plan.feature.foreclosure'),
-        desc: '',
         icon: Icons.lock_open_outlined,
         isSubscribed: flag('foreclosureEnabled', user?.foreclosureEnabled),
       ),
       _BillingAddonItem(
         key: 'receipt_pdf',
-        name: t.x('plan.feature.receipt_pdf'),
-        desc: '',
         icon: Icons.picture_as_pdf_outlined,
         isSubscribed: flag('receiptPdfAllowed', user?.receiptPdfAllowed),
       ),
       _BillingAddonItem(
         key: 'nach',
-        name: t.x('plan.feature.nach'),
-        desc: '',
         icon: Icons.account_balance_outlined,
         isSubscribed: flag('nachEnabled', user?.nachEnabled),
       ),
@@ -634,121 +789,36 @@ class _TenantBillingScreenState extends ConsumerState<TenantBillingScreen> {
     return addons.map((addon) {
       final highlighted = addon.key == widget.highlightFeature;
       final includedIn = featurePlans[addon.key] as String?;
-      return Container(
+      if (!addon.isSubscribed) {
+        return Padding(
+          key: highlighted ? _highlightKey : null,
+          padding: const EdgeInsets.only(bottom: 12),
+          child: LockedFeature(addon.key,
+              detail: includedIn == null
+                  ? null
+                  : t.x('plan.included_in').replaceAll('{plan}', includedIn)),
+        );
+      }
+      return Padding(
         key: highlighted ? _highlightKey : null,
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Material(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: highlighted
-                ? AppColors.primary
-                : addon.isSubscribed
-                    ? AppColors.success.withAlpha(80)
-                    : AppColors.border,
-            width: highlighted ? 2 : 1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+                color: highlighted ? AppColors.accent : AppColors.border),
           ),
-          boxShadow: AppTokens.shadow,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: addon.isSubscribed
-                        ? AppColors.successBg
-                        : AppColors.warningBg,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    addon.icon,
-                    color: addon.isSubscribed
-                        ? AppColors.success
-                        : AppColors.warning,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              addon.name,
-                              style: AppTypography.bodySmall.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          if (!addon.isSubscribed)
-                            const Icon(
-                              Icons.lock_rounded,
-                              size: 14,
-                              color: AppColors.warning,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        addon.isSubscribed
-                            ? 'Active · Included in your plan'
-                            : includedIn != null
-                                ? t
-                                    .x('plan.included_in')
-                                    .replaceAll('{plan}', includedIn)
-                                : addon.desc.isEmpty
-                                    ? t.x('plan.upgrade_title')
-                                    : 'Included in a higher plan · ${addon.desc}',
-                        style: AppTypography.extraTiny.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: addon.isSubscribed
-                        ? AppColors.successBg
-                        : AppColors.warningBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: addon.isSubscribed
-                          ? AppColors.success
-                          : AppColors.warning,
-                    ),
-                  ),
-                  child: Text(
-                    addon.isSubscribed ? 'ACTIVE' : 'LOCKED',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: addon.isSubscribed
-                          ? AppColors.success
-                          : AppColors.warning,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          child: ListTile(
+            leading: Icon(addon.icon, color: AppColors.accent),
+            title: Text(t.x('plan.feature.${addon.key}'),
+                style: AppTypography.bodyLarge),
+            subtitle: Text(t.x('status.active'),
+                style: AppTypography.bodySmall
+                    .copyWith(color: AppColors.successText)),
+            trailing: const Icon(Icons.check_circle_outline,
+                color: AppColors.success),
+          ),
         ),
       );
     }).toList();
@@ -761,15 +831,21 @@ class _PlanCard extends StatelessWidget {
     required this.plan,
     required this.yearlyView,
     required this.isOwner,
+    required this.recommended,
+    required this.isUpgrade,
     required this.t,
+    required this.loading,
     required this.onUpgrade,
   });
 
   final Map<String, dynamic> plan;
   final bool yearlyView;
   final bool isOwner;
+  final bool recommended;
+  final bool isUpgrade;
   final T t;
-  final VoidCallback onUpgrade;
+  final bool loading;
+  final VoidCallback? onUpgrade;
 
   static final _money = NumberFormat.currency(
     locale: 'en_IN',
@@ -808,135 +884,203 @@ class _PlanCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isCurrent
-            ? colorScheme.primaryContainer.withValues(alpha: 0.42)
-            : colorScheme.surface,
-        borderRadius: BorderRadius.circular(AppTokens.radius),
-        boxShadow: AppTokens.shadow,
+        gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              if (recommended || isCurrent)
+                AppColors.accentSoft
+              else
+                colorScheme.surface,
+              colorScheme.surface
+            ],
+            stops: const [
+              0,
+              .65
+            ]),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: recommended
+            ? [
+                BoxShadow(
+                    color: AppColors.accent.withAlpha(24),
+                    blurRadius: 20,
+                    offset: const Offset(0, 6))
+              ]
+            : AppTokens.shadow,
         border: Border.all(
-          color: isCurrent ? colorScheme.primary : colorScheme.outlineVariant,
-        ),
+            color: recommended || isCurrent
+                ? AppColors.accent.withAlpha(110)
+                : AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(name, style: AppTypography.nameLg)),
-              if (isCurrent)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryLight,
-                    borderRadius: BorderRadius.circular(AppTokens.radiusBadge),
-                  ),
-                  child: Text(
-                    t.x('sub.current_plan_badge'),
-                    style: AppTypography.tiny.copyWith(
-                      color: AppColors.primaryDark,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          Row(children: [
+            CircleAvatar(
+                radius: 21,
+                backgroundColor: AppColors.accentSoft,
+                foregroundColor: AppColors.accent,
+                child: Icon(isCurrent
+                    ? Icons.verified_outlined
+                    : recommended
+                        ? Icons.trending_up_rounded
+                        : Icons.layers_outlined)),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  if (recommended || isCurrent)
+                    Text(
+                        t.x(recommended
+                            ? 'sub.next_plan'
+                            : 'sub.current_plan_badge'),
+                        style: AppTypography.caption.copyWith(
+                            color: AppColors.accent,
+                            fontWeight: FontWeight.w700)),
+                  Text(name,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w800)),
+                ])),
+          ]),
           if (description.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(description, style: AppTypography.caption),
           ],
-          const SizedBox(height: 12),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 6,
-            children: [
-              Text(
-                isFree ? t.x('sub.free') : _money.format(price),
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colorScheme.onSurface,
-                    ),
-              ),
-              if (!isFree)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
-                  child: Text(
-                    t.x(showYearly ? 'sub.per_year' : 'sub.per_month'),
-                    style: AppTypography.caption,
-                  ),
-                ),
-              if (showYearly && savings > 0)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.successBg,
-                      borderRadius:
-                          BorderRadius.circular(AppTokens.radiusBadge),
-                    ),
-                    child: Text(
-                      t
-                          .x('sub.save_percent')
-                          .replaceAll('{percent}', '$savings'),
-                      style: AppTypography.tiny.copyWith(
-                        color: AppColors.successText,
+          if (!isFree || name != t.x('sub.free')) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 6,
+              children: [
+                Text(
+                  isFree ? t.x('sub.free') : _money.format(price),
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.w700,
+                        color: colorScheme.onSurface,
+                      ),
+                ),
+                if (!isFree)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      t.x(showYearly ? 'sub.per_year' : 'sub.per_month'),
+                      style: AppTypography.caption,
+                    ),
+                  ),
+                if (showYearly && savings > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.successBg,
+                        borderRadius:
+                            BorderRadius.circular(AppTokens.radiusBadge),
+                      ),
+                      child: Text(
+                        t
+                            .x('sub.save_percent')
+                            .replaceAll('{percent}', '$savings'),
+                        style: AppTypography.tiny.copyWith(
+                          color: AppColors.successText,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            ),
+          ],
           if (yearlyView && !isFree && !showYearly) ...[
             const SizedBox(height: 2),
             Text(t.x('sub.monthly_only'), style: AppTypography.caption),
           ],
           const SizedBox(height: 12),
-          _limitRow(Icons.storefront_outlined, t.x('br.title'),
-              limit('branches', 'maxBranches')),
-          _limitRow(Icons.badge_outlined, t.x('dash.agents'),
-              limit('agents', 'maxAgents')),
-          if (plan['chitLimits'] case final Map<String, dynamic> limits) ...[
-            _limitRow(Icons.groups_outlined, t.x('chit.dash.active_groups'),
-                limits['groups']?.toString() ?? t.x('sub.unlimited')),
-            _limitRow(Icons.person_outline, t.x('chit.plan.members_per_group'),
-                limits['members']?.toString() ?? t.x('sub.unlimited')),
-          ] else
-            _limitRow(Icons.payments_outlined, t.x('dash.active_loans'),
-                limit('activeLoans', 'maxActiveLoans')),
+          _LimitStrip(items: [
+            (
+              Icons.storefront_outlined,
+              t.x('br.title'),
+              limit('branches', 'maxBranches')
+            ),
+            (
+              Icons.badge_outlined,
+              t.x('dash.agents'),
+              limit('agents', 'maxAgents')
+            ),
+            if (plan['chitLimits'] case final Map<String, dynamic> limits) ...[
+              (
+                Icons.groups_outlined,
+                t.x('chit.dash.active_groups'),
+                limits['groups']?.toString() ?? t.x('sub.unlimited')
+              ),
+              (
+                Icons.person_outline,
+                t.x('chit.plan.members_per_group'),
+                limits['members']?.toString() ?? t.x('sub.unlimited')
+              ),
+            ] else
+              (
+                Icons.payments_outlined,
+                t.x('dash.active_loans'),
+                limit('activeLoans', 'maxActiveLoans')
+              ),
+          ]),
           if (includesPlan != null ||
               featureKeys.isNotEmpty ||
               bullets.isNotEmpty) ...[
-            const Divider(height: 24),
-            Text(
-              t.x('sub.included_features'),
-              style:
-                  AppTypography.bodySmall.copyWith(fontWeight: FontWeight.w700),
+            const SizedBox(height: 4),
+            ExpansionTile(
+              key: PageStorageKey<String>('features-${plan['plan']}'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              initiallyExpanded: recommended,
+              title: Text(t.x('sub.included_features'),
+                  style: AppTypography.bodySmall
+                      .copyWith(fontWeight: FontWeight.w700)),
+              children: [
+                if (includesPlan != null)
+                  _featureRow(t
+                      .x('sub.includes_all_in')
+                      .replaceAll('{plan}', includesPlan)),
+                for (final b in bullets) _featureRow(b),
+                for (final k in featureKeys)
+                  _featureRow(t.x('plan.feature.$k')),
+              ],
             ),
-            if (includesPlan != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                t.x('sub.includes_all_in').replaceAll('{plan}', includesPlan),
-                style: AppTypography.caption.copyWith(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            for (final b in bullets) _featureRow(b),
-            for (final k in featureKeys) _featureRow(t.x('plan.feature.$k')),
           ],
-          if (!isCurrent) ...[
+          if (!isCurrent && isUpgrade) ...[
             const SizedBox(height: 14),
             if (isOwner)
-              AppButton(
-                label: t.x('sub.upgrade_to').replaceAll('{plan}', name),
-                leading: const Icon(Icons.open_in_new),
-                onPressed: onUpgrade,
-                expand: true,
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    backgroundColor:
+                        isFree ? AppColors.accentSoft : AppColors.primary,
+                    foregroundColor:
+                        isFree ? AppColors.accent : AppColors.onPrimary,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  icon: loading
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.open_in_new_rounded, size: 18),
+                  label: Text(
+                      t
+                          .x(isFree ? 'sub.choose_plan' : 'sub.upgrade_to')
+                          .replaceAll('{plan}', name),
+                      textAlign: TextAlign.center),
+                  onPressed: loading ? null : onUpgrade,
+                ),
               )
             else
               Text(t.x('plan.upgrade_body_staff'),
@@ -946,20 +1090,6 @@ class _PlanCard extends StatelessWidget {
       ),
     );
   }
-
-  Widget _limitRow(IconData icon, String label, String value) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: AppColors.textSecondary),
-            const SizedBox(width: 8),
-            Expanded(child: Text(label, style: AppTypography.caption)),
-            Text(value,
-                style: AppTypography.bodySmall
-                    .copyWith(fontWeight: FontWeight.w700)),
-          ],
-        ),
-      );
 
   Widget _featureRow(String text) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
@@ -978,17 +1108,56 @@ class _PlanCard extends StatelessWidget {
       );
 }
 
+class _LimitStrip extends StatelessWidget {
+  const _LimitStrip({required this.items});
+  final List<(IconData, String, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: LayoutBuilder(builder: (context, box) {
+        final scaled = MediaQuery.textScalerOf(context).scale(12);
+        final count = box.maxWidth >= items.length * scaled * 7
+            ? items.length
+            : box.maxWidth >= scaled * 10
+                ? 2
+                : 1;
+        return Wrap(runSpacing: 14, children: [
+          for (final item in items)
+            SizedBox(
+                width: box.maxWidth / count,
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(children: [
+                      Icon(item.$1, color: AppColors.accent, size: 18),
+                      const SizedBox(height: 5),
+                      Text(item.$3,
+                          textAlign: TextAlign.center,
+                          style: AppTypography.bodyLarge
+                              .copyWith(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text(item.$2,
+                          textAlign: TextAlign.center,
+                          style: AppTypography.caption),
+                    ]))),
+        ]);
+      }),
+    );
+  }
+}
+
 class _BillingAddonItem {
   const _BillingAddonItem({
     required this.key,
-    required this.name,
-    required this.desc,
     required this.icon,
     required this.isSubscribed,
   });
   final String key;
-  final String name;
-  final String desc;
   final IconData icon;
   final bool isSubscribed;
 }

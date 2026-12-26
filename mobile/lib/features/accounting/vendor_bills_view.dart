@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -39,7 +40,7 @@ class _VendorBillsViewState extends ConsumerState<VendorBillsView> {
           await ref.read(accountingServiceProvider).listVendorPage(_page);
       if (mounted) setState(() => _data = data);
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -81,7 +82,7 @@ class _VendorBillsViewState extends ConsumerState<VendorBillsView> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(customerError(context, error))));
       }
     }
   }
@@ -225,7 +226,6 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final t = T.of(ref);
     final rate = _fields['tdsRate']!.text.trim();
     final values = <String, dynamic>{};
     for (final name in _names) {
@@ -241,7 +241,7 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${t.x('common.error')}: $error')),);
+            SnackBar(content: Text(customerError(context, error))),);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -333,7 +333,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -361,7 +361,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(customerError(context, error))));
       }
     }
   }
@@ -582,7 +582,7 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(customerError(context, error))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -598,7 +598,7 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
           future: _accounts,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return Center(child: Text('${snapshot.error}'));
+              return Center(child: Text(customerError(context, snapshot.error)));
             }
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -709,7 +709,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
       final bill = await ref.read(accountingServiceProvider).getBill(widget.id);
       if (mounted) setState(() => _bill = bill);
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -725,7 +725,7 @@ class _BillDetailScreenState extends ConsumerState<BillDetailScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(customerError(context, error))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

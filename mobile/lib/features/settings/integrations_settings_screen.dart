@@ -1,9 +1,10 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
-import 'package:zolofund/core/network/api_exception.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/models/user.dart';
@@ -124,7 +125,7 @@ class _IntegrationsSettingsScreenState
       _digioSecretSet = kyc['clientSecretSet'] == true;
       _digioWebhookSet = kyc['webhookSecretSet'] == true;
     } catch (e) {
-      _error = e is ApiException ? e.message : e.toString();
+      _error = customerError(context, e);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -150,7 +151,7 @@ class _IntegrationsSettingsScreenState
       await _load();
       _snack('Integration settings saved');
     } catch (e) {
-      _snack(e is ApiException ? e.message : e.toString(), error: true);
+      _snack(customerError(context, e), error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -197,7 +198,9 @@ class _IntegrationsSettingsScreenState
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    if (!isChit)
+                    if (!isChit && ref.watch(authControllerProvider).user?.isAddonSubscribed('nach') != true)
+                      const LockedFeature('nach')
+                    else if (!isChit)
                       _section(
                         title: 'e-NACH Auto-Debit',
                         subtitle: _razorpayReady
@@ -237,6 +240,9 @@ class _IntegrationsSettingsScreenState
                           ),
                         ],
                       ),
+                    if (ref.watch(authControllerProvider).user?.isAddonSubscribed('whatsapp_sms') != true)
+                      const LockedFeature('whatsapp_sms')
+                    else
                     _section(
                       title: 'MSG91 SMS and WhatsApp',
                       subtitle: _msg91KeySet
@@ -325,6 +331,9 @@ class _IntegrationsSettingsScreenState
                         ),
                       ],
                     ),
+                    if (ref.watch(authControllerProvider).user?.isAddonSubscribed('kyc') != true)
+                      const LockedFeature('kyc')
+                    else
                     _section(
                       title: 'Digio KYC',
                       subtitle: _digioSecretSet

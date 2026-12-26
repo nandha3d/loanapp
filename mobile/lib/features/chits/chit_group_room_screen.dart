@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -92,7 +93,7 @@ class _ChitGroupRoomScreenState extends ConsumerState<ChitGroupRoomScreen> {
       if (!silent) {
         setState(() {
           _loading = false;
-          _error = e.toString();
+          _error = customerError(context, e);
         });
       }
     }
@@ -127,7 +128,7 @@ class _ChitGroupRoomScreenState extends ConsumerState<ChitGroupRoomScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not send message: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -155,7 +156,7 @@ class _ChitGroupRoomScreenState extends ConsumerState<ChitGroupRoomScreen> {
       );
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Could not download report: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }

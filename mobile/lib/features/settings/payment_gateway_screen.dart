@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -54,7 +55,7 @@ class _PaymentGatewayScreenState extends ConsumerState<PaymentGatewayScreen> {
       _keySecretSet = m['keySecretSet'] == true;
       _webhookSecretSet = m['webhookSecretSet'] == true;
     } catch (e) {
-      _error = e.toString();
+      _error = customerError(context, e);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -81,7 +82,7 @@ class _PaymentGatewayScreenState extends ConsumerState<PaymentGatewayScreen> {
       _snack('Gateway saved');
       await _load();
     } catch (e) {
-      _snack(e.toString(), error: true);
+      _snack(customerError(context, e), error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }

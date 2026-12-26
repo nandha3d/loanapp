@@ -1,5 +1,6 @@
 // ignore_for_file: require_trailing_commas
 
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -419,7 +420,7 @@ class _QuickActions extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${t.x('common.error')}: $e')));
+            SnackBar(content: Text(customerError(context, e))));
       }
     }
   }
@@ -526,7 +527,7 @@ class _SummarySection extends ConsumerWidget {
       title: t.x('acc.accounting_summary'),
       child: summaryAsync.when(
         loading: () => const Skeleton(height: 160),
-        error: (e, _) => _InlineError(message: e.toString()),
+        error: (e, _) => _InlineError(message: customerError(context, e)),
         data: (s) => _SummaryBody(summary: s),
       ),
     );
@@ -834,7 +835,7 @@ class _AccountingApprovalsView extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${t.x('common.error')}: $error')));
+            SnackBar(content: Text(customerError(context, error))));
       }
     }
   }
@@ -850,7 +851,7 @@ class _AccountingApprovalsView extends ConsumerWidget {
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) =>
-          Center(child: Text('${t.x('common.error')}: $error')),
+          Center(child: Text(customerError(context, error))),
       data: (rows) => RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(_accountingApprovalsProvider);
@@ -981,7 +982,7 @@ class _BudgetView extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(customerError(context, error))));
       }
     }
   }
@@ -996,7 +997,7 @@ class _BudgetView extends ConsumerWidget {
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) =>
-          Center(child: Text('${t.x('common.error')}: $error')),
+          Center(child: Text(customerError(context, error))),
       data: (rows) => RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(_budgetsProvider);
@@ -1103,7 +1104,7 @@ class _AsyncMapView extends StatelessWidget {
       children: [
         async.when(
           loading: () => const Skeleton(height: 220),
-          error: (e, _) => _InlineError(message: e.toString()),
+          error: (e, _) => _InlineError(message: customerError(context, e)),
           data: (data) => _InfoCard(title: title, rows: rows(data)),
         ),
       ],
@@ -1194,7 +1195,7 @@ class _CoAViewState extends ConsumerState<_CoAView> {
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _loading = false;
       });
     }
@@ -1209,7 +1210,7 @@ class _CoAViewState extends ConsumerState<_CoAView> {
       setState(() => _loading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }
@@ -1223,7 +1224,7 @@ class _CoAViewState extends ConsumerState<_CoAView> {
       setState(() => _loading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Reseed failed: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }
@@ -1369,7 +1370,7 @@ class _CoAViewState extends ConsumerState<_CoAView> {
                         ScaffoldMessenger.of(dialogContext).showSnackBar(
                             SnackBar(
                                 content:
-                                    Text('${t.x('common.error')}: $error')));
+                                    Text(customerError(context, error))));
                       }
                     },
               child: Text(t.x('common.save')),
@@ -1546,7 +1547,7 @@ class _JournalViewState extends ConsumerState<_JournalView> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _loading = false;
       });
     }
@@ -1561,7 +1562,7 @@ class _JournalViewState extends ConsumerState<_JournalView> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+            .showSnackBar(SnackBar(content: Text(customerError(context, error))));
       }
       return;
     }
@@ -1694,7 +1695,7 @@ class _JournalViewState extends ConsumerState<_JournalView> {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$error')));
+          .showSnackBar(SnackBar(content: Text(customerError(context, error))));
     }
   }
 
@@ -1980,7 +1981,7 @@ class _PeriodsViewState extends ConsumerState<_PeriodsView> {
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _loading = false;
       });
     }
@@ -2007,7 +2008,7 @@ class _PeriodsViewState extends ConsumerState<_PeriodsView> {
       setState(() => _loading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Action failed: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }
@@ -2243,7 +2244,7 @@ class _StatementsViewState extends ConsumerState<_StatementsView> {
       setState(() => _loading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to load statement: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }

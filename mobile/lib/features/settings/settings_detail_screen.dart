@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -99,7 +100,7 @@ class _PackageEditorState extends ConsumerState<_PackageEditor> {
       }
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -252,7 +253,7 @@ class _SettingsDetailScreenState extends ConsumerState<SettingsDetailScreen> {
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _loading = false;
       });
     }
@@ -286,7 +287,7 @@ class _SettingsDetailScreenState extends ConsumerState<SettingsDetailScreen> {
       setState(() => _loading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Save failed: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }
@@ -605,7 +606,7 @@ class _SettingsDetailScreenState extends ConsumerState<SettingsDetailScreen> {
       await ref.read(settingsServiceProvider).deletePackage(package.id);
       await _fetchSettings();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, error))));
     }
   }
 

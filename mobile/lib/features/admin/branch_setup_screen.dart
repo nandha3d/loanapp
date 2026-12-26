@@ -1,4 +1,6 @@
-import 'dart:convert';
+import 'package:zolofund/data/models/user.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/features/admin/module_keys.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -56,7 +58,7 @@ class _BranchSetupScreenState extends ConsumerState<BranchSetupScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _loading = false;
       });
     }
@@ -95,7 +97,7 @@ class _BranchSetupScreenState extends ConsumerState<BranchSetupScreen> {
           );
       await _load();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+      messenger.showSnackBar(SnackBar(content: Text(customerError(context, e))));
     }
   }
 
@@ -127,7 +129,9 @@ class _BranchSetupScreenState extends ConsumerState<BranchSetupScreen> {
               ),
               ListTile(
                 leading: Icon(
-                  isActive ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                  isActive
+                      ? Icons.pause_circle_outline
+                      : Icons.play_circle_outline,
                   color: isActive ? AppColors.danger : AppColors.success,
                 ),
                 title: Text(t.x(isActive ? 'br.suspend' : 'br.activate')),
@@ -235,7 +239,8 @@ class _CapacityCard extends StatelessWidget {
     final canCreate = capacity['canCreate'] == true;
     final remaining = (capacity['remaining'] as num?)?.toInt();
     final plan = capacity['planLabel'] as String?;
-    final progress = (!unlimited && max > 0) ? (used / max).clamp(0.0, 1.0) : 0.0;
+    final progress =
+        (!unlimited && max > 0) ? (used / max).clamp(0.0, 1.0) : 0.0;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -346,11 +351,9 @@ class _BranchCard extends StatelessWidget {
     final code = (branch['code'] as String?) ?? '';
     final phone = (branch['phone'] as String?) ?? '';
     final address = (branch['address'] as String?) ?? '';
-    final modules = _moduleKeys(branch['enabledModules']);
-    String label(String key) => (planModules
-            .firstWhere((m) => m['key'] == key,
-                orElse: () => <String, dynamic>{'label': key})['label']
-        as String);
+    final modules = moduleKeys(branch['enabledModules']).where(AppType.isSupported);
+    String label(String key) => (planModules.firstWhere((m) => m['key'] == key,
+        orElse: () => <String, dynamic>{'label': key})['label'] as String);
 
     return Material(
       color: AppColors.surface,
@@ -398,8 +401,7 @@ class _BranchCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text('${t.x('br.code')}: $code', style: AppTypography.caption),
               ],
-              if (phone.isNotEmpty)
-                _line(Icons.phone_outlined, phone),
+              if (phone.isNotEmpty) _line(Icons.phone_outlined, phone),
               if (address.isNotEmpty)
                 _line(Icons.location_on_outlined, address),
               if (modules.isNotEmpty) ...[
@@ -445,20 +447,6 @@ class _BranchCard extends StatelessWidget {
       );
 }
 
-/// `Branch.enabledModules` arrives as a JSON string (or a list).
-List<String> _moduleKeys(Object? raw) {
-  Object? value = raw;
-  if (value is String) {
-    try {
-      value = jsonDecode(value);
-    } catch (_) {
-      value = value.toString().split(',');
-    }
-  }
-  if (value is! List) return const [];
-  return value.map((dynamic e) => '$e'.trim()).where((e) => e.isNotEmpty).toList();
-}
-
 /// Full-page create / edit form. Pops `true` when something was saved.
 class BranchFormScreen extends ConsumerStatefulWidget {
   const BranchFormScreen({super.key, this.branch, required this.planModules});
@@ -491,10 +479,10 @@ class _BranchFormScreenState extends ConsumerState<BranchFormScreen> {
     _phone = TextEditingController(text: b?['phone'] as String?);
     _address = TextEditingController(text: b?['address'] as String?);
     final planKeys = widget.planModules.map((m) => m['key'] as String).toSet();
-    // New branch: everything on the plan is on. Edit: what the branch has now.
+    // A new branch requires an explicit module selection.
     _modules = b == null
-        ? {...planKeys}
-        : _moduleKeys(b['enabledModules']).where(planKeys.contains).toSet();
+        ? <String>{}
+        : moduleKeys(b['enabledModules']).where(planKeys.contains).toSet();
   }
 
   @override
@@ -553,7 +541,7 @@ class _BranchFormScreenState extends ConsumerState<BranchFormScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+      messenger.showSnackBar(SnackBar(content: Text(customerError(context, e))));
     }
   }
 
@@ -573,63 +561,14 @@ class _BranchFormScreenState extends ConsumerState<BranchFormScreen> {
             padding: const EdgeInsets.all(16),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(labelText: '${t.x('br.name')} *'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? t.x('br.err_name') : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _code,
-                textCapitalization: TextCapitalization.characters,
-                textInputAction: TextInputAction.next,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
-                ],
-                decoration: InputDecoration(
-                  labelText: '${t.x('br.code')} *',
-                  helperText: t.x('br.code_hint'),
-                ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? t.x('br.err_code') : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                textInputAction: TextInputAction.next,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')),
-                ],
-                decoration: InputDecoration(labelText: t.x('br.phone')),
-                validator: (v) {
-                  final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                  if (digits.isEmpty) return null;
-                  return (digits.length < 7 || digits.length > 15)
-                      ? t.x('br.err_phone')
-                      : null;
-                },
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _address,
-                minLines: 2,
-                maxLines: 4,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(labelText: t.x('br.address')),
-              ),
-              const SizedBox(height: 20),
               Text(t.x('br.modules'), style: AppTypography.sectionTitle),
               const SizedBox(height: 4),
               Text(t.x('br.modules_hint'), style: AppTypography.caption),
               const SizedBox(height: 8),
-              if (widget.planModules.isEmpty)
+              if (!widget.planModules.any((m) => AppType.isSupported(m['key'] as String)))
                 Text(t.x('br.no_modules'), style: AppTypography.caption)
               else
-                Container(
+                Ink(
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(AppTokens.radiusSm),
@@ -639,7 +578,7 @@ class _BranchFormScreenState extends ConsumerState<BranchFormScreen> {
                   ),
                   child: Column(
                     children: [
-                      for (final m in widget.planModules)
+                      for (final m in widget.planModules.where((m) => AppType.isSupported(m['key'] as String)))
                         CheckboxListTile(
                           value: _modules.contains(m['key']),
                           activeColor: AppColors.primary,
@@ -663,16 +602,71 @@ class _BranchFormScreenState extends ConsumerState<BranchFormScreen> {
                   padding: const EdgeInsets.only(top: 6, left: 4),
                   child: Text(
                     t.x('br.err_module'),
-                    style: AppTypography.caption.copyWith(color: AppColors.danger),
+                    style:
+                        AppTypography.caption.copyWith(color: AppColors.danger),
                   ),
                 ),
-              const SizedBox(height: 24),
-              AppButton(
-                label: t.x(_isEdit ? 'br.save_btn' : 'br.create_btn'),
-                loading: _saving,
-                onPressed: _saving ? null : _submit,
-                expand: true,
-              ),
+              if (_modules.isNotEmpty || _isEdit) ...[
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(labelText: '${t.x('br.name')} *'),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? t.x('br.err_name')
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _code,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: '${t.x('br.code')} *',
+                    helperText: t.x('br.code_hint'),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? t.x('br.err_code')
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')),
+                  ],
+                  decoration: InputDecoration(labelText: t.x('br.phone')),
+                  validator: (v) {
+                    final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                    if (digits.isEmpty) return null;
+                    return (digits.length < 7 || digits.length > 15)
+                        ? t.x('br.err_phone')
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _address,
+                  minLines: 2,
+                  maxLines: 4,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(labelText: t.x('br.address')),
+                ),
+                const SizedBox(height: 20),
+                const SizedBox(height: 24),
+                AppButton(
+                  label: t.x(_isEdit ? 'br.save_btn' : 'br.create_btn'),
+                  loading: _saving,
+                  onPressed: _saving ? null : _submit,
+                  expand: true,
+                ),
+              ],
             ],
           ),
         ),

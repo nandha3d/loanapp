@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:convert';
 import 'package:video_player/video_player.dart';
 import 'package:flutter/material.dart';
@@ -62,14 +63,13 @@ class KycReviewScreen extends ConsumerWidget {
           itemBuilder: (_, __) => const Skeleton(height: 84, borderRadius: 12),
         ),
         error: (e, _) {
-          final errStr = e.toString();
-          if (errStr.contains('403') || errStr.contains('not enabled')) {
+          if (isPlanDenial(e)) {
             return _KycLockedView(ref: ref);
           }
           return EmptyState(
             icon: Icons.cloud_off,
             title: t.x('err.failed_to_load'),
-            subtitle: e.toString(),
+            subtitle: customerError(context, e),
           );
         },
         data: (items) => items.isEmpty
@@ -419,7 +419,7 @@ class _KycCardState extends ConsumerState<_KycCard> {
                                   } catch (e) {
                                     setSheetState(() => sheetBusy = false);
                                     messenger.showSnackBar(
-                                      SnackBar(content: Text(e.toString())),
+                                      SnackBar(content: Text(customerError(context, e))),
                                     );
                                   }
                                 },
@@ -452,7 +452,7 @@ class _KycCardState extends ConsumerState<_KycCard> {
                                   } catch (e) {
                                     setSheetState(() => sheetBusy = false);
                                     messenger.showSnackBar(
-                                      SnackBar(content: Text(e.toString())),
+                                      SnackBar(content: Text(customerError(context, e))),
                                     );
                                   }
                                 },

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,7 +105,7 @@ class _RunSheetScreenState extends ConsumerState<RunSheetScreen> {
       }
       ref.invalidate(_sheetProvider(widget.runId));
     } catch (e) {
-      _snack(e.toString(), error: true);
+      _snack(customerError(context, e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -117,7 +118,7 @@ class _RunSheetScreenState extends ConsumerState<RunSheetScreen> {
       ref.invalidate(_sheetProvider(widget.runId));
       _snack('Run closed — deposit cash on Cash Float');
     } catch (e) {
-      _snack(e.toString(), error: true);
+      _snack(customerError(context, e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -134,7 +135,7 @@ class _RunSheetScreenState extends ConsumerState<RunSheetScreen> {
         builder: (ctx) => _PayLinkSheet(name: g.primary.name, url: url),
       );
     } catch (e) {
-      _snack(e.toString(), error: true);
+      _snack(customerError(context, e), error: true);
     }
   }
 
@@ -149,7 +150,7 @@ class _RunSheetScreenState extends ConsumerState<RunSheetScreen> {
         loading: () => const Padding(
             padding: EdgeInsets.all(16), child: Skeleton(height: 320),),
         error: (e, _) => Center(
-          child: Text(e.toString(),
+          child: Text(customerError(context, e),
               style: AppTypography.body.copyWith(color: AppColors.danger),),
         ),
         data: (sheet) {
@@ -413,7 +414,7 @@ class _SettleRunState extends ConsumerState<_SettleRun> {
           .reconcile(widget.run.id, cashDeposited: amt);
       ref.invalidate(_sheetProvider(widget.run.id));
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = customerError(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:io';
 
 import 'package:zolofund/core/currency/currency_controller.dart';
@@ -145,7 +146,7 @@ class _OverdueTab extends ConsumerWidget {
       onRefresh: () async => ref.invalidate(_overdueProvider),
       child: async.when(
         loading: () => _ListSkeleton(),
-        error: (e, _) => _ErrorView(message: e.toString()),
+        error: (e, _) => _ErrorView(message: customerError(context, e)),
         data: (items) {
           if (items.isEmpty) {
             return ListView(
@@ -273,7 +274,7 @@ class _AgentPerfTabState extends ConsumerState<_AgentPerfTab> {
           // Results
           async.when(
             loading: () => _ListSkeleton(),
-            error: (e, _) => _ErrorView(message: e.toString()),
+            error: (e, _) => _ErrorView(message: customerError(context, e)),
             data: (agents) {
               if (agents.isEmpty) {
                 return SizedBox(
@@ -617,7 +618,7 @@ class _CatalogTabState extends ConsumerState<_CatalogTab> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
+          SnackBar(content: Text(customerError(context, error))),
         );
       }
     } finally {
@@ -689,7 +690,7 @@ class _CatalogTabState extends ConsumerState<_CatalogTab> {
         child: FutureBuilder<List<Map<String, dynamic>>>(
           future: accounts,
           builder: (context, snapshot) {
-            if (snapshot.hasError) return Center(child: Text(snapshot.error.toString()));
+            if (snapshot.hasError) return Center(child: Text(customerError(context, snapshot.error)));
             if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
             return ListView.builder(
               itemCount: snapshot.data!.length,
@@ -839,7 +840,7 @@ class _CatalogTabState extends ConsumerState<_CatalogTab> {
             future: _report,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return _ErrorView(message: snapshot.error.toString());
+                return _ErrorView(message: customerError(context, snapshot.error));
               }
               if (!snapshot.hasData) return const Skeleton(height: 160);
               return _ReportData(data: snapshot.data!);
@@ -858,7 +859,7 @@ class _CatalogTabState extends ConsumerState<_CatalogTab> {
       child: catalog.when(
         loading: () => _ListSkeleton(),
         error: (error, _) =>
-            ListView(children: [_ErrorView(message: error.toString())]),
+            ListView(children: [_ErrorView(message: customerError(context, error))]),
         data: (items) {
           if (items.isEmpty) {
             return ListView(children: [
@@ -926,7 +927,7 @@ class _CustomerSearch extends SearchDelegate<Customer?> {
     return FutureBuilder<List<Customer>>(
       future: _results,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text(snapshot.error.toString()));
+        if (snapshot.hasError) return Center(child: Text(customerError(context, snapshot.error)));
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         return ListView.builder(
           itemCount: snapshot.data!.length,

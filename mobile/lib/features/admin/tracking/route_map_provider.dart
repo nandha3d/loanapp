@@ -96,6 +96,7 @@ class RouteMapFilter {
       'status': status,
       'locationStatus': locationStatus,
       'paymentMode': paymentMode,
+      'customerOverview': '1',
       'frequency': frequency,
       'paymentStatus': paymentStatus,
       if (q.trim().isNotEmpty) 'q': q.trim(),

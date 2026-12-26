@@ -1,3 +1,5 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/features/admin/module_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -45,14 +47,16 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
       final adminService = ref.read(adminServiceProvider);
       final users = await adminService.listUsers();
       final branches = await adminService.listBranches();
+      if (!mounted) return;
       setState(() {
         _users = users;
         _branches = branches;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _isLoading = false;
       });
     }
@@ -63,6 +67,10 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
     final currentUser = ref.watch(authControllerProvider).user;
     final isDeveloper = currentUser?.role == UserRole.developer;
 
+    final modules = <String>{
+      if (currentUser != null) ...currentUser.verticals.where(AppType.isSupported),
+      if (currentUser != null) currentUser.appType,
+    };
     final filtered = _users.where((u) {
       final role = (u['role'] as String? ?? '').toLowerCase();
       // Developer credentials must never be shown to superadmin, admin, or agents
@@ -116,6 +124,31 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                         padding: const EdgeInsets.all(16),
                         child: Column(
                           children: [
+                            if (currentUser?.role == UserRole.superadmin && modules.length > 1) ...[
+                              DropdownButtonFormField<String>(
+                                initialValue: currentUser!.appType,
+                                isExpanded: true,
+                                decoration: InputDecoration(labelText: T.of(ref).x('br.modules')),
+                                items: [
+                                  for (final key in modules)
+                                    DropdownMenuItem(value: key, child: Text(T.of(ref).x('staff.module.$key'))),
+                                ],
+                                onChanged: (key) async {
+                                  if (key == null || key == currentUser.appType) return;
+                                  setState(() => _isLoading = true);
+                                  try {
+                                    await ref.read(authControllerProvider.notifier).setActiveAppType(key);
+                                    if (mounted) await _fetchData();
+                                  } catch (error) {
+                                    if (mounted) setState(() {
+                                      _isLoading = false;
+                                      _error = customerError(context, error);
+                                    });
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                            ],
                             TextField(
                               onChanged: (val) => setState(() => _searchQuery = val),
                               decoration: InputDecoration(
@@ -274,7 +307,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                     setState(() => _isLoading = false);
                     if (!mounted) return;
                     messenger.showSnackBar(
-                      SnackBar(content: Text('Failed to update status: $e')),
+                      SnackBar(content: Text(customerError(context, e))),
                     );
                   }
                 },
@@ -345,6 +378,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                             phone: user['phone'] as String? ?? '',
                             password: pw,
                             role: user['role'] as String,
+                            appType: user['appType'] as String?,
                             branchId: user['branchId'] as String?,
                             status: user['status'] as String?,
                           );
@@ -357,7 +391,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                       setState(() => _isLoading = false);
                       if (!mounted) return;
                       messenger.showSnackBar(
-                        SnackBar(content: Text('Failed to update password: $e')),
+                        SnackBar(content: Text(customerError(context, e))),
                       );
                     }
                   },
@@ -379,6 +413,15 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
     final passwordController = TextEditingController();
     var obscurePassword = true;
     
+    final actor = ref.read(authControllerProvider).user;
+    final canAssignAdmin = actor?.role == UserRole.superadmin || actor?.role == UserRole.developer;
+    final module = existingUser?['appType'] as String? ?? actor!.appType;
+    final eligibleBranches = _branches.where((b) {
+      final keys = moduleKeys(b['enabledModules']);
+      return (b['status'] == 'active' && (keys.isEmpty || keys.contains(module)) &&
+          (canAssignAdmin || b['id'] == actor?.branchId)) ||
+          (existingUser?['branchId'] != null && b['id'] == existingUser?['branchId']);
+    }).toList();
     String selectedRole = existingUser?['role'] as String? ?? 'agent';
     String? selectedBranchId = existingUser?['branchId'] as String?;
     // SET-04: the rest of the web agent form.
@@ -466,8 +509,8 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                           decoration: const InputDecoration(labelText: 'Role', border: OutlineInputBorder()),
                           items: [
                             const DropdownMenuItem(value: 'agent', child: Text('Agent')),
-                            const DropdownMenuItem(value: 'admin', child: Text('Admin')),
-                            if (widget.isSuperadmin)
+                            if (canAssignAdmin) const DropdownMenuItem(value: 'admin', child: Text('Admin')),
+                            if (widget.isSuperadmin && canAssignAdmin)
                               const DropdownMenuItem(value: 'superadmin', child: Text('Superadmin')),
                           ],
                           onChanged: (val) {
@@ -478,13 +521,15 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String?>(
+                          key: ValueKey(selectedRole),
+                          isExpanded: true,
                           initialValue: selectedBranchId,
                           decoration: const InputDecoration(labelText: 'Branch', border: OutlineInputBorder()),
                           items: [
                             // SET-04 (SCOPE-13): agents always belong to a branch.
-                            if (selectedRole != 'agent')
+                            if (selectedRole == 'superadmin')
                               const DropdownMenuItem(value: null, child: Text('None (Cross-branch)')),
-                            ..._branches.map((b) => DropdownMenuItem(
+                            ...eligibleBranches.map((b) => DropdownMenuItem(
                                   value: b['id'] as String,
                                   child: Text(b['name'] as String),
                                 ),),
@@ -556,13 +601,17 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                         );
                         return;
                       }
-                      if (selectedRole == 'agent' && selectedBranchId == null) {
+                      if ((selectedRole == 'agent' || selectedRole == 'admin') && selectedBranchId == null) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(T.of(ref).x('team.branch_required'))),
+                          SnackBar(content: Text(T.of(ref).x('team.select_branch'))),
                         );
                         return;
                       }
                       final extra = <String, dynamic>{
+                        if (canAssignAdmin && selectedRole == 'admin' &&
+                            (!isEdit || existingUser['role'] != selectedRole ||
+                              existingUser['branchId'] != selectedBranchId))
+                          'assignModule': true,
                         if (selectedRole == 'agent') ...{
                           if (emailController.text.trim().isNotEmpty) 'email': emailController.text.trim(),
                           if (aadhaarController.text.trim().isNotEmpty) 'aadharNumber': aadhaarController.text.trim(),
@@ -585,6 +634,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                                 username: username,
                                 phone: phone,
                                 role: selectedRole,
+                                appType: module,
                                 branchId: selectedBranchId,
                                 extra: extra,
                               );
@@ -595,6 +645,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                                 phone: phone,
                                 password: password,
                                 role: selectedRole,
+                                appType: module,
                                 branchId: selectedBranchId,
                                 extra: extra,
                               );
@@ -608,7 +659,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
                         setState(() => _isLoading = false);
                         if (!mounted) return;
                         messenger.showSnackBar(
-                          SnackBar(content: Text('Failed: $e')),
+                          SnackBar(content: Text(customerError(context, e))),
                         );
                       }
                     },

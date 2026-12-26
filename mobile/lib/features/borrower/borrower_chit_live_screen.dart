@@ -1,7 +1,7 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +12,6 @@ import 'package:zolofund/core/a11y/voice_assist.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:zolofund/core/l10n/app_strings.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
-import 'package:zolofund/core/network/api_exception.dart';
 import 'package:zolofund/core/network/authed_image.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
@@ -23,11 +22,7 @@ import 'package:zolofund/features/chits/bid_amount_parser.dart';
 import 'package:zolofund/features/chits/dividend_breakdown.dart';
 import 'package:zolofund/features/collection/voice_entry_controller.dart';
 
-String _cleanError(Object e) {
-  if (e is ApiException) return e.message;
-  if (e is DioException) return ApiException.fromDio(e).message;
-  return e.toString().replaceFirst('Exception: ', '');
-}
+
 
 /// Customer self-service live auction room — the "Join" counterpart of the
 /// staff poker-table screen. One seat only (the customer's own ticket), no
@@ -180,7 +175,7 @@ class _BorrowerChitLiveScreenState extends ConsumerState<BorrowerChitLiveScreen>
       await _poll();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_cleanError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1007,7 +1002,7 @@ class _TimelineSheetState extends ConsumerState<_TimelineSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Could not load activity';
+        _error = customerError(context, e);
         _loading = false;
       });
     }

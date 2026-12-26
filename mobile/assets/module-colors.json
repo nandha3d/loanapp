@@ -1,0 +1,14 @@
+{
+  "autofinance": {
+    "primaryColor": "#17679B",
+    "primaryDark": "#103F67",
+    "primaryLight": "#E5F3FF",
+    "accentColor": "#3498DB"
+  },
+  "goldloan": {
+    "primaryColor": "#916407",
+    "primaryDark": "#604006",
+    "primaryLight": "#FFF5D9",
+    "accentColor": "#DAA520"
+  }
+}

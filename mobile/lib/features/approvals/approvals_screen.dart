@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -97,7 +98,7 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen>
                 const SizedBox(height: 12),
                 Text(t.x('err.failed_to_load'), style: AppTypography.sectionTitle),
                 const SizedBox(height: 6),
-                Text(e.toString(), style: AppTypography.body, textAlign: TextAlign.center),
+                Text(customerError(context, e), style: AppTypography.body, textAlign: TextAlign.center),
               ],
             ),
           ),
@@ -552,9 +553,7 @@ class _ApprovalCard extends ConsumerWidget {
           return;
         }
         if (context.mounted) {
-          final errorMsg = e is ApiException
-              ? e.message
-              : e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+          final errorMsg = customerError(context, e);
           showDialog<void>(
             context: context,
             builder: (ctx) => AlertDialog(

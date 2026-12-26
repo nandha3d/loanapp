@@ -23,6 +23,9 @@ enum UserRole {
 class AppType {
   const AppType._();
 
+  static bool usesLendingLayout(String? type) =>
+      type == microlending || type == autofinance || type == goldloan;
+
   static const microlending = 'microlending';
   static const autofinance = 'autofinance';
   static const chitfunds = 'chitfunds';
@@ -206,6 +209,8 @@ class User {
       case 'foreclosure':
       case 'foreclosureenabled':
         return foreclosureEnabled;
+      case 'receipt_pdf':
+        return receiptPdfAllowed;
       case 'nach':
       case 'nachenabled':
         return nachEnabled;

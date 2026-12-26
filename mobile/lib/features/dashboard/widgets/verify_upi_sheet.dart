@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -38,7 +39,7 @@ class _VerifyUpiSheetState extends ConsumerState<VerifyUpiSheet> {
       );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
     }
     setState(() => _loading = false);
   }

@@ -5,6 +5,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
+import 'package:zolofund/core/theme/module_colors.dart';
 import 'package:zolofund/app.dart';
 import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/notifications/notification_action_service.dart';
@@ -99,5 +100,6 @@ Future<void> main() async {
     debugPrint('NotificationActionService init failed: $e');
   }
 
+  await ModuleColors.load();
   runApp(const ProviderScope(child: App()));
 }

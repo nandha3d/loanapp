@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -44,7 +45,7 @@ class _TaxActionsViewState extends ConsumerState<TaxActionsView> {
       final tds = await service.getTdsRegister(_quarter(_date));
       if (mounted) setState(() { _summary = summary; _tds = tds; _selected.clear(); });
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -58,7 +59,7 @@ class _TaxActionsViewState extends ConsumerState<TaxActionsView> {
     setState(() => _busy = true);
     try { await action(); await _load(); }
     catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, error))));
     } finally { if (mounted) setState(() => _busy = false); }
   }
 

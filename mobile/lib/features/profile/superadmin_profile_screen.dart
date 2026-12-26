@@ -1,18 +1,16 @@
+import 'package:zolofund/data/models/user.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/config/release_flags.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
-import 'package:zolofund/core/network/dio_client.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
 import 'package:zolofund/data/models/superadmin_profile.dart';
-import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/data/services/profile_service.dart';
 import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
 import 'package:zolofund/shared/widgets/app_button.dart';
@@ -70,7 +68,7 @@ class _SuperadminProfileScreenState
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _loading = false;
       });
     }
@@ -94,7 +92,7 @@ class _SuperadminProfileScreenState
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _saving = false;
       });
     }
@@ -115,7 +113,7 @@ class _SuperadminProfileScreenState
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _passwordBusy = false;
       });
     }
@@ -141,7 +139,7 @@ class _SuperadminProfileScreenState
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _passwordBusy = false;
       });
     }
@@ -324,8 +322,12 @@ class _DetailsCard extends StatelessWidget {
             children: [
               _InfoItem(label: 'Username', value: profile.account.username),
               _InfoItem(label: 'Status', value: profile.account.status),
-              _InfoItem(label: 'Branch', value: profile.account.branchName ?? 'All branches'),
-              _InfoItem(label: 'Last login', value: _date(profile.account.lastLoginAt)),
+              _InfoItem(
+                  label: 'Branch',
+                  value: profile.account.branchName ?? 'All branches'),
+              _InfoItem(
+                  label: 'Last login',
+                  value: _date(profile.account.lastLoginAt)),
             ],
           ),
           const SizedBox(height: 14),
@@ -482,15 +484,18 @@ class _SubscriptionCard extends ConsumerWidget {
                     ),
                     _InfoItem(
                       label: t.x('dash.active_loans'),
-                      value: '${profile.usage.activeLoans}/${cap(limits.activeLoansInfo, limits.activeLoans)}',
+                      value:
+                          '${profile.usage.activeLoans}/${cap(limits.activeLoansInfo, limits.activeLoans)}',
                     ),
                     _InfoItem(
                       label: t.x('dash.agents'),
-                      value: '${profile.usage.activeAgents}/${cap(limits.agentsInfo, limits.agents)}',
+                      value:
+                          '${profile.usage.activeAgents}/${cap(limits.agentsInfo, limits.agents)}',
                     ),
                     _InfoItem(
                       label: t.x('br.title'),
-                      value: '${profile.usage.activeBranches}/${cap(limits.branchesInfo, limits.branches)}',
+                      value:
+                          '${profile.usage.activeBranches}/${cap(limits.branchesInfo, limits.branches)}',
                     ),
                     _InfoItem(
                       label: t.x('sub.billing'),
@@ -503,13 +508,14 @@ class _SubscriptionCard extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
-                Text(t.x('sub.enabled_modules'), style: AppTypography.bodyLarge),
+                Text(t.x('sub.enabled_modules'),
+                    style: AppTypography.bodyLarge),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final module in sub.enabledModules)
+                    for (final module in sub.enabledModules.where((m) => AppType.isSupported(m.key)))
                       _StatusChip(
                         label: module.label,
                         color: AppColors.successBg,
@@ -560,7 +566,8 @@ class _SubscriptionCard extends ConsumerWidget {
 /// A plan feature chip. Locked ones show the plan that includes them (server
 /// computed) and open the upgrade sheet when tapped.
 class _FeatureChip extends StatelessWidget {
-  const _FeatureChip({required this.addOn, required this.label, this.onLockedTap});
+  const _FeatureChip(
+      {required this.addOn, required this.label, this.onLockedTap});
 
   final ProfileAddon addOn;
   final String label;
@@ -586,7 +593,7 @@ class _FeatureChip extends StatelessWidget {
   }
 }
 
-/// Upgrade entry points: the in-app plans screen and the web subscription page.
+/// Open the in-app plan catalog.
 class _UpgradePanel extends ConsumerWidget {
   const _UpgradePanel({required this.t});
 
@@ -594,11 +601,6 @@ class _UpgradePanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authControllerProvider).user;
-    final webUri = Uri.parse(
-      '${ref.read(mediaBaseUrlProvider)}'
-      '/${AppType.normalize(user?.appType ?? AppType.microlending)}/subscription',
-    );
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -625,23 +627,13 @@ class _UpgradePanel extends ConsumerWidget {
           const SizedBox(height: 4),
           Text(
             t.x('sub.upgrade_hint'),
-            style:
-                AppTypography.caption.copyWith(color: AppColors.primaryDark),
+            style: AppTypography.caption.copyWith(color: AppColors.primaryDark),
           ),
           const SizedBox(height: 12),
           AppButton(
             label: t.x('plan.upgrade_view_plans'),
             leading: const Icon(Icons.list_alt_outlined),
             onPressed: () => context.push('/microlending/subscription'),
-            expand: true,
-          ),
-          const SizedBox(height: 8),
-          AppButton(
-            label: t.x('plan.upgrade_open_web'),
-            leading: const Icon(Icons.open_in_new),
-            variant: AppButtonVariant.secondary,
-            onPressed: () =>
-                launchUrl(webUri, mode: LaunchMode.externalApplication),
             expand: true,
           ),
         ],
@@ -915,7 +907,12 @@ class _ErrorView extends StatelessWidget {
 
 String _initials(String name) {
   final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
-  return parts.map((p) => p[0]).join().toUpperCase().padRight(2, 'A').substring(0, 2);
+  return parts
+      .map((p) => p[0])
+      .join()
+      .toUpperCase()
+      .padRight(2, 'A')
+      .substring(0, 2);
 }
 
 String _date(DateTime? value) {

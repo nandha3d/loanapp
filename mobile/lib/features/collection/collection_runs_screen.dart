@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -43,7 +44,7 @@ class _CollectionRunsScreenState extends ConsumerState<CollectionRunsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text(e.toString()), backgroundColor: AppColors.danger,),
+            content: Text(customerError(context, e)), backgroundColor: AppColors.danger,),
       );
     } finally {
       if (mounted) setState(() => _openingRouteId = null);
@@ -82,7 +83,7 @@ class _CollectionRunsScreenState extends ConsumerState<CollectionRunsScreen> {
             const SizedBox(height: 8),
             runsAsync.when(
               loading: () => const Skeleton(height: 160),
-              error: (e, _) => Text(e.toString(),
+              error: (e, _) => Text(customerError(context, e),
                   style: AppTypography.body.copyWith(color: AppColors.danger),),
               data: (data) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

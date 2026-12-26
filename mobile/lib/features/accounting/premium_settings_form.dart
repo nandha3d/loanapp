@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -95,7 +96,7 @@ class _PremiumSettingsFormState extends ConsumerState<PremiumSettingsForm> {
       await ref.read(accountingServiceProvider).updatePremiumSettings(patch);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${t.x('common.error')}: $error')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, error))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -125,7 +126,7 @@ class _PremiumSettingsFormState extends ConsumerState<PremiumSettingsForm> {
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _accounts,
         builder: (context, snapshot) {
-          if (snapshot.hasError) return Center(child: Text('${t.x('common.error')}: ${snapshot.error}'));
+          if (snapshot.hasError) return Center(child: Text(customerError(context, snapshot.error)));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final accounts = snapshot.data!;
           return ListView(

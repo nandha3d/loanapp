@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:zolofund/core/config/release_flags.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zolofund/core/network/dio_client.dart';
@@ -143,6 +144,28 @@ class AdminService {
   }
 
   // --- Billing ---
+  Future<Uri> startCheckout({required String plan, required String cycle}) async {
+    if (kPlayRelease) throw UnsupportedError('checkout');
+    return _checkout(Endpoints.billingCheckout, {'plan': plan, 'cycle': cycle});
+  }
+
+  Future<Uri> startModuleCheckout(String module, int quotedMonthlyPrice) =>
+      _checkout('${Endpoints.adminBilling}/modules',
+          {'module':module,'quotedMonthlyPrice':quotedMonthlyPrice});
+
+  Future<Uri> _checkout(String path, Map<String,dynamic> payload) async {
+    if (kPlayRelease) throw UnsupportedError('checkout');
+    final response = await _dio.post<Map<String, dynamic>>(path, data:payload);
+    return unwrapEnvelope(response, (dynamic data) {
+      final uri = Uri.parse(data['checkoutUrl'] as String);
+      if (uri.scheme != 'https' || uri.host != 'rzp.io' || uri.port != 443 ||
+          uri.userInfo.isNotEmpty || uri.path.length < 2) {
+        throw const FormatException('checkoutUrl');
+      }
+      return uri;
+    });
+  }
+
   Future<Map<String, dynamic>> getBilling() async {
     final res = await _dio.get<Map<String, dynamic>>(Endpoints.adminBilling);
     return unwrapEnvelope(res, (dynamic d) => Map<String, dynamic>.from(d as Map));

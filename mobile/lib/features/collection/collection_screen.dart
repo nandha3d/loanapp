@@ -1,9 +1,10 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:zolofund/features/admin/tracking/visit_map.dart';
 
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
@@ -39,7 +40,6 @@ import 'package:zolofund/shared/widgets/help_sheet.dart';
 import 'package:zolofund/shared/widgets/bottom_nav.dart';
 import 'package:zolofund/shared/widgets/skeleton.dart';
 import 'package:zolofund/shared/widgets/empty_state.dart';
-import 'package:zolofund/shared/widgets/osm_attribution.dart';
 
 List<CollectionRow>? _cachedCollectionToday;
 String? _cachedCollectionScopeKey;
@@ -160,38 +160,10 @@ final _selfPayQueueProvider = FutureProvider<List<SelfPayQueueItem>>((ref) {
   return ref.watch(collectionServiceProvider).selfPayQueue();
 });
 
-/// All geotagged customer locations — used by the collection map to show
-/// customers that don't have today's dues (matching the dashboard map).
+/// Include unpinned customers so field staff can request a pin in place.
 final _allGeoCustomersProvider = FutureProvider.autoDispose((ref) async {
   ref.watch(authControllerProvider);
-  final customers =
-      await ref.watch(customerServiceProvider).list(hasActiveLoan: true);
-  return [
-    for (final c in customers)
-      if (collectionLocation({
-        'lat': c.lat,
-        'lng': c.lng,
-        'collectionPoints': [
-          for (final p in c.collectionPoints)
-            {
-              'latitude': p.latitude,
-              'longitude': p.longitude,
-              'isPrimary': p.isPrimary
-            }
-        ],
-      })
-          case final location?)
-        (
-          id: c.id,
-          name: c.name,
-          photo: c.photoUrl,
-          point: LatLng(location.lat, location.lng),
-          cadences: c.loans
-              .where((l) => l.status == 'active' || l.status == 'overdue')
-              .map((l) => CollectionRow.cadenceOf(l.frequency))
-              .toSet()
-        ),
-  ];
+  return ref.watch(customerServiceProvider).list(hasActiveLoan: true);
 });
 
 final _filterProvider = StateProvider.autoDispose<String>((_) => 'pending');
@@ -202,7 +174,9 @@ void refreshCollectionViews(WidgetRef ref) {
 }
 
 class CollectionScreen extends ConsumerStatefulWidget {
-  const CollectionScreen({super.key, this.initialFrequency});
+  const CollectionScreen(
+      {super.key, this.initialFrequency, this.initialMap = false});
+  final bool initialMap;
 
   final String? initialFrequency;
 
@@ -302,6 +276,10 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
   }
 
   Future<void> _toggleNearest() async {
+    if (ref.read(authControllerProvider).user?.gpsTrackingEnabled != true) {
+      await showPlanUpgradeSheet(context, ref, featureKey: 'gps_tracking');
+      return;
+    }
     if (_nearest) {
       setState(() => _nearest = false);
       return;
@@ -336,6 +314,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
   @override
   void initState() {
     super.initState();
+    _showMap = widget.initialMap;
     if (widget.initialFrequency != null &&
         widget.initialFrequency!.isNotEmpty) {
       _cadence = widget.initialFrequency!.toLowerCase();
@@ -409,6 +388,15 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
     final t = T.of(ref);
     final fmt = ref.watch(currencyFmtProvider);
     final user = ref.watch(authControllerProvider).user;
+    final canMap = user?.gpsTrackingEnabled == true;
+    void toggleMap() {
+      if (!canMap && !_showMap) {
+        showPlanUpgradeSheet(context, ref, featureKey: 'gps_tracking');
+        return;
+      }
+      setState(() => _showMap = !_showMap);
+    }
+    final useLendingLayout = AppType.usesLendingLayout(user?.appType);
     final isMicrolending = user?.appType == AppType.microlending;
     final canReviewSelfPay = user?.role == UserRole.admin ||
         user?.role == UserRole.superadmin ||
@@ -430,8 +418,8 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
           if (isMicrolending) ...[
             IconButton(
               tooltip: _showMap ? t.x('coll.view_list') : t.x('coll.view_map'),
-              onPressed: () => setState(() => _showMap = !_showMap),
-              icon: Icon(_showMap ? Icons.list_rounded : Icons.map_outlined),
+              onPressed: toggleMap,
+              icon: Icon(_showMap ? Icons.list_rounded : canMap ? Icons.map_outlined : Icons.lock_outline),
             ),
             PopupMenuButton<String>(
               tooltip: t.x('coll.more_actions'),
@@ -457,7 +445,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                     value: 'nearest',
                     enabled: !_locating,
                     child: _CollectionMenuItem(
-                      icon: _nearest ? Icons.check_rounded : Icons.near_me,
+                      icon: !canMap ? Icons.lock_outline : _nearest ? Icons.check_rounded : Icons.near_me,
                       label: t.x('coll.sort_nearest'),
                     ),
                   ),
@@ -504,9 +492,9 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
               ),
             IconButton(
               tooltip: _showMap ? t.x('coll.view_list') : t.x('coll.view_map'),
-              onPressed: () => setState(() => _showMap = !_showMap),
+              onPressed: toggleMap,
               icon: Icon(
-                _showMap ? Icons.list_rounded : Icons.map_outlined,
+                _showMap ? Icons.list_rounded : canMap ? Icons.map_outlined : Icons.lock_outline,
                 color: _showMap ? AppColors.primary : null,
               ),
             ),
@@ -521,7 +509,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : Icon(
-                        Icons.near_me,
+                        canMap ? Icons.near_me : Icons.lock_outline,
                         color: _nearest ? AppColors.primary : null,
                       ),
               ),
@@ -646,7 +634,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
               error: (e, _) => EmptyState(
                 icon: Icons.cloud_off,
                 title: t.x('err.could_not_load'),
-                subtitle: e.toString(),
+                subtitle: customerError(context, e),
               ),
               data: (dash) {
                 final rows = dash.rows;
@@ -681,18 +669,8 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
 
                 // ── Map view ────────────────────────────────────────────────────────
                 if (_showMap) {
-                  return _CollectionMap(
-                    rows: scopedRows,
-                    cadence: _cadence,
-                    includeOthers: activeRoute == null,
-                    agentLat: _agentLat,
-                    agentLng: _agentLng,
-                    fmt: fmt,
-                    t: t,
-                    showCadenceDate: isMicrolending,
-                    onCollect: (CollectionRow row) =>
-                        _openQuickCollect(context, row, rows),
-                  );
+                  if (!canMap) return const LockedFeature('gps_tracking');
+                  return _visitMap(_scopeRows(cadenceRows, null), fmt, t);
                 }
 
                 // ── List view ───────────────────────────────────────────────────────
@@ -714,7 +692,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                         overdueCount: summary.overduePendingCount,
                         fmt: fmt,
                         t: t,
-                        responsive: isMicrolending,
+                        responsive: useLendingLayout,
                       ),
                       if (user?.role == UserRole.agent &&
                           dash.dailyCollected > 0) ...[
@@ -757,7 +735,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                             setState(() => _query = v.trim().toLowerCase()),
                       ),
                       const SizedBox(height: 12),
-                      if (_nearest && _agentLat != null)
+                      if (canMap && _nearest && _agentLat != null)
                         ..._sortGroupsByDistance(filteredGroups).expand(
                           (g) => [
                             _CollectionCard(
@@ -765,7 +743,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                               fmt: fmt,
                               filter: filter,
                               distanceLabel: _distanceLabel(_distTo(g.primary)),
-                              responsive: isMicrolending,
+                              responsive: useLendingLayout,
                             ),
                             const SizedBox(height: 10),
                           ],
@@ -789,7 +767,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
                                     group: g,
                                     fmt: fmt,
                                     filter: filter,
-                                    responsive: isMicrolending,
+                                    responsive: useLendingLayout,
                                   ),
                                   const SizedBox(height: 10),
                                 ],
@@ -866,6 +844,85 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen>
       return da.compareTo(db);
     });
     return list;
+  }
+
+  Widget _visitMap(List<CollectionRow> rows, NumberFormat fmt, T t) {
+    final groups = <String, List<CollectionRow>>{};
+    for (final row in rows) {
+      (groups[row.customerId] ??= []).add(row);
+    }
+    final visits = <Visit>[];
+    for (final items in groups.values) {
+      final first = items.first;
+      final pending = items.where((r) => !r.isResolved).firstOrNull;
+      final point = visitPoint(first.lat, first.lng);
+      visits.add(Visit(
+          id: first.customerId,
+          name: first.customerName,
+          route: _routeKeyOf(first),
+          routeName: first.routeName ?? t.x('coll.unassigned'),
+          phone: first.customerPhone,
+          photo: first.customerPhoto,
+          point: point,
+          pending: pending != null,
+          overdue: items.any((r) => !r.isResolved && r.isOverdueBucket),
+          detail: t.x(pending == null ? 'loan.paid' : 'status.pending'),
+          onOpen: () {
+            if (point == null) {
+              if (pending != null) _openQuickCollect(context, pending, items);
+              return;
+            }
+            showCustomerMapPinSheet(
+                context: context,
+                ref: ref,
+                pin: CustomerMapPinData.fromRows(items),
+                fmt: fmt,
+                t: t,
+                onCollectDone: () => refreshCollectionViews(ref));
+          }));
+    }
+    final others = ref.watch(_allGeoCustomersProvider).valueOrNull ?? [];
+    for (final c in others) {
+      if (groups.containsKey(c.id) || _query.isNotEmpty) continue;
+      if (_cadence != 'all' &&
+          !c.loans.any((l) =>
+              (l.status == 'active' || l.status == 'overdue') &&
+              CollectionRow.cadenceOf(l.frequency) == _cadence)) continue;
+      final point = collectionLocation({
+        'lat': c.lat,
+        'lng': c.lng,
+        'collectionPoints': [
+          for (final p in c.collectionPoints)
+            {
+              'latitude': p.latitude,
+              'longitude': p.longitude,
+              'isPrimary': p.isPrimary
+            }
+        ]
+      });
+      visits.add(Visit(
+          id: c.id,
+          name: c.name,
+          route: c.routeId ?? c.routeName ?? '',
+          routeName: c.routeName ?? t.x('coll.unassigned'),
+          photo: c.photoUrl,
+          point: visitPoint(point?.lat, point?.lng),
+          pending: false,
+          detail: c.customerCode,
+          onOpen: () => context.push('/customers/${c.id}')));
+    }
+    final pos = ref.watch(devicePositionProvider).valueOrNull;
+    return VisitMap(
+        visits: visits,
+        routes: {for (final v in visits) v.route: v.routeName},
+        route: _routeKey,
+        select: (value) => setState(() => _routeKey = value),
+        origin:
+            visitPoint(pos?.latitude ?? _agentLat, pos?.longitude ?? _agentLng),
+        onSaved: () {
+          refreshCollectionViews(ref);
+          ref.invalidate(_allGeoCustomersProvider);
+        });
   }
 
   Map<String, List<_CustomerGroup>> _groupGroupsByRoute(
@@ -990,7 +1047,7 @@ class _SelfPayQueueSheet extends ConsumerWidget {
                 error: (e, _) => EmptyState(
                   icon: Icons.cloud_off,
                   title: 'Could not load self-pay queue',
-                  subtitle: e.toString(),
+                  subtitle: customerError(context, e),
                 ),
                 data: (items) {
                   final claimed =
@@ -1116,7 +1173,7 @@ class _SelfPayCardState extends ConsumerState<_SelfPayCard> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(customerError(context, e)),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -1249,278 +1306,6 @@ class _MiniChip extends StatelessWidget {
   }
 }
 
-class _CollectionMap extends ConsumerWidget {
-  final bool includeOthers;
-  final String cadence;
-  const _CollectionMap({
-    required this.includeOthers,
-    required this.cadence,
-    required this.rows,
-    required this.fmt,
-    required this.t,
-    required this.showCadenceDate,
-    required this.onCollect,
-    this.agentLat,
-    this.agentLng,
-  });
-
-  final List<CollectionRow> rows;
-  final NumberFormat fmt;
-  final T t;
-  final bool showCadenceDate;
-  final ValueChanged<CollectionRow> onCollect;
-  final double? agentLat;
-  final double? agentLng;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pinned = rows.where((r) => r.lat != null && r.lng != null).toList();
-
-    // Group rows by customer so multiple instalments don't create conflicting pins
-    final grouped = <String, List<CollectionRow>>{};
-    for (final r in pinned) {
-      grouped.putIfAbsent(r.customerId, () => []).add(r);
-    }
-    final customerPins = grouped.values
-        .map((rList) => CustomerMapPinData.fromRows(rList))
-        .toList();
-
-    // Augment with remaining geotagged customers (not in today's collection)
-    // so the collection map matches the dashboard map.
-    final seenIds = customerPins.map((p) => p.customerId).toSet();
-    final allGeo = ref.watch(_allGeoCustomersProvider).valueOrNull ?? [];
-    final extraPins = allGeo
-        .where((p) =>
-            includeOthers &&
-            !seenIds.contains(p.id) &&
-            (cadence == 'all' || p.cadences.contains(cadence)))
-        .toList();
-    final points = [
-      for (final pin in customerPins) LatLng(pin.lat, pin.lng),
-      for (final pin in extraPins) pin.point
-    ];
-    final livePos = ref.watch(devicePositionProvider).valueOrNull;
-    final effectiveLat = livePos?.latitude ?? agentLat;
-    final effectiveLng = livePos?.longitude ?? agentLng;
-    final hasAgent = effectiveLat != null && effectiveLng != null;
-
-    final here = hasAgent ? LatLng(effectiveLat, effectiveLng) : null;
-    final fit = points.isEmpty
-        ? null
-        : CameraFit.bounds(
-            bounds: LatLngBounds.fromPoints(points),
-            padding: const EdgeInsets.all(60),
-            maxZoom: 16);
-    return Stack(
-      children: [
-        FlutterMap(
-          key: ValueKey((
-            hasAgent,
-            cadence,
-            points.isEmpty,
-            hasAgent ? null : allGeo.length,
-            livePos != null &&
-                DateTime.now().difference(livePos.timestamp).inMinutes.abs() < 2
-          )),
-          options: MapOptions(
-            initialCenter:
-                here ?? points.firstOrNull ?? const LatLng(20.5937, 78.9629),
-            initialZoom: hasAgent ? 15 : 5,
-            initialCameraFit: hasAgent ? null : fit,
-          ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.zolofund.app',
-              panBuffer: 2,
-              keepBuffer: 3,
-            ),
-            const OsmAttribution(),
-            MarkerLayer(
-              markers: [
-                // Agent's own position
-                if (hasAgent)
-                  Marker(
-                    point: LatLng(effectiveLat, effectiveLng),
-                    width: 40,
-                    height: 40,
-                    child: const Icon(
-                      Icons.my_location_rounded,
-                      size: 36,
-                      color: AppColors.info,
-                    ),
-                  ),
-                // Customer collection pins (consistent across dashboard and collection screens)
-                for (final pin in customerPins)
-                  Marker(
-                    point: LatLng(pin.lat, pin.lng),
-                    width: 58,
-                    height: 66,
-                    alignment: Alignment.topCenter,
-                    child: GestureDetector(
-                      onTap: () => showCustomerMapPinSheet(
-                        context: context,
-                        ref: ref,
-                        pin: pin,
-                        fmt: fmt,
-                        t: t,
-                        onCollectDone: () =>
-                            ref.invalidate(collectionDashboardProvider),
-                      ),
-                      child: CustomerPhotoMapPin(pin: pin),
-                    ),
-                  ),
-                for (final pin in extraPins)
-                  Marker(
-                    point: pin.point,
-                    width: 40,
-                    height: 40,
-                    child: Tooltip(
-                        message: pin.name,
-                        child: GestureDetector(
-                          onTap: () => context.push('/customers/' + pin.id),
-                          child: CircleAvatar(
-                            foregroundImage: pin.photo?.isNotEmpty == true
-                                ? authedImage(ref, pin.photo!)
-                                : null,
-                            child: const Icon(Icons.person_outline),
-                          ),
-                        )),
-                  ),
-              ],
-            ),
-            Positioned(
-                right: 12,
-                bottom: 84,
-                child: Builder(builder: (ctx) {
-                  final controller = MapController.of(ctx);
-                  return Material(
-                      color: AppColors.surface,
-                      elevation: 3,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        if (here != null)
-                          IconButton(
-                              tooltip: t.x('map.my_location'),
-                              icon: const Icon(Icons.my_location),
-                              onPressed: () => controller.move(here, 16)),
-                        if (fit != null)
-                          IconButton(
-                              tooltip: t.x('map.customer_locations'),
-                              icon: const Icon(Icons.zoom_out_map),
-                              onPressed: () => controller.fitCamera(fit)),
-                      ]));
-                })),
-          ],
-        ),
-        Positioned(
-          top: 10,
-          left: 10,
-          right: 10,
-          child: Align(
-              alignment: AlignmentDirectional.topStart,
-              child: Material(
-                borderRadius: BorderRadius.circular(12),
-                color: AppColors.surface.withAlpha(240),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  child: Wrap(spacing: 10, runSpacing: 6, children: [
-                    for (final (color, key) in [
-                      (AppColors.success, 'map.paid_filter'),
-                      (AppColors.warning, 'map.due_filter'),
-                      (AppColors.danger, 'map.overdue_filter'),
-                      (AppColors.textLight, 'map.active_customers'),
-                    ])
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        _dot(color),
-                        const SizedBox(width: 4),
-                        Flexible(
-                            child:
-                                Text(t.x(key), style: AppTypography.caption)),
-                      ]),
-                  ]),
-                ),
-              )),
-        ),
-        if (customerPins.isEmpty && extraPins.isEmpty && hasAgent)
-          Positioned(
-            bottom: 12,
-            left: 12,
-            right: 12,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.surface.withAlpha(242),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-                boxShadow: AppTokens.shadow,
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.my_location_rounded,
-                    size: 16,
-                    color: Color(0xFF2563EB),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      t.x('map.no_customer_pins_you'),
-                      style: AppTypography.extraTiny.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else if (customerPins.isEmpty && extraPins.isEmpty)
-          Positioned.fill(
-            child: Container(
-              color: Colors.black12,
-              alignment: Alignment.center,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.location_off_outlined,
-                    size: 40,
-                    color: Colors.white70,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    t.x('coll.no_locations'),
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    t.x('coll.no_locations_hint'),
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _dot(Color color) => Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      );
-}
-
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Hero â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 class _CollectionMenuItem extends StatelessWidget {
   const _CollectionMenuItem({required this.icon, required this.label});
 
@@ -1567,7 +1352,7 @@ class _DailyHandoverBarState extends ConsumerState<_DailyHandoverBar> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text(e.toString()), backgroundColor: AppColors.danger),
+              content: Text(customerError(context, e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -2499,6 +2284,7 @@ class _CollectionCard extends ConsumerWidget {
     final today = group.nextToday;
     final overdue = group.nextOverdue;
     final allCollected = group.allCollected;
+    final viewer = ref.watch(authControllerProvider).user;
     final rrow = group.receiptRow;
     final showDueDate = responsive && today != null && today.cadence != 'daily';
     final todayActionLabel =
@@ -2674,12 +2460,12 @@ class _CollectionCard extends ConsumerWidget {
                         ),
                       ),
                       _CardActionIcon(
-                        tooltip: 'Location / Navigation',
-                        icon: Icons.near_me_rounded,
+                        tooltip: t.x('plan.feature.gps_tracking'),
+                        icon: viewer?.gpsTrackingEnabled == true ? Icons.near_me_rounded : Icons.lock_outline,
                         iconColor: const Color(0xFF2563EB),
                         bgColor: const Color(0xFFEFF6FF),
-                        hasCoords: p.lat != null && p.lng != null,
-                        onTap: () => _openLocation(context, p),
+                        hasCoords: viewer?.gpsTrackingEnabled == true && p.lat != null && p.lng != null,
+                        onTap: viewer?.gpsTrackingEnabled == true ? () => _openLocation(context, p) : () => showPlanUpgradeSheet(context, ref, featureKey: 'gps_tracking'),
                       ),
                       if (p.customerPhone.isNotEmpty) ...[
                         const SizedBox(width: 6),
@@ -2810,7 +2596,9 @@ class _CollectionCard extends ConsumerWidget {
                             ],
                           ),
                   ),
-                  if (rrow != null) ...[
+                  if (rrow != null && viewer?.isAddonSubscribed('receipt_pdf') != true)
+                    const LockedFeature('receipt_pdf')
+                  else if (rrow != null) ...[
                     const SizedBox(height: 8),
                     Row(
                       children: [

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -98,7 +99,7 @@ class _AgentWallet extends ConsumerWidget {
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) =>
-          Center(child: EmptyState(icon: Icons.cloud_off, title: e.toString())),
+          Center(child: EmptyState(icon: Icons.cloud_off, title: customerError(context, e))),
       data: (w) => RefreshIndicator(
         color: AppColors.primary,
         onRefresh: () async {
@@ -344,7 +345,7 @@ class _AdminWallet extends ConsumerWidget {
             ),
             error: (e, _) => Padding(
               padding: const EdgeInsets.all(16),
-              child: Text(e.toString(), style: AppTypography.caption),
+              child: Text(customerError(context, e), style: AppTypography.caption),
             ),
             data: (agents) => agents.isEmpty
                 ? Padding(
@@ -383,7 +384,7 @@ Future<void> _handoverAction(BuildContext context, WidgetRef ref, String id, Str
   } catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger));
+          SnackBar(content: Text(customerError(context, e)), backgroundColor: AppColors.danger));
     }
   }
 }
@@ -512,7 +513,7 @@ class _AmountActionDialogState extends ConsumerState<_AmountActionDialog> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(customerError(context, e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -866,7 +867,7 @@ class _ReleaseDialogState extends ConsumerState<_ReleaseDialog> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(customerError(context, e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {

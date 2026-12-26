@@ -90,6 +90,8 @@ class Endpoints {
       '/gps/agent/$agentId/collections';
   static String gpsHistory(String agentId) => '/gps/history/$agentId';
   static const String gpsPing = '/gps/ping';
+  static const String visitReplay = '/gps/visit-replay';
+  static const String visitOrder = '/gps/visit-order';
   static const String gpsRouteMap = '/gps/route-map';
 
   // Wallet (agent cash float)
@@ -243,6 +245,7 @@ class Endpoints {
   static String adminBranch(String id) => '/admin/branches/$id';
   static const String adminBranchCapacity = '/admin/branches/capacity';
   static const String adminBilling = '/admin/billing';
+  static const String billingCheckout = '$adminBilling/checkout';
   static const String adminAffiliates = '/admin/affiliates';
   /// The signed-in owner's own referral dashboard (adminAffiliates is developer-only).
   static const String affiliateMe = '/affiliate/me';

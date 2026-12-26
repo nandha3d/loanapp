@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +7,6 @@ import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:dio/dio.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
@@ -29,19 +29,7 @@ import 'package:zolofund/shared/utils/phone.dart';
 import 'package:zolofund/shared/widgets/app_badge.dart';
 import 'package:zolofund/shared/widgets/skeleton.dart';
 
-String _cleanGpsError(dynamic e) {
-  if (e is DioException) {
-    final data = e.response?.data;
-    if (data is Map) {
-      final msg = data['error'] ?? data['message'];
-      if (msg != null && msg.toString().isNotEmpty) return msg.toString();
-    }
-    final code = e.response?.statusCode;
-    if (code != null) return 'Server responded with code $code. Please try again.';
-    return 'Network connection error. Please try again.';
-  }
-  return e.toString();
-}
+
 
 class CustomerDetailScreen extends ConsumerWidget {
   const CustomerDetailScreen({super.key, required this.id});
@@ -54,7 +42,7 @@ class CustomerDetailScreen extends ConsumerWidget {
       backgroundColor: AppColors.background,
       body: async.when(
         loading: () => const _LoadingDetail(),
-        error: (err, _) => _ErrorDetail(message: err.toString()),
+        error: (err, _) => _ErrorDetail(message: customerError(context, err)),
         data: (customer) => _DetailBody(
           customer: customer,
           onRefresh: () => ref.invalidate(customerDetailProvider(id)),
@@ -98,7 +86,7 @@ class _KycActionsState extends ConsumerState<_KycActions> {
       await action();
       widget.onRefresh();
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -258,7 +246,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
       if (!mounted) return;
       final t = T.of(ref);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${t.x('msg.update_failed')}: $e')),
+        SnackBar(content: Text('${t.x('msg.update_failed')}: ${customerError(context, e)}')),
       );
     } finally {
       if (mounted) setState(() => _suspending = false);
@@ -281,7 +269,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Could not open passbook: $e'),
+          content: Text(customerError(context, e)),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -372,7 +360,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text('Failed to update GPS: ${_cleanGpsError(e)}'),
+                          content: Text(customerError(context, e)),
                           backgroundColor: AppColors.danger,
                         ),
                       );
@@ -432,7 +420,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text('Failed to update GPS: ${_cleanGpsError(e)}'),
+                          content: Text(customerError(context, e)),
                           backgroundColor: AppColors.danger,
                         ),
                       );
@@ -460,7 +448,10 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (!isChit && (c.lat == null || c.lng == null)) ...[
+              if (!isChit && ref.watch(authControllerProvider).user?.gpsTrackingEnabled != true) ...[
+                const LockedFeature('gps_tracking'),
+                const SizedBox(height: 14),
+              ] else if (!isChit && (c.lat == null || c.lng == null)) ...[
                 _MissingGpsBanner(
                   customer: c,
                   t: t,
@@ -922,7 +913,7 @@ class _Header extends ConsumerWidget {
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }
@@ -967,7 +958,7 @@ class _Header extends ConsumerWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(customerError(context, e)),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -1068,8 +1059,8 @@ class _QuickContact extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final hasAddress = (customer.lat != null && customer.lng != null) ||
-        (customer.address != null && customer.address!.isNotEmpty);
+    final hasAddress = ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true && ((customer.lat != null && customer.lng != null) ||
+        (customer.address != null && customer.address!.isNotEmpty));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -1973,13 +1964,14 @@ CustomerCollectionPoint? _primaryGpsPoint(Customer customer) {
   return withGps.firstWhere((p) => p.isPrimary, orElse: () => withGps.first);
 }
 
-class _IdentitySection extends StatelessWidget {
+class _IdentitySection extends ConsumerWidget {
   const _IdentitySection({required this.customer, required this.t});
   final Customer customer;
   final T t;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final canMap = ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true;
     return _Card(
       title: t.x('cust.profile'),
       child: Column(
@@ -1997,7 +1989,7 @@ class _IdentitySection extends StatelessWidget {
               label: t.x('fld.address_label'),
               value: customer.address!,
             ),
-          if (customer.lat != null && customer.lng != null)
+          if (canMap && customer.lat != null && customer.lng != null)
             _IdRow(
               icon: Icons.my_location_outlined,
               label: 'GPS location',
@@ -2013,7 +2005,7 @@ class _IdentitySection extends StatelessWidget {
                 mode: LaunchMode.externalApplication,
               ),
             )
-          else if (_primaryGpsPoint(customer) != null)
+          else if (canMap && _primaryGpsPoint(customer) != null)
             Builder(
               builder: (context) {
                 final p = _primaryGpsPoint(customer)!;

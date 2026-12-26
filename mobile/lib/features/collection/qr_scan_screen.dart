@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,7 +55,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (!mounted) return;
       setState(() {
         _error = true;
-        _status = e.toString().replaceFirst('Exception: ', '');
+        _status = customerError(context, e);
         _handling = false;
       });
       await _controller.start();

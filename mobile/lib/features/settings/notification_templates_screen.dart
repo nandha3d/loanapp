@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -65,7 +66,7 @@ class _NotificationTemplatesScreenState extends ConsumerState<NotificationTempla
       if (!mounted) return;
       setState(() { _templates = templates; _showSelection(); });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -94,7 +95,7 @@ class _NotificationTemplatesScreenState extends ConsumerState<NotificationTempla
       );
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

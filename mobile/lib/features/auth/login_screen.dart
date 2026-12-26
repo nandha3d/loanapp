@@ -1,5 +1,6 @@
 // ignore_for_file: require_trailing_commas
 
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,7 +108,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _localError = e.toString().replaceFirst('Exception: ', ''));
+        setState(() => _localError = customerError(context, e));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -183,7 +184,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _localError = e.toString().replaceFirst('Exception: ', ''));
+        setState(() => _localError = customerError(context, e));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);

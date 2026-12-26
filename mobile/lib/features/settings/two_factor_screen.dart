@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -39,7 +40,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
       final enabled = await ref.read(settingsServiceProvider).twoFactorEnabled();
       if (mounted) setState(() { _enabled = enabled; _error = null; });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     }
   }
 
@@ -54,7 +55,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         _setupToken = data['setupToken'] as String?;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -75,7 +76,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         _code.clear();
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -100,7 +101,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
       await ref.read(settingsServiceProvider).disableTwoFactor();
       if (mounted) setState(() => _enabled = false);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,7 +63,7 @@ class PenaltiesScreen extends ConsumerWidget {
       ),
       body: async.when(
         loading: () => _buildLoading(),
-        error: (e, _) => _ErrorState(message: e.toString()),
+        error: (e, _) => _ErrorState(message: customerError(context, e)),
         data: (page) => _PenaltiesBody(page: page),
       ),
       bottomNavigationBar: const AppBottomNav(currentRoute: '/penalties'),
@@ -759,7 +760,7 @@ class _CustomerPenaltyCardState extends ConsumerState<_CustomerPenaltyCard> {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(e.toString()),
+                          content: Text(customerError(context, e)),
                           backgroundColor: AppColors.danger,
                         ),
                       );

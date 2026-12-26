@@ -1,7 +1,7 @@
 name: zolofund
 description: ZoloFund — microlending & chit fund mobile app for field agents and admins.
 publish_to: 'none'
-version: 0.1.21+54
+version: 0.1.22+55
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -105,6 +105,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/module-colors.json
     - assets/images/
     - assets/videos/
 

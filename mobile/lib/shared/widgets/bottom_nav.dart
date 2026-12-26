@@ -66,7 +66,7 @@ class AppBottomNav extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).user;
     final items = AppType.userIsChit(user) ? _chitItems : _items;
-    final isMicrolending = user?.appType == AppType.microlending;
+    final useLendingLayout = AppType.usesLendingLayout(user?.appType);
     final t = T.of(ref);
 
     return Container(
@@ -96,10 +96,10 @@ class AppBottomNav extends ConsumerWidget {
                     _NavTab(
                       item: items[i],
                       active: currentRoute.startsWith(items[i].route),
-                      label: isMicrolending && items[i].labelKey != null
+                      label: useLendingLayout && items[i].labelKey != null
                           ? t.x(items[i].labelKey!)
                           : items[i].label,
-                      twoLines: isMicrolending,
+                      twoLines: useLendingLayout,
                     ),
                   ],
                 ],

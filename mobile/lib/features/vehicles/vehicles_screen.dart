@@ -1,3 +1,6 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/shared/widgets/bottom_nav.dart';
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'package:zolofund/data/services/mobile_parity.dart';
 import 'package:zolofund/features/vehicles/auto_office_screen.dart';
 import 'package:flutter/material.dart';
@@ -61,6 +64,7 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
     final t = T.of(ref);
 
     return Scaffold(
+      bottomNavigationBar: const AppBottomNav(currentRoute: '/vehicles'),
       appBar: AppBar(
         title: ModuleAppBarTitle(
           title: 'Auto Finance',
@@ -102,7 +106,9 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
               },
               decoration: InputDecoration(
                 hintText: t.x('veh.search'),
-                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: AppColors.surface,
+                prefixIcon: Icon(Icons.search_rounded, color: AppColors.accent),
                 suffixIcon: _searchCtrl.text.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear),
@@ -135,6 +141,15 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
+                      avatar: Icon(
+                          switch (key) {
+                            'repo' => Icons.local_shipping_outlined,
+                            'insurance_expiring' => Icons.event_outlined,
+                            _ => Icons.directions_car_outlined
+                          },
+                          size: 18),
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
                       label: Text(t.x(label)),
                       selected: filter == key,
                       onSelected: (_) {
@@ -182,7 +197,7 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
               error: (e, _) => EmptyState(
                 icon: Icons.cloud_off,
                 title: t.x('err.failed_to_load'),
-                subtitle: e.toString(),
+                subtitle: customerError(context, e),
               ),
               data: (page) => page.vehicles.isEmpty
                   ? EmptyState(
@@ -194,7 +209,7 @@ class _VehiclesScreenState extends ConsumerState<VehiclesScreen> {
                       onRefresh: () async =>
                           ref.refresh(_vehiclesProvider.future),
                       child: ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
                         key: ValueKey((filter, pages.lastOrNull)),
                         itemCount: page.vehicles.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 8),
@@ -238,118 +253,55 @@ class _VehicleTile extends ConsumerWidget {
     final t = T.of(ref);
 
     return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(AppTokens.radius),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppTokens.radius),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppTokens.radius),
-            boxShadow: AppTokens.shadow,
-          ),
-          child: Row(
-            children: [
-              // Vehicle icon with repo indicator
-              Stack(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: vehicle.repoFlag
-                          ? AppColors.dangerBg
-                          : AppColors.primaryLight,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.directions_car,
-                      color: vehicle.repoFlag
-                          ? AppColors.danger
-                          : AppColors.primary,
-                      size: 22,
-                    ),
-                  ),
-                  if (vehicle.repoFlag)
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: AppColors.danger,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.surface,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(width: 12),
-              // Details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      vehicle.registrationNo,
-                      style: AppTypography.bodyLarge.copyWith(
-                        fontFamily: 'monospace',
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${vehicle.make} ${vehicle.model}'
-                      '${vehicle.year != null ? ' (${vehicle.year})' : ''}',
-                      style: AppTypography.caption,
-                    ),
-                    if (vehicle.customer != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        vehicle.customer!.name,
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              // Repo badge
-              if (vehicle.repoFlag)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.dangerBg,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    t.x('veh.repoFlag'),
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.dangerText,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                )
-              else
-                const Icon(
-                  Icons.chevron_right,
-                  color: Colors.grey,
-                  size: 20,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+            onTap: onTap,
+            child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [
+                  FinanceIcon(
+                      vehicle.repoFlag
+                          ? Icons.local_shipping_outlined
+                          : Icons.directions_car_rounded,
+                      tone: vehicle.repoFlag ? AppColors.danger : null),
+                  const SizedBox(width: 14),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        Text(vehicle.registrationNo,
+                            style: AppTypography.bodyLarge.copyWith(
+                                letterSpacing: .6,
+                                fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 3),
+                        Text(
+                            '${vehicle.make} ${vehicle.model}${vehicle.year != null ? ' (${vehicle.year})' : ''}',
+                            style: AppTypography.caption),
+                        if (vehicle.customer != null)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 5),
+                              child: Text(vehicle.customer!.name,
+                                  style: AppTypography.caption.copyWith(
+                                      color: AppColors.accent,
+                                      fontWeight: FontWeight.w600))),
+                        if (vehicle.repoFlag)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                      color: AppColors.dangerBg,
+                                      borderRadius: BorderRadius.circular(10)),
+                                  child: Text(t.x('veh.repoFlag'),
+                                      style: AppTypography.caption.copyWith(
+                                          color: AppColors.dangerText,
+                                          fontWeight: FontWeight.w700)))),
+                      ])),
+                  Icon(Icons.chevron_right_rounded,
+                      color: AppColors.textSecondary),
+                ]))));
   }
 }

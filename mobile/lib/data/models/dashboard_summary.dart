@@ -911,6 +911,7 @@ class TodayPendingItem {
 
 class TodayNewLoanItem {
   const TodayNewLoanItem({
+    this.startDate,
     required this.id,
     required this.loanCode,
     required this.principal,
@@ -938,6 +939,8 @@ class TodayNewLoanItem {
   final String? routeName;
   final String? createdByName;
 
+  final DateTime? startDate;
+
   factory TodayNewLoanItem.fromJson(Map<String, dynamic> json) {
     double toNum(dynamic v) => v == null
         ? 0
@@ -946,6 +949,7 @@ class TodayNewLoanItem {
     final route = cust['route'] as Map<String, dynamic>?;
     final createdBy = json['createdBy'] as Map<String, dynamic>?;
     return TodayNewLoanItem(
+      startDate: DateTime.tryParse(json['startDate'] as String? ?? ''),
       id: (json['id'] as String?) ?? '',
       loanCode: (json['loanCode'] as String?) ?? '',
       principal: toNum(json['principal']),

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -46,7 +47,7 @@ class _AdminRequestsScreenState extends ConsumerState<AdminRequestsScreen> {
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _isLoading = false;
       });
     }
@@ -79,7 +80,7 @@ class _AdminRequestsScreenState extends ConsumerState<AdminRequestsScreen> {
       setState(() => _isLoading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Action failed: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }

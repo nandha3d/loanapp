@@ -1,3 +1,5 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
+import 'package:zolofund/core/auth/auth_controller.dart';
 // ignore_for_file: require_trailing_commas
 
 import 'package:flutter/material.dart';
@@ -157,7 +159,8 @@ class _QuickPutBillCardState extends ConsumerState<QuickPutBillCard> {
         ? '?'
         : (customer!.name).trim()[0].toUpperCase();
 
-    final hasCoords = customer?.lat != null &&
+    final canMap = ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true;
+    final hasCoords = canMap && customer?.lat != null &&
         customer?.lng != null &&
         customer!.lat != 0 &&
         customer.lng != 0;
@@ -273,11 +276,11 @@ class _QuickPutBillCardState extends ConsumerState<QuickPutBillCard> {
                     ),
                     _BillActionIcon(
                       tooltip: 'Location / Navigation',
-                      icon: Icons.near_me_rounded,
+                      icon: canMap ? Icons.near_me_rounded : Icons.lock_outline,
                       iconColor: const Color(0xFF2563EB),
                       bgColor: const Color(0xFFEFF6FF),
                       hasCoords: hasCoords,
-                      onTap: _openLocation,
+                      onTap: canMap ? _openLocation : () => showPlanUpgradeSheet(context, ref, featureKey: 'gps_tracking'),
                     ),
                     if (_phone.isNotEmpty) ...[
                       const SizedBox(width: 5),

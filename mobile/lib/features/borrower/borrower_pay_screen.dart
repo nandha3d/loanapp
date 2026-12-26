@@ -1,3 +1,5 @@
+import 'package:zolofund/core/l10n/language_controller.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,27 +55,7 @@ class _BorrowerPayScreenState extends ConsumerState<BorrowerPayScreen> {
     return false;
   }
 
-  String _readableError(Object e) {
-    if (_isUnauthorizedError(e)) {
-      return 'Your session has expired. Please sign in again.';
-    }
-    if (e is ApiException) return e.message;
-    if (e is DioException) {
-      final serverMsg = e.response?.data is Map
-          ? (e.response?.data['error']?.toString())
-          : null;
-      if (serverMsg != null && serverMsg.trim().isNotEmpty) return serverMsg;
-      if (e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout ||
-          e.type == DioExceptionType.sendTimeout ||
-          e.type == DioExceptionType.connectionError) {
-        return 'Unable to reach the server. Check your internet and try again.';
-      }
-      return 'Could not complete the request. Please try again.';
-    }
-    final s = e.toString();
-    return s.startsWith('Exception: ') ? s.substring(11) : s;
-  }
+  String _readableError(Object e) => customerError(context, e);
 
   Future<void> _submit(BorrowerLoan loan) async {
     final amount = _computeAmount(loan);
@@ -153,7 +135,7 @@ class _BorrowerPayScreenState extends ConsumerState<BorrowerPayScreen> {
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
                       ),
-                      child: const Text('Retry'),
+                      child: Text(T.of(ref).x('common.retry')),
                     ),
                 ],
               ),

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -133,7 +134,7 @@ class AnalyticsScreen extends ConsumerWidget {
                 child: EmptyState(
                   icon: Icons.error_outline,
                   title: 'Could not load analytics',
-                  subtitle: e.toString(),
+                  subtitle: customerError(context, e),
                 ),
               ),
               data: (data) {

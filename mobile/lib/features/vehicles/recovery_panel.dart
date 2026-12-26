@@ -1,3 +1,4 @@
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,9 @@ class RecoveryPanel extends ConsumerWidget {
     }
 
     return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      color: theme.colorScheme.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -38,10 +42,7 @@ class RecoveryPanel extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.local_shipping_outlined,
-                  color: theme.colorScheme.primary,
-                ),
+                const FinanceIcon(Icons.local_shipping_outlined),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(

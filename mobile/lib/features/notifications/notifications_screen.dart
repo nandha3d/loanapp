@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -333,7 +334,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(e.toString()),
+              content: Text(customerError(context, e)),
               backgroundColor: AppColors.danger,
               behavior: SnackBarBehavior.floating,
             ),
@@ -410,7 +411,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(e.toString()),
+              content: Text(customerError(context, e)),
               backgroundColor: AppColors.danger,
               behavior: SnackBarBehavior.floating,
             ),
@@ -486,7 +487,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     style: AppTypography.sectionTitle,),
                 const SizedBox(height: 6),
                 Text(
-                  e.toString(),
+                  customerError(context, e),
                   style: AppTypography.body,
                   textAlign: TextAlign.center,
                 ),

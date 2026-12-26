@@ -1,3 +1,4 @@
+import 'package:zolofund/features/dashboard/widgets/gps_plan_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -92,7 +93,10 @@ final mapPinsProvider = FutureProvider<List<MapPin>>((ref) async {
   final seenCustomerIds = <String>{};
 
   // 1. Agent live locations (admin/superadmin only)
-  if (!isAgent) {
+  final subscribed = ref.watch(
+    authControllerProvider.select((s) => s.user?.gpsTrackingEnabled == true),
+  );
+  if (!isAgent && subscribed) {
     try {
       final agents = await ref.read(liveAgentLocationsProvider.future);
       for (final a in agents) {
@@ -366,7 +370,12 @@ class GpsHeaderBadge extends ConsumerWidget {
 
 // ── Dashboard GPS Section ─────────────────────────────────────────────────────
 
-class DashboardGpsWidget extends ConsumerStatefulWidget {
+final _gpsPreviewClosed = StateProvider<bool>((ref) {
+  ref.watch(dashboardScopeKeyProvider);
+  return false;
+});
+
+class DashboardGpsWidget extends ConsumerWidget {
   const DashboardGpsWidget({
     super.key,
     required this.isSubscribed,
@@ -377,10 +386,27 @@ class DashboardGpsWidget extends ConsumerStatefulWidget {
   final VoidCallback onTapSubscribe;
 
   @override
-  ConsumerState<DashboardGpsWidget> createState() => _DashboardGpsWidgetState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true;
+    if (isSubscribed && enabled) {
+      return _LiveGpsPanel(isSubscribed: enabled);
+    }
+    if (ref.watch(_gpsPreviewClosed)) return const SizedBox.shrink();
+    return GpsPlanPreview(
+      onClose: () => ref.read(_gpsPreviewClosed.notifier).state = true,
+      onDetails: onTapSubscribe,
+    );
+  }
 }
 
-class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
+class _LiveGpsPanel extends ConsumerStatefulWidget {
+  const _LiveGpsPanel({required this.isSubscribed});
+  final bool isSubscribed;
+  @override
+  ConsumerState<_LiveGpsPanel> createState() => _DashboardGpsWidgetState();
+}
+
+class _DashboardGpsWidgetState extends ConsumerState<_LiveGpsPanel>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   // 'all' | 'agents' | 'customers'
   String _pinFilter = 'all';
@@ -497,7 +523,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
     final agentPoint =
         devicePos != null ? LatLng(devicePos.latitude, devicePos.longitude) : null;
     // Agents must not call /gps/live (server returns 403 for non-admin roles).
-    final agentsAsync = isAgent
+    final agentsAsync = isAgent || !widget.isSubscribed
         ? const AsyncValue<List<AgentLocation>>.data([])
         : ref.watch(liveAgentLocationsProvider);
     final fmt = ref.watch(currencyFmtProvider);
@@ -519,38 +545,6 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!widget.isSubscribed && !isAgent)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: InkWell(
-                onTap: widget.onTapSubscribe,
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryLight,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.primary.withAlpha(40)),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.gps_fixed_rounded, size: 15, color: AppColors.primary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Showing customer collection map. Tap to unlock Live Agent Radar.',
-                          style: AppTypography.extraTiny.copyWith(
-                            color: AppColors.primaryDark,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, size: 15, color: AppColors.primary),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           // ── Header: Title + Live Radar Badge + View Full Map ─────────
           Row(
             children: [
@@ -694,7 +688,9 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
                     Text(
                       isAgent
                           ? t.x('map.live_field_sub')
-                          : 'Real-time fleet tracking & verified field visits',
+                          : widget.isSubscribed
+                              ? 'Real-time fleet tracking & verified field visits'
+                              : t.x('map.customer_locations'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.extraTiny.copyWith(
@@ -839,7 +835,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
             ),
 
           // ── Real-time Fleet Performance KPI Strip ────────────────────
-          if (!isAgent)
+          if (!isAgent && widget.isSubscribed)
             agentsAsync.when(
             loading: () => const SizedBox.shrink(),
             error: (_, __) => const SizedBox.shrink(),
@@ -890,7 +886,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
           ),
 
           // ── Map Filter Chips (All, Agents, Customers) ────────────────
-          if (!isAgent)
+          if (!isAgent && widget.isSubscribed)
             pinsAsync.when(
               loading: () => const SizedBox.shrink(),
               error: (_, __) => const SizedBox.shrink(),
@@ -1340,7 +1336,7 @@ class _DashboardGpsWidgetState extends ConsumerState<DashboardGpsWidget>
             ),
 
           // ── Live Agents List Strip (Horizontal Scroll) ───────────────
-          if (!isAgent) ...[
+          if (!isAgent && widget.isSubscribed) ...[
             const SizedBox(height: 12),
             agentsAsync.when(
               loading: () => const SizedBox.shrink(),

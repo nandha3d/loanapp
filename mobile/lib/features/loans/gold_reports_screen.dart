@@ -1,3 +1,6 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/shared/widgets/bottom_nav.dart';
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,7 +55,7 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = customerError(context, e);
           _loading = false;
         });
       }
@@ -63,6 +66,7 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
   Widget build(BuildContext context) {
     final t = T.of(ref);
     return Scaffold(
+      bottomNavigationBar: const AppBottomNav(currentRoute: '/gold-reports'),
       appBar: AppBar(
         title: Text(t.x('gold.pledge_report')),
         centerTitle: true,
@@ -87,30 +91,42 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            _kpi(t.x('gold.active'), '${s['activePledges'] ?? 0}'),
-            _kpi(
-              t.x('loan.principal'),
-              _money().format(s['totalLoanAmount'] ?? 0),
-            ),
-            _kpi(
+        FinanceBanner(
+            auto: false,
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                  padding: const EdgeInsets.only(right: 96),
+                  child: Text(t.x('loan.principal'))),
+              Padding(
+                  padding: const EdgeInsets.only(right: 96),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(_money().format(s['totalLoanAmount'] ?? 0),
+                          style: const TextStyle(
+                              fontSize: 30, fontWeight: FontWeight.w800)))),
+              const SizedBox(height: 20),
+              Text("${t.x('gold.active')}  ·  ${s['activePledges'] ?? 0}",
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ])),
+        const SizedBox(height: 14),
+        FinanceMetrics(
+          items: [
+            (
               t.x('gold.interest_due'),
               _money().format(s['totalPendingInterest'] ?? 0),
             ),
-            _kpi(
+            (
               t.x('gold.gram'),
               s['storeRatePerGram'] == null
                   ? '—'
                   : _money().format(s['storeRatePerGram']),
             ),
-            _kpi(
+            (
               t.x('status.closed') + ' · ' + t.x('gold.field.netWeight'),
               '${((s['closedOrnamentWeight'] as Map?)?['net'] ?? 0)} g',
             ),
-            _kpi(
+            (
               t.x('status.active') + ' · ' + t.x('gold.field.netWeight'),
               '${((s['activeOrnamentWeight'] as Map?)?['net'] ?? 0)} g',
             ),
@@ -118,6 +134,7 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
         ),
         if (_ornaments.isNotEmpty)
           ExpansionTile(
+            leading: const FinanceIcon(Icons.diamond_outlined),
             title: Text(t.x('gold.master.types')),
             children: [
               for (final item in _ornaments)
@@ -148,79 +165,60 @@ class _GoldReportsScreenState extends ConsumerState<GoldReportsScreen> {
         else
           ...rows.map((r) {
             final m = (r as Map).cast<String, dynamic>();
-            return InkWell(
-              onTap: () => context.push('/loans/${m['loanId']}'),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+            return Material(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => context.push('/loans/${m['loanId']}'),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          Row(children: [
+                            Expanded(
+                                child: Text("${m['customer'] ?? ''}",
+                                    style: AppTypography.bodyLarge.copyWith(
+                                        fontWeight: FontWeight.w700))),
+                            Icon(Icons.chevron_right,
+                                color: AppColors.textSecondary)
+                          ]),
                           Text(
-                            '${m['loanCode']} · ${m['customer'] ?? ''}',
-                            style: AppTypography.bodyLarge
-                                .copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            [
-                              if (m['phone'] != null) m['phone'],
-                              '${t.x('gold.outstanding')} ${_money().format(m['outstandingPrincipal'] ?? 0)}',
-                              '${m['monthsDue']} ${t.x('loan.val_months')}',
-                              '${t.x('gold.redemption')} ${_money().format(m['redemptionAmount'] ?? 0)}',
-                            ].join('\n'),
-                            style: AppTypography.caption
-                                .copyWith(color: AppColors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      _money().format(m['interestDue'] ?? 0),
-                      style: AppTypography.bodyLarge.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
+                              "${m['loanCode']} · ${m['monthsDue']} ${t.x('loan.val_months')}",
+                              style: AppTypography.caption),
+                          if (m['phone'] != null)
+                            Text(m['phone'].toString(),
+                                style: AppTypography.caption),
+                          Divider(height: 22, color: AppColors.border),
+                          for (final field in [
+                            ('gold.outstanding', 'outstandingPrincipal'),
+                            ('gold.redemption', 'redemptionAmount'),
+                            ('gold.interest_due', 'interestDue')
+                          ])
+                            Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 3),
+                                child: Row(children: [
+                                  Expanded(child: Text(t.x(field.$1))),
+                                  Flexible(
+                                      child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                              _money().format(m[field.$2] ?? 0),
+                                              style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  color:
+                                                      field.$2 == 'interestDue'
+                                                          ? AppColors.accent
+                                                          : AppColors
+                                                              .textPrimary)))),
+                                ]))
+                        ]),
+                  ),
+                ));
+          }).expand((row) => <Widget>[row, const SizedBox(height: 10)]),
       ],
     );
   }
-
-  Widget _kpi(String label, String value) => Container(
-        width: 160,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.background,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: AppTypography.caption
-                  .copyWith(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style:
-                  AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w800),
-            ),
-          ],
-        ),
-      );
 }

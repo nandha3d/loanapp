@@ -1,7 +1,7 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +11,6 @@ import 'package:zolofund/core/a11y/voice_assist.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:zolofund/core/l10n/app_strings.dart'; // AppLangX.code extension
 import 'package:zolofund/core/l10n/language_controller.dart';
-import 'package:zolofund/core/network/api_exception.dart';
 import 'package:zolofund/core/network/authed_image.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
@@ -25,11 +24,7 @@ import 'package:zolofund/features/collection/voice_entry_controller.dart';
 /// Turn a raw DioException / ApiException into the server's human message
 /// (e.g. "Bid discount must be at least 5%") instead of the developer-facing
 /// "DioException [bad response]: …" dump.
-String _cleanError(Object e) {
-  if (e is ApiException) return e.message;
-  if (e is DioException) return ApiException.fromDio(e).message;
-  return e.toString().replaceFirst('Exception: ', '');
-}
+
 
 // Table palette — the wooden auction table is deliberately fixed-color (not
 // themed): it mirrors the web live room so both screens read as one product.
@@ -327,7 +322,7 @@ class _ChitLiveAuctionScreenState extends ConsumerState<ChitLiveAuctionScreen> {
       await _poll();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = _cleanError(e));
+        setState(() => _error = customerError(context, e));
       }
     }
     if (mounted) setState(() => _busy = false);
@@ -2192,7 +2187,7 @@ class _RoomChatSheetState extends ConsumerState<_RoomChatSheet> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = _cleanError(e));
+        setState(() => _error = customerError(context, e));
       }
     }
   }
@@ -2212,7 +2207,7 @@ class _RoomChatSheetState extends ConsumerState<_RoomChatSheet> {
       await _load();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = _cleanError(e));
+        setState(() => _error = customerError(context, e));
       }
     }
     if (mounted) setState(() => _sending = false);

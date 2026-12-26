@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -37,7 +38,7 @@ class BorrowerChitContributionsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Contributions & Receipts'), centerTitle: true),
       body: data.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Failed to load: $e')),
+        error: (e, _) => Center(child: Text(customerError(context, e))),
         data: (d) => RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(_contributionsProvider);
@@ -588,7 +589,7 @@ class _PaymentProofSheetState extends ConsumerState<_PaymentProofSheet> {
       widget.onSubmitted();
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

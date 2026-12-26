@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -119,7 +120,7 @@ class _GuidedFaceCameraScreenState extends ConsumerState<GuidedFaceCameraScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Camera error: $e')),
+          SnackBar(content: Text(customerError(context, e))),
         );
       }
     }
@@ -157,7 +158,7 @@ class _GuidedFaceCameraScreenState extends ConsumerState<GuidedFaceCameraScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to start camera: $e')),
+          SnackBar(content: Text(customerError(context, e))),
         );
       }
     }
@@ -453,7 +454,7 @@ class _GuidedFaceCameraScreenState extends ConsumerState<GuidedFaceCameraScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Capture error: $e')),
+          SnackBar(content: Text(customerError(context, e))),
         );
         setState(() {
           _isCapturing = false;

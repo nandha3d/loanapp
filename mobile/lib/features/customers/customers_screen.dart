@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -168,7 +169,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                     EmptyState(
                       icon: Icons.cloud_off,
                       title: t.x('err.could_not_load_customers'),
-                      subtitle: err.toString(),
+                      subtitle: customerError(context, err),
                     ),
                   ],
                 ),

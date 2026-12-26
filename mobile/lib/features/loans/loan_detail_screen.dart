@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/services.dart';
 import 'package:zolofund/features/vehicles/hire_purchase_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -149,7 +150,7 @@ class LoanDetailScreen extends ConsumerWidget {
         error: (e, _) => EmptyState(
           icon: Icons.cloud_off,
           title: t.x('err.could_not_load_loan'),
-          subtitle: e.toString(),
+          subtitle: customerError(context, e),
         ),
         data: (loan) => _LoanBody(loan: loan),
       ),
@@ -205,10 +206,10 @@ class _LoanBodyState extends ConsumerState<_LoanBody> {
   Widget build(BuildContext context) {
     final loan = widget.loan;
     final fmt = ref.watch(currencyFmtProvider);
-    final isMicrolending =
-        ref.watch(authControllerProvider).user?.appType == AppType.microlending;
+    final useLendingLayout =
+        AppType.usesLendingLayout(ref.watch(authControllerProvider).user?.appType);
     final compactSchedule =
-        isMicrolending && MediaQuery.sizeOf(context).width < 600;
+        useLendingLayout && MediaQuery.sizeOf(context).width < 600;
     // Progress ring & paid period come directly from server metrics (GET /api/v1/loans/[id]).
     final paid = loan.metrics?.paidPeriod ?? 0;
     final progress = loan.metrics?.progress ?? 0.0;
@@ -828,8 +829,8 @@ class _LoanBodyState extends ConsumerState<_LoanBody> {
 
   Widget _buildListControls(WidgetRef ref) {
     final t = T.of(ref);
-    final isMicrolending =
-        ref.watch(authControllerProvider).user?.appType == AppType.microlending;
+    final useLendingLayout =
+        AppType.usesLendingLayout(ref.watch(authControllerProvider).user?.appType);
     final modeSelector = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -859,7 +860,7 @@ class _LoanBodyState extends ConsumerState<_LoanBody> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: LayoutBuilder(
         builder: (context, constraints) =>
-            isMicrolending && constraints.maxWidth < 600
+            useLendingLayout && constraints.maxWidth < 600
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1157,7 +1158,7 @@ Future<void> _collectPenaltyDialog(BuildContext context, WidgetRef ref, Loan loa
   } catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+          .showSnackBar(SnackBar(content: Text(customerError(context, e))));
     }
   }
 }
@@ -1350,7 +1351,7 @@ Future<void> _requestPenaltyWaiverDialog(
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      SnackBar(content: Text(customerError(context, e))),
     );
   }
 }
@@ -2561,7 +2562,7 @@ Future<void> _requestInstalmentCorrection(
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      SnackBar(content: Text(customerError(context, e))),
     );
   }
 }
@@ -3314,7 +3315,7 @@ class _LoanBottomBar extends ConsumerWidget {
       quote = await ref.read(loanServiceProvider).foreclosureQuote(loan.id);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, e))));
       }
       return;
     }
@@ -3405,7 +3406,7 @@ class _LoanBottomBar extends ConsumerWidget {
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }
@@ -3428,7 +3429,7 @@ class _LoanBottomBar extends ConsumerWidget {
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Failed to download statement: $e'),
+          content: Text(customerError(context, e)),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -3532,7 +3533,7 @@ class _LoanBottomBar extends ConsumerWidget {
       quote = await svc.foreclosureQuote(loan.id);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, e))));
       }
       return;
     }
@@ -3674,7 +3675,7 @@ class _LoanBottomBar extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$e'), backgroundColor: AppColors.danger));
+            SnackBar(content: Text(customerError(context, e)), backgroundColor: AppColors.danger));
       }
     }
   }
@@ -3746,7 +3747,7 @@ class _LoanBottomBar extends ConsumerWidget {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                                content: Text('Failed: $e'),
+                                content: Text(customerError(context, e)),
                                 backgroundColor: AppColors.danger),
                           );
                         }
@@ -3799,7 +3800,7 @@ class _LoanBottomBar extends ConsumerWidget {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                          content: Text('Failed: $e'),
+                          content: Text(customerError(context, e)),
                           backgroundColor: AppColors.danger),
                     );
                   }

@@ -1,3 +1,4 @@
+import 'package:zolofund/features/admin/workspace_identity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -51,7 +52,7 @@ class _ModuleItem {
 }
 
 // Unified with brand theme color: single primary color palette across features.
-List<_ModuleItem> get _allModules => <_ModuleItem>[
+List<_ModuleItem> _allModules(T t) => <_ModuleItem>[
   _ModuleItem(
     icon: Icons.people_outline,
     label: 'Customers',
@@ -64,7 +65,7 @@ List<_ModuleItem> get _allModules => <_ModuleItem>[
   _ModuleItem(
     icon: Icons.payments_outlined,
     label: 'Collection',
-    subtitle: 'Daily dues, route work, and chit contributions',
+    subtitle: t.x('more.collection_work'),
     route: '/collection',
     color: AppColors.primary,
     bgColor: AppColors.primaryLight,
@@ -262,7 +263,7 @@ class MoreScreen extends ConsumerWidget {
         : const {'/customers', '/wallet', '/settings'};
     final visible = user == null
         ? <_ModuleItem>[]
-        : _allModules
+        : _allModules(t)
             .where((m) => _canAccess(m, user))
             .where(
               (m) =>
@@ -278,7 +279,7 @@ class MoreScreen extends ConsumerWidget {
         ? _ModuleItem(
             icon: Icons.apps_rounded,
             label: 'Portal · Switch Module',
-            subtitle: 'Auto finance, gold loan, chits and more',
+            subtitle: AppType.all.where(AppType.isSupported).map((key) => t.x('staff.module.$key')).join(', '),
             route: '/portal',
             color: AppColors.primary,
             bgColor: AppColors.primaryLight,
@@ -313,6 +314,7 @@ class MoreScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
+          const MenuPlan(),
           // Single solid theme color hero card
           _ProfileHeader(
             name: user?.name ?? '—',
@@ -350,7 +352,7 @@ class MoreScreen extends ConsumerWidget {
                             isLocked: isLocked,
                             onTap: m.route.isEmpty
                                 ? () => _confirmLogout(context, ref)
-                                : isLocked && m.addonKey != 'npa'
+                                : isLocked
                                     ? () => showPlanUpgradeSheet(
                                           itemCtx,
                                           ref,

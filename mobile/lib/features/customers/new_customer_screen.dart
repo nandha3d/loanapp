@@ -1,3 +1,5 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -674,7 +676,7 @@ class _NewCustomerScreenState extends ConsumerState<NewCustomerScreen> {
       }
       setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = customerError(context, e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -879,6 +881,9 @@ class _NewCustomerScreenState extends ConsumerState<NewCustomerScreen> {
                   ),
 
                   const SizedBox(height: 12),
+                  if (ref.watch(authControllerProvider).user?.gpsTrackingEnabled != true)
+                    const LockedFeature('gps_tracking')
+                  else
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -2054,6 +2059,7 @@ class _CollectionPointTile extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           // GPS row
+          if (ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true)
           Row(
             children: [
               Expanded(

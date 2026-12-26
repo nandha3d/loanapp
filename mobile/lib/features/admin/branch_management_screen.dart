@@ -1,3 +1,8 @@
+import 'package:zolofund/data/models/user.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/features/admin/module_keys.dart';
+import 'package:zolofund/features/admin/branch_setup_screen.dart';
+import 'package:zolofund/core/l10n/language_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,7 +43,7 @@ class _BranchManagementScreenState extends ConsumerState<BranchManagementScreen>
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = customerError(context, e);
         _isLoading = false;
       });
     }
@@ -115,7 +120,10 @@ class _BranchManagementScreenState extends ConsumerState<BranchManagementScreen>
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(b['name'] as String? ?? 'Salem Branch', style: AppTypography.nameLg.copyWith(fontSize: 16)),
+                                        Text(b['name'] as String? ?? '', style: AppTypography.nameLg.copyWith(fontSize: 16)),
+                                        Text(moduleKeys(b['enabledModules']).where(AppType.isSupported)
+                                            .map((key) => T.of(ref).x('staff.module.$key')).join(' / '),
+                                            style: AppTypography.caption),
                                         const SizedBox(height: 4),
                                         Text('Code: $code', style: AppTypography.caption),
                                         if (b['phone'] != null) Text('Phone: ${b['phone']}', style: AppTypography.caption),
@@ -190,7 +198,7 @@ class _BranchManagementScreenState extends ConsumerState<BranchManagementScreen>
                     setState(() => _isLoading = false);
                     if (!mounted) return;
                     messenger.showSnackBar(
-                      SnackBar(content: Text('Failed: $e')),
+                      SnackBar(content: Text(customerError(context, e))),
                     );
                   }
                 },
@@ -210,95 +218,26 @@ class _BranchManagementScreenState extends ConsumerState<BranchManagementScreen>
     );
   }
 
-  void _showBranchForm(BuildContext context, [Map<String, dynamic>? existingBranch]) {
-    final isEdit = existingBranch != null;
-    final nameController = TextEditingController(text: existingBranch?['name'] as String?);
-    final codeController = TextEditingController(text: existingBranch?['code'] as String?);
-    final phoneController = TextEditingController(text: existingBranch?['phone'] as String?);
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(isEdit ? 'Edit Branch' : 'Add New Branch', style: AppTypography.sectionTitle),
-              const SizedBox(height: 16),
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'Branch Name *', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: codeController,
-                decoration: const InputDecoration(labelText: 'Branch Code *', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone Number', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: 16),
-              AppButton(
-                label: isEdit ? 'Save Changes' : 'Create Branch',
-                onPressed: () async {
-                  final name = nameController.text.trim();
-                  final code = codeController.text.trim();
-                  final phone = phoneController.text.trim();
-
-                  if (name.isEmpty || code.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Please fill name and code')),
-                    );
-                    return;
-                  }
-
-                  final messenger = ScaffoldMessenger.of(this.context);
-                  Navigator.pop(context);
-                  setState(() => _isLoading = true);
-
-                  try {
-                    if (isEdit) {
-                      await ref.read(adminServiceProvider).updateBranch(
-                            existingBranch['id'] as String,
-                            name: name,
-                            code: code,
-                            phone: phone.isNotEmpty ? phone : null,
-                            status: existingBranch['status'] as String?,
-                          );
-                    } else {
-                      await ref.read(adminServiceProvider).createBranch(
-                            name: name,
-                            code: code,
-                            phone: phone.isNotEmpty ? phone : null,
-                          );
-                    }
-                    await _fetchBranches();
-                    if (!mounted) return;
-                    messenger.showSnackBar(
-                      SnackBar(content: Text(isEdit ? 'Branch updated successfully' : 'Branch added successfully')),
-                    );
-                  } catch (e) {
-                    setState(() => _isLoading = false);
-                    if (!mounted) return;
-                    messenger.showSnackBar(
-                      SnackBar(content: Text('Failed: $e')),
-                    );
-                  }
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  Future<void> _showBranchForm(BuildContext context,
+      [Map<String, dynamic>? existingBranch]) async {
+    final messenger = ScaffoldMessenger.of(this.context);
+    final t = T.of(ref);
+    try {
+      final capacity = await ref.read(adminServiceProvider).branchCapacity();
+      if (!mounted) return;
+      if (existingBranch == null && capacity['canCreate'] != true) {
+        messenger.showSnackBar(SnackBar(content: Text(t.x('br.limit_reached'))));
+        return;
+      }
+      final modules = (capacity['planModules'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>().toList();
+      final saved = await Navigator.of(this.context).push<bool>(
+        MaterialPageRoute(builder: (_) => BranchFormScreen(
+            branch: existingBranch, planModules: modules)),
+      );
+      if (mounted && saved == true) await _fetchBranches();
+    } catch (error) {
+      if (mounted) messenger.showSnackBar(SnackBar(content: Text(customerError(context, error))));
+    }
   }
 }

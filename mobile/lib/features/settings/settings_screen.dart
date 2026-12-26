@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -254,7 +255,7 @@ class SettingsScreen extends ConsumerWidget {
                       borderRadius: AppTokens.radiusSm,
                     ),
                     error: (e, _) => Text(
-                      e.toString(),
+                      customerError(context, e),
                       style: AppTypography.body.copyWith(color: AppColors.danger),
                     ),
                     data: (routes) => routes.isEmpty
@@ -1308,7 +1309,7 @@ class _ManageRouteSheetState extends ConsumerState<_ManageRouteSheet> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+            .showSnackBar(SnackBar(content: Text(customerError(context, error))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

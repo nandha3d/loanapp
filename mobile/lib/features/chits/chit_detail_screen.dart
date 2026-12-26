@@ -1,6 +1,6 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
@@ -97,7 +97,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
       await ref.read(chitServiceProvider).cancel(widget.id);
       _refresh();
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
     }
     setState(() => _busy = false);
   }
@@ -278,7 +278,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
       await ref.read(chitServiceProvider).markMissed(subscriptionId);
       _refresh();
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
     }
     setState(() => _busy = false);
   }
@@ -286,11 +286,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
   /// Turns a raw DioException / ApiException into the server's human message
   /// (e.g. "Cannot activate chit group. Missing/invalid: …") instead of the
   /// developer-facing "DioException [bad response]: …" dump.
-  String _msg(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is DioException) return ApiException.fromDio(e).message;
-    return e.toString();
-  }
+  String _msg(Object e) => customerError(context, e);
 
   Future<void> _activateGroup() async {
     setState(() => _busy = true);
@@ -1300,7 +1296,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
           ? const Center(child: CircularProgressIndicator())
           : detail.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text(e.toString())),
+              error: (e, _) => Center(child: Text(customerError(context, e))),
               data: (group) {
                 final status = (group['status'] as String?) ?? 'active';
                 return RefreshIndicator(
@@ -1350,7 +1346,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
                               height: 100,
                               borderRadius: AppTokens.radius,
                             ),
-                            error: (e, _) => Text(e.toString()),
+                            error: (e, _) => Text(customerError(context, e)),
                             data: (list) {
                               if (list.isEmpty) {
                                 return Padding(
@@ -1454,7 +1450,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
                                 ),
                                 error: (e, _) => Padding(
                                   padding: const EdgeInsets.all(12),
-                                  child: Text(e.toString()),
+                                  child: Text(customerError(context, e)),
                                 ),
                                 data: (list) {
                                   if (list.isEmpty) {
@@ -1528,7 +1524,7 @@ class _ChitDetailScreenState extends ConsumerState<ChitDetailScreen> {
                                   height: 120,
                                   borderRadius: AppTokens.radius,
                                 ),
-                                error: (e, _) => Text(e.toString()),
+                                error: (e, _) => Text(customerError(context, e)),
                                 data: (list) {
                                   if (list.isEmpty) {
                                     return Padding(

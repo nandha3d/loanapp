@@ -1,3 +1,4 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -227,7 +228,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/dashboard', builder: (_, __) => const DashboardScreen()),
       GoRoute(
         path: '/nach-review',
-        builder: (_, state) => NachReview(cursor: state.uri.queryParameters['cursor']),
+        builder: (_, state) => PlanGate(feature: 'nach', child: NachReview(cursor: state.uri.queryParameters['cursor'])),
       ),
       GoRoute(
         path: '/gold-settings',
@@ -392,7 +393,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           initialAction: state.uri.queryParameters['action'],
         ),
       ),
-      GoRoute(path: '/kyc-review', builder: (_, __) => const KycReviewScreen()),
+      GoRoute(path: '/kyc-review', builder: (_, __) => const PlanGate(feature: 'kyc', child: KycReviewScreen())),
       GoRoute(path: '/analytics', builder: (_, __) => const AnalyticsScreen()),
       GoRoute(
         path: '/chits',
@@ -433,14 +434,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/borrower/pay',
         builder: (_, __) => const BorrowerPayScreen(),
       ),
-      GoRoute(path: '/npa', builder: (_, __) => const NpaScreen()),
+      GoRoute(path: '/npa', builder: (_, __) => const PlanGate(feature: 'npa', child: NpaScreen())),
       GoRoute(
         path: '/accounting',
         builder: (_, __) => const AccountingScreen(),
       ),
       GoRoute(
         path: '/accounting/bank-rec',
-        builder: (_, __) => const BankReconciliationScreen(),
+        builder: (_, __) => const PlanGate(feature: 'premium_accounting', child: BankReconciliationScreen()),
       ),
       GoRoute(
         path: '/settings',
@@ -479,15 +480,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: 'bureau',
-            builder: (_, __) => const SettingsDetailScreen(
+            builder: (_, __) => const PlanGate(feature: 'bureau', child: SettingsDetailScreen(
               title: 'Bureau Configuration',
               type: 'bureau',
-            ),
+            )),
           ),
           GoRoute(
             path: 'npa',
             builder: (_, __) =>
-                const SettingsDetailScreen(title: 'NPA Settings', type: 'npa'),
+                const PlanGate(feature: 'npa', child: SettingsDetailScreen(title: 'NPA Settings', type: 'npa')),
           ),
           GoRoute(
             path: 'security',
@@ -502,7 +503,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/more', builder: (_, __) => const MoreScreen()),
       GoRoute(
         path: '/tracking',
-        builder: (_, __) => const AgentTrackingScreen(),
+        builder: (_, __) => const PlanGate(feature: 'gps_tracking', child: AgentTrackingScreen()),
       ),
       GoRoute(
         path: '/admin/tracking',

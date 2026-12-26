@@ -1,10 +1,10 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/l10n/language_controller.dart';
-import 'package:zolofund/core/network/api_exception.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
 import 'package:zolofund/core/theme/app_tokens.dart';
 import 'package:zolofund/core/theme/app_typography.dart';
@@ -61,7 +61,7 @@ class _BrandingSettingsScreenState
         (r) => r['key'] == 'receipt_pdf_active' && '${r['value']}' == 'true',
       );
     } catch (e) {
-      _error = e is ApiException ? e.message : e.toString();
+      _error = customerError(context, e);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -88,7 +88,7 @@ class _BrandingSettingsScreenState
       await ref.read(themeControllerProvider.notifier).refresh();
       _snack(t.x('brand.saved'));
     } catch (e) {
-      _snack(e is ApiException ? e.message : e.toString(), error: true);
+      _snack(customerError(context, e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -104,7 +104,7 @@ class _BrandingSettingsScreenState
       _receiptPdf = value;
       _snack(t.x('brand.saved'));
     } catch (e) {
-      _snack(e.toString(), error: true);
+      _snack(customerError(context, e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -168,7 +168,12 @@ class _BrandingSettingsScreenState
                                 _swatch(
                                   key: '${p['key']}',
                                   name: '${p['name']}',
-                                  color: _hex(p['primary']),
+                                  color: ThemeController.usesLogoPurple(
+                                          user?.appType,
+                                          p['key']?.toString(),
+                                        )
+                                      ? AppColors.brandPurple
+                                      : _hex(p['primary']),
                                 ),
                             ],
                           ),

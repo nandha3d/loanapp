@@ -1,11 +1,19 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:async';
+import 'package:zolofund/features/admin/tracking/visit_map.dart';
+import 'package:zolofund/core/network/dio_client.dart';
+import 'package:zolofund/shared/constants/endpoints.dart';
+import 'package:zolofund/data/services/settings_service.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:zolofund/core/l10n/language_controller.dart';
+import 'package:zolofund/core/network/authed_image.dart';
+import 'package:zolofund/features/admin/tracking/fleet_overview.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
@@ -55,8 +63,25 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
   _BaseMapStyle _style = _BaseMapStyle.street;
   bool _liveMode = true;
   bool _fittedOnce = false;
-  String _viewMode = 'map'; // map | customers | routes
-  String _filterSection = 'customers'; // customers | agents
+  String _view = 'map';
+  bool _replay = false;
+  List<AgentPing>? _trip;
+  String? _tripName;
+  LatLng? _eventPin;
+  LatLng? _focus;
+  void _changeView(String view, {LatLng? focus}) {
+    setState(() {
+      _trip = null;
+      _view = view;
+      _selectedPopup = null;
+      _eventPin = focus;
+      _focus = focus;
+      _fittedOnce = false;
+      _replay = false;
+      _replayTravelled = const [];
+      _replayPing = null;
+    });
+  }
 
   // Layer toggles
   bool _showAgents = true;
@@ -96,6 +121,12 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
   }
 
   void _fitBounds(RouteMapData data) {
+    if (!mounted || _view != 'map') return;
+    if (_focus != null) {
+      _mapCtrl.move(_focus!, 16);
+      _focus = null;
+      return;
+    }
     final pts = <LatLng>[];
     for (final a in data.agents) {
       final lat = (a['lat'] as num?)?.toDouble();
@@ -103,19 +134,20 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
       if (lat != null && lng != null) pts.add(LatLng(lat, lng));
     }
     for (final c in data.collections) {
-      final lat = (c['lat'] as num?)?.toDouble() ??
-          (c['customerLat'] as num?)?.toDouble();
-      final lng = (c['lng'] as num?)?.toDouble() ??
-          (c['customerLng'] as num?)?.toDouble();
+      final lat = (c['lat'] as num?)?.toDouble();
+      final lng = (c['lng'] as num?)?.toDouble();
       if (lat != null && lng != null) pts.add(LatLng(lat, lng));
     }
-    for (final p in data.pendingCustomers) {
+    for (final p in [...data.customers, ...data.pendingCustomers]) {
       final lat = (p['lat'] as num?)?.toDouble();
       final lng = (p['lng'] as num?)?.toDouble();
       if (lat != null && lng != null) pts.add(LatLng(lat, lng));
     }
-    if (pts.isEmpty) return;
-    if (pts.length == 1) {
+    if (pts.isEmpty) {
+      _fittedOnce = false;
+      return;
+    }
+    if (pts.toSet().length == 1) {
       _mapCtrl.move(pts.first, 15);
       return;
     }
@@ -127,7 +159,7 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
     );
   }
 
-  Future<void> _openFilterSheet(RouteMapData data) async {
+  Future<void> _openFilterSheet(RouteMapData data, T t) async {
     final current = ref.read(routeMapFilterProvider);
     var next = current;
     final searchCtrl = TextEditingController(text: current.q);
@@ -158,16 +190,21 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                     Icon(Icons.filter_list_rounded, color: AppColors.primary),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text('Map Filters', style: AppTypography.sectionTitle),
+                      child: Text(
+                        t.x('fleet.filter'),
+                        style: AppTypography.sectionTitle,
+                      ),
                     ),
-                    TextButton(
-                      onPressed: () {
-                        setSheet(() {
-                          next = const RouteMapFilter();
-                          searchCtrl.clear();
-                        });
-                      },
-                      child: const Text('Reset'),
+                    Flexible(
+                      child: TextButton(
+                        onPressed: () {
+                          setSheet(() {
+                            next = const RouteMapFilter();
+                            searchCtrl.clear();
+                          });
+                        },
+                        child: Text(t.x('fleet.reset')),
+                      ),
                     ),
                   ],
                 ),
@@ -181,6 +218,61 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                Text(t.x('loan.status'), style: AppTypography.caption),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final item in [
+                      ('all', 'status.all', data.summary.totalCustomersCount),
+                      (
+                        'paid',
+                        'loan.paid',
+                        data.summary.totalCustomersCollected
+                      ),
+                      (
+                        'unpaid',
+                        'fleet.unpaid',
+                        data.summary.totalCustomersPending
+                      ),
+                      (
+                        'overdue',
+                        'status.overdue',
+                        data.summary.totalCustomersOverdue
+                      ),
+                    ])
+                      ChoiceChip(
+                        label: Text('${t.x(item.$2)} · ${item.$3}'),
+                        selected: next.paymentStatus == item.$1,
+                        onSelected: (_) => setSheet(
+                          () => next = next.copyWith(paymentStatus: item.$1),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(t.x('loan.lbl_frequency'), style: AppTypography.caption),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final key in [
+                      'all',
+                      'daily',
+                      'weekly',
+                      'biweekly',
+                      'monthly',
+                    ])
+                      ChoiceChip(
+                        label: Text(
+                          "${t.x(key == 'all' ? 'status.all' : 'plan.$key')} · ${data.summary.frequencyCounts[key] ?? 0}",
+                        ),
+                        selected: next.frequency == key,
+                        onSelected: (_) => setSheet(
+                          () => next = next.copyWith(frequency: key),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 Text('Date range', style: AppTypography.caption),
                 const SizedBox(height: 6),
                 Wrap(
@@ -196,8 +288,9 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                       ChoiceChip(
                         label: Text(entry.$2),
                         selected: next.datePreset == entry.$1,
-                        onSelected: (_) =>
-                            setSheet(() => next = next.copyWith(datePreset: entry.$1)),
+                        onSelected: (_) => setSheet(
+                          () => next = next.copyWith(datePreset: entry.$1),
+                        ),
                       ),
                     ActionChip(
                       label: const Text('Custom'),
@@ -223,6 +316,8 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String?>(
+                  isExpanded: true,
+                  key: ValueKey(('route', next.routeId)),
                   initialValue: next.routeId,
                   decoration: const InputDecoration(
                     labelText: 'Route',
@@ -248,6 +343,8 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String?>(
+                  isExpanded: true,
+                  key: ValueKey(('agent', next.agentId)),
                   initialValue: next.agentId,
                   decoration: const InputDecoration(
                     labelText: 'Agent',
@@ -277,7 +374,12 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                 Wrap(
                   spacing: 6,
                   children: [
-                    for (final s in const ['all', 'online', 'offline', 'alerts'])
+                    for (final s in const [
+                      'all',
+                      'online',
+                      'offline',
+                      'alerts',
+                    ])
                       ChoiceChip(
                         label: Text(s.toUpperCase()),
                         selected: next.status == s,
@@ -317,8 +419,9 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                       ChoiceChip(
                         label: Text(m.toUpperCase()),
                         selected: next.paymentMode == m,
-                        onSelected: (_) =>
-                            setSheet(() => next = next.copyWith(paymentMode: m)),
+                        onSelected: (_) => setSheet(
+                          () => next = next.copyWith(paymentMode: m),
+                        ),
                       ),
                   ],
                 ),
@@ -332,10 +435,10 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                     onPressed: () {
                       ref.read(routeMapFilterProvider.notifier).state =
                           next.copyWith(q: searchCtrl.text.trim());
-                      _fittedOnce = false;
+                      _changeView(_view);
                       Navigator.pop(ctx);
                     },
-                    child: const Text('Apply Filters'),
+                    child: Text(t.x('rep.apply')),
                   ),
                 ),
               ],
@@ -375,7 +478,10 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Map Style & Layers', style: AppTypography.sectionTitle),
+                    Text(
+                      'Map Style & Layers',
+                      style: AppTypography.sectionTitle,
+                    ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
@@ -393,13 +499,41 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                     ),
                     const Divider(),
                     toggle('Live Agents', _showAgents, (v) => _showAgents = v),
-                    toggle('Movement Trails', _showTrails, (v) => _showTrails = v),
-                    toggle('Collection Pins', _showCollections, (v) => _showCollections = v),
-                    toggle('Pending Customer Stops', _showPending, (v) => _showPending = v),
-                    toggle('Idle / Visit Stops', _showStops, (v) => _showStops = v),
-                    toggle('Mismatch Connector Lines', _showMismatchLines, (v) => _showMismatchLines = v),
-                    toggle('Geofence Radius Rings', _showGeofence, (v) => _showGeofence = v),
-                    toggle('Collection Heatmap', _showHeatmap, (v) => _showHeatmap = v),
+                    toggle(
+                      'Movement Trails',
+                      _showTrails,
+                      (v) => _showTrails = v,
+                    ),
+                    toggle(
+                      'Collection Pins',
+                      _showCollections,
+                      (v) => _showCollections = v,
+                    ),
+                    toggle(
+                      'Pending Customer Stops',
+                      _showPending,
+                      (v) => _showPending = v,
+                    ),
+                    toggle(
+                      'Idle / Visit Stops',
+                      _showStops,
+                      (v) => _showStops = v,
+                    ),
+                    toggle(
+                      'Mismatch Connector Lines',
+                      _showMismatchLines,
+                      (v) => _showMismatchLines = v,
+                    ),
+                    toggle(
+                      'Geofence Radius Rings',
+                      _showGeofence,
+                      (v) => _showGeofence = v,
+                    ),
+                    toggle(
+                      'Collection Heatmap',
+                      _showHeatmap,
+                      (v) => _showHeatmap = v,
+                    ),
                   ],
                 ),
               ),
@@ -419,276 +553,82 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
     final rawPath = (chosen['path'] as List<dynamic>? ?? const []);
     return rawPath
         .whereType<Map<dynamic, dynamic>>()
-        .map((p) => AgentPing(
-              lat: (p['lat'] as num).toDouble(),
-              lng: (p['lng'] as num).toDouble(),
-              capturedAt:
-                  DateTime.tryParse('${p['capturedAt'] ?? ''}')?.toLocal() ??
-                      DateTime.now(),
-              speedMps: (p['speedMps'] as num?)?.toDouble(),
-              accuracyM: (p['accuracyM'] as num?)?.toDouble(),
-              isMocked: p['isMocked'] == true,
-              breakBefore: p['breakBefore'] == true,
-              pingType: p['pingType'] as String?,
-            ),)
+        .map(
+          (p) => AgentPing(
+            lat: (p['lat'] as num).toDouble(),
+            lng: (p['lng'] as num).toDouble(),
+            capturedAt:
+                DateTime.tryParse('${p['capturedAt'] ?? ''}')?.toLocal() ??
+                    DateTime.now(),
+            speedMps: (p['speedMps'] as num?)?.toDouble(),
+            accuracyM: (p['accuracyM'] as num?)?.toDouble(),
+            isMocked: p['isMocked'] == true,
+            breakBefore: p['breakBefore'] == true,
+            pingType: p['pingType'] as String?,
+          ),
+        )
         .toList(growable: false);
   }
 
   @override
   Widget build(BuildContext context) {
+    final t = T.of(ref);
     final async = ref.watch(routeMapDataProvider);
     final fmt = ref.watch(currencyFmtProvider);
     final filter = ref.watch(routeMapFilterProvider);
 
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, __) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const EmptyState(
-              icon: Icons.cloud_off,
-              title: 'Could not load fleet map',
-              subtitle: 'Unable to fetch live tracking data. Please try again.',
-            ),
-            const SizedBox(height: 4),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Retry'),
-              onPressed: () => ref.invalidate(routeMapDataProvider),
-            ),
-          ],
+      error: (error, _) => Center(
+        child: EmptyState(
+          icon: Icons.cloud_off,
+          title: t.x('admin.agent_tracking'),
+          subtitle: customerError(context, error),
         ),
       ),
       data: (data) {
-        if (!_fittedOnce) {
+        if (_view == 'map' && !_fittedOnce) {
           _fittedOnce = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _fitBounds(data);
           });
         }
-        final replayPings = _pingsForReplay(data);
-        final s = data.summary;
-        final hasAnyMapPins = data.agents.any((a) => a['lat'] != null && a['lng'] != null) ||
-            data.pendingCustomers.isNotEmpty ||
-            data.collections.any(
-              (c) =>
-                  (c['lat'] != null && c['lng'] != null) ||
-                  (c['customerLat'] != null && c['customerLng'] != null),
-            );
-        final hasActiveFilter = filter.routeId != null ||
-            filter.agentId != null ||
-            filter.status != 'all' ||
-            filter.locationStatus != 'all' ||
-            filter.paymentMode != 'all' ||
-            filter.frequency != 'all' ||
-            filter.paymentStatus != 'all' ||
-            filter.q.isNotEmpty;
+        final replayPings = _trip ?? _pingsForReplay(data);
+        final missing = data.customers.isNotEmpty &&
+            !data.customers.any((c) => c['hasGps'] == true) &&
+            !data.collections.any((c) => c['lat'] != null && c['lng'] != null);
 
         return Column(
           children: [
-            // ── Ultra-Detailed Collection Progress Summary Strip ──────────
-            Container(
-              margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .39,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _SummaryStatPill(
-                          label: 'COLLECTED',
-                          countText: '${s.totalCustomersCollected} paid',
-                          amountText: fmt.format(s.totalCollected),
-                          color: const Color(0xFF16A34A),
-                          bgColor: const Color(0xFFDCFCE7),
-                          icon: Icons.check_circle_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryStatPill(
-                          label: 'TO COLLECT',
-                          countText: '${s.totalCustomersPending} pending',
-                          amountText: fmt.format(s.totalPendingAmount),
-                          color: const Color(0xFFDC2626),
-                          bgColor: const Color(0xFFFEE2E2),
-                          icon: Icons.schedule_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryStatPill(
-                          label: 'OVERDUE',
-                          countText: '${s.totalCustomersOverdue} due',
-                          amountText: fmt.format(s.totalOverdueAmount),
-                          color: const Color(0xFFD97706),
-                          bgColor: const Color(0xFFFEF3C7),
-                          icon: Icons.warning_amber_rounded,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value: (s.collectionProgressPct / 100).clamp(0.0, 1.0),
-                            minHeight: 6,
-                            backgroundColor: AppColors.border,
-                            valueColor: const AlwaysStoppedAnimation(Color(0xFF16A34A)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        '${s.totalCustomersCollected}/${s.totalCustomersCount} (${s.collectionProgressPct}%) · Agents ${s.onlineAgents}/${s.totalAgents}',
-                        style: AppTypography.extraTiny.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // ── Primary 2-Section Filter Switch (Customers | Agents) + View Modes ──
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _SegmentButton(
-                              label: 'Customers (${s.totalCustomersCount})',
-                              icon: Icons.groups_rounded,
-                              selected: _filterSection == 'customers',
-                              onTap: () => setState(() => _filterSection = 'customers'),
-                            ),
-                          ),
-                          Expanded(
-                            child: _SegmentButton(
-                              label: 'Agents (${s.onlineAgents}/${s.totalAgents})',
-                              icon: Icons.person_pin_circle_rounded,
-                              selected: _filterSection == 'agents',
-                              onTap: () => setState(() => _filterSection = 'agents'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _MapFab(
-                    icon: Icons.filter_list_rounded,
-                    tooltip: hasActiveFilter ? 'Filters (active)' : 'More Filters',
-                    onTap: () => _openFilterSheet(data),
-                  ),
-                  const SizedBox(width: 6),
-                  _MapFab(
-                    icon: Icons.layers_outlined,
-                    tooltip: 'Map Style & Layers',
-                    onTap: _openLayersSheet,
-                  ),
-                ],
-              ),
-            ),
-
-            // ── Section-Specific Ultra Filters ────────────────────────────
-            if (_filterSection == 'customers')
-              _buildCustomerFilters(data, filter)
-            else
-              _buildAgentFilters(data, filter),
-
-            // ── View Mode Bar (Map | Customer List | Routes | Live) ───────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
               child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      avatar: const Icon(Icons.map_outlined, size: 15),
-                      label: const Text('Map'),
-                      selected: _viewMode == 'map',
-                      onSelected: (_) => setState(() => _viewMode = 'map'),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      avatar: const Icon(Icons.list_alt_rounded, size: 15),
-                      label: Text('Customers (${data.customers.length})'),
-                      selected: _viewMode == 'customers',
-                      onSelected: (_) => setState(() => _viewMode = 'customers'),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      avatar: const Icon(Icons.route_outlined, size: 15),
-                      label: Text('Routes (${data.routes.length})'),
-                      selected: _viewMode == 'routes',
-                      onSelected: (_) => setState(() => _viewMode = 'routes'),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      avatar: Icon(
-                        Icons.circle,
-                        size: 9,
-                        color: _liveMode ? AppColors.success : AppColors.textLight,
-                      ),
-                      label: Text(_liveMode ? '5s Live' : '30s'),
-                      onPressed: () {
-                        setState(() => _liveMode = !_liveMode);
-                        _restartPolling();
-                      },
-                    ),
-                    if (hasActiveFilter) ...[
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        avatar: const Icon(Icons.close_rounded, size: 15),
-                        label: const Text('Reset'),
-                        onPressed: () {
-                          ref.read(routeMapFilterProvider.notifier).state =
-                              const RouteMapFilter();
-                          setState(() => _fittedOnce = false);
-                        },
-                      ),
-                    ],
-                  ],
+                child: FleetOverview(
+                  data: data,
+                  fmt: fmt,
+                  label: t.x,
+                  live: _liveMode,
+                  view: _view,
+                  filter: filter,
+                  onView: _changeView,
+                  onLive: () {
+                    setState(() => _liveMode = !_liveMode);
+                    _restartPolling();
+                  },
+                  onAgents: () => _showAgentsSheet(data, t),
+                  onFilter: () => _openFilterSheet(data, t),
+                  onReset: () {
+                    ref.read(routeMapFilterProvider.notifier).state =
+                        const RouteMapFilter();
+                    _changeView(_view);
+                  },
                 ),
               ),
             ),
-
-            if (_viewMode == 'routes')
-              Expanded(child: _buildRoutesList(data, fmt))
-            else if (_viewMode == 'customers')
-              Expanded(child: _buildCustomersList(data, fmt))
+            if (_view != 'map')
+              Expanded(child: _visits(data, filter, fmt, t))
             else
               Expanded(
                 child: Column(
@@ -701,62 +641,43 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                             options: MapOptions(
                               initialCenter: const LatLng(20.5937, 78.9629),
                               initialZoom: 5,
-                              onTap: (_, __) => setState(() => _selectedPopup = null),
+                              onTap: (_, __) =>
+                                  setState(() => _selectedPopup = null),
                             ),
                             children: [
                               TileLayer(
                                 urlTemplate: _style.url,
                                 userAgentPackageName: 'com.zolofund.app',
                               ),
-                              const OsmAttribution(),
+                              const Align(
+                                alignment: Alignment.bottomRight,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: OsmAttribution(),
+                                ),
+                              ),
                               if (_showHeatmap) _buildHeatmapLayer(data),
                               if (_showGeofence) _buildGeofenceLayer(data),
-                              if (_showTrails) _buildTrailsLayer(data),
+                              if (_showTrails && _trip == null)
+                                _buildTrailsLayer(data),
                               if (_replayTravelled.length >= 2)
                                 PolylineLayer(
                                   polylines: [
-                                    for (final segment in trailSegments(_replayTravelled))
+                                    for (final segment
+                                        in trailSegments(_replayTravelled))
                                       Polyline(
-                                      points: [
-                                        for (final p in segment)
-                                          LatLng(p.lat, p.lng),
-                                      ],
-                                      strokeWidth: 5,
-                                      color: AppColors.primary,
-                                    ),
+                                        points: [
+                                          for (final p in segment)
+                                            LatLng(p.lat, p.lng),
+                                        ],
+                                        strokeWidth: 5,
+                                        color: AppColors.primary,
+                                      ),
                                   ],
                                 ),
                               if (_showMismatchLines) _buildMismatchLines(data),
                               MarkerLayer(markers: _buildMarkers(data, fmt)),
                             ],
-                          ),
-                          // Floating Legend Pill
-                          Positioned(
-                            left: 10,
-                            top: 10,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface.withValues(alpha: 0.94),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: AppColors.border),
-                                boxShadow: const [
-                                  BoxShadow(color: Colors.black12, blurRadius: 6),
-                                ],
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _LegendDot(Color(0xFF16A34A), 'Paid'),
-                                  SizedBox(width: 8),
-                                  _LegendDot(Color(0xFFDC2626), 'Unpaid'),
-                                  SizedBox(width: 8),
-                                  _LegendDot(Color(0xFFD97706), 'Overdue'),
-                                  SizedBox(width: 8),
-                                  _LegendDot(Color(0xFF2563EB), 'Agent'),
-                                ],
-                              ),
-                            ),
                           ),
                           Positioned(
                             right: 10,
@@ -765,51 +686,60 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                               children: [
                                 _MapFab(
                                   icon: Icons.my_location_rounded,
-                                  tooltip: 'Fit Bounds',
+                                  tooltip: t.x('admin.fit_all'),
                                   onTap: () => _fitBounds(data),
                                 ),
                                 const SizedBox(height: 6),
                                 _MapFab(
-                                  icon: Icons.refresh_rounded,
-                                  tooltip: 'Refresh',
-                                  onTap: () => ref.invalidate(routeMapDataProvider),
+                                  icon: Icons.layers_outlined,
+                                  tooltip: t.x('fleet.layers'),
+                                  onTap: _openLayersSheet,
                                 ),
+                                if (data.agents.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  _MapFab(
+                                    icon: _replay
+                                        ? Icons.close_rounded
+                                        : Icons.play_circle_outline_rounded,
+                                    tooltip: t.x('fleet.replay'),
+                                    onTap: () => setState(() {
+                                      _trip = null;
+                                      _replay = !_replay;
+                                      _replayPing = null;
+                                      _replayTravelled = const [];
+                                    }),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
-                          if (_selectedPopup == null && !hasAnyMapPins && data.customers.isNotEmpty)
+                          if (missing && _selectedPopup == null)
                             Positioned(
+                              bottom: 26,
                               left: 12,
                               right: 12,
-                              bottom: 12,
                               child: Material(
-                                elevation: 4,
-                                borderRadius: BorderRadius.circular(12),
-                                color: AppColors.surface.withValues(alpha: 0.96),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: AppColors.border),
+                                elevation: 3,
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(18),
+                                child: ListTile(
+                                  leading: Icon(
+                                    Icons.location_off_outlined,
+                                    color: AppColors.accent,
                                   ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.location_off_outlined, size: 18, color: AppColors.warning),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'No GPS pins captured yet for ${data.customers.length} customers',
-                                          style: AppTypography.caption.copyWith(fontWeight: FontWeight.w600),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: () => setState(() => _viewMode = 'customers'),
-                                        child: const Text('View List'),
-                                      ),
-                                    ],
+                                  title: Text(
+                                    t.x('fleet.pins'),
+                                    style: AppTypography.body,
                                   ),
+                                  subtitle: Text(
+                                    '${t.x('nav.customers')} · ${data.customers.length}',
+                                    style: AppTypography.caption,
+                                  ),
+                                  trailing: Icon(
+                                    Icons.arrow_forward_rounded,
+                                    color: AppColors.accent,
+                                  ),
+                                  onTap: () => _changeView('customers'),
                                 ),
                               ),
                             ),
@@ -821,63 +751,85 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
                               child: _PopupCard(
                                 data: _selectedPopup!,
                                 fmt: fmt,
-                                onClose: () => setState(() => _selectedPopup = null),
+                                onClose: () =>
+                                    setState(() => _selectedPopup = null),
                                 onOpenAgent: widget.onSelectAgentId,
                               ),
                             ),
                         ],
                       ),
                     ),
-                    if (_filterSection == 'agents' && data.agents.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                        child: Row(
+                    if (_replay &&
+                        (_trip != null || data.agents.isNotEmpty)) ...[
+                      if (_trip != null)
+                        Row(
                           children: [
-                            Text(
-                              'Replay:',
-                              style: AppTypography.caption
-                                  .copyWith(fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(width: 8),
                             Expanded(
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  isDense: true,
-                                  isExpanded: true,
-                                  value: data.agents.any(
-                                    (a) => '${a['agentId']}' == _replayAgentId,
-                                  )
-                                      ? _replayAgentId
-                                      : '${data.agents.first['agentId']}',
-                                  items: [
-                                    for (final a in data.agents)
-                                      DropdownMenuItem<String>(
-                                        value: '${a['agentId']}',
-                                        child: Text(
-                                          '${a['agentName']} (${(a['path'] as List?)?.length ?? 0} pts)',
-                                          style: AppTypography.caption,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                  ],
-                                  onChanged: (v) {
-                                    setState(() {
-                                      _replayAgentId = v;
-                                      _replayPing = null;
-                                      _replayTravelled = const [];
-                                    });
-                                  },
-                                ),
+                              child: Text(
+                                _tripName ?? '',
+                                textAlign: TextAlign.center,
                               ),
                             ),
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => _changeView('customers'),
+                            ),
                           ],
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                          child: Row(
+                            children: [
+                              Text(
+                                t.x('fleet.replay'),
+                                style: AppTypography.caption
+                                    .copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    isDense: true,
+                                    isExpanded: true,
+                                    value: data.agents.any(
+                                      (a) =>
+                                          '${a['agentId']}' == _replayAgentId,
+                                    )
+                                        ? _replayAgentId
+                                        : '${data.agents.first['agentId']}',
+                                    items: [
+                                      for (final a in data.agents)
+                                        DropdownMenuItem<String>(
+                                          value: '${a['agentId']}',
+                                          child: Text(
+                                            '${a['agentName']} (${(a['path'] as List?)?.length ?? 0} pts)',
+                                            style: AppTypography.caption,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: (v) {
+                                      setState(() {
+                                        _replayAgentId = v;
+                                        _replayPing = null;
+                                        _replayTravelled = const [];
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
                       RoutePlaybackBar(
                         pings: replayPings,
                         onFrame: (p) {
                           setState(() => _replayPing = p);
-                          _mapCtrl.move(LatLng(p.lat, p.lng), _mapCtrl.camera.zoom);
+                          _mapCtrl.move(
+                            LatLng(p.lat, p.lng),
+                            _mapCtrl.camera.zoom,
+                          );
                         },
                         onTravelled: (list) =>
                             setState(() => _replayTravelled = list),
@@ -892,438 +844,378 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
     );
   }
 
-  Widget _buildCustomerFilters(RouteMapData data, RouteMapFilter filter) {
-    final fc = data.summary.frequencyCounts;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  void _activity(Map<String, dynamic> agent, T t) {
+    final activity = agent['activity'] as Map? ?? {};
+    final events = activity['events'] as List? ?? [];
+    final stats = agent['stats'] as Map? ?? {};
+    final fmt = ref.read(currencyFmtProvider);
+    final min = t.x('journey.min');
+    String clock(dynamic value) => DateFormat('dd MMM · HH:mm')
+        .format(DateTime.parse(value as String).toLocal());
+    final icons = {
+      'travel': Icons.directions_car_outlined,
+      'halt': Icons.pause_circle_outline,
+      'payment': Icons.receipt_long_outlined,
+      'gap': Icons.gps_off,
+      'collection': Icons.storefront_outlined
+    };
+    showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (sheet) => FractionallySizedBox(
+            heightFactor: .82,
+            child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 30),
+                itemCount: events.length + 1,
+                itemBuilder: (_, i) {
+                  if (i == 0)
+                    return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                              "${agent['agentName']} · ${t.x('journey.activity')}",
+                              style: AppTypography.sectionTitle),
+                          if (activity['first'] != null)
+                            Text(
+                                "${clock(activity['first'])} – ${clock(activity['last'])}"),
+                          const SizedBox(height: 12),
+                          if (activity['first'] != null)
+                            Wrap(spacing: 8, runSpacing: 6, children: [
+                              for (final k in [
+                                'travel',
+                                'collection',
+                                'halt',
+                                'gap'
+                              ])
+                                Chip(
+                                    avatar: Icon(icons[k], size: 17),
+                                    label: Text(
+                                        "${t.x('journey.$k')} · ${activity[k]} $min")),
+                            ]),
+                          if (stats['totalDistanceKm'] != null)
+                            Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                                child: Text(
+                                    "${stats['totalDistanceKm']} km  ·  ${t.x('journey.speed')} ${stats['avgSpeedKmh']} / ${stats['maxSpeedKmh']} km/h  ·  ${t.x('fleet.mock')} ${stats['mockedCount']}")),
+                          Text(t.x('journey.note'),
+                              style: Theme.of(context).textTheme.bodySmall),
+                          if (events.isEmpty) Text(t.x('fleet.empty')),
+                        ]);
+                  final e = events[i - 1] as Map;
+                  final k = e['kind'];
+                  final p = k == 'gap'
+                      ? null
+                      : visitPoint(e['lat'] as num?, e['lng'] as num?);
+                  final color = k == 'payment' || k == 'collection'
+                      ? AppColors.success
+                      : k == 'gap'
+                          ? AppColors.warning
+                          : AppColors.primary;
+                  return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                          backgroundColor: color.withValues(alpha: .1),
+                          child: Icon(icons[k], color: color)),
+                      title: Text(k == 'payment'
+                          ? "${e['customer']} · ${fmt.format(e['amount'])}"
+                          : "${t.x('journey.$k')} · ${e['minutes']} $min"),
+                      subtitle: Text([
+                        clock(e['startAt']),
+                        if (e['endAt'] != null) clock(e['endAt']),
+                        if (k == 'travel') "${e['metres']} m",
+                        if (e['route'] != null) e['route'],
+                        if (k == 'payment') e['loan']
+                      ].join(' · ')),
+                      trailing:
+                          p == null ? null : const Icon(Icons.map_outlined),
+                      onTap: p == null
+                          ? null
+                          : () {
+                              Navigator.pop(sheet);
+                              _changeView('map', focus: p);
+                            });
+                })));
+  }
+
+  void _showAgentsSheet(RouteMapData data, T t) {
+    final s = data.summary;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      builder: (sheet) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
         children: [
-          // Row 1: Payment status (All / Paid Green / Unpaid Red) + Route selector
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: Text('All (${data.summary.totalCustomersCount})'),
-                  selected: filter.paymentStatus == 'all',
-                  onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                        (f) => f.copyWith(paymentStatus: 'all'),
-                      ),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  avatar: const Icon(Icons.circle, size: 9, color: Color(0xFF16A34A)),
-                  label: Text('Paid (${data.summary.totalCustomersCollected})'),
-                  selected: filter.paymentStatus == 'paid',
-                  onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                        (f) => f.copyWith(paymentStatus: 'paid'),
-                      ),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  avatar: const Icon(Icons.circle, size: 9, color: Color(0xFFDC2626)),
-                  label: Text('Unpaid (${data.summary.totalCustomersPending})'),
-                  selected: filter.paymentStatus == 'unpaid',
-                  onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                        (f) => f.copyWith(paymentStatus: 'unpaid'),
-                      ),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  avatar: const Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFD97706)),
-                  label: Text('Overdue (${fc['overdue'] ?? data.summary.totalCustomersOverdue})'),
-                  selected: filter.paymentStatus == 'overdue',
-                  onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                        (f) => f.copyWith(
-                          paymentStatus: filter.paymentStatus == 'overdue' ? 'all' : 'overdue',
-                        ),
-                      ),
-                ),
-                if (data.availableRoutes.isNotEmpty) ...[
-                  const SizedBox(width: 10),
-                  Container(height: 22, width: 1, color: AppColors.border),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: const Text('All Routes'),
-                    selected: filter.routeId == null,
-                    onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                          (f) => f.copyWith(clearRoute: true),
-                        ),
-                  ),
-                  for (final r in data.availableRoutes) ...[
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      avatar: Icon(Icons.circle, size: 9, color: r.color),
-                      label: Text(r.name),
-                      selected: filter.routeId == r.id,
-                      onSelected: (_) {
-                        ref.read(routeMapFilterProvider.notifier).update(
-                              (f) => f.copyWith(routeId: r.id),
-                            );
-                        setState(() => _fittedOnce = false);
-                      },
-                    ),
-                  ],
-                ],
-              ],
-            ),
+          Text(t.x('dash.agents'), style: AppTypography.sectionTitle),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final metric in [
+                ('fleet.distance', '${s.totalDistanceKm} km'),
+                ('fleet.verified', '${s.verifiedPct}%'),
+                ('fleet.mismatch', '${s.mismatchCount}'),
+                ('fleet.stops', '${s.totalStopsCount}'),
+                ('fleet.mock', '${s.mockedPings}'),
+              ])
+                Chip(label: Text('${t.x(metric.$1)} · ${metric.$2}')),
+            ],
           ),
-          const SizedBox(height: 4),
-          // Row 2: Cadence pills (All / Daily / Weekly / Biweekly / Monthly)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final entry in const [
-                  ('all', 'All Cadences'),
-                  ('daily', 'Daily'),
-                  ('weekly', 'Weekly'),
-                  ('biweekly', 'Biweekly'),
-                  ('monthly', 'Monthly'),
-                ]) ...[
-                  ChoiceChip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text('${entry.$2} (${fc[entry.$1] ?? 0})'),
-                    selected: filter.frequency == entry.$1,
-                    onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                          (f) => f.copyWith(frequency: entry.$1),
-                        ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              ],
+          for (final a in data.agents)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.support_agent_rounded,
+                color: a['online'] == true
+                    ? AppColors.success
+                    : AppColors.textSecondary,
+              ),
+              title: Text('${a['agentName']}'),
+              subtitle: Text(
+                t.x(
+                  a['online'] == true ? 'admin.online' : 'admin.offline',
+                ),
+              ),
+              trailing: TextButton.icon(
+                  icon: const Icon(Icons.timeline),
+                  label: Text(t.x('journey.activity')),
+                  onPressed: () {
+                    Navigator.pop(sheet);
+                    _activity(a, t);
+                  }),
+              onTap: () {
+                Navigator.pop(sheet);
+                widget.onSelectAgentId?.call('${a['agentId']}');
+              },
             ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildAgentFilters(RouteMapData data, RouteMapFilter filter) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
+  Future<void> _assign(RouteMapData data, String route, T t) async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
           children: [
-            for (final entry in const [
-              ('all', 'All Agents'),
-              ('online', 'Online'),
-              ('offline', 'Offline'),
-              ('alerts', 'Alerts'),
-            ]) ...[
-              ChoiceChip(
-                label: Text(entry.$2),
-                selected: filter.status == entry.$1,
-                onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                      (f) => f.copyWith(status: entry.$1),
-                    ),
+            ListTile(
+              title: Text(t.x('visit.shared')),
+              subtitle: Text(
+                data.routes
+                        .where((r) => r.routeId == route)
+                        .firstOrNull
+                        ?.routeName ??
+                    '',
               ),
-              const SizedBox(width: 6),
-            ],
-            if (data.availableRoutes.isNotEmpty) ...[
-              Container(height: 22, width: 1, color: AppColors.border),
-              const SizedBox(width: 8),
-              for (final r in data.availableRoutes) ...[
-                ChoiceChip(
-                  avatar: Icon(Icons.circle, size: 9, color: r.color),
-                  label: Text(r.name),
-                  selected: filter.routeId == r.id,
-                  onSelected: (_) => ref.read(routeMapFilterProvider.notifier).update(
-                        (f) => f.routeId == r.id
-                            ? f.copyWith(clearRoute: true)
-                            : f.copyWith(routeId: r.id),
-                      ),
-                ),
-                const SizedBox(width: 6),
-              ],
-            ],
+            ),
+            for (final a in data.availableAgents)
+              ListTile(
+                leading: const Icon(Icons.person_add_alt),
+                title: Text(a.name),
+                onTap: () => Navigator.pop(ctx, a.id),
+              ),
           ],
         ),
       ),
     );
-  }
-
-  Widget _buildCustomersList(RouteMapData data, NumberFormat fmt) {
-    if (data.customers.isEmpty) {
-      return const EmptyState(
-        icon: Icons.groups_outlined,
-        title: 'No customers match selected filters',
-        subtitle: 'Try switching route, cadence, or payment filter.',
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: data.customers.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, i) {
-        final c = data.customers[i];
-        final isPaid = c['isPaid'] == true;
-        final hasOverdue = c['hasOverdue'] == true;
-        final statusColor = isPaid
-            ? const Color(0xFF16A34A)
-            : hasOverdue
-                ? const Color(0xFFD97706)
-                : const Color(0xFFDC2626);
-        final statusBg = isPaid
-            ? const Color(0xFFDCFCE7)
-            : hasOverdue
-                ? const Color(0xFFFEF3C7)
-                : const Color(0xFFFEE2E2);
-        final statusLabel = isPaid
-            ? 'PAID'
-            : hasOverdue
-                ? 'OVERDUE'
-                : 'UNPAID';
-        final lat = (c['lat'] as num?)?.toDouble();
-        final lng = (c['lng'] as num?)?.toDouble();
-        final phone = '${c['phone'] ?? ''}'.trim();
-        final freqs = (c['frequencies'] as List<dynamic>? ?? const [])
-            .map((e) => '$e'.toUpperCase())
-            .join(', ');
-        final routeColor = parseRouteHex(c['routeColor'] as String?);
-        final amountLabel = isPaid
-            ? fmt.format((c['paidAmount'] as num?)?.toDouble() ?? 0)
-            : fmt.format((c['pendingAmount'] as num?)?.toDouble() ?? 0);
-
-        return Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
+    if (id == null || !mounted) return;
+    final agent = data.availableAgents.firstWhere((a) => a.id == id);
+    final routeName =
+        data.availableRoutes.where((r) => r.id == route).firstOrNull?.name ??
+            '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t.x('visit.shared')),
+        content: Text('$routeName · ${agent.name}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(t.x('common.cancel')),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: statusBg,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isPaid
-                      ? Icons.check_circle_rounded
-                      : hasOverdue
-                          ? Icons.warning_amber_rounded
-                          : Icons.schedule_rounded,
-                  color: statusColor,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${c['name'] ?? '—'}',
-                            style: AppTypography.bodyLarge
-                                .copyWith(fontWeight: FontWeight.w700),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: statusBg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            statusLabel,
-                            style: TextStyle(
-                              color: statusColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: routeColor,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            '${c['routeName'] ?? 'No route'} · ${c['customerCode'] ?? ''}${freqs.isNotEmpty ? ' · $freqs' : ''}',
-                            style: AppTypography.caption,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      isPaid
-                          ? 'Collected: $amountLabel'
-                          : 'To collect: $amountLabel${((c['overdueAmount'] as num?)?.toDouble() ?? 0) > 0 ? ' (Overdue ${fmt.format((c['overdueAmount'] as num).toDouble())})' : ''}',
-                      style: AppTypography.caption.copyWith(
-                        color: statusColor,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (lat != null && lng != null)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Show on Map',
-                      icon: Icon(Icons.location_on_rounded, color: AppColors.primary, size: 20),
-                      onPressed: () {
-                        setState(() {
-                          _viewMode = 'map';
-                          _selectedPopup = {
-                            '_kind': isPaid ? 'customer_paid' : 'pending',
-                            ...c,
-                          };
-                        });
-                        Future.microtask(() => _mapCtrl.move(LatLng(lat, lng), 16));
-                      },
-                    ),
-                  if (phone.isNotEmpty)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Call',
-                      icon: const Icon(Icons.call_rounded, color: Color(0xFF16A34A), size: 19),
-                      onPressed: () => launchUrl(Uri.parse('tel:$phone')),
-                    ),
-                ],
-              ),
-            ],
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(t.x('set.assign_agent')),
           ),
-        );
-      },
+        ],
+      ),
     );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref.read(settingsServiceProvider).assignRouteAgent(route, id);
+      if (mounted) {
+        ref
+            .read(routeMapFilterProvider.notifier)
+            .update((f) => f.copyWith(agentId: id));
+        ref.invalidate(routeMapDataProvider);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.x('common.error'))));
+      }
+    }
   }
 
-  Widget _buildRoutesList(RouteMapData data, NumberFormat fmt) {
-    if (data.routes.isEmpty) {
-      return const EmptyState(
-        icon: Icons.route_outlined,
-        title: 'No routes match filters',
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: data.routes.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (_, i) {
-        final r = data.routes[i];
-        return InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () {
-            ref.read(routeMapFilterProvider.notifier).update(
-                  (f) => f.copyWith(routeId: r.routeId),
-                );
-            setState(() => _viewMode = 'map');
-            if (r.centerLat != null && r.centerLng != null) {
-              Future.microtask(
-                () => _mapCtrl.move(LatLng(r.centerLat!, r.centerLng!), 14),
-              );
-            }
-          },
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+  Future<void> _playVisits(
+    List<Map<String, dynamic>> entries,
+    String name,
+    T t,
+  ) async {
+    final entry = entries.length == 1
+        ? entries.first
+        : await showModalBottomSheet<Map<String, dynamic>>(
+            context: context,
+            showDragHandle: true,
+            builder: (ctx) => ListView(
+              shrinkWrap: true,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 12,
-                      height: 12,
-                      decoration: BoxDecoration(
-                        color: r.color,
-                        shape: BoxShape.circle,
+                for (final e in entries)
+                  ListTile(
+                    leading: const Icon(Icons.play_circle_outline),
+                    title: Text('${e['agentName']} · ${e['loanCode']}'),
+                    subtitle: Text(
+                      DateFormat('dd MMM yyyy, h:mm a').format(
+                        DateTime.parse(e['submittedAt'] as String).toLocal(),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        r.routeName,
-                        style: AppTypography.bodyLarge
-                            .copyWith(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    Text(
-                      '${r.completionPct}%',
-                      style: AppTypography.label.copyWith(
-                        color: r.color,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Agents: ${r.agentNames.isEmpty ? 'Unassigned' : r.agentNames.join(', ')}',
-                  style: AppTypography.caption,
-                ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: (r.completionPct / 100).clamp(0.0, 1.0),
-                    backgroundColor: AppColors.border,
-                    valueColor: AlwaysStoppedAnimation(r.color),
-                    minHeight: 6,
+                    onTap: () => Navigator.pop(ctx, e),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      fmt.format(r.collectedAmount),
-                      style: AppTypography.bodyLarge
-                          .copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    Text(
-                      '${r.collectedCount} done · ${r.pendingCount} pending',
-                      style: AppTypography.caption,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${r.verifiedCount} verified · ${r.mismatchCount} mismatch · ${r.noGpsCount} no GPS',
-                  style: AppTypography.extraTiny.copyWith(
-                    color: r.mismatchCount > 0
-                        ? AppColors.danger
-                        : AppColors.textSecondary,
-                  ),
-                ),
               ],
             ),
-          ),
+          );
+    if (entry == null || !mounted) return;
+    try {
+      final res = await ref.read(dioProvider).get<Map<String, dynamic>>(
+        Endpoints.visitReplay,
+        queryParameters: {'entryId': entry['id']},
+      );
+      final points = unwrapEnvelope(
+        res,
+        (dynamic d) => (d['path'] as List)
+            .map((p) => AgentPing.fromJson(p as Map<String, dynamic>))
+            .toList(),
+      );
+      if (!mounted) return;
+      if (points.length < 2) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.x('visit.noTrip'))));
+        return;
+      }
+      _changeView('map', focus: LatLng(points.first.lat, points.first.lng));
+      setState(() {
+        _trip = points;
+        _tripName = '$name · ${entry['agentName']}';
+        _replay = true;
+        _replayPing = points.first;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.x('common.error'))));
+      }
+    }
+  }
+
+  Widget _visits(
+    RouteMapData data,
+    RouteMapFilter filter,
+    NumberFormat fmt,
+    T t,
+  ) {
+    final route = filter.routeId;
+    final r = data.routes.where((r) => r.routeId == route).firstOrNull;
+    final visitsByCustomer = <String, List<Map<String, dynamic>>>{};
+    for (final entry in data.collections) {
+      (visitsByCustomer[entry['customerId'].toString()] ??= []).add(entry);
+    }
+    final agent = data.agents
+        .where(
+          (a) =>
+              a['online'] == true &&
+              (filter.agentId != null
+                  ? a['agentId'] == filter.agentId
+                  : route != null &&
+                      (a['routes'] as List? ?? [])
+                          .any((r) => r['id'] == route)),
+        )
+        .firstOrNull;
+    Visit visit(Map<String, dynamic> c) {
+      final entries =
+          visitsByCustomer[c['id']] ?? const <Map<String, dynamic>>[];
+      final name = '${c['name']}';
+      final pending = (c['pendingAmount'] as num? ?? 0) > 0;
+      return Visit(
+        id: c['id'] as String,
+        name: name,
+        route: c['routeId'] as String? ?? '',
+        routeName: c['routeName'] as String? ?? '',
+        photo: c['profilePhoto'] as String?,
+        phone: c['phone'] as String?,
+        point: visitPoint(c['lat'] as num?, c['lng'] as num?),
+        pending: pending,
+        overdue: c['hasOverdue'] == true,
+        detail: [
+          if (pending)
+            "${t.x('status.pending')} ${fmt.format(c['pendingAmount'])}",
+          if (c['isPaid'] == true)
+            "${t.x('loan.paid')} ${fmt.format(c['paidAmount'])}",
+          if (c['hasOverdue'] == true)
+            "${t.x('status.overdue')} ${fmt.format(c['overdueAmount'] ?? 0)}",
+        ].join(' · '),
+        onReplay: entries.isEmpty ? null : () => _playVisits(entries, name, t),
+      );
+    }
+
+    return VisitMap(
+      visits: [
+        ...data.customers.map(visit),
+        // A final payment can close a loan and remove it from the active list.
+        for (final e in visitsByCustomer.values)
+          if (!data.customers.any((c) => c['id'] == e.first['customerId']))
+            Visit(
+              id: e.first['customerId'].toString(),
+              name: e.first['customerName'].toString(),
+              route: e.first['routeId'] as String? ?? '',
+              routeName: e.first['routeName'] as String? ?? '',
+              point: visitPoint(
+                e.first['customerLat'] as num?,
+                e.first['customerLng'] as num?,
+              ),
+              pending: false,
+              photo: e.first['customerPhoto'] as String?,
+              detail: t.x('loan.paid'),
+              onReplay: () =>
+                  _playVisits(e, e.first['customerName'].toString(), t),
+            ),
+      ],
+      route: route,
+      routes: {for (final r in data.availableRoutes) r.id: r.name},
+      origin: visitPoint(agent?['lat'] as num?, agent?['lng'] as num?),
+      agents: r == null
+          ? ''
+          : r.agentNames.isEmpty
+              ? t.x('coll.unassigned')
+              : r.agentNames.join(', '),
+      onAssign: route == null ? null : () => _assign(data, route, t),
+      select: (id) {
+        ref.read(routeMapFilterProvider.notifier).state = filter.copyWith(
+          routeId: id,
+          clearRoute: id == null,
+          clearAgent: true,
         );
+        _changeView('routes');
       },
+      onSaved: () => ref.invalidate(routeMapDataProvider),
     );
   }
 
@@ -1347,10 +1239,11 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
               radius: 90 +
                   (((c['receivedAmount'] as num?)?.toDouble() ?? 0) / maxAmt) *
                       150,
-              color: (((c['receivedAmount'] as num?)?.toDouble() ?? 0) / maxAmt) >
-                      0.65
-                  ? AppColors.danger.withValues(alpha: 0.24)
-                  : AppColors.success.withValues(alpha: 0.24),
+              color:
+                  (((c['receivedAmount'] as num?)?.toDouble() ?? 0) / maxAmt) >
+                          0.65
+                      ? AppColors.danger.withValues(alpha: 0.24)
+                      : AppColors.success.withValues(alpha: 0.24),
               borderStrokeWidth: 0,
             ),
       ],
@@ -1431,49 +1324,49 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
   List<Marker> _buildMarkers(RouteMapData data, NumberFormat fmt) {
     final markers = <Marker>[];
 
-    if (_showPending) {
-      for (final p in data.pendingCustomers) {
-        final hasOverdue = p['hasOverdue'] == true;
-        markers.add(
-          Marker(
-            point: LatLng(
-              (p['lat'] as num).toDouble(),
-              (p['lng'] as num).toDouble(),
+    for (final p
+        in data.customers.isEmpty ? data.pendingCustomers : data.customers) {
+      final paid = p['isPaid'] == true;
+      if (paid ? !_showCollections : !_showPending) continue;
+      if (p['lat'] == null || p['lng'] == null) continue;
+      final photo = '${p['profilePhoto'] ?? ''}';
+      final overdue = p['hasOverdue'] == true;
+      final color = overdue
+          ? AppColors.warning
+          : paid
+              ? AppColors.success
+              : AppColors.danger;
+      markers.add(
+        Marker(
+          point: LatLng(
+            (p['lat'] as num).toDouble(),
+            (p['lng'] as num).toDouble(),
+          ),
+          width: 40,
+          height: 40,
+          child: GestureDetector(
+            onTap: () => setState(
+              () => _selectedPopup = {
+                '_kind': paid ? 'customer_paid' : 'pending',
+                ...p,
+              },
             ),
-            width: hasOverdue ? 30 : 26,
-            height: hasOverdue ? 30 : 26,
-            child: GestureDetector(
-              onTap: () => setState(
-                () => _selectedPopup = {'_kind': 'pending', ...p},
-              ),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: hasOverdue ? const Color(0xFFF59E0B) : Colors.white,
-                    width: hasOverdue ? 3 : 2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (hasOverdue
-                              ? const Color(0xFFF59E0B)
-                              : const Color(0xFFDC2626))
-                          .withValues(alpha: 0.45),
-                      blurRadius: hasOverdue ? 8 : 4,
-                    ),
-                  ],
-                ),
+            child: CircleAvatar(
+              backgroundColor: color,
+              radius: 20,
+              child: CircleAvatar(
+                radius: 17,
+                backgroundColor: AppColors.surface,
+                foregroundImage: photo.isEmpty ? null : authedImage(ref, photo),
                 child: Icon(
-                  hasOverdue ? Icons.priority_high_rounded : Icons.schedule_rounded,
-                  color: Colors.white,
-                  size: 14,
+                  paid ? Icons.check_rounded : Icons.person_rounded,
+                  color: color,
                 ),
               ),
             ),
           ),
-        );
-      }
+        ),
+      );
     }
 
     if (_showStops) {
@@ -1510,41 +1403,38 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
 
     if (_showCollections) {
       for (final c in data.collections) {
-        final rawLat = (c['lat'] as num?)?.toDouble() ??
-            (c['customerLat'] as num?)?.toDouble();
-        final rawLng = (c['lng'] as num?)?.toDouble() ??
-            (c['customerLng'] as num?)?.toDouble();
-        if (rawLat == null || rawLng == null) continue;
+        if (c['lat'] == null || c['lng'] == null) continue;
         final status = '${c['locationStatus'] ?? ''}';
-        final isMismatch = status == 'mismatch';
+        final color = status == 'mismatch'
+            ? AppColors.danger
+            : status == 'verified'
+                ? AppColors.success
+                : AppColors.warning;
         markers.add(
           Marker(
-            point: LatLng(rawLat, rawLng),
-            width: 28,
-            height: 28,
+            point: LatLng(
+              (c['lat'] as num).toDouble(),
+              (c['lng'] as num).toDouble(),
+            ),
+            width: 26,
+            height: 26,
             child: GestureDetector(
               onTap: () => setState(
                 () => _selectedPopup = {'_kind': 'collection', ...c},
               ),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF16A34A),
+                  color: color,
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: isMismatch ? const Color(0xFFF59E0B) : Colors.white,
-                    width: isMismatch ? 2.5 : 2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF16A34A).withValues(alpha: 0.4),
-                      blurRadius: 5,
-                    ),
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black26, blurRadius: 4),
                   ],
                 ),
                 child: const Icon(
-                  Icons.check_rounded,
+                  Icons.payments_rounded,
                   color: Colors.white,
-                  size: 15,
+                  size: 13,
                 ),
               ),
             ),
@@ -1561,7 +1451,7 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
         final color = alerts.contains('mock_gps_detected')
             ? AppColors.danger
             : online
-                ? const Color(0xFF2563EB)
+                ? AppColors.success
                 : AppColors.textSecondary;
         markers.add(
           Marker(
@@ -1604,7 +1494,8 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
           height: 28,
           child: Container(
             decoration: BoxDecoration(
-              color: _replayPing!.isMocked ? AppColors.danger : AppColors.primary,
+              color:
+                  _replayPing!.isMocked ? AppColors.danger : AppColors.primary,
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 3),
               boxShadow: const [
@@ -1621,153 +1512,15 @@ class _UltraFleetMapViewState extends ConsumerState<UltraFleetMapView> {
       );
     }
 
+    if (_eventPin != null)
+      markers.add(Marker(
+          point: _eventPin!,
+          width: 50,
+          height: 50,
+          child: IgnorePointer(
+              child: Icon(Icons.location_on,
+                  size: 44, color: AppColors.primary))));
     return markers;
-  }
-}
-
-class _SummaryStatPill extends StatelessWidget {
-  const _SummaryStatPill({
-    required this.label,
-    required this.countText,
-    required this.amountText,
-    required this.color,
-    required this.bgColor,
-    required this.icon,
-  });
-  final String label;
-  final String countText;
-  final String amountText;
-  final Color color;
-  final Color bgColor;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-      decoration: BoxDecoration(
-        color: bgColor.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 12, color: color),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            amountText,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            countText,
-            style: AppTypography.extraTiny.copyWith(color: AppColors.textSecondary),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.primary : Colors.transparent,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 14,
-                color: selected ? Colors.white : AppColors.textSecondary,
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : AppColors.textPrimary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LegendDot extends StatelessWidget {
-  const _LegendDot(this.color, this.label);
-  final Color color;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
-        ),
-      ],
-    );
   }
 }
 
@@ -1793,8 +1546,8 @@ class _MapFab extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
           child: SizedBox(
-            width: 38,
-            height: 38,
+            width: 44,
+            height: 44,
             child: Icon(icon, size: 19, color: AppColors.textPrimary),
           ),
         ),

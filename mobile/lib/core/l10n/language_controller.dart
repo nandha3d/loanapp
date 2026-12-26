@@ -44,6 +44,8 @@ class T {
   T._(this.lang);
   final AppLang lang;
 
+  static T read(WidgetRef ref) => T._(ref.read(languageProvider));
+
   static T of(WidgetRef ref) => T._(ref.watch(languageProvider));
   static T watch(BuildContext context, WidgetRef ref) =>
       T._(ref.watch(languageProvider));

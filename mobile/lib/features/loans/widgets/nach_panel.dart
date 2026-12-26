@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -157,7 +158,7 @@ class _NachPanelState extends ConsumerState<NachPanel>
         _openRazorpayCheckout(mandate);
       }
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
     }
     setState(() => _busy = false);
   }
@@ -223,7 +224,7 @@ class _NachPanelState extends ConsumerState<NachPanel>
     try {
       _razorpay.open(options);
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
     }
   }
 
@@ -284,7 +285,7 @@ class _NachPanelState extends ConsumerState<NachPanel>
           .cancelMandate(_mandate!.id, reason: reason.isEmpty ? null : reason);
       await _refresh();
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = customerError(context, e));
     }
     setState(() => _busy = false);
   }

@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -96,7 +97,7 @@ class _JournalEntryFormState extends ConsumerState<JournalEntryForm> {
       }
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) _message('${t.x('common.error')}: $error');
+      if (mounted) _message(customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -114,7 +115,7 @@ class _JournalEntryFormState extends ConsumerState<JournalEntryForm> {
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _accounts,
         builder: (context, snapshot) {
-          if (snapshot.hasError) return Center(child: Text('${t.x('common.error')}: ${snapshot.error}'));
+          if (snapshot.hasError) return Center(child: Text(customerError(context, snapshot.error)));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final accounts = snapshot.data!.where((a) => a['isActive'] == true).toList();
           return ListView(

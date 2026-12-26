@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -72,7 +73,7 @@ class _NotificationSettingsScreenState
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Sync failed: $e'),
+          content: Text(customerError(context, e)),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -104,7 +105,7 @@ class _NotificationSettingsScreenState
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Test push error: $e'),
+          content: Text(customerError(context, e)),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -178,7 +179,7 @@ class _NotificationSettingsScreenState
       body: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
-          child: Text(e.toString(),
+          child: Text(customerError(context, e),
               style: AppTypography.body.copyWith(color: AppColors.danger),),
         ),
         data: (m) {

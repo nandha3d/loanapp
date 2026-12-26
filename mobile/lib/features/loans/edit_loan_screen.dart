@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -249,7 +250,7 @@ class _EditLoanScreenState extends ConsumerState<EditLoanScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = customerError(context, e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

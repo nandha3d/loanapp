@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zolofund/core/auth/auth_controller.dart';
 import 'package:zolofund/core/network/dio_client.dart';
+import 'package:zolofund/core/theme/module_colors.dart';
 import 'package:zolofund/core/theme/app_colors.dart';
+import 'package:zolofund/data/models/user.dart';
 import 'package:zolofund/shared/constants/endpoints.dart';
 
 /// Tenant colour theme, picked by the superadmin in the web app
@@ -16,19 +18,45 @@ class ThemeController extends StateNotifier<int> {
 
   final Dio _dio;
 
+  String? _module;
+  int _request = 0;
+
+  static bool usesLogoPurple(String? module, String? preset) =>
+      module == AppType.microlending && preset == 'purple';
+
+  void selectModule(String? module) {
+    if (_module == module) return;
+    _module = module;
+    _request++;
+    _applyDefault();
+  }
+
+  void _applyDefault() {
+    final palette = ModuleColors.forModule(_module);
+    _apply(
+      palette?.primary ?? AppColors.defaultPrimary,
+      palette?.dark ?? AppColors.defaultPrimaryDark,
+      palette?.light ?? AppColors.defaultPrimaryLight,
+    );
+  }
+
   Future<void> refresh() async {
+    // Auto Finance and Gold Loan keep their bundled module identities.
+    // The tenant preset remains active on the other workspaces.
+    if (ModuleColors.forModule(_module) != null) {
+      _applyDefault();
+      return;
+    }
+    final request = ++_request;
     try {
       final res = await _dio.get<Map<String, dynamic>>(Endpoints.theme);
+      if (!mounted || request != _request) return;
       final data = res.data?['data'] as Map<String, dynamic>?;
       if (data == null) return;
 
       final preset = (data['preset'] as String?) ?? 'default';
-      if (preset == 'default') {
-        _apply(
-          AppColors.defaultPrimary,
-          AppColors.defaultPrimaryDark,
-          AppColors.defaultPrimaryLight,
-        );
+      if (preset == 'default' || usesLogoPurple(_module, preset)) {
+        _applyDefault();
         return;
       }
       final primary = _parseHex(data['primary'] as String?);
@@ -69,6 +97,7 @@ final themeControllerProvider =
     StateNotifierProvider<ThemeController, int>((ref) {
   final controller = ThemeController(ref.watch(dioProvider));
   ref.listen<AuthState>(authControllerProvider, (previous, next) {
+    controller.selectModule(next.user?.appType);
     if (next.stage == AuthStage.authenticated ||
         next.stage == AuthStage.locked) {
       controller.refresh();

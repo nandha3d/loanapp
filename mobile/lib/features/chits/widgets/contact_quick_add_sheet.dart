@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -121,7 +122,7 @@ class _ContactQuickAddSheetState extends ConsumerState<ContactQuickAddSheet> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = customerError(context, e);
           _saving = false;
         });
       }
@@ -155,7 +156,7 @@ class _ContactQuickAddSheetState extends ConsumerState<ContactQuickAddSheet> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = customerError(context, e);
           _saving = false;
         });
       }

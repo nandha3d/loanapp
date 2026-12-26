@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -115,7 +116,7 @@ class _PaymentSettingsScreenState extends ConsumerState<PaymentSettingsScreen> {
       body: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
-          child: Text(e.toString(),
+          child: Text(customerError(context, e),
               style: AppTypography.body.copyWith(color: AppColors.danger),),
         ),
         data: (m) {

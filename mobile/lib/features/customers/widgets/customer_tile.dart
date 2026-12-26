@@ -1,3 +1,4 @@
+import 'package:zolofund/features/billing/widgets/plan_upgrade_sheet.dart';
 // ignore_for_file: require_trailing_commas
 
 import 'package:flutter/material.dart';
@@ -236,11 +237,11 @@ class CustomerTile extends ConsumerWidget {
                     const SizedBox(width: 6),
                     _CardActionIcon(
                       tooltip: 'Location / Navigation',
-                      icon: Icons.near_me_rounded,
+                      icon: user?.gpsTrackingEnabled == true ? Icons.near_me_rounded : Icons.lock_outline,
                       iconColor: const Color(0xFF2563EB),
                       bgColor: const Color(0xFFEFF6FF),
-                      hasCoords: customer.lat != null && customer.lng != null,
-                      onTap: () => _openLocation(context, customer),
+                      hasCoords: user?.gpsTrackingEnabled == true && customer.lat != null && customer.lng != null,
+                      onTap: user?.gpsTrackingEnabled == true ? () => _openLocation(context, customer) : () => showPlanUpgradeSheet(context, ref, featureKey: 'gps_tracking'),
                     ),
                     if (customer.phone.isNotEmpty) ...[
                       const SizedBox(width: 5),

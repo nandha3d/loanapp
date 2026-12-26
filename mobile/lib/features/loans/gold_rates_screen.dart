@@ -1,3 +1,4 @@
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zolofund/core/auth/auth_controller.dart';
@@ -81,7 +82,9 @@ class _RatesState extends ConsumerState<_RatesForm> {
           decoration: InputDecoration(
             labelText: label,
             suffixText: suffix,
-            border: const OutlineInputBorder(),
+            filled: true,
+            fillColor: Theme.of(context).colorScheme.surface,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
             counterText: '',
           ),
           validator: (value) {
@@ -124,7 +127,10 @@ class _RatesState extends ConsumerState<_RatesForm> {
               for (final metal in ['gold', 'silver']) ...[
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.diamond_outlined),
+                  leading: FinanceIcon(metal == 'gold'
+                      ? Icons.diamond_outlined
+                      : Icons.layers_outlined),
+                  visualDensity: VisualDensity.comfortable,
                   title: Text(
                     t.x(
                       metal == 'gold' ? 'gold.metal' : 'gold.silver',
@@ -143,7 +149,9 @@ class _RatesState extends ConsumerState<_RatesForm> {
                   suffix: '%',
                 ),
               ],
-              const Divider(),
+              Divider(
+                  height: 32,
+                  color: Theme.of(context).colorScheme.outlineVariant),
               toggle('autoRateKaratBased', 'gold.karat'),
               input('defaultLtvPercent', t.x('gold.field.ltv')),
               input('interestSchemeMonths', t.x('gold.scheme')),

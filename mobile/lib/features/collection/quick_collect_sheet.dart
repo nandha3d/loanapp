@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/features/collection/collection_screen.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'dart:io';
@@ -322,7 +323,7 @@ class _QuickCollectSheetState extends ConsumerState<QuickCollectSheet> {
         );
         await ref.read(collectionSyncProvider.notifier).refresh();
         if (!mounted) return;
-        setState(() => _error = '${t.x('sync.saved_offline_err')}: $e');
+        setState(() => _error = '${t.x('sync.saved_offline_err')}: ${customerError(context, e)}');
         return;
       }
 
@@ -362,7 +363,7 @@ class _QuickCollectSheetState extends ConsumerState<QuickCollectSheet> {
         );
         await ref.read(collectionSyncProvider.notifier).refresh();
         if (!mounted) return;
-        setState(() => _error = '${t.x('sync.saved_offline_err')}: $e');
+        setState(() => _error = '${t.x('sync.saved_offline_err')}: ${customerError(context, e)}');
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -413,7 +414,7 @@ class _QuickCollectSheetState extends ConsumerState<QuickCollectSheet> {
       Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = customerError(context, e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

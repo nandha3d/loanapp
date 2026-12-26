@@ -1,3 +1,6 @@
+import 'package:zolofund/shared/widgets/bottom_nav.dart';
+import 'package:zolofund/core/theme/app_colors.dart';
+import 'package:zolofund/shared/widgets/finance_surfaces.dart';
 import 'package:flutter/material.dart';
 import 'package:zolofund/features/loans/gold_rates_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -108,6 +111,7 @@ class GoldMasterScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = T.of(ref);
     return Scaffold(
+      bottomNavigationBar: const AppBottomNav(currentRoute: '/gold-settings'),
       appBar: AppBar(title: Text(t.x('gold.master.title'))),
       body: ref.watch(_goldMasterProvider).when(
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -121,7 +125,12 @@ class GoldMasterScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 ListTile(
-                  leading: const Icon(Icons.tune),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18)),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  tileColor: AppColors.accentSoft,
+                  leading: const FinanceIcon(Icons.price_change_outlined),
                   title: Text(t.x('gold.rates')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () =>
@@ -129,35 +138,48 @@ class GoldMasterScreen extends ConsumerWidget {
                     builder: (_) => const GoldRatesScreen(),
                   )),
                 ),
+                const SizedBox(height: 16),
                 for (final (kind, labelKey, rows) in [
                   ('type', 'gold.master.types', master.ornamentTypes),
                   ('spec', 'gold.master.specs', master.ornamentSpecs),
                   ('bank', 'gold.master.banks', master.bankNames),
                 ])
                   Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18)),
+                      clipBehavior: Clip.antiAlias,
                       child: ExpansionTile(
-                    title: Text(t.x(labelKey)),
-                    children: [
-                      for (final row in rows)
-                        ListTile(
-                          title: Text(row['name']?.toString() ?? ''),
-                          subtitle: kind == 'type'
-                              ? Text(t.x(row['metal'] == 'silver'
-                                  ? 'gold.silver'
-                                  : 'gold.metal'))
-                              : null,
-                          trailing: const Icon(Icons.edit_outlined),
-                          onTap: () =>
-                              _edit(context, ref, kind, t.x(labelKey), row),
-                        ),
-                      ListTile(
-                        leading: const Icon(Icons.add),
+                        leading: FinanceIcon(switch (kind) {
+                          'type' => Icons.diamond_outlined,
+                          'spec' => Icons.balance_outlined,
+                          _ => Icons.account_balance_outlined
+                        }),
+                        shape: const Border(),
+                        childrenPadding: const EdgeInsets.only(bottom: 8),
                         title: Text(t.x(labelKey)),
-                        onTap: () =>
-                            _edit(context, ref, kind, t.x(labelKey), null),
-                      ),
-                    ],
-                  )),
+                        children: [
+                          for (final row in rows)
+                            ListTile(
+                              title: Text(row['name']?.toString() ?? ''),
+                              subtitle: kind == 'type'
+                                  ? Text(t.x(row['metal'] == 'silver'
+                                      ? 'gold.silver'
+                                      : 'gold.metal'))
+                                  : null,
+                              trailing: const Icon(Icons.edit_outlined),
+                              onTap: () =>
+                                  _edit(context, ref, kind, t.x(labelKey), row),
+                            ),
+                          ListTile(
+                            leading: const Icon(Icons.add),
+                            title: Text(t.x(labelKey)),
+                            onTap: () =>
+                                _edit(context, ref, kind, t.x(labelKey), null),
+                          ),
+                        ],
+                      )),
               ],
             ),
           ),

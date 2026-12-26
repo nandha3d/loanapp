@@ -1,3 +1,5 @@
+import 'package:zolofund/core/l10n/language_controller.dart';
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/config/release_flags.dart';
 import 'dart:typed_data';
 
@@ -101,11 +103,11 @@ class _BorrowerDashboardScreenState
               children: [
                 Icon(Icons.cloud_off_outlined, size: 42, color: AppColors.textSecondary),
                 const SizedBox(height: 10),
-                Text('Unable to load your account summary.', style: AppTypography.body),
+                Text(customerError(context, err), style: AppTypography.body, textAlign: TextAlign.center),
                 const SizedBox(height: 12),
                 ElevatedButton(
                   onPressed: () => ref.invalidate(_borrowerPortalProvider),
-                  child: const Text('Retry'),
+                  child: Text(T.of(ref).x('common.retry')),
                 ),
               ],
             ),
@@ -195,27 +197,7 @@ class _BorrowerDashboardScreenState
     return false;
   }
 
-  String _readableLoanError(Object e) {
-    if (_isUnauthorizedError(e)) {
-      return 'Your session has expired. Please sign in again.';
-    }
-    if (e is ApiException) return e.message;
-    if (e is DioException) {
-      final serverMsg = e.response?.data is Map
-          ? (e.response?.data['error']?.toString())
-          : null;
-      if (serverMsg != null && serverMsg.trim().isNotEmpty) return serverMsg;
-      if (e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout ||
-          e.type == DioExceptionType.sendTimeout ||
-          e.type == DioExceptionType.connectionError) {
-        return 'Unable to reach the server. Check your internet and try again.';
-      }
-      return 'Unable to load your loans. Please try again.';
-    }
-    final s = e.toString();
-    return s.startsWith('Exception: ') ? s.substring(11) : s;
-  }
+  String _readableLoanError(Object e) => customerError(context, e);
 
   Widget _loansBody(AsyncValue<List<BorrowerLoan>> loans, NumberFormat fmt) {
     return loans.when(
@@ -251,7 +233,7 @@ class _BorrowerDashboardScreenState
                 else
                   ElevatedButton(
                     onPressed: () => ref.invalidate(_borrowerLoansProvider),
-                    child: const Text('Retry'),
+                    child: Text(T.of(ref).x('common.retry')),
                   ),
               ],
             ),
@@ -617,7 +599,7 @@ class _DetailsTab extends ConsumerWidget {
       );
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Could not download statement: $e')),
+        SnackBar(content: Text(customerError(context, e))),
       );
     }
   }

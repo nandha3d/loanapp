@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -38,7 +39,7 @@ class _ExportActionsViewState extends ConsumerState<ExportActionsView> {
       final runs = await service.listExportPage(_page);
       final settings = await service.getPremiumSettings();
       if (mounted) setState(() { _runs = runs; _settings = settings; });
-    } catch (error) { if (mounted) setState(() => _error = '$error'); }
+    } catch (error) { if (mounted) setState(() => _error = customerError(context, error)); }
     finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -64,7 +65,7 @@ class _ExportActionsViewState extends ConsumerState<ExportActionsView> {
       await Share.shareXFiles([XFile(path)]);
       await _load();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, error))));
     } finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -81,7 +82,7 @@ class _ExportActionsViewState extends ConsumerState<ExportActionsView> {
       ),),);
       }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, error))));
     } finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -106,7 +107,7 @@ class _ExportActionsViewState extends ConsumerState<ExportActionsView> {
       ),),);
       }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, error))));
     } finally { if (mounted) setState(() => _busy = false); }
   }
 

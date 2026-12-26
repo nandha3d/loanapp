@@ -1,6 +1,9 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
+import 'package:zolofund/features/dashboard/widgets/secured_overview.dart';
 // ignore_for_file: require_trailing_commas
 
 import 'dart:math' as math;
+import 'package:zolofund/features/dashboard/activity_dates.dart';
 import 'widgets/collection_overview.dart';
 import 'package:zolofund/core/network/authed_image.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
@@ -205,7 +208,7 @@ class DashboardScreen extends ConsumerWidget {
                             t: t,
                           );
                         }
-                        return _ErrorState(message: err.toString());
+                        return _ErrorState(message: customerError(context, err));
                       },
                       data: (s) => ChitDashboardBody(
                         summary: s,
@@ -249,7 +252,7 @@ class DashboardScreen extends ConsumerWidget {
                             responsive: user?.appType == AppType.microlending,
                           );
                         }
-                        return _ErrorState(message: err.toString());
+                        return _ErrorState(message: customerError(context, err));
                       },
                       data: (s) => _DashboardBody(
                         summary: s,
@@ -275,12 +278,14 @@ class _DashboardBody extends ConsumerWidget {
     required this.userName,
     required this.t,
     required this.responsive,
+    this.moduleOverview,
   });
   final DashboardSummary summary;
   final NumberFormat fmt;
   final String userName;
   final T t;
   final bool responsive;
+  final Widget? moduleOverview;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -296,6 +301,10 @@ class _DashboardBody extends ConsumerWidget {
       children: [
         _GreetingRow(name: userName, t: t),
         const SizedBox(height: 14),
+        if (moduleOverview != null) ...[
+          moduleOverview!,
+          const SizedBox(height: 14),
+        ],
         ActionCenterCard(fmt: fmt),
         const SizedBox(height: 10),
         _CollectionBreakdownSection(
@@ -366,8 +375,10 @@ class _DashboardBody extends ConsumerWidget {
           const DailyCollectionHeatMapCard(),
           const SizedBox(height: 18),
         ],
-        _QuickActions(t: t, responsive: responsive),
-        const SizedBox(height: 18),
+        if (moduleOverview == null) ...[
+          _QuickActions(t: t, responsive: responsive),
+          const SizedBox(height: 18),
+        ],
         if (!isAgent) ...[
           _DefaulterAlerts(summary: summary, fmt: fmt, t: t),
           const SizedBox(height: 18),
@@ -1409,7 +1420,7 @@ class _UpNextCard extends ConsumerWidget {
       overdue: overdueDue > 0 ? fmt.format(overdueDue) : null,
       label: t.x,
       onCollect: () => _openCollect(context, ref),
-      onDirections: () => _openLocation(context),
+      onDirections: ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true ? () => _openLocation(context) : () => showGpsAddonSubscribeSheet(context, ref),
       onMessage:
           row.customerPhone.isEmpty ? null : () => _openWhatsApp(context),
       onCall: row.customerPhone.isEmpty ? null : _callPhone,
@@ -1443,7 +1454,7 @@ class _UnifiedActivityItem {
   _UnifiedActivityItem.newLoan(TodayNewLoanItem item)
       : kind = 'new_loan',
         newLoan = item,
-        sortTime = item.createdAt,
+        sortTime = item.startDate ?? item.createdAt,
         paid = null,
         pending = null,
         newCustomer = null,
@@ -1514,6 +1525,12 @@ class _RecentActivitiesSectionState
   _ActivityDateFilter _dateFilter = _ActivityDateFilter.today;
   DateTimeRange? _customDateRange;
   TodaysActivityBundle? _customBundle;
+  int _requestId = 0;
+  bool get _multiDay =>
+      _dateFilter == _ActivityDateFilter.last7Days ||
+      _dateFilter == _ActivityDateFilter.last30Days ||
+      (_dateFilter == _ActivityDateFilter.custom &&
+          _customDateRange?.start != _customDateRange?.end);
   bool _isLoading = false;
   String? _loadError;
 
@@ -1539,14 +1556,14 @@ class _RecentActivitiesSectionState
 
   Future<void> _onDateFilterSelected(_ActivityDateFilter filter) async {
     if (filter == _ActivityDateFilter.custom) {
-      final now = DateTime.now();
+      final now = ActivityDates.day(DateTime.now());
       final picked = await showDateRangePicker(
         context: context,
         firstDate: now.subtract(const Duration(days: 365)),
         lastDate: now,
         initialDateRange: _customDateRange ??
             DateTimeRange(
-              start: now.subtract(const Duration(days: 7)),
+              start: ActivityDates.first(now, 7),
               end: now,
             ),
         builder: (context, child) {
@@ -1561,7 +1578,7 @@ class _RecentActivitiesSectionState
           );
         },
       );
-      if (picked == null) return;
+      if (!mounted || picked == null) return;
       setState(() {
         _dateFilter = filter;
         _customDateRange = picked;
@@ -1570,6 +1587,7 @@ class _RecentActivitiesSectionState
       return;
     }
 
+    _requestId++;
     setState(() => _dateFilter = filter);
 
     if (filter == _ActivityDateFilter.today) {
@@ -1581,50 +1599,47 @@ class _RecentActivitiesSectionState
       return;
     }
 
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
-    DateTime start;
-    DateTime end = DateTime(now.year, now.month, now.day, 23, 59, 59);
-
+    final today = ActivityDates.day(DateTime.now());
     if (filter == _ActivityDateFilter.yesterday) {
-      start = todayStart.subtract(const Duration(days: 1));
-      end = DateTime(start.year, start.month, start.day, 23, 59, 59);
-    } else if (filter == _ActivityDateFilter.last7Days) {
-      start = todayStart.subtract(const Duration(days: 7));
+      final yesterday = today.subtract(const Duration(days: 1));
+      await _fetchActivities(yesterday, yesterday);
     } else {
-      // last30Days
-      start = todayStart.subtract(const Duration(days: 30));
+      await _fetchActivities(
+          ActivityDates.first(
+              today, filter == _ActivityDateFilter.last7Days ? 7 : 30),
+          today);
     }
-
-    await _fetchActivities(start, end);
   }
 
   Future<void> _fetchActivities(DateTime from, DateTime to) async {
+    final request = ++_requestId;
+    final range = ActivityDates.window(from, to);
     setState(() {
+      _customBundle = null;
       _isLoading = true;
       _loadError = null;
     });
     try {
       final repo = ref.read(dashboardRepositoryProvider);
-      final res = await repo.getActivities(from: from, to: to);
-      if (mounted) {
+      final res = await repo.getActivities(from: range.from, to: range.to);
+      if (mounted && request == _requestId) {
         setState(() {
           _customBundle = res;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == _requestId) {
         setState(() {
           _isLoading = false;
-          _loadError = e.toString();
+          _loadError = customerError(context, e);
         });
       }
     }
   }
 
   String _getDateSubtitle() {
-    final now = DateTime.now();
+    final now = ActivityDates.day(DateTime.now());
     switch (_dateFilter) {
       case _ActivityDateFilter.today:
         return 'Today · ${DateFormat('EEEE, d MMMM yyyy').format(now)}';
@@ -1632,10 +1647,10 @@ class _RecentActivitiesSectionState
         final y = now.subtract(const Duration(days: 1));
         return 'Yesterday · ${DateFormat('EEEE, d MMMM yyyy').format(y)}';
       case _ActivityDateFilter.last7Days:
-        final from = now.subtract(const Duration(days: 7));
+        final from = ActivityDates.first(now, 7);
         return 'Last 7 Days · ${DateFormat('d MMM').format(from)} – ${DateFormat('d MMM yyyy').format(now)}';
       case _ActivityDateFilter.last30Days:
-        final from = now.subtract(const Duration(days: 30));
+        final from = ActivityDates.first(now, 30);
         return 'Last 30 Days · ${DateFormat('d MMM').format(from)} – ${DateFormat('d MMM yyyy').format(now)}';
       case _ActivityDateFilter.custom:
         if (_customDateRange != null) {
@@ -1649,7 +1664,9 @@ class _RecentActivitiesSectionState
   Widget build(BuildContext context) {
     final t = widget.t;
     final fmt = widget.fmt;
-    final bundle = _customBundle ?? widget.summary.todaysActivity;
+    final bundle = _dateFilter == _ActivityDateFilter.today
+        ? widget.summary.todaysActivity
+        : (_customBundle ?? const TodaysActivityBundle());
 
     final totalPaidAmount =
         bundle.paidItems.fold<double>(0, (s, a) => s + a.receivedAmount);
@@ -2042,9 +2059,32 @@ class _RecentActivitiesSectionState
           else
             Column(
               children: [
-                for (final item in filtered) ...[
-                  _buildSimpleActivityTile(item, fmt, t),
-                ],
+                if (_multiDay)
+                  for (final group in ActivityDates.sections(
+                      filtered, (item) => item.sortTime).entries) ...[
+                    Padding(
+                        padding: const EdgeInsets.only(top: 12, bottom: 10),
+                        child: Row(children: [
+                          Icon(Icons.calendar_today_outlined,
+                              size: 16, color: AppColors.accent),
+                          const SizedBox(width: 8),
+                          Flexible(
+                              child: Text(
+                                  DateFormat('EEE, d MMM yyyy')
+                                      .format(group.key),
+                                  style: AppTypography.bodyLarge)),
+                          const SizedBox(width: 10),
+                          Expanded(child: Divider(color: AppColors.border)),
+                          const SizedBox(width: 10),
+                          Text('${group.value.length}',
+                              style: AppTypography.caption),
+                        ])),
+                    for (final item in group.value)
+                      _buildSimpleActivityTile(item, fmt, t),
+                  ]
+                else
+                  for (final item in filtered)
+                    _buildSimpleActivityTile(item, fmt, t),
               ],
             ),
         ],
@@ -2248,8 +2288,13 @@ class _RecentActivitiesSectionState
       badgeBg = const Color(0xFFDBEAFE);
       badgeColor = const Color(0xFF1E40AF);
       title = l.customerName;
-      final timeStr = _formatItemTime(l.createdAt);
-      subtitle = '${l.loanCode} · ${l.frequency.toUpperCase()} · $timeStr';
+      subtitle = [
+        l.loanCode,
+        l.frequency.toUpperCase(),
+        if (l.startDate == null ||
+            ActivityDates.day(l.createdAt) == ActivityDates.day(l.startDate!))
+          _formatItemTime(l.createdAt)
+      ].join(' · ');
       amountText = fmt.format(l.principal);
       amountColor = AppColors.primary;
     } else if (item.newCustomer != null) {
@@ -2390,22 +2435,8 @@ class _RecentActivitiesSectionState
     );
   }
 
-  String _formatItemTime(DateTime time) {
-    final now = DateTime.now();
-    final isSameDay =
-        time.year == now.year && time.month == now.month && time.day == now.day;
-    if (isSameDay) {
-      return DateFormat('h:mm a').format(time);
-    }
-    final yesterday = now.subtract(const Duration(days: 1));
-    final isYesterday = time.year == yesterday.year &&
-        time.month == yesterday.month &&
-        time.day == yesterday.day;
-    if (isYesterday) {
-      return 'Yesterday, ${DateFormat('h:mm a').format(time)}';
-    }
-    return DateFormat('d MMM, h:mm a').format(time);
-  }
+  String _formatItemTime(DateTime time) =>
+      DateFormat('h:mm a').format(ActivityDates.clock(time));
 }
 
 class _Section extends StatelessWidget {
@@ -3091,10 +3122,11 @@ class _SecuredLendingHome extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).user;
     final canManage = user?.role != UserRole.agent;
     final portfolio = ref.watch(dashboardSummaryProvider);
-    final theme = Theme.of(context);
+    final fmt = ref.watch(currencyFmtProvider);
     final shortcuts = [
       (Icons.add_circle_outline, 'title.new_loan', '/loans/new'),
       (Icons.folder_open_outlined, 'title.loans', '/loans'),
+      (Icons.person_add_alt_1_rounded, 'dash.new_customer', '/customers/new'),
       (Icons.people_outline, 'title.customers', '/customers'),
       (Icons.payments_outlined, 'coll.title', '/collection'),
       if (auto) (Icons.directions_car_outlined, 'title.vehicles', '/vehicles'),
@@ -3112,13 +3144,51 @@ class _SecuredLendingHome extends ConsumerWidget {
       if (!auto && canManage)
         (Icons.assessment_outlined, 'gold.pledge_report', '/gold-reports'),
     ];
+    final overview = SecuredOverview(
+      auto: auto,
+      portfolio: portfolio,
+      actions: shortcuts,
+      label: t.x,
+      money: fmt.format,
+      retry: () => ref.invalidate(dashboardSummaryProvider),
+      open: (route) => context.push(route),
+    );
     return PopScope(
       canPop: context.canPop() || !canManage,
       onPopInvokedWithResult: (popped, _) {
         if (!popped && canManage) context.go('/portal');
       },
       child: Scaffold(
+        bottomNavigationBar: const AppBottomNav(currentRoute: '/dashboard'),
         appBar: AppBar(
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: MaterialLocalizations.of(context).searchFieldLabel,
+              onPressed: () => OmniSearchSheet.show(context),
+            ),
+            IconButton(
+              // NOT-03: unread badge, same total as the web bell.
+              icon: Badge(
+                isLabelVisible:
+                    (ref.watch(unreadNotificationsCountProvider).asData?.value ??
+                            0) >
+                        0,
+                label: Text(
+                    '${ref.watch(unreadNotificationsCountProvider).asData?.value ?? 0}'),
+                child: const Icon(Icons.notifications_outlined),
+              ),
+              onPressed: () async {
+                await context.push('/notifications');
+                ref.invalidate(unreadNotificationsCountProvider);
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.menu),
+              tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+              onPressed: () => context.push('/more'),
+            ),
+          ],
           leading: canManage
               ? BackButton(onPressed: () {
                   if (context.canPop()) {
@@ -3134,69 +3204,38 @@ class _SecuredLendingHome extends ConsumerWidget {
         ),
         body: RefreshIndicator(
           onRefresh: () async {
+            ref.invalidate(dailyCollectionHeatMapPointsProvider);
+            ref.invalidate(mapPinsProvider);
+            ref.invalidate(unreadNotificationsCountProvider);
             ref.invalidate(dashboardSummaryProvider);
             await ref.read(dashboardSummaryProvider.future);
           },
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(24)),
-                child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                            auto
-                                ? Icons.directions_car_outlined
-                                : Icons.diamond_outlined,
-                            size: 34,
-                            color: theme.colorScheme.onPrimaryContainer),
-                        const SizedBox(height: 16),
-                        portfolio.when(
-                          loading: () => const LinearProgressIndicator(),
-                          error: (_, __) => TextButton(
-                            onPressed: () =>
-                                ref.invalidate(dashboardSummaryProvider),
-                            child: Text(MaterialLocalizations.of(context)
-                                .refreshIndicatorSemanticLabel),
-                          ),
-                          data: (data) =>
-                              Wrap(spacing: 32, runSpacing: 12, children: [
-                            for (final metric in [
-                              ('dash.active_loans', data.activeLoans),
-                              ('dash.overdue_loans', data.overdueLoans)
-                            ])
-                              Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(t.x(metric.$1),
-                                        style: theme.textTheme.labelLarge),
-                                    Text(metric.$2.toString(),
-                                        style: theme.textTheme.headlineMedium),
-                                  ]),
-                          ]),
-                        ),
-                      ],
-                    )),
+          child: SafeArea(
+            top: false,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: portfolio.asData == null
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          _GreetingRow(name: user?.name ?? '', t: t),
+                          const SizedBox(height: 14),
+                          overview,
+                        ],
+                      )
+                    : _DashboardBody(
+                        summary: portfolio.requireValue,
+                        fmt: fmt,
+                        userName: user?.name ?? '',
+                        t: t,
+                        responsive: true,
+                        moduleOverview: overview,
+                      ),
               ),
-              const SizedBox(height: 18),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: Column(children: [
-                  for (final (icon, label, route) in shortcuts)
-                    ListTile(
-                        leading: Icon(icon, color: theme.colorScheme.primary),
-                        title: Text(t.x(label)),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push(route)),
-                ]),
-              ),
-            ],
+            ),
           ),
         ),
       ),

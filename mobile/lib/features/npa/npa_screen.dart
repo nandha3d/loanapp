@@ -1,5 +1,6 @@
 // ignore_for_file: require_trailing_commas
 
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -76,14 +77,7 @@ class NpaScreen extends ConsumerWidget {
     final loans = ref.watch(_npaLoansProvider);
     final category = ref.watch(_npaCategoryProvider);
 
-    final isSummary403 = summary.hasError &&
-        (summary.error.toString().contains('403') ||
-            summary.error.toString().contains('not enabled'));
-    final isLoans403 = loans.hasError &&
-        (loans.error.toString().contains('403') ||
-            loans.error.toString().contains('not enabled'));
-
-    if (!isSubscribed || isSummary403 || isLoans403) {
+    if (!isSubscribed || isPlanDenial(summary.error) || isPlanDenial(loans.error)) {
       return Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
@@ -132,7 +126,7 @@ class NpaScreen extends ConsumerWidget {
           children: [
             summary.when(
               loading: () => const Skeleton(height: 168),
-              error: (e, _) => _ErrorCard(message: e.toString()),
+              error: (e, _) => _ErrorCard(message: customerError(context, e)),
               data: (s) => _SummaryCard(summary: s),
             ),
             const SizedBox(height: 16),
@@ -144,7 +138,7 @@ class NpaScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             loans.when(
               loading: () => const Skeleton(height: 280),
-              error: (e, _) => _ErrorCard(message: e.toString()),
+              error: (e, _) => _ErrorCard(message: customerError(context, e)),
               data: (page) => _LoanList(page: page),
             ),
           ],
@@ -376,7 +370,7 @@ class _LoanCardState extends ConsumerState<_LoanCard> {
     } catch (e) {
       if (mounted) {
         // 400 UPGRADE_NOT_ELIGIBLE: <reason> — show the reason.
-        final msg = e.toString().replaceFirst('Exception: ', '').replaceFirst('UPGRADE_NOT_ELIGIBLE: ', '');
+        final msg = customerError(context, e).replaceFirst('UPGRADE_NOT_ELIGIBLE: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(msg), backgroundColor: AppColors.danger),
         );
@@ -396,7 +390,7 @@ class _HistoryPanel extends ConsumerWidget {
     final async = ref.watch(_npaHistoryProvider(loanId));
     return async.when(
       loading: () => const Skeleton(height: 88),
-      error: (e, _) => _ErrorCard(message: e.toString()),
+      error: (e, _) => _ErrorCard(message: customerError(context, e)),
       data: (items) {
         if (items.isEmpty) {
           return Text('No history yet', style: AppTypography.caption);

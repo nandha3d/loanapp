@@ -1,3 +1,4 @@
+import 'package:zolofund/features/loans/gold_reports_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:zolofund/features/vehicles/hp_origination.dart';
 import 'package:zolofund/data/models/customer.dart';
@@ -26,6 +27,67 @@ class _Lang extends StateNotifier<AppLang> implements LanguageController {
 }
 
 void main() {
+  testWidgets(
+      'gold report displays server amounts without deriving interest or redemption',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 680);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final requests = <String>[];
+    final dio = Dio();
+    addTearDown(dio.close);
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+      final kind = r.queryParameters['type'];
+      requests.add('${r.method} ${r.path} $kind');
+      final data = <String, dynamic>{
+        if (kind == 'summary') ...{
+          'activePledges': 5,
+          'totalLoanAmount': 81234.56,
+          'totalPendingInterest': 400.15,
+          'storeRatePerGram': 7843.75
+        },
+        if (kind != 'summary')
+          'rows': [
+            if (kind == 'pending')
+              {
+                'customer': 'Test borrower',
+                'loanCode': 'G-123',
+                'monthsDue': 3,
+                'outstandingPrincipal': 1234.12,
+                'redemptionAmount': 1377.22,
+                'interestDue': 64.78
+              }
+          ],
+      };
+      h.resolve(Response<Map<String, dynamic>>(
+          requestOptions: r, statusCode: 200, data: {'data': data}));
+    }));
+    await tester.pumpWidget(ProviderScope(overrides: [
+      authControllerProvider.overrideWith((_) => _Auth()),
+      languageProvider.overrideWith((_) => _Lang()),
+      receiptCurrencyProvider.overrideWithValue(NumberFormat.currency(
+          locale: 'en_IN', symbol: '₹', decimalDigits: 2)),
+      dioProvider.overrideWithValue(dio),
+    ], child: const MaterialApp(home: GoldReportsScreen())));
+    await tester.pumpAndSettle();
+    expect(requests, [
+      'GET /gold/reports summary',
+      'GET /gold/reports pending',
+      'GET /gold/reports ornaments'
+    ]);
+    for (final value in [
+      '₹81,234.56',
+      '₹400.15',
+      '₹7,843.75',
+      '₹1,234.12',
+      '₹1,377.22',
+      '₹64.78'
+    ]) {
+      expect(find.text(value), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('HP keeps terms when going back and previews before submitting',
       (tester) async {
     tester.view.physicalSize = const Size(360, 680);

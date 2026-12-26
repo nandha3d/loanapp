@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -37,7 +38,7 @@ class _BudgetDetailScreenState extends ConsumerState<BudgetDetailScreen> {
       final data = await ref.read(accountingServiceProvider).getBudget(widget.id, periodKey: _periodKey);
       if (mounted) setState(() => _data = data);
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = customerError(context, error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -49,7 +50,7 @@ class _BudgetDetailScreenState extends ConsumerState<BudgetDetailScreen> {
       await action();
       await _load();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(customerError(context, error))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -21,7 +21,7 @@ class AutoOfficeScreen extends ConsumerWidget {
           ? const SizedBox.shrink()
           : _Book(
               key: ValueKey(
-                (user.id, user.tenantSlug, user.branchId, user.appType),
+                (user.id, user.tenantSlug, user.branchId, user.appType, user.gpsTrackingEnabled),
               ),
             ),
     );
@@ -264,12 +264,23 @@ class _BookState extends ConsumerState<_Book> {
             children: [
               for (final tab in [
                 'documents',
-                'gps',
+                if (ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true) 'gps',
                 'termination',
                 'dormant',
                 'partners',
               ])
                 ChoiceChip(
+                  avatar: Icon(
+                      switch (tab) {
+                        'documents' => Icons.folder_open_outlined,
+                        'gps' => Icons.gps_fixed_rounded,
+                        'termination' => Icons.task_alt,
+                        'dormant' => Icons.pause_circle_outline,
+                        _ => Icons.groups_outlined
+                      },
+                      size: 18),
+                  showCheckmark: false,
+                  shape: const StadiumBorder(),
                   label: Text(t.x('enterprise.$tab')),
                   selected: tab == kind,
                   onSelected: busy
@@ -352,7 +363,8 @@ class _BookState extends ConsumerState<_Book> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Divider(height: 24),
+        Divider(
+            height: 32, color: Theme.of(context).colorScheme.outlineVariant),
         Text(
           row['name'] as String,
           style: Theme.of(context).textTheme.titleMedium,

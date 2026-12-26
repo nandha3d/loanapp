@@ -1,3 +1,4 @@
+import 'package:zolofund/core/l10n/customer_error.dart';
 import 'package:zolofund/core/currency/currency_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,8 +88,8 @@ class _LoansScreenState extends ConsumerState<LoansScreen> {
     final async = ref.watch(loansProvider);
     final t = T.of(ref);
     final fmt = ref.watch(currencyFmtProvider);
-    final isMicrolending =
-        ref.watch(authControllerProvider).user?.appType == AppType.microlending;
+    final useLendingLayout =
+        AppType.usesLendingLayout(ref.watch(authControllerProvider).user?.appType);
 
     return Scaffold(
       appBar: AppBar(
@@ -129,7 +130,7 @@ class _LoansScreenState extends ConsumerState<LoansScreen> {
         error: (e, _) => EmptyState(
           icon: Icons.cloud_off,
           title: t.x('err.failed_to_load'),
-          subtitle: e.toString(),
+          subtitle: customerError(context, e),
         ),
         data: (loans) {
           final filter = ref.watch(loanListFilterProvider);
@@ -227,7 +228,7 @@ class _LoansScreenState extends ConsumerState<LoansScreen> {
                           itemBuilder: (_, i) => _LoanTile(
                             loan: visible[i],
                             fmt: fmt,
-                            responsive: isMicrolending,
+                            responsive: useLendingLayout,
                             onTap: () =>
                                 context.push('/loans/${visible[i]['id']}'),
                           ),
@@ -371,6 +372,7 @@ class _LoanTile extends ConsumerWidget {
     final customerName = customer['name']?.toString() ?? '-';
     final customerPhoto = customer['profilePhoto']?.toString();
     final customerPhone = customer['phone']?.toString() ?? '';
+    final canMap = ref.watch(authControllerProvider).user?.gpsTrackingEnabled == true;
     final lat = customer['lat'] == null
         ? null
         : (customer['lat'] is num
@@ -496,8 +498,8 @@ class _LoanTile extends ConsumerWidget {
                                 ],
                               ),
                             ),
-                            if (lat != null || customerPhone.isNotEmpty) ...[
-                              if (lat != null) ...[
+                            if ((canMap && lat != null) || customerPhone.isNotEmpty) ...[
+                              if (canMap && lat != null) ...[
                                 InkWell(
                                   borderRadius: BorderRadius.circular(8),
                                   onTap: () => _openLocation(
